@@ -38,6 +38,13 @@ Mirract 是一款开源的 Windows iPhone / iPad 投屏工具。用数据线连�
 
 **Mirract 1.8.5** 是 Windows x64 正式版。使用 **Setup** 安装，或完整解压便携 **ZIP** 后运行 `iPhoneMirror.exe`。
 
+| Windows x64 | 加速下载（第三方镜像） | GitHub 原站 |
+| --- | --- | --- |
+| 安装版 | [下载安装包 EXE](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe) | [安装包 EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe) |
+| 便携版 | [下载便携包 ZIP](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip) | [便携包 ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip) |
+
+两种下载方式提供相同的完整文件。使用镜像时，请在运行前核对 [Gitee 发布页](https://gitee.com/RayrenSX/Mirract/releases/tag/v1.8.5) 或 [GitHub 校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt) 中的 SHA-256。
+
 [1.8.5 发布说明](docs/zh-CN/RELEASE_NOTES.md) · [GitHub 下载](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) · [版本记录](docs/releases/README.md)
 
 升级时请沿用当前的安装包类型，已有设置和设备档案会保留。[升级说明](docs/USER_GUIDE.md#自动更新)

@@ -38,6 +38,8 @@ QQ グループで使用体験の共有、質問、機能の提案について�
 
 **Mirract 1.8.5** は Windows x64 向けの正式版です。**Setup** でインストールするか、ポータブル版の **ZIP** をすべて展開して `iPhoneMirror.exe` を実行します。
 
+[インストーラー（EXE）](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe) · [ポータブル版（ZIP）](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip) · [SHA-256 チェックサム](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt)
+
 [1.8.5 リリースノート](docs/releases/v1.8.5.ja-JP.md) · [GitHub ダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) · [リリース履歴](docs/releases/README.md)
 
 更新時は現在お使いの形式に合わせて Setup または ZIP を選んでください。設定と端末プロファイルを引き継げます。
