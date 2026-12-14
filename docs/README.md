@@ -10,7 +10,7 @@
 
 | 任务 | 文档 |
 |---|---|
-| 下载与快速开始 | [English](../README.md) · [简体中文](../README.zh-CN.md) · [日本語](../README.ja.md) |
+| 下载与快速开始 | [English](../README.en.md) · [简体中文](../README.zh-CN.md) · [日本語](../README.ja.md) |
 | 安装、首次设置、投屏、反控与常见问题 | [使用指南](USER_GUIDE.md) · [首次设置](FIRST_RUN_SETUP.md) |
 | 配对无线投屏、预览工具与独立窗口 | [有线模式](USER_GUIDE.md#有线模式) · [无线发现](PAIRED_WIRELESS_DISCOVERY.md) · [画面、声音和预览工具](USER_GUIDE.md#画面声音和预览工具) · [独立窗口](USER_GUIDE.md#独立窗口与全屏) |
 | 键位映射与多设备 | [键位映射](KEYBOARD_MAPPING.md) · [多设备控屏](MULTI_DEVICE_CONTROL.md) |

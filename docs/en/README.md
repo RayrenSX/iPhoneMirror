@@ -1,6 +1,6 @@
 # Mirract documentation
 
-[English README](../../README.md) · [简体中文文档](../README.md)
+[English README](../../README.en.md) · [简体中文文档](../README.md)
 
 These guides cover the Mirract 1.8.5 stable release. [Release notes](RELEASE_NOTES.md)
 

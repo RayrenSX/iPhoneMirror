@@ -1,5 +1,51 @@
 [
   {
+    "tag_name": "v1.8.5",
+    "name": "Mirract v1.8.5",
+    "body": "### Notes\n\n**Mirract 1.8.5** is the Windows x64 stable release. The app was previously published as iPhoneMirror.\n\n### Added\n\n- Discover paired wireless devices, combine wired and wireless availability on one device card, and start experimental CoreDevice video mirroring on eligible devices.\n- Recognize text on the phone screen, send files from the preview, and transfer or install a signed IPA. Installation requires device authorization.\n- Keep audio on the phone with supported USB sources. Use the AirPlay music card for playback controls and Bluetooth audio capture to send supported audio to OBS.\n- Save independent preview layouts and window shortcuts per device.\n- Start mirroring when USB connects, open a separate preview or start an installed virtual camera. Check battery level and temperature on supported devices.\n- Exchange text, images, and files with Safari on a trusted local network. Preview drops also support AirDrop with a separate NekoDrop installation.\n- Build workflows that wait for text, confirm a tap, or swipe along a custom path. Save a shortcut and run the workflow on one or more devices.\n- Copy screenshots, quick-save PNG files, or choose JPEG. Try Bluetooth visual positioning, WASD movement, and mouse look on compatible control connections.\n- Use the app and Driver Manager in Spanish.\n\n### Changed\n\n- The app, Driver Manager, Setup, shortcuts, taskbar and About dialog now use the Mirract name and icon.\n- The default AirPlay receiver is `Mirract AirPlay`. Video casting uses `Mirract Video`, and the virtual camera appears as `Mirract Virtual Camera`.\n- USB mirroring offers native AirPlay and the compatibility Demo mode. Picture settings save automatically.\n- The connection screen shows the active AirPlay name and offers direct links to AirPlay settings and Driver Manager. The experimental Bluetooth audio section has an OBS address copy button.\n\n### Upgrade\n\nUse Setup for an installed copy or extract the entire portable ZIP and open `iPhoneMirror.exe`. This entry point retains its filename for existing desktop installations and portable updates. Existing settings and device profiles carry over.",
+    "published_at": "2026-12-14T02:34:53Z",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "Mirract-Setup-v1.8.5-x64.exe",
+        "size": 203566267,
+        "digest": "sha256:640909513be207849f69fb8eb9f3e18c6bf57ae809e514f46cfed9cfc954343e",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe"
+      },
+      {
+        "name": "Mirract-v1.8.5-win-x64.zip",
+        "size": 318759611,
+        "digest": "sha256:581d6f45488d045598c1a69dd63cf8e777e683d637116d1e33e28cd1d6691666",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip"
+      },
+      {
+        "name": "Mirract-UxPlay-v1.8.5-win-x64.zip",
+        "size": 74118439,
+        "digest": "sha256:046be28e504fc431f38b45bfd4906e3962beafb24e5da53e0cc0f7b9fc90dd2f",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-UxPlay-v1.8.5-win-x64.zip"
+      },
+      {
+        "name": "Mirract-v1.8.5-win-x64-sbom.spdx.json",
+        "size": 798160,
+        "digest": "sha256:79af606eed0b0954004179ceef8dc931460be11090796b68fd48ebbe72636c00",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64-sbom.spdx.json"
+      },
+      {
+        "name": "SHA256SUMS.txt",
+        "size": 392,
+        "digest": "sha256:302c98c13850b7565f99c2d43a0a25c9df2ce181c5b42d703a14b73b2c1de171",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt"
+      }
+    ],
+    "localized_notes": {
+      "zh-CN": "### 版本说明\n\n**Mirract 1.8.5** 是 Windows x64 正式版，应用原名为 iPhoneMirror。\n\n### 新增\n\n- 发现已配对的无线设备，在同一张设备卡片显示有线和无线状态。符合条件的设备可使用实验性 CoreDevice 无线投屏。\n- 从投屏预览复制画面文字、发送文件、传输或安装已签名的 IPA。安装需要设备授权。\n- 在支持的 USB 投屏模式下将声音留在手机。AirPlay 音乐卡片可控制播放，蓝牙音频采集可将支持的音频送入 OBS。\n- 按设备保存独立预览窗口布局与窗口操作快捷键。\n- USB 连接就绪后可自动投屏、打开独立窗口或启动已安装的虚拟摄像头。支持的设备可显示电量和电池温度。\n- 在可信局域网用 Safari 双向传输文字、图片和文件。另装 NekoDrop 后，还可将文件拖入预览进行隔空投送。\n- 创建等待画面文字、确认点击和自定义滑动路线的工作流。保存后可用快捷键在一台或多台设备上运行。\n- 右键截图按钮可复制截图或快速保存 PNG，另存时可选 JPEG。支持的反控方式还可使用蓝牙视觉定位、WASD 摇杆和鼠标视角。\n- 主程序和驱动管理器新增西班牙语界面。\n\n### 变更\n\n- 主程序、驱动管理器、安装程序、快捷方式、任务栏和「关于」统一使用 Mirract 名称与图标。\n- 默认无线接收端名称为 `Mirract AirPlay`。视频投放使用 `Mirract Video`，虚拟摄像头显示为 `Mirract Virtual Camera`。\n- USB 投屏提供原生 AirPlay 和兼容 Demo 模式，画面设置自动保存。\n- 等待页显示可用的 AirPlay 接收端名称，可直接进入 AirPlay 设置或驱动管理器。蓝牙音频直送新增 OBS 地址复制按钮。\n\n### 升级\n\n安装版运行 Setup。便携版完整解压 ZIP 后打开 `iPhoneMirror.exe`。该入口文件名用于兼容旧版安装和便携更新，已有设置与设备档案可以继续使用。",
+      "zh-HK": "### 版本說明\n\n**Mirract 1.8.5** 是 Windows x64 正式版，程式原名為 iPhoneMirror。\n\n### 新增\n\n- 探索已配對的無線裝置，並在同一張裝置卡片顯示有線與無線狀態。符合條件的裝置可使用實驗性 CoreDevice 無線鏡像。\n- 從鏡像預覽複製畫面文字、傳送檔案，以及傳送或安裝已簽署的 IPA。安裝需要裝置授權。\n- 支援的 USB 模式可將聲音留在手機。AirPlay 音樂卡片支援播放控制，藍牙音訊擷取可把支援的音訊送到 OBS。\n- 按裝置儲存獨立預覽視窗配置與視窗快捷鍵。\n- USB 連接就緒後可自動鏡像、開啟獨立視窗或啟動已安裝的虛擬攝影機。支援的裝置可顯示電量和電池溫度。\n- 在可信任的區域網絡透過 Safari 雙向傳送文字、圖片和檔案。另行安裝 NekoDrop 後，可將檔案拖入預覽以使用 AirDrop。\n- 建立等待畫面文字、確認點按和自訂滑動路徑的工作流程。儲存後可用快捷鍵在一部或多部裝置上執行。\n- 可複製螢幕截圖、快速儲存 PNG 或另存為 JPEG。相容的控制模式支援藍牙視覺定位、WASD 搖桿和滑鼠視角。\n- 主程式和驅動程式管理員新增西班牙文介面。\n\n### 變更\n\n- 主程式、驅動程式管理員、安裝程式、捷徑、工作列和「關於」使用 Mirract 的名稱與圖示。\n- 預設無線接收端名稱為 `Mirract AirPlay`。影片投放使用 `Mirract Video`，虛擬攝影機顯示為 `Mirract Virtual Camera`。\n- USB 鏡像提供原生 AirPlay 與相容示範模式，畫面設定會自動儲存。\n- 等待連接畫面顯示可用的 AirPlay 接收器名稱，可直接開啟 AirPlay 設定或驅動程式管理。藍牙音訊直送新增 OBS 位址複製按鈕。\n\n### 升級\n\n安裝版請執行 Setup。可攜版請完整解壓縮 ZIP，再開啟 `iPhoneMirror.exe`。此檔名兼容舊版安裝與可攜版更新，現有設定與裝置設定檔可繼續使用。",
+      "zh-TW": "### 版本說明\n\n**Mirract 1.8.5** 是 Windows x64 正式版，應用程式原名為 iPhoneMirror。\n\n### 新增\n\n- 探索已配對的無線裝置，整合顯示同一裝置的有線與無線狀態。符合條件的裝置可使用實驗性 CoreDevice 無線鏡像。\n- 從鏡像預覽複製畫面文字、傳送檔案，以及傳送或安裝已簽署的 IPA。安裝需要裝置授權。\n- 支援的 USB 模式可將聲音留在手機。AirPlay 音樂卡片支援播放控制，藍牙音訊擷取可將支援的音訊送到 OBS。\n- 依裝置儲存獨立預覽視窗配置與視窗快速鍵。\n- USB 連線就緒後可自動鏡像、開啟獨立視窗或啟動已安裝的虛擬攝影機。支援的裝置可顯示電量與電池溫度。\n- 在信任的區域網路透過 Safari 雙向傳送文字、圖片與檔案。另行安裝 NekoDrop 後，可將檔案拖入預覽以使用 AirDrop。\n- 建立等待畫面文字、確認點按及自訂滑動路徑的工作流程。儲存後可用快速鍵在一部或多部裝置執行。\n- 可複製螢幕截圖、快速儲存 PNG 或另存為 JPEG。相容的控制模式支援藍牙視覺定位、WASD 搖桿及滑鼠視角。\n- 主程式與驅動程式管理員新增西班牙文介面。\n\n### 變更\n\n- 主程式、驅動程式管理員、安裝程式、捷徑、工作列與「關於」統一使用 Mirract 名稱與圖示。\n- 預設無線接收端名稱為 `Mirract AirPlay`。影片投放使用 `Mirract Video`，虛擬攝影機顯示為 `Mirract Virtual Camera`。\n- USB 鏡像提供原生 AirPlay 和相容示範模式，畫面設定會自動儲存。\n- 等待連線畫面顯示可用的 AirPlay 接收端名稱，可直接開啟 AirPlay 設定或驅動程式管理。藍牙音訊直送新增 OBS 位址複製按鈕。\n\n### 升級\n\n安裝版請執行 Setup。可攜版請完整解壓縮 ZIP，再開啟 `iPhoneMirror.exe`。此檔名用於相容舊版安裝與可攜版更新。既有設定與裝置設定檔可繼續使用。",
+      "ja-JP": "### リリース概要\n\n**Mirract 1.8.5** は Windows x64 向けの正式版です。旧製品名は iPhoneMirror です。\n\n### 追加\n\n- ペアリング済みのワイヤレス端末を検出し、有線・無線の接続状態を同じ端末カードに表示します。対応端末では実験的な CoreDevice ミラーリングを利用できます。\n- プレビュー内の文字のコピー、ファイルの送信、署名済み IPA の転送とインストールに対応しました。インストールには端末の許可が必要です。\n- 対応する USB モードでは音声を端末に残せます。AirPlay の音楽カードから再生を操作でき、対応する Bluetooth 音声は OBS に送れます。\n- 独立プレビューのレイアウトやウィンドウ操作のショートカットを端末ごとに保存できます。\n- USB 接続時にミラーリング、独立ウィンドウの表示、インストール済みの仮想カメラの起動を自動化できます。対応端末ではバッテリー残量と温度も表示できます。\n- 信頼できるローカルネットワークで Safari と文字、画像、ファイルを送受信できます。NekoDrop を別途導入すると、プレビューへのドロップで AirDrop も使えます。\n- 画面の文字を待つ、確認してタップする、指定した経路をスワイプするといった操作を組み合わせ、ショートカットから複数の端末で実行できます。\n- スクリーンショットのコピー、PNG のクイック保存、JPEG 形式での保存に対応しました。対応する操作モードでは Bluetooth ポインターの画像認識、WASD 操作、マウスによる視点移動も使えます。\n- アプリとドライバーマネージャーにスペイン語表示を追加しました。\n\n### 変更\n\n- アプリ、ドライバー管理、セットアップ、ショートカット、タスクバー、バージョン情報で Mirract の名前とアイコンを使用します。\n- ワイヤレスの既定の受信先は `Mirract AirPlay` です。動画キャストには `Mirract Video`、仮想カメラには `Mirract Virtual Camera` を使用します。\n- USB ミラーリングではネイティブ AirPlay と互換デモモードを選べます。画面設定は自動保存されます。\n- 接続待ち画面に利用可能な AirPlay の受信機名を表示し、AirPlay 設定やドライバーマネージャーを直接開けます。Bluetooth 音声転送には OBS のアドレスをコピーするボタンを追加しました。\n\n### 更新\n\nインストール版は Setup を実行します。ポータブル版は ZIP をすべて展開し、`iPhoneMirror.exe` を開きます。実行ファイル名は旧版からの更新に使用されます。既存の設定と端末プロファイルを引き継げます。"
+    }
+  },
+  {
     "tag_name": "v1.8.5-pre7",
     "name": "iPhoneMirror v1.8.5-pre7",
     "body": "### Notes\n\n**v1.8.5-pre7 is the final preview before the iPhoneMirror 1.8.5 stable release.** It targets Windows x64 and includes the following changes since v1.8.5-pre6.\n\n### Added\n\n- Discover paired wireless devices and show wired and wireless availability on one device card. Experimental CoreDevice mirroring provides video on eligible iOS and iPadOS 27 or later devices with pairing, Developer Mode, and a matching developer image.\n- Copy on-screen text, send files from the preview, and transfer or install a dropped IPA. Installation requires a valid signature and device authorization.\n- Expand Explorer mappings to include accessible media, crash logs, and app directories while honoring the device's file permissions.\n- Keep audio on the phone during eligible USB mirroring sessions. Windows recording and streaming cannot capture that source audio while this option is selected. Game microphone compatibility still needs device testing (#100).\n- Remember the last independent-window layout per device, save a preset, and set a custom position. Configure window actions and Windows hotkey rules in shortcut settings (#91, #92, #93).\n\n### Changed\n\n- Offer native AirPlay and compatibility Demo modes for USB mirroring. A saved fixed-size C mode selection migrates to native AirPlay.\n- Save resolution, frame rate, and decoder settings automatically. Color and wireless receiver settings keep their explicit save and apply actions.\n- Add a free-software notice and a skippable author-support page to the full setup wizard.\n- Show update notes in the current app language. GitHub release pages display the English notes with a separate link to Simplified Chinese.\n- Update the user guide for the new workflows and set the application and Driver Manager product versions to `1.8.5-pre7`.\n\n### Fixed\n\n- Keep rounded dialog corners and transparent overlays clear of the owner window's background.\n- Correct Apple device matching for USB reverse control, setup checks, and file access when the same UDID has different casing or hyphenation.\n- Restore wheel scrolling over the phone preview, including near its frame. Keep the scroll direction aligned with a rotated preview, and prevent wheel gestures and mouse-button drags from interrupting one another.",

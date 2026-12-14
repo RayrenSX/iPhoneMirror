@@ -48,4 +48,4 @@ You can also help by starring the [repository](https://github.com/RayrenSX/iPhon
 
 也欢迎通过 Star、反馈可复现的问题、完善文档、翻译或贡献代码支持项目。
 
-[English README](../README.md) · [中文 README](../README.zh-CN.md) · [日本語 README](../README.ja.md)
+[English README](../README.en.md) · [中文 README](../README.zh-CN.md) · [日本語 README](../README.ja.md)
