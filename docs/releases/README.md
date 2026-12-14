@@ -7,6 +7,9 @@
 ## 版本记录
 
 - **Mirract 1.8.5 正式版**（2026-12-14）。[下载与校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) · [简体中文](v1.8.5.zh-CN.md) · [English](v1.8.5.md) · [繁體中文（香港）](v1.8.5.zh-HK.md) · [繁體中文（台灣）](v1.8.5.zh-TW.md) · [日本語](v1.8.5.ja-JP.md)。
+  - 键鼠操作包括 [WASD 与鼠标视角 #73](https://github.com/RayrenSX/iPhoneMirror/issues/73)、[右键返回 #103](https://github.com/RayrenSX/iPhoneMirror/issues/103) 和[非美式键盘布局 #114](https://github.com/RayrenSX/iPhoneMirror/issues/114)。
+  - 设备兼容性跟进了 [USB 投屏时开麦卡顿 #108](https://github.com/RayrenSX/iPhoneMirror/issues/108)、[iPad mini 画面旋转 #109](https://github.com/RayrenSX/iPhoneMirror/issues/109) 和[无线反控时本机相机黑屏 #110](https://github.com/RayrenSX/iPhoneMirror/issues/110)。另见[「照片」实测记录 #116](../issues/116-photos-usb-review.zh-CN.md)。
+  - [Windows 功能建议 #115](https://github.com/RayrenSX/iPhoneMirror/issues/115) 涉及西班牙语界面、USB 自动操作、设备状态和 JPEG 截图。具体用法见[使用指南](../USER_GUIDE.md)。
 - v1.8.5-pre7（1.8.5 正式发布前最后一个预览版，以 iPhoneMirror 名称公开）。[简体中文](v1.8.5-pre7.zh-CN.md) · [English](v1.8.5-pre7.md) · [繁體中文（香港）](v1.8.5-pre7.zh-HK.md) · [繁體中文（台灣）](v1.8.5-pre7.zh-TW.md) · [日本語](v1.8.5-pre7.ja-JP.md)。操作步骤见[使用指南](../USER_GUIDE.md)，源码构建见[开发指南](../DEVELOPMENT.md)。
 - [v1.8.5-pre6](v1.8.5-pre6.md)
 - [v1.8.5-pre5](v1.8.5-pre5.md)

@@ -210,6 +210,12 @@ With wired or wireless control active, right-click inside the focused main or in
 
 If USB video keeps updating but audio packets stop for about four seconds, Projection settings show a warning until audio resumes. When a game uses the phone microphone, try the experimental Bluetooth audio input for OBS. The app leaves the audio route unchanged unless you switch it.
 
+To check the fix for [USB video freezing when the microphone switches on](https://github.com/RayrenSX/iPhoneMirror/issues/108), keep **Mirroring audio output** set to **Windows**. Toggle the microphone in the phone app and check both motion in the preview and the audio meter in OBS. If only the sound drops out, you can send it over Bluetooth while keeping video on USB.
+
+1. Pair the iPhone with the PC in Windows Bluetooth settings and start USB mirroring.
+2. Open **Settings → Projection → Bluetooth audio to OBS (experimental)**. Enable it, approve the Windows prompt and choose the PC as the audio output in iPhone Control Center.
+3. Copy the address shown in Mirract. In OBS, add a **Media Source**, clear **Local File**, paste the address and set **Input Format** to `nut`. Use **Window Capture** for video. Turn off Bluetooth audio forwarding or stop mirroring to end the feed.
+
 - **MP4 recording.** Stop recording to finalize and save the file. If you cancel the save dialog, the app retains the completed recording for later. When saving to another drive, a player may keep the temporary copy open. If Mirract shows both paths, check the saved video, close the player and remove the temporary copy when you no longer need it.
 - **Streaming.** Choose RTMP, SRT, or WebRTC/WHIP and enter the destination. An optional microphone can be mixed into eligible device audio on the streaming tab.
 - **OBS.** Add **Window Capture** and select the independent window named `Mirract — <device name>`. Older published builds use the `iPhoneMirror` prefix. Prefer Windows Graphics Capture. On a multi-GPU PC, run Mirract and OBS on the same GPU. Add application audio capture for `iPhoneMirror.exe` if needed.
@@ -244,6 +250,9 @@ Enable **Developer tools → Automation API**, apply the selected port, and copy
 | Wireless component reports Bad Image or 0xc0e90002 | Verify hashes. For ZIP, unblock the archive and extract it fully. On managed PCs, check execution policy with the administrator. |
 | Sound is missing or breaking up | Check the Windows mixer and default device, then the USB output setting or AirPlay audio route. Increase buffering if needed. |
 | USB or Wi-Fi control sends no input | Check trust, Developer Mode, pairing, the DDI/HID status, and the selected device. |
+| [iPad mini USB video is 90° off](https://github.com/RayrenSX/iPhoneMirror/issues/109) | Reset manual rotation in the independent window. In USB AirPlay mode, rotate the Home Screen from portrait to landscape and back, pausing five seconds each time. Check the status bar and Dock. If the image stays sideways, include the model and a redacted capture log covering those turns. |
+| [Ñ or punctuation produces the wrong character](https://github.com/RayrenSX/iPhoneMirror/issues/114) | USB and Wi-Fi control forward physical key positions. Match the Windows layout and the iPhone hardware keyboard layout to your physical keyboard. With Spanish (Latin America), test the key to the right of L with and without Shift. |
+| [The iPhone camera viewfinder goes black during Wi-Fi control](https://github.com/RayrenSX/iPhoneMirror/issues/110) | On iOS 27 or later, keep AirPlay running and compare the viewfinder on the phone with wireless control on and off. Report whether the phone, the PC preview, or both go black. |
 | Bluetooth will not pair | Check BLE Peripheral support, AssistiveTouch, and the phone's binding. If prompted, remove the stale pairing on the phone before pairing again. |
 | Independent window is click-through | Restore interaction with `Ctrl+Alt+Shift+P` or the tray menu. |
 | OBS shows black | Confirm the independent window has video, then try Windows Graphics Capture and the same GPU for both apps. |
