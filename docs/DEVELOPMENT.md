@@ -216,7 +216,7 @@ UI smoke、`Test-WiredRecoveryDevice.ps1`、`Test-WiredControlUia.ps1` 和
 GitHub 发布流程先构建实验性 CoreDevice 解码器，再用 `-RequireCoreDeviceDecoder` 校验 Setup 和 ZIP 中的解码器及其许可证。本地准备相同载荷时，先运行 `./scripts/build_coredevice_decoder.ps1 -MsysRoot <MSYS2目录>`。
 打包单独构建的本地版本时，用 `package_release.ps1 -BuildOutputRoot` 指定构建时 `build.ps1 -OutputRoot` 使用的目录。
 安装包默认以 100,000,000 字节为优化目标，超出时只提醒，组件完整可用优先。
-需要强制限制的构建可显式传入 `-EnforceInstallerSizeLimit`。
+GitHub 发布流程要求包含解码器和运行时的完整安装包小于 200 MiB（209,715,200 字节）。本地复现此检查时，给打包命令加上 `-MaximumInstallerBytes 209715200 -EnforceInstallerSizeLimit`。
 打包默认读取当前项目版本。`-SkipBuild` 仅适用于已有匹配载荷，仍执行版本和完整性检查。构建与打包应使用一致的运行时省略选项。
 
 ### ZIP 与安装包验收

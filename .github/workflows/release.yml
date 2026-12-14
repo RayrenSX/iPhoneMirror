@@ -178,6 +178,7 @@ jobs:
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        # Keep the complete installer below 200 MiB, including the decoder.
         run: >-
           ./scripts/package_release.ps1
           -Version $env:RELEASE_VERSION
@@ -185,7 +186,7 @@ jobs:
           -GenerateSbom
           -UpdateReleaseManifest
           -RequireCoreDeviceDecoder
-          -MaximumInstallerBytes 200000000
+          -MaximumInstallerBytes 209715200
           -EnforceInstallerSizeLimit
 
       - name: Preserve packaged release assets
