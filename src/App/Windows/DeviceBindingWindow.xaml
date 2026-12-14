@@ -50,7 +50,7 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="24"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid animations:WindowDragBehavior.IsEnabled="True" animations:SurfaceMotion.Enabled="True">
             <StackPanel Margin="0,0,48,0">
-                <TextBlock Text="iPhone Mirror  /  DEVICES" FontSize="{DynamicResource CaptionFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,10"/>
+                <TextBlock Text="{DynamicResource AppDisplayName}" FontSize="{DynamicResource CaptionFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,10"/>
                 <TextBlock Text="{DynamicResource DeviceBindingTitle}" Style="{StaticResource SubWindowTitle}" FontSize="{DynamicResource PageTitleFontSize}" FontWeight="SemiBold"/>
                 <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource DeviceBindingWorkspaceHint}" Style="{StaticResource BindingNote}" Margin="0,8,0,0"/>
             </StackPanel>

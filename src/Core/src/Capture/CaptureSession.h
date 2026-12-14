@@ -15,11 +15,13 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace iPhoneMirror::audio {
 class WasapiRenderer;
@@ -73,10 +75,52 @@ private:
     std::deque<VideoInputMetadata> entries_;
 };
 
-enum class FrameOrientationResult { Applied, MissingRequiredMetadata, InvalidPixels };
-[[nodiscard]] FrameOrientationResult apply_video_input_metadata(
+enum class FrameOrientationResult { Applied, OrientationUnavailable, InvalidPixels };
+struct AppliedVideoOrientation {
+    FrameOrientationResult status;
+    std::optional<unsigned> pixel_turns;
+};
+[[nodiscard]] AppliedVideoOrientation apply_video_input_metadata(
     media::DecodedFrame& frame, const std::optional<VideoInputMetadata>& metadata,
-    bool require_rotation, std::chrono::steady_clock::time_point fallback_received_at);
+    bool native_airplay, std::chrono::steady_clock::time_point fallback_received_at,
+    std::optional<unsigned> last_native_direction = std::nullopt,
+    std::vector<std::uint8_t>* rotation_scratch = nullptr,
+    std::wstring_view product_type = {});
+
+class UsbOrientationWarningState {
+public:
+    using Clock = std::chrono::steady_clock;
+    enum class Notice { None, Banner, RetryExhausted };
+
+    void observe_frame(bool verified_direction, Clock::time_point now) noexcept {
+        if (!first_frame_at_) first_frame_at_ = now;
+        verified_frame_seen_ |= verified_direction;
+    }
+
+    void update_observer(bool available, bool retries_exhausted, Clock::time_point now) noexcept {
+        if (available) unavailable_since_.reset();
+        else if (!unavailable_since_) unavailable_since_ = now;
+        retries_exhausted_ = retries_exhausted;
+    }
+
+    [[nodiscard]] Notice notice(Clock::time_point now) const noexcept {
+        if (!first_frame_at_ || !unavailable_since_) return Notice::None;
+        // Let startup and brief read failures settle before covering the preview.
+        const auto started = *first_frame_at_ > *unavailable_since_ ? *first_frame_at_ : *unavailable_since_;
+        const auto elapsed = now - started;
+        constexpr auto grace = std::chrono::seconds(3);
+        constexpr auto banner_duration = std::chrono::seconds(8);
+        if (elapsed < grace) return Notice::None;
+        if (verified_frame_seen_ && retries_exhausted_) return Notice::RetryExhausted;
+        return elapsed < grace + banner_duration ? Notice::Banner : Notice::None;
+    }
+
+private:
+    std::optional<Clock::time_point> first_frame_at_;
+    std::optional<Clock::time_point> unavailable_since_;
+    bool verified_frame_seen_{};
+    bool retries_exhausted_{};
+};
 
 // Display release may be missing while audio packets keep arriving. Completion
 // is driven by elapsed time on every transport iteration, never by an idle read.
@@ -246,6 +290,29 @@ enum class VideoQueueAction {
     DropIncoming,
     ClearAndDrop,
     ReplaceWithKeyframe,
+    KeepQueuedKeyframe,
+};
+
+// A QuickTime buffer can carry several pictures. Queue recovery starts at
+// the random access picture, including when earlier pictures share its buffer.
+[[nodiscard]] std::optional<std::uint32_t> first_video_random_access_sample(
+    const coremedia::SampleBuffer& sample,
+    const std::optional<coremedia::FormatDescription>& format) noexcept;
+
+// Compressed pictures can be dropped during queue recovery, but the next
+// IDR may depend on an SPS or PPS carried by one of those pictures.
+class VideoRecoveryParameters final {
+public:
+    void remember(const coremedia::SampleBuffer& sample,
+        const std::optional<coremedia::FormatDescription>& format,
+        std::span<const std::uint8_t> earlier_parameters = {});
+    [[nodiscard]] std::vector<std::uint8_t> take_for(
+        const std::optional<coremedia::FormatDescription>& format);
+    void reset() noexcept;
+
+private:
+    std::optional<coremedia::FormatDescription> format_;
+    std::vector<std::uint8_t> bytes_;
 };
 
 struct VideoQueueAdmission {
@@ -255,16 +322,25 @@ struct VideoQueueAdmission {
     bool entered_recovery{};
 };
 
+struct VideoQueueKeyframe {
+    std::size_t preceding_samples{};
+    std::size_t preceding_bytes{};
+};
+
 class VideoQueueBudget final {
 public:
     static constexpr std::size_t MaxPendingSamples = 12;
+    static constexpr std::size_t MaxAirplayPendingSamples = 18;
+    static constexpr auto MaxAirplayReserveAge = std::chrono::milliseconds(300);
     static constexpr std::size_t MaxPendingBytes = 64U * 1024U * 1024U;
 
     [[nodiscard]] bool has_capacity(std::size_t pending_samples,
         std::size_t pending_bytes, std::size_t incoming_bytes) const noexcept;
     [[nodiscard]] VideoQueueAdmission admit(std::size_t pending_samples,
         std::size_t pending_bytes, std::size_t incoming_bytes,
-        bool keyframe) noexcept;
+        bool keyframe, std::optional<VideoQueueKeyframe> queued_keyframe = std::nullopt,
+        bool drain_on_overflow = false,
+        std::chrono::steady_clock::duration oldest_age = std::chrono::steady_clock::duration::max()) noexcept;
     [[nodiscard]] bool awaiting_keyframe() const noexcept;
     void reset() noexcept;
 
@@ -323,6 +399,7 @@ private:
         detail::pack_video_dimensions(1206, 2622)};
     mutable std::mutex mutex_;
     Snapshot snapshot_;
+    detail::UsbOrientationWarningState orientation_warning_;
     std::shared_ptr<const media::DecodedFrame> latest_frame_;
     PreviewAudioSync preview_audio_sync_;
     std::jthread worker_;

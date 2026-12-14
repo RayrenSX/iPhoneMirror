@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:animations="clr-namespace:IPhoneMirror.UI.Animations"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-        Title="iPhoneMirror" Width="560" SizeToContent="Height" MaxHeight="600"
+        Width="560" SizeToContent="Height" MaxHeight="600"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
         Foreground="{DynamicResource TextBrush}"

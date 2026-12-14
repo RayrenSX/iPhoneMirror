@@ -26,9 +26,15 @@ internal static partial class Program
         ProjectionSettingsWindow? projection = null;
         WindowStyleSettingsWindow? windowStyle = null;
         ComponentDownloadWindow? component = null;
+        FirstRunSetupWindow? guide = null;
+        MediaOutputSettingsWindow? outputWindow = null;
         try
         {
             var vm = (MainViewModel)KeyboardField(owner, "_viewModel");
+            var guideStore = new FirstRunSetupStore(Path.Combine(Path.GetFullPath(output), "guide.json"));
+            guideStore.Save(new() { Disposition = SetupDisposition.InProgress, Step = SetupStep.SupportAuthor });
+            guide = new FirstRunSetupWindow(vm, guideStore, previewOnly: true) { Owner = owner };
+            guide.Show();
             var check = (CheckBox)owner.FindName("HideInterfaceDescriptionsCheckBox");
             about = new AboutWindow(app, vm) { Owner = owner };
             shortcuts = new ShortcutSettingsWindow(new Dictionary<BluetoothShortcutAction, KeyboardShortcut>(), _ => null)
@@ -41,15 +47,33 @@ internal static partial class Program
             windowStyle = new WindowStyleSettingsWindow(1, _ => true, false, _ => true,
                 applyPhoneFrame: _ => true) { Owner = owner };
             component = new ComponentDownloadWindow(previewOnly: true) { Owner = owner };
+            var cameraStatus = (string)app.FindResource("VirtualCameraWaitingForSource");
+            SetKeyboardField(vm, "_virtualCameraStatusText", cameraStatus);
+            outputWindow = new MediaOutputSettingsWindow(vm, previewOnly: true) { Owner = owner };
+            var mapping = new KeyboardMappingWindow(new(), _ => null, _ => null, _ => null, () => { }, () => "") { Owner = owner };
+            var swipe = new KeyboardMappingEntry { Key = new MappedKey(0x41, 0x1E, false), Action = MappedTouchAction.Swipe };
+            var editor = new KeyboardMappingEditorWindow(swipe, [], _ => null, _ => null, () => { }, (_, _) => null) { Owner = owner };
+            var workflow = new OcrWorkflowWindow(() => null) { Owner = owner };
+            var transfer = new TransferWindow(output) { Owner = owner };
+            var profiles = new IpaSigningProfilesWindow(new IpaSigningProfileStore(Path.Combine(output, "profiles.bin")), [], null)
+                { Owner = owner };
             about.Show(); shortcuts.Show(); developer.Show();
-            projection.Show(); windowStyle.Show(); component.Show();
+            projection.Show(); windowStyle.Show(); component.Show(); outputWindow.Show();
+            // Both floating pages instantiate their shared templates on first display.
+            ((RadioButton)projection.FindName("ApplicationSettingsTab")).IsChecked = true;
+            DrainDispatcher(); projection.UpdateLayout();
+            ((RadioButton)projection.FindName("ProjectionSettingsTab")).IsChecked = true;
+            DrainDispatcher(); projection.UpdateLayout();
+            ((TabItem)outputWindow.FindName("CameraTab")).IsSelected = true;
             var proxyFeedback = (TextBlock)owner.FindName("NetworkProxyFeedback");
             proxyFeedback.Text = "Description visibility test error";
             proxyFeedback.Visibility = Visibility.Visible;
             var mainDescriptionKeys = new[] { "AppSubtitleConnectivity",
-                "ProjectionSettingsDescription", "UsbProjectionPerDeviceHint", "WirelessResolutionHelp", "WirelessRaopPortHelp", "MediaCastDescription", "RenderLimitHelp",
+                "ProjectionSettingsDescription", "UsbProjectionPerDeviceHint", "WirelessResolutionHelp", "WirelessRaopPortHelp", "MediaCastDescription",
                 "VideoPipelinePreferenceHelp", "MirroringAutoControlDescription", "MappingDescription", "SettingsScopeMouseDirection", "BluetoothMouseDirectionHelp", "KeepUnlocked",
-                "NetworkProxyAddressHelp", "NetworkProxyRestartHelp", "DeviceControlSettingsScope" };
+                "NetworkProxyAddressHelp", "NetworkProxyRestartHelp", "DeviceControlSettingsScope", "NekoDropUsage",
+                "PreviewDeviceFrameColorHelp", "VideoSettingsAutomaticHelp", "IndependentWindowLayoutGlobalHelp",
+                "UsbAutoMirroringDescription", "UsbAutoPreviewDescription", "UsbAutoVirtualCameraDescription", "UsbHealthDescription" };
             IEnumerable<TextBlock> DescriptionTexts(DependencyObject root)
             {
                 var seen = new HashSet<DependencyObject>();
@@ -67,10 +91,11 @@ internal static partial class Program
             }
             void AssertResourceDescriptions(DependencyObject root, IEnumerable<string> keys, bool hidden)
             {
+                var byText = DescriptionTexts(root).ToLookup(text => text.Text);
                 foreach (var key in keys)
                 {
                     var value = (string)app.FindResource(key);
-                    var texts = DescriptionTexts(root).Where(text => text.Text == value).ToArray();
+                    var texts = byText[value].ToArray();
                     InteractionAssert(texts.Length > 0, $"Description not exercised: {key}.");
                     foreach (var text in texts)
                         InteractionAssert(text.Visibility == (hidden ? Visibility.Collapsed : Visibility.Visible),
@@ -89,6 +114,27 @@ internal static partial class Program
                     if (hidden) InteractionAssert(text.DesiredSize.Height == 0, $"{name}: hidden description still reserves height.");
                 }
                 AssertResourceDescriptions(owner, mainDescriptionKeys, hidden);
+                AssertResourceDescriptions(mapping, new[] { "GameHelp" }, hidden);
+                AssertResourceDescriptions(editor, new[] { "WizardHintKey", "WizardCaptureNavigation" }, hidden);
+                // Inactive wizard pages are detached from the resource tree until selected.
+                InteractionAssert(editor.Wizard.Visit(MappingWizardStep.Parameters), "Could not open swipe parameters.");
+                AssertResourceDescriptions(editor, new[] { "WizardSwipeTiming" }, hidden);
+                InteractionAssert(editor.Wizard.Visit(MappingWizardStep.Key), "Could not return to key selection.");
+                AssertResourceDescriptions(workflow, new[] { "FlowRangeHint", "FlowStepHint", "FlowTapHint" }, hidden);
+                AssertResourceDescriptions(transfer, new[] { "TransferHint" }, hidden);
+                AssertResourceDescriptions(transfer, new[] { "LanHelp" }, hidden: false);
+                AssertResourceDescriptions(profiles, new[] { "IpaProfilesIntro", "IpaBundleIdDefaultHint" }, hidden);
+                AssertResourceDescriptions(profiles, new[] { "IpaApplePrivacy" }, hidden: false);
+                AssertResourceDescriptions(guide!, new[] { "DonationWeChatScanHint", "DonationPayPalPurpose" }, hidden: false);
+                InteractionAssert(((TextBlock)guide!.FindName("Description")).IsVisible,
+                    "The first-run guide must always show its step description.");
+                foreach (var instruction in new[] { "WaitingUsbInstructions", "WaitingUsbTrust", "WaitingAirPlayInstructions", "WaitingAirPlaySelect" })
+                    InteractionAssert(((TextBlock)owner.FindName(instruction)).Visibility == Visibility.Visible,
+                        $"The preview connection instructions must be independent of the preference: {instruction}.");
+                var dropDescription = (TextBlock)owner.FindName("FileDropBehaviorHint");
+                InteractionAssert(dropDescription.Visibility == (hidden ? Visibility.Collapsed : Visibility.Visible) &&
+                    ((ComboBox)owner.FindName("FileDropBehaviorPicker")).Visibility == Visibility.Visible,
+                    "The drop behavior selector must remain available when its description is hidden.");
                 AssertResourceDescriptions(about!, new[] { "AboutSubtitle", "AboutDescription", "UpdateSettingsDescription", "DiagnosticsDescription", "AboutUpdateSaveHint", "DonationDescription" }, hidden);
                 AssertResourceDescriptions(shortcuts!, new[] { "ShortcutSettingsDescription", "SettingShortcutsDescription", "ShortcutSettingsCaptureHint" }, hidden);
                 AssertResourceDescriptions(developer!, new[] { "DeveloperToolsSubtitle", "AutomationHelp", "DeveloperToolsWorkspaceHint", "DeveloperToolsWindowsHint", "DeveloperToolsParametersHint" }, hidden);
@@ -103,6 +149,30 @@ internal static partial class Program
                     "Developer workspace/window item descriptions did not follow the preference.");
                 AssertResourceDescriptions(windowStyle!, new[] { "IndependentWindowPhoneFrameHelp" }, hidden);
                 AssertResourceDescriptions(component!, new[] { "UxPlayDownloadDescription" }, hidden);
+                AssertResourceDescriptions(projection!, new[] { "UsbAutoMirroringDescription", "UsbAutoPreviewDescription",
+                    "UsbAutoVirtualCameraDescription", "UsbHealthDescription" }, hidden);
+                AssertResourceDescriptions(outputWindow!, new[] { "VirtualCameraUseHint" }, hidden);
+                var visibleCameraStatus = (TextBlock)outputWindow!.FindName("VirtualCameraState");
+                InteractionAssert(visibleCameraStatus.IsVisible && visibleCameraStatus.Text == cameraStatus,
+                    "Hiding output descriptions must retain the virtual camera waiting status.");
+                foreach (var surface in new DependencyObject[] { owner, projection! })
+                {
+                    AssertResourceDescriptions(surface, new[] { "WakeHelp", "WheelHelp", "BluetoothObsBluetoothRequirement",
+                        "BluetoothObsInputHelp", $"BluetoothMode{vm.PointerMode}Hint" }, hidden);
+                    AssertResourceDescriptions(surface, new[] { "ClickWake", "WheelZoom", "BluetoothObsTitle", "BluetoothPointerModeTitle" }, hidden: false);
+                    foreach (var (category, id) in new[]
+                    {
+                        ("Application", "UsbHealthMonitorButton"), ("Projection", "UsbAutoMirroringButton"),
+                        ("Projection", "UsbAutoPreviewButton"), ("Projection", "UsbAutoVirtualCameraButton")
+                    })
+                    {
+                        var page = (ScrollViewer)((FrameworkElement)surface).FindName(category + "SettingsScrollViewer");
+                        var toggle = Visuals(page).OfType<CheckBox>().Single(item =>
+                            System.Windows.Automation.AutomationProperties.GetAutomationId(item) == id);
+                        InteractionAssert(toggle.Visibility == Visibility.Visible,
+                            $"Hiding descriptions must keep {id} available under {category}.");
+                    }
+                }
                 InteractionAssert(((TextBlock)projection!.FindName("PhoneFrameDescription")).Visibility ==
                     (hidden ? Visibility.Collapsed : Visibility.Visible),
                     "Projection settings phone-frame description did not follow the preference.");
@@ -194,7 +264,8 @@ internal static partial class Program
         finally
         {
             app.IsUiPreviewMode = true;
-            component?.Close(); windowStyle?.Close(); projection?.Close(); developer?.Close();
+            if (guide is not null) { SetKeyboardField(guide, "_allowClose", true); guide.Close(); }
+            outputWindow?.Close(); component?.Close(); windowStyle?.Close(); projection?.Close(); developer?.Close();
             shortcuts?.Close(); about?.Close(); CloseWorkspaceTestWindow(owner); app.Shutdown();
         }
     }

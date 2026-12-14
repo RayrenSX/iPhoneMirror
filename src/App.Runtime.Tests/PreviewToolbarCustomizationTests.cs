@@ -27,6 +27,17 @@ internal static partial class Program
         var main = CreateWorkspaceTestWindow(app, includeNativePreview: false);
         Console.WriteLine("Basic review: main ready.");
         void Settle() { DrainDispatcher(); main.UpdateLayout(); }
+        static void WaitForExit(PreviewToolbarSettingsWindow editor)
+        {
+            // The reverse zoom hands off to a second window which fades out
+            // after rendering. Wait for both, including a slow first frame.
+            bool OverlayVisible() => Application.Current.Windows.Cast<Window>().Any(w =>
+                w.IsVisible && w.GetType().Name == "FocusExitOverlay");
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while ((editor.IsVisible || OverlayVisible()) && watch.Elapsed < TimeSpan.FromSeconds(3))
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(16));
+            InteractionAssert(!editor.IsVisible && !OverlayVisible(), "Reverse zoom left a visible editor or overlay.");
+        }
         try
         {
             InteractionAssert(main.FindName("WindowEditorButton") is null && main.FindName("WindowEditorPanel") is null,
@@ -154,8 +165,7 @@ internal static partial class Program
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
                 InteractionAssert(editor.IsFocusMoving && live.Children.Contains(screenshot), "Cancel did not restore the baseline before reverse zoom.");
                 SaveWindowRender(editor, Path.Combine(output, "basic-leaving.png"));
-                AdvanceDispatcher(TimeSpan.FromMilliseconds(350));
-                InteractionAssert(!editor.IsVisible, "Reverse zoom left an overlay window behind.");
+                WaitForExit(editor);
                 editor.SetItemVisible("QuickScreenshotButton", false);
                 InteractionAssert(live.Children.Contains(screenshot), "A closed editor continued to change the toolbar.");
             }
@@ -186,8 +196,7 @@ internal static partial class Program
                     boundary.Show(); AdvanceDispatcher(TimeSpan.FromMilliseconds(60));
                     if (scenario == "early-close")
                     {
-                        boundary.Close(); AdvanceDispatcher(TimeSpan.FromMilliseconds(850));
-                        InteractionAssert(!boundary.IsVisible, "Closing mid-entrance left a modal overlay.");
+                        boundary.Close(); WaitForExit(boundary);
                     }
                     else
                     {

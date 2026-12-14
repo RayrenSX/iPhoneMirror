@@ -28,8 +28,8 @@ internal sealed partial class MainViewModel
 
     private void CheckNativeKeyboardCapability(UsbTouchBridgeHost bridge)
     {
-        bool Unavailable(UsbTouchBridgeHost route) => !route.IsReady ||
-            !route.SupportsNativeKeyboardVisibility || route.NativeKeyboardVisible != ShowNativeKeyboard;
+        bool Unavailable(UsbTouchBridgeHost route) => route.AuthMode != "indigo" && (!route.IsReady ||
+            !route.SupportsNativeKeyboardVisibility || route.NativeKeyboardVisible != ShowNativeKeyboard);
         // A ready event also belongs to an in-process HID recovery. Aggregate
         // its actual route with the other live peers so the last healthy peer
         // cannot hide a mismatch on another phone or transport.
@@ -100,9 +100,11 @@ internal sealed partial class MainViewModel
         var targets = _deviceControls.Values.SelectMany(control =>
         {
             var items = new List<NativeKeyboardTarget>();
-            if (control.WiredEnabled && control.WiredConnected && control.WiredBridge is { } wired)
+            if (control.WiredEnabled && control.WiredConnected &&
+                control.WiredBridge is { AuthMode: not "indigo" } wired)
                 items.Add(new(control, wired, false));
-            if (control.WirelessEnabled && control.WirelessConnected && control.WirelessBridge is { } wireless)
+            if (control.WirelessEnabled && control.WirelessConnected &&
+                control.WirelessBridge is { AuthMode: not "indigo" } wireless)
                 items.Add(new(control, wireless, true));
             return items;
         }).ToArray();

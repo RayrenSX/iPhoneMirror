@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\scripts\DeviceFrameResources.targets" />
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsTestProject>true</IsTestProject>
@@ -49,7 +50,6 @@
     <Compile Include="..\App\Models\DeviceControlPreferences.cs" Link="DeviceControlPreferences.cs" />
     <Compile Include="..\App\Services\DeviceFrameCatalog.cs" Link="DeviceFrameCatalog.cs" />
     <EmbeddedResource Include="..\..\config\apple-device-frames.json" LogicalName="IPhoneMirror.App.DeviceFrames.catalog.json" />
-    <EmbeddedResource Include="..\App\Assets\DeviceFrames\*.png" LogicalName="IPhoneMirror.App.DeviceFrames.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\config\apple-display-catalog.json"
                       LogicalName="IPhoneMirror.App.Devices.AppleDisplayCatalog.json" />
     <Compile Include="..\App\Services\CaptureMuxEndpointLease.cs" Link="CaptureMuxEndpointLease.cs" />
@@ -100,6 +100,7 @@
     <Compile Include="..\App\Services\CaptureErrorGuidance.cs" Link="CaptureErrorGuidance.cs" />
     <Compile Include="..\App\Services\IPhoneFilterDriverService.cs" Link="IPhoneFilterDriverService.cs" />
     <Compile Include="..\App\Interop\NativeCore.cs" Link="NativeCore.cs" />
+    <Compile Include="..\App\Interop\PreviewWindowProperties.cs" Link="PreviewWindowProperties.cs" />
     <Compile Include="..\App\Services\MediaSourceClassifier.cs" Link="MediaSourceClassifier.cs" />
     <Compile Include="..\App\Services\MediaCastEventGate.cs" Link="MediaCastEventGate.cs" />
     <Compile Include="..\App\Services\MediaCastPlaybackControls.cs" Link="MediaCastPlaybackControls.cs" />

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -53,16 +54,68 @@ internal static partial class Program
             app.IsUiPreviewMode = false;
             try { Select("Control"); }
             finally { app.IsUiPreviewMode = true; }
-            var absoluteMouse = FindVisualDescendants<CheckBox>(
-                Find<ScrollViewer>("ControlSettingsScrollViewer"))
-                .Single(check => System.Windows.Automation.AutomationProperties.GetAutomationId(check) ==
-                    "BluetoothWindowMouseCheckBox");
-            InteractionAssert(absoluteMouse.IsVisible &&
-                absoluteMouse.Template.FindName("Track", absoluteMouse) is Border &&
-                System.Windows.Data.BindingOperations.GetBinding(absoluteMouse,
-                    System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty)?.Path.Path ==
-                    "BluetoothWindowMouseEnabled",
-                "The integrated Bluetooth absolute mouse setting is missing or bound to the wrong preference.");
+            void VerifyImageButtons(ScrollViewer pane, string name)
+            {
+                Button FindButton(string id) => FindVisualDescendants<Button>(pane)
+                    .Single(b => AutomationProperties.GetAutomationId(b) == id);
+                var left = FindButton("PushImageButton");
+                var right = FindButton("PullImageButton");
+                InteractionAssert(!app.UpdateSettings.ImageClipboard && left.IsEnabled && right.IsEnabled,
+                    $"Manual text transfer was disabled with image copying off in {name}");
+                var a = left.TranslatePoint(new Point(), pane);
+                var b = right.TranslatePoint(new Point(), pane);
+                InteractionAssert(Math.Abs(a.Y - b.Y) < 1 && a.X + left.ActualWidth < b.X &&
+                    Math.Abs(left.ActualWidth - right.ActualWidth) <= 1 && left.ActualWidth > 80 &&
+                    Math.Abs(left.ActualHeight - right.ActualHeight) <= 1 && left.ActualHeight >= 40,
+                    $"Image transfer buttons misaligned in {name}");
+                Console.WriteLine($"PASS {name} clipboard row {left.ActualWidth:F1} + {right.ActualWidth:F1} DIP");
+                var panel = (FrameworkElement)VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(left));
+                var offset = pane.VerticalOffset;
+                panel.BringIntoView();
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(250));
+                SaveWindowRender(Window.GetWindow(pane), Path.Combine(output, name + "-clipboard.png"));
+                pane.ScrollToVerticalOffset(offset);
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(40));
+            }
+            var controls = Find<ScrollViewer>("ControlSettingsScrollViewer");
+            VerifyImageButtons(controls, "main");
+            foreach (var name in new[] { "VisualStatus", "ImageTransferStatus", "IndependentLayoutStatus" })
+            {
+                var status = Find<TextBlock>(name);
+                InteractionAssert(status.Visibility == Visibility.Collapsed, name + " leaves an empty line.");
+                status.SetCurrentValue(TextBlock.TextProperty, "Test");
+                InteractionAssert(status.Visibility == Visibility.Visible, name + " did not show feedback.");
+                status.SetCurrentValue(TextBlock.TextProperty, "");
+                InteractionAssert(status.Visibility == Visibility.Collapsed, name + " did not collapse.");
+            }
+            var ids = FindVisualDescendants<FrameworkElement>(controls)
+                .Select(AutomationProperties.GetAutomationId).ToArray();
+            foreach (var id in new[] { "OpenKeyboardMappingButton", "FlowOpenButton", "WheelZoomCheckBox", "ImageClipboardCheckBox" })
+                InteractionAssert(ids.Count(value => value == id) == 1, $"Missing or duplicated control setting {id}");
+            InteractionAssert(!ids.Contains("GameControlCheckBox"), "Game controls belong in the keyboard mapping editor.");
+            var pointer = FindVisualDescendants<ComboBox>(Find<ScrollViewer>("ControlSettingsScrollViewer"))
+                .Single(box => AutomationProperties.GetAutomationId(box) == "BluetoothPointerModePicker");
+            InteractionAssert(pointer.IsVisible && pointer.Items.Count == 3 &&
+                pointer.SelectedValue is BluetoothPointerMode.Hidden &&
+                pointer.Items.Cast<ComboBoxItem>().Select(item => item.Tag).Distinct().Count() == 3,
+                "Bluetooth mouse control must expose one three-way selector.");
+            pointer.SetCurrentValue(ComboBox.SelectedIndexProperty, 1);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+            var pointerModel = (MainViewModel)KeyboardField(window, "_viewModel");
+            InteractionAssert(app.UpdateSettings.PointerMode == BluetoothPointerMode.Visual &&
+                pointerModel.VisualPointer && pointerModel.ShowDesktopPointer &&
+                !pointerModel.BluetoothWindowMouseEnabled && (bool)KeyboardField(window, "_bluetoothWindowMouseEnabled"),
+                "Selecting visual mode must use desktop targeting with the relative HID report map.");
+            pointer.SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(40));
+            InteractionAssert(!pointerModel.VisualPointer && !pointerModel.ShowDesktopPointer &&
+                !(bool)KeyboardField(window, "_bluetoothWindowMouseEnabled"), "Hidden mode left visual aiming active.");
+            var legacy = UpdateSettingsStore.DeserializeSettings(
+                """{"BluetoothWindowMouseEnabled":true,"VisualPointer":true,"UseNekoDropForFileDrops":true}""");
+            InteractionAssert(legacy.PointerMode == BluetoothPointerMode.Absolute &&
+                legacy.FileTransfer == FileTransferMethod.NekoDrop &&
+                UpdateSettingsStore.DeserializeSettings("""{"VisualPointer":true}""").PointerMode == BluetoothPointerMode.Visual,
+                "Legacy pointer and file drop preferences migrated incorrectly.");
             InteractionAssert(store.Load().SettingsCategory == "control" &&
                 app.UpdateSettings.Clone().SettingsCategory == "control",
                 "The selected category did not survive save/load/clone.");
@@ -75,13 +128,61 @@ internal static partial class Program
             Select("Projection");
             InteractionAssert(Find<RadioButton>("ProjectionSettingsTab").IsChecked == true,
                 "The projection settings tab did not select its page.");
+            var usbRows = FindVisualDescendants<CheckBox>(Find<ScrollViewer>("ProjectionSettingsScrollViewer")).ToList();
+            var preview = usbRows.Single(toggle => AutomationProperties.GetAutomationId(toggle) == "UsbAutoPreviewButton");
+            var automaticUsb = usbRows.Single(toggle => AutomationProperties.GetAutomationId(toggle) == "UsbAutoMirroringButton");
+            var camera = usbRows.Single(toggle => AutomationProperties.GetAutomationId(toggle) == "UsbAutoVirtualCameraButton");
+            InteractionAssert(new[] { automaticUsb, preview, camera }.All(toggle => toggle.IsVisible &&
+                toggle.IsChecked == false && toggle.Template.FindName("Track", toggle) is Border) &&
+                usbRows.All(toggle => AutomationProperties.GetAutomationId(toggle) != "UsbHealthMonitorButton"),
+                "Projection must expose three automatic actions and leave battery monitoring in App.");
+            Select("Application");
+            var appRows = FindVisualDescendants<CheckBox>(Find<ScrollViewer>("ApplicationSettingsScrollViewer")).ToList();
+            var monitor = appRows.Single(toggle => AutomationProperties.GetAutomationId(toggle) == "UsbHealthMonitorButton");
+            InteractionAssert(monitor.IsVisible && monitor.IsChecked == true &&
+                appRows.All(toggle => !AutomationProperties.GetAutomationId(toggle).StartsWith("UsbAuto", StringComparison.Ordinal)),
+                "App must expose monitoring directly without duplicating automatic actions.");
+            app.IsUiPreviewMode = false;
+            try
+            {
+                monitor.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+                Select("Projection");
+                preview.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+                InteractionAssert(store.Load() is { UsbAutoPreview: true, UsbHealthMonitoring: false },
+                    "USB monitor and preview settings did not persist independently.");
+                preview.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+                monitor.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+            }
+            finally { app.IsUiPreviewMode = true; }
+            automaticUsb.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+            InteractionAssert(app.UpdateSettings.UsbAutoMirroring,
+                "The projection switch did not enable automatic USB mirroring.");
+            automaticUsb.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+            InteractionAssert(!app.UpdateSettings.UsbAutoMirroring,
+                "The projection switch did not turn off automatic USB mirroring.");
 
             var phoneFrameToggle = Find<CheckBox>("ProjectionPhoneFrameCheckBox");
             InteractionAssert(FindVisualDescendants<CheckBox>(Find<ScrollViewer>("ProjectionSettingsScrollViewer"))
                 .All(toggle => toggle != phoneFrameToggle), "Projection must not duplicate the independent frame preference.");
             Select("Application");
             var applicationPage = Find<ScrollViewer>("ApplicationSettingsScrollViewer");
+            var language = Find<ComboBox>("LanguageComboBox");
+            InteractionAssert(language.Items.OfType<ComboBoxItem>().Any(item =>
+                Equals(item.Tag, "es-ES") && Equals(item.Content, "Español")),
+                "Español is missing from the app language selector.");
             var mainColorPicker = Find<ComboBox>("ProjectionFrameColorComboBox");
+            void VerifyColorSpacing(ComboBox box)
+            {
+                var panel = (StackPanel)box.Parent;
+                var label = (TextBlock)panel.Children[panel.Children.IndexOf(box) - 2];
+                var gap = box.TranslatePoint(new Point(), panel).Y -
+                          label.TranslatePoint(new Point(0, label.ActualHeight), panel).Y;
+                InteractionAssert(gap >= 7 && label.Margin.Top >= 12 &&
+                    FindVisualDescendants<CheckBox>(panel).Any(item =>
+                        AutomationProperties.GetAutomationId(item) == "ProjectionPhoneFrameCheckBox"),
+                    $"Frame color picker spacing or group is incorrect ({gap:F1}).");
+            }
+            VerifyColorSpacing(mainColorPicker);
             InteractionAssert(FindVisualDescendants<CheckBox>(applicationPage).Contains(phoneFrameToggle) &&
                 FindVisualDescendants<ComboBox>(applicationPage).Contains(mainColorPicker),
                 "The independent frame switch and body color must be in the Application category.");
@@ -95,10 +196,14 @@ internal static partial class Program
             app.IsUiPreviewMode = false;
             try
             {
+                InteractionAssert(mainCorners.IsChecked == true && mainFrame.IsChecked == true &&
+                    phoneFrameToggle.IsChecked == true, "All three preview appearance options must be on by default.");
+                mainFrame.IsChecked = false;
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(40));
+                InteractionAssert(!store.Load().MainPreviewPhoneFrame && store.Load().PhoneFrameEnabled &&
+                    phoneFrameToggle.IsChecked == true, "The main preview choice must save before connecting a phone and remain independent.");
                 mainFrame.IsChecked = true;
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(40));
-                InteractionAssert(store.Load().MainPreviewPhoneFrame && !store.Load().PhoneFrameEnabled &&
-                    phoneFrameToggle.IsChecked == false, "The main preview choice must save before connecting a phone and remain independent.");
                 mainCorners.IsChecked = false;
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(40));
                 InteractionAssert(!mainFrame.IsEnabled && mainFrame.IsChecked == false &&
@@ -130,6 +235,15 @@ internal static partial class Program
             Find<Border>("ControlPanelContent").DataContext = null;
             Find<Border>("ControlPanelContent").DataContext = vm;
             Console.WriteLine("Offline fixture ready.");
+            var projectionPage = Find<ScrollViewer>("ProjectionSettingsScrollViewer");
+            double SectionPosition(string key) => FindVisualDescendants<TextBlock>(projectionPage)
+                .Single(label => label.Text == LocalizationService.Get(key) && label.IsVisible)
+                .TranslatePoint(new Point(), projectionPage).Y;
+            window.UpdateLayout();
+            InteractionAssert(SectionPosition("UsbProjectionModeTitle") < SectionPosition("PictureSettingsTitle") &&
+                SectionPosition("PictureSettingsTitle") < SectionPosition("UsbActionsTitle") &&
+                SectionPosition("UsbActionsTitle") < SectionPosition("IndependentWindowLayoutTitle"),
+                "Protocol and picture must precede USB automatic actions and independent window layout.");
             var frameManager = (MultiDevicePreviewManager)KeyboardField(window, "_secondaryMirrors");
             TestIndependentWindowSettings(window, app, vm, device, store);
             Select("Application");
@@ -187,9 +301,27 @@ internal static partial class Program
                 () => Task.CompletedTask, () => Task.CompletedTask, () => { });
             frameManager.ConfigurePhoneFrameSettings(frameSettings);
             frameSettings.Show();
+            ((RadioButton)frameSettings.FindName("ControlSettingsTab")).IsChecked = true;
+            frameSettings.UpdateLayout();
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(300));
+            VerifyImageButtons((ScrollViewer)frameSettings.FindName("ControlSettingsScrollViewer"), "floating");
+            var version = vm.ClipboardSelectionVersion;
+            vm.ClipboardMessage = "Copied";
+            vm.VisualMessage = "Tracking";
+            foreach (Window settings in new Window[] { window, frameSettings })
+            {
+                InteractionAssert(((TextBlock)settings.FindName("ImageTransferStatus")).Text == "Copied" &&
+                    ((TextBlock)settings.FindName("VisualStatus")).Text == "Tracking", "Settings feedback is out of sync");
+            }
+            KeyboardCall(vm, "ResetClipboardTarget");
+            vm.VisualMessage = "";
+            InteractionAssert(vm.ClipboardSelectionVersion != version && vm.ClipboardMessage == "" &&
+                ((TextBlock)frameSettings.FindName("ImageTransferStatus")).Visibility == Visibility.Collapsed,
+                "Old device clipboard feedback survived a target reset");
             ((RadioButton)frameSettings.FindName("ApplicationSettingsTab")).IsChecked = true;
             frameSettings.UpdateLayout();
             var colorPicker = (ComboBox)frameSettings.FindName("FrameColorComboBox");
+            VerifyColorSpacing(colorPicker);
             InteractionAssert(colorPicker.IsVisible && ((CheckBox)frameSettings.FindName("PhoneFrameCheckBox")).IsVisible,
                 "The standalone Application page must show the independent frame and color settings.");
             var frameBlockedPath = Path.Combine(Path.GetFullPath(output), "blocked-frame-settings-parent");
@@ -305,7 +437,7 @@ internal static partial class Program
             AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
             SaveWindowRender(window, Path.Combine(output, "picture-automatic-settings.png"));
 
-            foreach (var culture in new[] { "zh-CN", "zh-TW", "zh-HK", "en-US", "ja-JP" })
+            foreach (var culture in new[] { "zh-CN", "zh-TW", "zh-HK", "en-US", "ja-JP", "es-ES" })
             {
                 typeof(LocalizationService).GetMethod("ApplyLanguage", BindingFlags.Static | BindingFlags.NonPublic)!
                     .Invoke(null, [culture, false, true]);
@@ -328,13 +460,17 @@ internal static partial class Program
                                 $"{culture}/{theme}/{category}: settings action button does not fill its row or is too short: {action.Content}.");
                             if (System.Windows.Data.BindingOperations.GetBinding(action, Button.CommandProperty)?.Path.Path == "ApplyWirelessSettingsCommand")
                             {
-                                var input = FindVisualDescendants<TextBox>(parent).Single();
+                                var input = FindVisualDescendants<TextBox>(parent).Single(field =>
+                                    AutomationProperties.GetAutomationId(field) == "WirelessReceiverNameTextBox");
+                                var backend = FindVisualDescendants<ComboBox>(parent).Single(field =>
+                                    AutomationProperties.GetAutomationId(field) == "WirelessBackendComboBox");
                                 var inputBounds = input.TransformToAncestor(parent).TransformBounds(new Rect(input.RenderSize));
+                                var backendBounds = backend.TransformToAncestor(parent).TransformBounds(new Rect(backend.RenderSize));
                                 var buttonBounds = action.TransformToAncestor(parent).TransformBounds(new Rect(action.RenderSize));
                                 InteractionAssert(Math.Abs(input.ActualWidth - action.ActualWidth) <= 1 &&
                                     Math.Abs(input.ActualHeight - 40) <= 1 &&
-                                    buttonBounds.Top >= inputBounds.Bottom + 7,
-                                    "The wireless name and Apply button must use equal-width separate rows with an 8px gap.");
+                                    inputBounds.Bottom < backendBounds.Top && backendBounds.Bottom < buttonBounds.Top,
+                                    "The receiver name must appear before advanced settings and Apply must remain below all fields.");
                             }
                         }
                         InteractionAssert(viewport.ViewportWidth > 240 && viewport.ScrollableWidth < 1,
@@ -373,7 +509,7 @@ internal static partial class Program
                 TestSettingsScrollbarAlignment(window, Find<ScrollViewer>(category + "SettingsScrollViewer"));
             }
 
-            Console.WriteLine("PASS settings categories: exclusive pages, fallback, save/load/clone, reopen, picture shortcut, stable header, retained scroll and five languages in both themes.");
+            Console.WriteLine("PASS settings categories: exclusive pages, fallback, save/load/clone, reopen, picture shortcut, stable header, retained scroll and six languages in both themes.");
             return 0;
         }
         finally

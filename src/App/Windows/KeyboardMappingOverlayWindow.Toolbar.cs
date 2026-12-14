@@ -36,7 +36,7 @@ internal sealed partial class KeyboardMappingOverlayWindow
         var cancel = ActionButton("MappingPickCancel");
         cancel.Click += (_, _) => Complete(null);
         _retry = ActionButton("MappingRepick");
-        _retry.Click += (_, _) => { _start = null; _dragging = false; ReleaseMouseCapture(); RefreshDrawing(); };
+        _retry.Click += (_, _) => RetryPick(null);
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(_hint); row.Children.Add(_retry); row.Children.Add(cancel);
         _toolbar = new Border { Child = row, Padding = new Thickness(8, 5, 8, 5), CornerRadius = new CornerRadius(9),
@@ -48,9 +48,11 @@ internal sealed partial class KeyboardMappingOverlayWindow
     private void UpdatePickingToolbar()
     {
         if (_pick is not { } pick || _closed || _pixelWidth <= 0 || _pixelHeight <= 0) return;
-        _hint.Text = LocalizationService.Get(_dragging && pick.Entry.IsSwipe ? "WizardRecording" :
-            pick.Entry.IsSwipe ? "MappingPickDragCompact" : "MappingPickClickCompact");
-        _hint.ToolTip = LocalizationService.Get(pick.Entry.IsSwipe ? "MappingPickDrag" : "MappingPickClick");
+        var label = pick.Entry.IsDirectional ? LocalizationService.Get("MappingAction" + pick.Entry.Action) : pick.Entry.PickLabel;
+        var prefix = label == null ? "" : label + "  ·  ";
+        _hint.Text = prefix + LocalizationService.Get(_pickHint ?? (_dragging && pick.Entry.IsSwipe ? "WizardRecording" :
+            pick.Entry.IsSwipe ? "MappingPickDragCompact" : "MappingPickClickCompact"));
+        _hint.ToolTip = prefix + LocalizationService.Get(_pickHint ?? (pick.Entry.IsSwipe ? "MappingPickDrag" : "MappingPickClick"));
         _retry.Visibility = pick.Entry.IsSwipe ? Visibility.Visible : Visibility.Collapsed;
         var origin = new NativePoint();
         if (!ClientToScreen(Surface.Window, ref origin)) return;

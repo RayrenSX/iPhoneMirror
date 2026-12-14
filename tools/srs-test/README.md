@@ -1,7 +1,7 @@
 # Local SRS Media-Output Test Environment (legacy Docker backend)
 
 This directory provides a local SRS server and a browser test page for the
-iPhoneMirror recording and live-video output feature. It does not install
+Mirract recording and live-video output feature. It does not install
 Docker, WSL, drivers, or a virtual camera. Docker Desktop must already be
 installed and running.
 
@@ -40,7 +40,7 @@ container with:
 Use one publishing session at a time, then open the browser page and press
 "Start WHEP playback".
 
-| Protocol | iPhoneMirror destination |
+| Protocol | Mirract destination |
 |---|---|
 | RTMP | `rtmp://127.0.0.1/live/livestream` |
 | SRT | `srt://127.0.0.1:10080?streamid=#!::r=live/livestream,m=publish` |
@@ -49,7 +49,7 @@ Use one publishing session at a time, then open the browser page and press
 The SRS configuration bridges RTMP and SRT into WebRTC and bridges WHIP into
 RTMP, so the same WHEP browser player verifies all three ingestion paths.
 
-The current iPhoneMirror media-output pipeline can include source PCM audio when
+The current Mirract media-output pipeline can include source PCM audio when
 it is available. This legacy browser page focuses on video delivery and does not
 assert audio synchronization; use the app's output status and a receiving client
 when validating audio. It must not be used as a substitute for the broader
@@ -59,7 +59,7 @@ when validating audio. It must not be used as a substitute for the broader
 
 The custom page can receive the current `live/livestream` through WHEP. It can
 also publish a browser camera through WHIP to validate the SRS WebRTC path
-without iPhoneMirror. Browser camera access remains optional and is never
+without Mirract. Browser camera access remains optional and is never
 requested until the user presses its publish button.
 
 The page runs from SRS HTTP port 8080, so it performs WHIP/WHEP signaling on

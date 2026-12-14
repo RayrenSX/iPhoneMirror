@@ -32,6 +32,7 @@ done
     --enable-protocol=file,pipe,http,https,tcp,tls,udp,rtp,rtmp,rtmps,libsrt,crypto,data,httpproxy \
     --enable-indev=dshow,lavfi \
     --enable-filter=buffer,buffersink,abuffer,abuffersink,scale,format,aformat,aresample,asetpts,atempo,amix,alimiter,anull,null,anullsrc,sine,testsrc2 \
+    --enable-decoder=sbc --enable-parser=sbc --enable-demuxer=sbc --enable-muxer=nut \
     --enable-bsf=aac_adtstoasc,h264_mp4toannexb,hevc_mp4toannexb,extract_extradata
 make -j"$jobs" ffmpeg.exe
 strip ffmpeg.exe

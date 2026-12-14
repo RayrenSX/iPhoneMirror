@@ -46,6 +46,14 @@ struct WirelessDeviceSnapshot {
     std::wstring os_version;
 };
 
+struct WirelessMusicSnapshot {
+    std::uint64_t generation{}, revision{}, artwork_revision{};
+    std::string title, artist;
+    std::shared_ptr<const std::vector<std::uint8_t>> artwork;
+    std::uint32_t control_flags{};
+    [[nodiscard]] bool can_control() const noexcept { return (control_flags & wireless::MusicCanControl) != 0; }
+};
+
 enum class MediaCastCommandType : std::uint32_t {
     None, Play, Stop, Pause, Resume, Seek, Volume,
 };
@@ -181,6 +189,10 @@ public:
         double position, double rate,
         wireless::MediaPlaybackState state = wireless::MediaPlaybackState::Unknown) noexcept;
     bool request_media_stop() noexcept;
+    [[nodiscard]] std::shared_ptr<const WirelessMusicSnapshot> music(
+        std::wstring_view device_id) const;
+    bool request_music_control(std::wstring_view device_id, std::uint64_t generation,
+        wireless::MusicControlCommand command);
 
 private:
     friend struct WirelessReceiverHubTestAccess;
@@ -204,6 +216,14 @@ private:
     std::atomic_bool dlna_failed_{};
     std::atomic_bool pipe_disconnected_{};
     detail::MediaCommandQueue media_commands_;
+    struct MusicSession {
+        std::uint64_t wire_generation{};
+        std::shared_ptr<const WirelessMusicSnapshot> snapshot;
+    };
+    std::map<std::wstring, MusicSession, std::less<>> music_sessions_;
+    std::deque<wireless::MessageHeader> music_requests_;
+    void update_music(const wireless::MessageHeader& header,
+        const std::vector<std::uint8_t>& payload);
     struct PlaybackUpdate {
         std::uint64_t command_id{};
         double duration{};

@@ -293,7 +293,9 @@ internal sealed class GitHubReleaseClient : IDisposable
 
     internal async Task<ReleaseInfo?> GetLatestAsync(UpdateSettings settings,
         CancellationToken cancellationToken = default) =>
-        await GetLatestCoreAsync(settings, false, cancellationToken);
+        await GetLatestCoreAsync(settings, DeploymentLayout.UsesSharedRuntime()
+            ? ReleaseAssetRequirement.Installer
+            : ReleaseAssetRequirement.Portable, cancellationToken);
 
     // Components follow the latest public application release, including previews.
     // Resolve the list before selecting its ZIP: a missing new component must not
@@ -305,7 +307,7 @@ internal sealed class GitHubReleaseClient : IDisposable
         {
             NotifyStableReleases = true, NotifyPrereleaseReleases = true,
             AllowMirrorFallback = allowMirrorFallback,
-        }, true, cancellationToken);
+        }, ReleaseAssetRequirement.Application, cancellationToken);
         if (release?.UxPlayAsset is not { } asset)
             throw new HttpRequestException("The latest application release has no UxPlay ZIP.",
                 null, HttpStatusCode.NotFound);
@@ -316,7 +318,7 @@ internal sealed class GitHubReleaseClient : IDisposable
     }
 
     private async Task<ReleaseInfo?> GetLatestCoreAsync(UpdateSettings settings,
-        bool requireApplicationAsset, CancellationToken cancellationToken)
+        ReleaseAssetRequirement requiredAsset, CancellationToken cancellationToken)
     {
         DiagnosticLogger.Info("updater", "release_check_begin",
             ("stable", settings.NotifyStableReleases),
@@ -334,7 +336,7 @@ internal sealed class GitHubReleaseClient : IDisposable
                 var json = await ReadReleaseListAsync(endpoint.Uri, cancellationToken);
                 var release = ReleaseParser.ParseLatest(json,
                     settings.NotifyStableReleases,
-                    settings.NotifyPrereleaseReleases, requireApplicationAsset);
+                    settings.NotifyPrereleaseReleases, requiredAsset);
                 DiagnosticLogger.Info("updater", "release_check_complete",
                     ("release", release?.TagName ?? "none"),
                     ("endpoint", endpoint.Name));

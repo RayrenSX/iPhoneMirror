@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "iphonemirror-sdk"
 version = "0.1.0.dev1"
-description = "Python client and MCP adapter for iPhoneMirror's local Automation API"
+description = "Python client and MCP adapter for the local Mirract Automation API"
 requires-python = ">=3.10"
 license = "GPL-3.0-only"
 dependencies = []

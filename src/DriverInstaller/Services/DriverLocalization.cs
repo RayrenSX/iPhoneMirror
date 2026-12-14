@@ -12,6 +12,7 @@ internal static class DriverLocalization
     internal const string TraditionalChineseTaiwan = "zh-TW";
     internal const string English = "en-US";
     internal const string Japanese = "ja-JP";
+    internal const string Spanish = "es-ES";
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "iPhoneMirror", "settings.json");
@@ -21,7 +22,8 @@ internal static class DriverLocalization
 
     internal static void Initialize(IReadOnlyList<string> arguments)
     {
-        var requested = ReadArgument(arguments) ?? LoadConfiguredLanguage();
+        var settings = LoadInterfaceSettings(SettingsPath);
+        var requested = ReadArgument(arguments) ?? settings?.Language;
         Language = ResolveLanguage(requested);
         Culture = CultureInfo.GetCultureInfo(Language);
         CultureInfo.CurrentCulture = Culture;
@@ -29,6 +31,20 @@ internal static class DriverLocalization
         CultureInfo.DefaultThreadCurrentCulture = Culture;
         CultureInfo.DefaultThreadCurrentUICulture = Culture;
         ApplyInterfaceFontFamily();
+        ApplyDescriptionVisibility(settings);
+    }
+
+    internal static void RefreshDescriptionVisibility(string? settingsPath = null) =>
+        ApplyDescriptionVisibility(LoadInterfaceSettings(settingsPath ?? SettingsPath));
+
+    private static void ApplyDescriptionVisibility(UserSettings? settings)
+    {
+        if (Application.Current is not { } app) return;
+        var hidden = settings is not null &&
+            (settings.ApplicationDisplayMode is 1 or 2 || settings.HideInterfaceDescriptions != false);
+        var visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
+        if (!Equals(app.Resources["InterfaceDescriptionsVisibility"], visibility))
+            app.Resources["InterfaceDescriptionsVisibility"] = visibility;
     }
 
     internal static string Get(string key) =>
@@ -97,16 +113,20 @@ internal static class DriverLocalization
         return null;
     }
 
-    private static string LoadConfiguredLanguage()
+    private static UserSettings? LoadInterfaceSettings(string path)
     {
         try
         {
-            if (!File.Exists(SettingsPath)) return ResolveSystemLanguage();
-            var settings = JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(SettingsPath));
-            return ResolveLanguage(settings?.Language);
+            if (!File.Exists(path)) return null;
+            return JsonSerializer.Deserialize<UserSettings>(File.ReadAllText(path), SettingsJsonOptions);
         }
-        catch { return ResolveSystemLanguage(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
     }
+
+    private static readonly JsonSerializerOptions SettingsJsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private static string ResolveLanguage(string? value)
     {
@@ -116,6 +136,8 @@ internal static class DriverLocalization
             return Chinese;
         if (string.Equals(value, Japanese, StringComparison.OrdinalIgnoreCase))
             return Japanese;
+        if (value is not null && IsSpanishCulture(value))
+            return Spanish;
         if (value is not null && IsTraditionalChinese(value))
             return TraditionalChineseHongKong;
         return string.Equals(value, English, StringComparison.OrdinalIgnoreCase)
@@ -134,9 +156,15 @@ internal static class DriverLocalization
             return TraditionalChineseHongKong;
         if (cultureName.StartsWith("ja", StringComparison.OrdinalIgnoreCase))
             return Japanese;
+        if (IsSpanishCulture(cultureName))
+            return Spanish;
         return cultureName.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
             ? Chinese : English;
     }
+
+    private static bool IsSpanishCulture(string cultureName) =>
+        cultureName.Equals("es", StringComparison.OrdinalIgnoreCase) ||
+        cultureName.StartsWith("es-", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsTaiwanTraditionalChinese(string cultureName) =>
         cultureName.Equals(TraditionalChineseTaiwan, StringComparison.OrdinalIgnoreCase) ||
@@ -149,5 +177,5 @@ internal static class DriverLocalization
             StringComparison.OrdinalIgnoreCase) ||
         cultureName.Equals("zh-MO", StringComparison.OrdinalIgnoreCase);
 
-    private sealed record UserSettings(string Language);
+    private sealed record UserSettings(string? Language, bool? HideInterfaceDescriptions, int ApplicationDisplayMode);
 }

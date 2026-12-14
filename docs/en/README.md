@@ -1,8 +1,8 @@
-# iPhoneMirror documentation
+# Mirract documentation
 
 [English README](../../README.md) · [简体中文文档](../README.md)
 
-These guides cover iPhoneMirror v1.8.5-pre7, the final preview before 1.8.5. [Pre7 release notes](RELEASE_NOTES.md)
+These guides cover the Mirract 1.8.5 stable release. [Release notes](RELEASE_NOTES.md)
 
 | Topic | Guide |
 | --- | --- |
@@ -11,7 +11,7 @@ These guides cover iPhoneMirror v1.8.5-pre7, the final preview before 1.8.5. [Pr
 | Manage windows, record, stream, or use OBS | [Independent windows](USER_GUIDE.md#independent-windows-and-full-screen) · [Recording, streaming, and OBS](USER_GUIDE.md#recording-streaming-and-obs) |
 | Browse apps and files or install an IPA | [Device management](USER_GUIDE.md#device-management) · [Send files and install an IPA](USER_GUIDE.md#send-files-and-install-an-ipa) |
 | Connect scripts or MCP clients | [Local Automation API](../api/README.md) · [Python SDK and MCP](../../sdk/python/README.md) |
-| Build, test, or package iPhoneMirror | [Development guide](DEVELOPMENT.md) · [Architecture](ARCHITECTURE.md) · [Contributing](../../CONTRIBUTING.md) |
+| Build, test, or package Mirract | [Development guide](DEVELOPMENT.md) · [Architecture](ARCHITECTURE.md) · [Contributing](../../CONTRIBUTING.md) |
 | Troubleshoot, report a bug, or support the project | [Troubleshooting](USER_GUIDE.md#troubleshooting) · [Support](../../SUPPORT.md) · [Support the author](DONATE.md) |
 | Find driver dependencies, licenses, or security guidance | [Driver dependencies](../DRIVER_DEPENDENCIES.md) · [Third-party notices](../../THIRD_PARTY_NOTICES.md) · [Security policy](../../SECURITY.md) |
 

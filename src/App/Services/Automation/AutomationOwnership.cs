@@ -9,6 +9,9 @@ internal sealed class AutomationOwnership
 {
     private readonly object _sync = new();
     private readonly Dictionary<string, Lease> _leases = new(StringComparer.OrdinalIgnoreCase);
+    // Background cleanup may finish before a disconnected device's caller retries.
+    // Keep only recent completion receipts, never the device or its input routes.
+    private readonly Queue<(string DeviceId, string Principal, string Token)> _released = new();
     private readonly Dictionary<string, long> _epochs = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _inFlight = new(StringComparer.OrdinalIgnoreCase);
     private readonly AsyncLocal<Lease?> _caller = new();
@@ -23,7 +26,7 @@ internal sealed class AutomationOwnership
         lock (_sync)
         {
             var owner = _leases.GetValueOrDefault(identity);
-            if (owner != _caller.Value || (owner is not null && owner.PhysicalId != identity))
+            if (owner != _caller.Value)
                 throw new OperationCanceledException("Input ownership changed.");
             _inFlight[identity] = _inFlight.GetValueOrDefault(identity) + 1;
         }
@@ -50,6 +53,7 @@ internal sealed class AutomationOwnership
         internal string? TouchId;
         internal (double X, double Y) Position;
         internal long TouchDeadline;
+        internal Task? KeyboardRelease;
     }
 
     internal bool HumanAllowed(string identity)
@@ -69,11 +73,14 @@ internal sealed class AutomationOwnership
             if (_leases.TryGetValue(target.PhysicalId, out var existing))
             {
                 if (existing.Principal != principal || existing.Token != token || existing.Releasing ||
+                    existing.Target.SourceId != target.SourceId ||
                     Stopwatch.GetTimestamp() >= existing.Deadline || !existing.Target.IsCurrent())
                     throw new AutomationException("CONTROL_LOCKED", "The device is owned by another control session.");
                 Renew(existing, seconds);
                 return existing;
             }
+            if (token is not null)
+                throw new AutomationException("CONTROL_LOCKED", "The control session expired or was released. Acquire a new session without its token.");
             if (_inFlight.GetValueOrDefault(target.PhysicalId) != 0 || target.HardwareBusy?.Invoke() == true)
                 throw new AutomationException("CONTROL_LOCKED", "An existing input write has not completed.");
             var lease = new Lease(target.PhysicalId, principal,
@@ -89,20 +96,27 @@ internal sealed class AutomationOwnership
         lease.Deadline = Stopwatch.GetTimestamp() + seconds * Stopwatch.Frequency;
         lease.ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(seconds);
     }
-    internal Lease Require(string identity, string principal, string? token)
+    internal Lease Require(AutomationTarget target, string principal, string? token)
     {
         lock (_sync)
         {
-            if (!_leases.TryGetValue(identity, out var lease) || lease.Principal != principal || lease.Token != token ||
+            if (!_leases.TryGetValue(target.PhysicalId, out var lease) || lease.Principal != principal || lease.Token != token ||
+                lease.Target.SourceId != target.SourceId ||
                 !IsCurrentUnsafe(lease))
                 throw new AutomationException("CONTROL_LOCKED", "Acquire a current control session before sending input.");
             return lease;
         }
     }
-    internal bool IsCurrent(Lease lease) { lock (_sync) return IsCurrentUnsafe(lease); }
-    private bool IsCurrentUnsafe(Lease lease) => _leases.GetValueOrDefault(lease.PhysicalId) == lease &&
-        !lease.Releasing && Stopwatch.GetTimestamp() < lease.Deadline && lease.Target.IsCurrent();
+    internal bool IsCurrent(Lease lease, bool allowUnknownGeometry = false)
+    { lock (_sync) return IsCurrentUnsafe(lease, allowUnknownGeometry); }
+    private bool IsCurrentUnsafe(Lease lease, bool allowUnknownGeometry = false) =>
+        _leases.GetValueOrDefault(lease.PhysicalId) == lease && !lease.Releasing &&
+        Stopwatch.GetTimestamp() < lease.Deadline && (lease.Target.CheckCurrent() ?? allowUnknownGeometry);
     internal Lease[] Snapshot() { lock (_sync) return _leases.Values.ToArray(); }
+    internal bool WasReleased(string deviceId, string principal, string? token)
+    {
+        lock (_sync) return token is not null && _released.Contains((deviceId, principal, token));
+    }
     internal bool BeginRelease(Lease lease)
     {
         lock (_sync)
@@ -120,6 +134,8 @@ internal sealed class AutomationOwnership
             if (_leases.GetValueOrDefault(lease.PhysicalId) == lease)
             {
                 _leases.Remove(lease.PhysicalId);
+                if (_released.Count >= 64) _released.Dequeue();
+                _released.Enqueue((lease.Target.Device.Id, lease.Principal, lease.Token));
                 _epochs[lease.PhysicalId] = _epochs.GetValueOrDefault(lease.PhysicalId) + 1;
             }
         }

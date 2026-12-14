@@ -20,11 +20,10 @@ def web_catalog(path):
     if literal is None:
         raise ValueError(f'{path}: cannot locate browser localization catalog')
     messages = json.loads(literal[1], object_pairs_hook=unique_json)
-    # Each English key maps to Simplified, Hong Kong, Taiwan and Japanese.
-    catalog = {language: {} for language in ('zh-CN', 'zh-HK', 'zh-TW', 'ja-JP', 'en-US')}
+    catalog = {language: {} for language in ('zh-CN', 'zh-HK', 'zh-TW', 'ja-JP', 'es-ES', 'en-US')}
     for key, values in messages.items():
-        if not isinstance(values, list) or len(values) != 4:
-            raise ValueError(f'{path}/{key}: expected three Chinese and one Japanese translation')
+        if not isinstance(values, list) or len(values) != len(catalog) - 1:
+            raise ValueError(f'{path}/{key}: expected three Chinese, Japanese and Spanish translations')
         for language, value in zip(catalog, [*values, key]):
             catalog[language][key] = value
     return catalog

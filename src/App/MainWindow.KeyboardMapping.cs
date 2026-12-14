@@ -68,6 +68,11 @@ public partial class MainWindow
 
     private string? ApplyKeyboardMapping(KeyboardMappingSettings next)
     {
+        if (next.Enabled && next.Game.Enabled &&
+            (next.Mappings.Any(m => m.Enabled && m.Key is { } key &&
+                (GameMappingSettings.UsesKey(key.VirtualKey) || GameMappingSettings.UsesKey(KeyboardMappingKeys.CurrentVirtualKey(key)))) ||
+             AllConfiguredShortcutKeys.Any(s => s.IsBound && s.Modifiers == 0 && GameMappingSettings.UsesKey((int)s.VirtualKey))))
+            return LocalizationService.Get("GameConflict");
         foreach (var entry in next.Mappings)
         {
             if (entry.Validate() is { } invalid) return LocalizationService.Get(invalid);
@@ -111,6 +116,7 @@ public partial class MainWindow
         CancelMappedGesture();
         var wasEnabled = _mappingSettings.Enabled;
         _mappingSettings = savedMapping.Clone();
+        ConfigureGameInput();
         if (next.HasActiveMappings) StartMappingMonitoring();
         else
         {
@@ -314,6 +320,7 @@ public partial class MainWindow
 
     private void CancelMappedGesture()
     {
+        ReleaseGameMapping();
         ++_mappingGeneration;
         _mappingHolds.Cancel();
         _mappingExecutor.Cancel();
@@ -345,6 +352,7 @@ public partial class MainWindow
 
     private void DisposeKeyboardMapping()
     {
+        ReleaseGameMapping();
         _mappingClosing = true;
         CloseScreenTextSelection();
         ReleaseSettingShortcutOverrides();

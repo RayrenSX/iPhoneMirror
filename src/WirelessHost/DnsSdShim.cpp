@@ -935,10 +935,10 @@ static DNSServiceErrorType dns_service_register_impl(
 
     if (service_type == "_raop._tcp") {
         screen_mirroring_network_port.store(network_port, std::memory_order_release);
-        // Legacy mirror-only mode exposes RAOP through its redirected AirPlay
-        // record. Combined mode follows AirPlay receivers such as UxPlay and
-        // publishes the matching RAOP and AirPlay records as one device.
-        if (!media_mode && !audio_withdrawal_test) {
+        // Music senders discover the audio endpoint via RAOP. Use the same
+        // stable identity as the paired AirPlay record below.
+        if (!iPhoneMirror::wireless::publish_raop(mode,
+                iphone_mirror_diagnostic_mirror_no_audio(), audio_withdrawal_test)) {
             *output = registration.release();
             return 0;
         }
@@ -955,7 +955,7 @@ static DNSServiceErrorType dns_service_register_impl(
     }
 
     auto instance_name = widen(name);
-    if (service_type == "_raop._tcp" && (media_mode || audio_withdrawal_test)) {
+    if (service_type == "_raop._tcp") {
         const auto separator = instance_name.find(L'@');
         const auto display_name = separator == std::wstring::npos
             ? instance_name : instance_name.substr(separator + 1);

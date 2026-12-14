@@ -1,8 +1,8 @@
-# 文档
+# Mirract 文档
 
 [简体中文 README](../README.zh-CN.md) · [English documentation](en/README.md)
 
-现行文档以本地 main 的 v1.8.5-pre7 为基准。这是 1.8.5 正式发布前的最后一个预览版。[pre7 发布说明](zh-CN/RELEASE_NOTES.md)
+现行文档适用于 Mirract 1.8.5 正式版。[发布说明](zh-CN/RELEASE_NOTES.md)
 
 公开安装包的功能以其各自的发布说明为准。[公开发行版](https://github.com/RayrenSX/iPhoneMirror/releases)
 
@@ -19,7 +19,8 @@
 | IPA 签名与安装 | [IPA 安装](IPA_INSTALL.md) |
 | 自动化与 AI 客户端 | [HTTP API](zh-CN/AUTOMATION.md) · [Python SDK / stdio MCP](zh-CN/SDK.md) |
 | 问题反馈与安全漏洞 | [问题反馈与私密漏洞报告](zh-CN/SUPPORT.md) |
-| 支持作者 | [微信、支付宝与 PayPal 状态](zh-CN/DONATE.md) · [多语言赞赏说明](DONATE.md) |
+| 照片显示方向、比例与操作延迟 | [#116 有线投屏实测与复现范围](issues/116-photos-usb-review.zh-CN.md) |
+| 支持作者 | [微信、支付宝与 PayPal](zh-CN/DONATE.md) · [多语言赞赏说明](DONATE.md) |
 
 ## 开发与维护
 

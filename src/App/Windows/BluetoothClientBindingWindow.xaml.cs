@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Services;
+using IPhoneMirror.App.ViewModels;
 
 namespace IPhoneMirror.App.Windows;
 
@@ -13,10 +14,11 @@ public partial class BluetoothClientBindingWindow : IPhoneMirror.UI.Controls.Rou
     private BluetoothClientInfo? _selectedClient;
     private readonly Func<string, bool> _unbind;
     private readonly Func<Task<IReadOnlyList<BluetoothClientInfo>>> _refresh;
-    private readonly string? _suggestedId;
+    private string? _preferredId;
     private readonly TaskCompletionSource<string?> _result =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _isRefreshing;
+    private bool _refreshPending;
     private bool _resultCompleted;
 
     public ObservableCollection<BluetoothClientInfo> Clients { get; } = [];
@@ -29,6 +31,8 @@ public partial class BluetoothClientBindingWindow : IPhoneMirror.UI.Controls.Rou
         {
             if (ReferenceEquals(_selectedClient, value)) return;
             _selectedClient = value;
+            // Keep the chosen identity across disconnects and collection resets.
+            if (value?.CanBind == true) _preferredId = value.Id;
             OnPropertyChanged();
             OnPropertyChanged(nameof(CanConfirm));
         }
@@ -43,9 +47,9 @@ public partial class BluetoothClientBindingWindow : IPhoneMirror.UI.Controls.Rou
     {
         _unbind = unbind;
         _refresh = refresh;
-        _suggestedId = suggestedId;
+        _preferredId = suggestedId;
         _targetName = targetName;
-        ReplaceClients(clients, suggestedId);
+        ReplaceClients(clients);
         Owner = owner;
         DataContext = this;
         InitializeComponent();
@@ -61,12 +65,20 @@ public partial class BluetoothClientBindingWindow : IPhoneMirror.UI.Controls.Rou
     internal static string? Show(Window owner, string targetName,
         IReadOnlyList<BluetoothClientInfo> clients, string? suggestedId,
         Func<Task<IReadOnlyList<BluetoothClientInfo>>> refresh,
-        Func<string, bool> unbind)
+        Func<string, bool> unbind, INotifyPropertyChanged? statusSource)
     {
         var window = new BluetoothClientBindingWindow(owner, targetName, clients, suggestedId,
             refresh, unbind);
-        window.ShowDialog();
-        return window._result.Task.GetAwaiter().GetResult();
+        if (statusSource is not null) statusSource.PropertyChanged += window.OnBluetoothStatusChanged;
+        try
+        {
+            window.ShowDialog();
+            return window._result.Task.GetAwaiter().GetResult();
+        }
+        finally
+        {
+            if (statusSource is not null) statusSource.PropertyChanged -= window.OnBluetoothStatusChanged;
+        }
     }
 
     internal static void ShowDeveloperPreview(Window owner) =>
@@ -123,22 +135,39 @@ public partial class BluetoothClientBindingWindow : IPhoneMirror.UI.Controls.Rou
         e.Handled = true;
     }
 
+    private async void OnBluetoothStatusChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MainViewModel.BluetoothControlStatus) || !IsLoaded) return;
+        // Several reports may subscribe together. One follow-up query catches a change
+        // that arrived while a previous snapshot was still being resolved.
+        if (_isRefreshing) _refreshPending = true;
+        else await RefreshClientsAsync(showProgress: false);
+    }
+
     private async void OnRefreshClick(object sender, RoutedEventArgs e)
     {
-        if (_isRefreshing) return;
-        var selectedId = SelectedClient?.Id;
+        if (!_isRefreshing) await RefreshClientsAsync(showProgress: true);
+    }
+
+    private async Task RefreshClientsAsync(bool showProgress)
+    {
         _isRefreshing = true;
-        FeedbackText.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty, "UiRefreshing");
+        if (showProgress)
+            FeedbackText.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty, "UiRefreshing");
         OnPropertyChanged(nameof(CanRefresh));
         OnPropertyChanged(nameof(CanConfirm));
         try
         {
-            var clients = await _refresh();
-            if (IsLoaded)
+            do
             {
-                ReplaceClients(clients, selectedId ?? _suggestedId);
+                _refreshPending = false;
+                var clients = await _refresh();
+                if (!IsLoaded || _resultCompleted) return;
+                if (_refreshPending) continue;
+                ReplaceClients(clients);
                 FeedbackText.Text = string.Empty;
             }
+            while (_refreshPending);
         }
         catch (Exception error)
         {
@@ -154,15 +183,16 @@ public partial class BluetoothClientBindingWindow : IPhoneMirror.UI.Controls.Rou
         }
     }
 
-    private void ReplaceClients(IReadOnlyList<BluetoothClientInfo> clients,
-        string? preferredId)
+    private void ReplaceClients(IReadOnlyList<BluetoothClientInfo> clients)
     {
         Clients.Clear();
         foreach (var client in clients) Clients.Add(client);
-        SelectedClient = Clients.FirstOrDefault(client => client.CanBind &&
-            string.Equals(client.Id, preferredId, StringComparison.OrdinalIgnoreCase))
-            ?? (Clients.Count(client => client.CanBind) == 1
-                ? Clients.First(client => client.CanBind) : null);
+        // Never transfer a selection to another phone when the selected one disappears.
+        SelectedClient = !string.IsNullOrWhiteSpace(_preferredId)
+            ? Clients.FirstOrDefault(client => client.CanBind &&
+                string.Equals(client.Id, _preferredId, StringComparison.OrdinalIgnoreCase))
+            : Clients.Count(client => client.CanBind) == 1
+                ? Clients.First(client => client.CanBind) : null;
     }
 
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>

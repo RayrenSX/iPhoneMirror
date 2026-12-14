@@ -9,7 +9,7 @@ threaten, discriminate against or publish another person's private information.
 ## Project spaces
 
 This policy applies to issues, pull requests, discussions, code review and other
-spaces representing iPhoneMirror. Maintainers may edit or remove abusive,
+spaces representing Mirract. Maintainers may edit or remove abusive,
 off-topic, deceptive or privacy-violating content and may restrict participation
 when necessary.
 

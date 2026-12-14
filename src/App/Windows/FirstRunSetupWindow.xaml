@@ -65,11 +65,15 @@
   <DataTemplate x:Key="SetupFooterText"><TextBlock Text="{Binding}" TextWrapping="Wrap" TextAlignment="Center"/></DataTemplate>
  </chrome:RoundedWindow.Resources>
  <Grid Style="{StaticResource SubWindowPageRoot}" animations:PageTransition.IsEnabled="False">
+  <Grid x:Name="SetupContent">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <Grid animations:WindowDragBehavior.IsEnabled="True" Margin="0,0,0,20">
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-   <TextBlock Text="iPhone Mirror  /  SETUP" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" Margin="4,4,48,18" MinHeight="22"/>
-   <Grid x:Name="StepIndicator" Grid.Row="1" MinHeight="60" MaxWidth="680" Margin="40,0"/>
+   <TextBlock x:Name="HeaderTitle" Text="{DynamicResource AppDisplayName}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" Margin="4,4,48,18" MinHeight="22"/>
+   <Grid Grid.Row="1" MaxWidth="680" Margin="40,0">
+    <Grid x:Name="StepIndicator" MinHeight="60"/>
+    <TextBlock x:Name="CompactStage" Visibility="Collapsed" FontSize="{DynamicResource FontSize13}" TextAlignment="Center" TextWrapping="Wrap"/>
+   </Grid>
    <Button x:Name="SetupCloseButton" Style="{StaticResource SubWindowCloseButton}" Click="CloseClick"
            AutomationProperties.Name="{DynamicResource Close}">
     <ui:SymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Dismiss20" FontSize="18"/>
@@ -80,7 +84,15 @@
     <TextBlock x:Name="DeviceLabel" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,12"/>
     <Path x:Name="PageSymbol" Stroke="{DynamicResource MutedTextBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Stretch="Uniform" Width="30" Height="30" HorizontalAlignment="Center" Margin="0,0,0,10"/>
    <TextBlock x:Name="Heading" FontSize="{DynamicResource FontSize28}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"/>
-    <TextBlock x:Name="Description" Style="{StaticResource SecondaryText}" TextAlignment="Center" Margin="0,10,0,20"/>
+    <TextBlock x:Name="Description" TextAlignment="Center" Margin="0,10,0,20">
+     <TextBlock.Style>
+      <Style TargetType="TextBlock" BasedOn="{StaticResource SecondaryText}">
+       <Style.Triggers>
+        <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+       </Style.Triggers>
+      </Style>
+     </TextBlock.Style>
+    </TextBlock>
     <StackPanel x:Name="Body"/>
     <StackPanel x:Name="BusyBar" Orientation="Horizontal" HorizontalAlignment="Center" Visibility="Collapsed" Margin="0,16,0,4">
      <Ellipse Width="5" Height="5" Fill="{DynamicResource MutedTextBrush}" Margin="4"/>
@@ -105,13 +117,17 @@
    <Button x:Name="Skip" Grid.Column="4" ContentTemplate="{StaticResource SetupFooterText}" Content="{DynamicResource SetupSkip}" Click="SkipClick" Style="{StaticResource GhostButton}"/>
    <Button x:Name="Next" ContentTemplate="{StaticResource SetupFooterText}" Grid.Column="6" Content="{DynamicResource WizardNext}" Click="NextClick" Style="{StaticResource PrimaryButton}" VerticalAlignment="Center" MinWidth="112"/>
   </Grid>
-  <Border x:Name="ExitPanel" Grid.RowSpan="3" Background="{DynamicResource WindowBackgroundBrush}" Visibility="Collapsed" CornerRadius="16" Padding="32">
+  </Grid>
+  <Border x:Name="ExitPanel" Background="{DynamicResource WindowBackgroundBrush}" Visibility="Collapsed" CornerRadius="16" Padding="32"
+          KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Cycle">
+   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" IsTabStop="False">
    <StackPanel VerticalAlignment="Center">
-    <TextBlock Text="{DynamicResource SetupExitTitle}" Style="{StaticResource SubWindowTitle}" TextAlignment="Center"/>
+    <TextBlock Text="{DynamicResource SetupExitTitle}" Style="{StaticResource SubWindowTitle}" TextAlignment="Center" AutomationProperties.LiveSetting="Assertive"/>
     <TextBlock Text="{DynamicResource SetupExitHint}" Style="{StaticResource SecondaryText}" TextAlignment="Center" Margin="0,16,0,24"/>
-    <Button Content="{DynamicResource SetupContinue}" Click="ContinueClick" Margin="0,4"/>
+    <Button x:Name="ContinueSetupButton" Content="{DynamicResource SetupContinue}" Click="ContinueClick" Margin="0,4"/>
     <Button Content="{DynamicResource SetupExitSave}" Click="ExitClick" Style="{StaticResource GhostButton}" Margin="0,4"/>
    </StackPanel>
+   </ScrollViewer>
   </Border>
  </Grid>
 </chrome:RoundedWindow>

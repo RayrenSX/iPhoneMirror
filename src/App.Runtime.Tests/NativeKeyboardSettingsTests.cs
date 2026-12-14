@@ -4,7 +4,9 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using IPhoneMirror.App.Interop;
 using IPhoneMirror.App.Localization;
+using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Updater;
 using IPhoneMirror.App.ViewModels;
@@ -44,6 +46,18 @@ internal static partial class Program
                 "Native keyboard feedback must appear above the button, without explanatory or success text below it.");
             AssertKeyboardError(false);
             app.IsUiPreviewMode = false;
+            var clipboardSync = (CheckBox)window.FindName("AutoSyncDeviceClipboardCheckBox");
+            InteractionAssert(clipboardSync.IsChecked == true &&
+                JsonSerializer.Deserialize<UpdateSettings>("{}")!.AutoSyncDeviceClipboard,
+                "Older settings must keep automatic clipboard sync enabled.");
+            clipboardSync.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, false);
+            clipboardSync.GetBindingExpression(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty)!.UpdateSource();
+            InteractionAssert(!vm.AutoSyncDeviceClipboard && !store.Load().AutoSyncDeviceClipboard &&
+                !app.UpdateSettings.Clone().AutoSyncDeviceClipboard,
+                "Manual-only clipboard sync was not persisted from the settings control.");
+            vm.AutoSyncDeviceClipboard = true;
+            InteractionAssert(clipboardSync.IsChecked == true && store.Load().AutoSyncDeviceClipboard,
+                "Re-enabling automatic clipboard sync did not update the settings control.");
             InteractionAssert(Finish(vm.SetNativeKeyboardVisibleAsync(false)) &&
                 !vm.ShowNativeKeyboard && !store.Load().ShowNativeKeyboard &&
                 !app.UpdateSettings.Clone().ShowNativeKeyboard,
@@ -65,6 +79,40 @@ internal static partial class Program
                 var fixture = new NativeKeyboardBridgeFixture(control, wireless);
                 fixtures.Add(fixture);
             }
+            var originalSelection = vm.SelectedDevice;
+            var capabilities = (TextBlock)window.FindName("SelectedControlCapabilitiesText");
+            void CheckCapabilities(DeviceViewModel? selected, string resource)
+            {
+                SetKeyboardField(vm, "_selectedDevice", selected);
+                KeyboardCall(vm, "NotifyUsbControlStateChanged");
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(10));
+                var expected = selected is null ? LocalizationService.Get(resource)
+                    : LocalizationService.Format(resource, selected.DisplayName);
+                InteractionAssert(vm.SelectedControlCapabilities == expected && capabilities.Text == expected,
+                    $"Selected-device capability feedback did not match {resource}.");
+            }
+            var wired = DeviceViewModel.FromNative(new NativeDeviceInfo
+                { Udid = fixtures[0].Control.DeviceUdid, Name = "Phone A", State = ConnectionState.Ready });
+            var wirelessDevice = DeviceViewModel.FromNative(new NativeDeviceInfo
+                { Udid = fixtures[1].Control.DeviceUdid, Name = "Phone B", State = ConnectionState.Ready });
+            fixtures[0].Control.Router.Begin(wired.Udid, ReverseControlMode.Usb);
+            SetKeyboardField(fixtures[0].Inner, "<AuthMode>k__BackingField", "indigo");
+            CheckCapabilities(wired, "ControlCapabilitiesTouchOnlyFormat");
+            InteractionAssert(vm.CaptureDirectKeyboardRoute(wired.Udid) is null,
+                "A legacy Indigo bridge must not swallow direct keyboard input.");
+            SetKeyboardField(fixtures[0].Inner, "_indigoKeyboard", true);
+            CheckCapabilities(wired, "ControlCapabilitiesIndigoKeysFormat");
+            InteractionAssert(vm.CaptureDirectKeyboardRoute(wired.Udid) is { PasteTextAsync: null } &&
+                !vm.CanUseDeviceClipboard(wired.Udid), "Indigo keys must not enable simulated paste.");
+            SetKeyboardField(fixtures[0].Inner, "_indigoKeyboard", false);
+            CheckCapabilities(wirelessDevice, "ControlCapabilitiesFullFormat");
+            fixtures[1].Control.WirelessConnected = false;
+            CheckCapabilities(wirelessDevice, "ControlCapabilitiesNotReadyFormat");
+            fixtures[1].Control.WirelessConnected = true;
+            CheckCapabilities(null, "ControlCapabilitiesSelectDevice");
+            SetKeyboardField(vm, "_selectedDevice", originalSelection);
+            SetKeyboardField(fixtures[0].Inner, "<AuthMode>k__BackingField", null);
+            KeyboardCall(vm, "NotifyUsbControlStateChanged");
             // An existing bridge can replace its HID sender and publish ready
             // again without restarting the host. The warning belongs to all
             // current routes, not merely the last one to report ready.

@@ -1,0 +1,214 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:system="clr-namespace:System;assembly=mscorlib">
+    <system:String x:Key="AppTitle">Administrador de drivers de Mirract</system:String>
+    <system:String x:Key="AppSubtitle">Entorno USB de Apple y filtro de captura por dispositivo</system:String>
+    <system:String x:Key="OpenLogs">Abrir registros</system:String>
+    <system:String x:Key="ForceDriverCleanup">Limpiar drivers del dispositivo</system:String>
+    <system:String x:Key="Refresh">Actualizar</system:String>
+    <system:String x:Key="AppleUsbEnvironment">Entorno USB de Apple</system:String>
+    <system:String x:Key="CaptureFilterDriver">Driver del filtro de captura</system:String>
+    <system:String x:Key="InstallAppleDevices">Instalar el soporte USB de Apple</system:String>
+    <system:String x:Key="PrepareTitle">Preparar el entorno de duplicación</system:String>
+    <system:String x:Key="PrepareDescription">Detecta e instala automáticamente el soporte USB de Apple, el driver de captura compartido y el filtro de captura del iPhone conectado.</system:String>
+    <system:String x:Key="InstallAll">Instalar todos los drivers</system:String>
+    <system:String x:Key="ConnectIphone">Conecta primero un iPhone</system:String>
+    <system:String x:Key="AppleDevices">Dispositivos Apple</system:String>
+    <system:String x:Key="CurrentDevice">Dispositivo actual</system:String>
+    <system:String x:Key="DeviceInstance">Instancia del dispositivo</system:String>
+    <system:String x:Key="ConnectionStatus">Conexión</system:String>
+    <system:String x:Key="DriverStatus">Estado del driver</system:String>
+    <system:String x:Key="Install">Instalar</system:String>
+    <system:String x:Key="Repair">Reparar</system:String>
+    <system:String x:Key="Uninstall">Desinstalar</system:String>
+    <system:String x:Key="DriverChangeNotice">Las operaciones de captura cambian el filtro del dispositivo seleccionado. La administración del driver principal puede reemplazar su enlace de driver tras una confirmación aparte.</system:String>
+    <system:String x:Key="AdvancedSettings">Ajustes avanzados</system:String>
+    <system:String x:Key="BackToSimple">Volver a la vista simple</system:String>
+    <system:String x:Key="Installed">Instalado</system:String>
+    <system:String x:Key="CheckPending">Comprobando</system:String>
+    <system:String x:Key="AppleSupportPreparing">Preparando el soporte USB de Apple…</system:String>
+    <system:String x:Key="AppleSupportStartingService">Iniciando Apple Mobile Device Service…</system:String>
+    <system:String x:Key="AppleSupportInstallingStore">Instalando o reparando el soporte USB de Apple desde Microsoft Store…</system:String>
+    <system:String x:Key="AppleSupportDownloadingCompatibility">Descargando el componente del driver desde Apple Software Update…</system:String>
+    <system:String x:Key="AppleSupportDownloadProgress">Descargando el componente del servicio de Apple: {0}% ({1:F1}/{2:F1} MB)</system:String>
+    <system:String x:Key="AppleSupportDownloadProgressUnknown">Descargando el componente del servicio de Apple: {0:F1} MB descargados</system:String>
+    <system:String x:Key="AppleSupportDownloadProgressParallel">Descargando el componente del servicio de Apple: {0}% ({1:F1}/{2:F1} MB, {3:F1} MB/s, {4} conexiones)</system:String>
+    <system:String x:Key="AppleSupportDownloadProgressUnknownParallel">Descargando el componente del servicio de Apple: {0:F1} MB ({1:F1} MB/s, {2} conexiones)</system:String>
+    <system:String x:Key="AppleSupportExtractingCompatibility">Extrayendo el componente del servicio del instalador oficial de Apple…</system:String>
+    <system:String x:Key="AppleSupportInstallingCompatibility">Instalando el componente de compatibilidad de Apple Mobile Device Service…</system:String>
+    <system:String x:Key="AppleSupportVerifying">Verificando el driver USB y el servicio de Apple…</system:String>
+    <system:String x:Key="AppleSupportReady">El soporte USB de Apple está listo.</system:String>
+    <system:String x:Key="RequiredAppleInstallTitle">Se requiere la instalación de Apple</system:String>
+    <system:String x:Key="RequiredAppleInstallBody">Completa este paso y haz clic en Volver a comprobar. La herramienta no manejará la ventana de la tienda por ti.</system:String>
+    <system:String x:Key="Recheck">Volver a comprobar</system:String>
+    <system:String x:Key="CannotOpenLogs">No se pudieron abrir los registros</system:String>
+    <system:String x:Key="QuickInstallTitle">Instalar todos los drivers</system:String>
+    <system:String x:Key="QuickInstallBody">La herramienta comprueba el soporte USB de Apple, el driver de captura compartido y el iPhone seleccionado, y luego instala los componentes que falten. Si el driver principal necesita reparación, verás el enlace actual y el driver de destino, y tendrás que confirmar ese cambio por separado.</system:String>
+    <system:String x:Key="StartInstall">Iniciar la instalación</system:String>
+    <system:String x:Key="ConnectPhoneTitle">Conecta un iPhone</system:String>
+    <system:String x:Key="ConnectPhoneBody">El soporte USB de Apple está listo. Conecta y desbloquea el iPhone y toca Confiar si te lo pide. La herramienta continúa sola cuando detecte el dispositivo.</system:String>
+    <system:String x:Key="StartDetection">Iniciar la detección</system:String>
+    <system:String x:Key="FailureTitle">Falló la operación de drivers</system:String>
+    <system:String x:Key="FailureHeading">No se pudo completar la operación de drivers</system:String>
+    <system:String x:Key="FailureOpenLog">Abrir la carpeta de registros</system:String>
+    <system:String x:Key="HelpTitle">Obtener ayuda de la comunidad</system:String>
+    <system:String x:Key="HelpBody">Únete al grupo de QQ 1050045279 y comparte el registro de la operación.</system:String>
+    <system:String x:Key="CopyGroup">Copiar el número del grupo</system:String>
+    <system:String x:Key="AisiTitle">Preparar el driver con Aisi Screen Mirroring</system:String>
+    <system:String x:Key="AisiBody">Descarga Aisi Screen Mirroring desde su sitio oficial, completa una sesión normal de duplicación por cable y luego vuelve aquí y comprueba de nuevo.</system:String>
+    <system:String x:Key="OpenWebsite">Abrir el sitio web</system:String>
+    <system:String x:Key="DriverCleanupTitle">Limpiar drivers del dispositivo</system:String>
+    <system:String x:Key="DriverCleanupBody">Elige un dispositivo en una ventana aparte para quitar sus nodos de dispositivo asociados y los paquetes de drivers que se puedan eliminar con seguridad, lo cual puede incluir drivers de Apple. Los paquetes que usan otros dispositivos se conservan. Si no se puede verificar el uso de un paquete, solo se quitan los nodos de dispositivo. Se pide confirmación antes de cambiar el sistema.</system:String>
+    <system:String x:Key="RunDriverCleanup">Limpiar drivers del dispositivo</system:String>
+    <system:String x:Key="DriverCleanupScriptMissing">No se encontró el script de limpieza de drivers: {0}</system:String>
+    <system:String x:Key="DriverCleanupUnavailableTitle">No se pudo iniciar la limpieza de controladores</system:String>
+    <system:String x:Key="DriverCleanupScriptStartFailed">Vuelve a intentarlo o abre el administrador de controladores como administrador.</system:String>
+    <system:String x:Key="Close">Cerrar</system:String>
+    <system:String x:Key="Minimize">Minimizar</system:String>
+    <system:String x:Key="Maximize">Maximizar o restaurar</system:String>
+    <system:String x:Key="Retry">Volver a comprobar</system:String>
+    <system:String x:Key="Cancel">Cancelar</system:String>
+    <system:String x:Key="Continue">Continuar</system:String>
+    <system:String x:Key="Acknowledge">Entendido</system:String>
+    <system:String x:Key="DeviceTrustTitle">Confirmar la confianza del dispositivo</system:String>
+    <system:String x:Key="DeviceTrustAction">Desbloquea el iPhone o iPad y revisa su pantalla</system:String>
+    <system:String x:Key="DeviceTrustExplanation">Windows cambió un driver y puede detectar el dispositivo otra vez. Si aparece «¿Confiar en esta computadora?» en el dispositivo, toca Confiar e ingresa el código del dispositivo.</system:String>
+    <system:String x:Key="DeviceTrustQuestion">¿Qué pasó en el dispositivo?</system:String>
+    <system:String x:Key="DeviceTrustConfirmed">Apareció el aviso y toqué Confiar</system:String>
+    <system:String x:Key="DeviceTrustNoPrompt">No apareció ningún aviso (esta computadora ya era de confianza)</system:String>
+    <system:String x:Key="DeviceTrustNotHandled">Aún no atendido</system:String>
+    <system:String x:Key="DeviceTrustPending">Los cambios de drivers están completos. Desbloquea el dispositivo y toca Confiar antes de duplicar.</system:String>
+    <system:String x:Key="RequiredActionTitle">Se requiere una acción</system:String>
+    <system:String x:Key="SimpleNoDevice">Conecta un iPhone y haz clic en el botón. La herramienta detectará e instalará lo que falte.</system:String>
+    <system:String x:Key="LogSuffix">Registro: {0}</system:String>
+    <system:String x:Key="NoSelection">Ningún dispositivo seleccionado</system:String>
+    <system:String x:Key="WaitDeviceTimeout">Se agotó el tiempo de espera de un dispositivo Apple. Registro: {0}</system:String>
+    <system:String x:Key="SelectedDeviceDisconnected">El dispositivo seleccionado se desconectó. Selecciónalo de nuevo y vuelve a intentarlo.</system:String>
+    <system:String x:Key="RepairingParent">Reparando el driver principal de {0}…</system:String>
+    <system:String x:Key="ParentRepairFailed">Se detuvo la instalación automática porque no se pudo verificar el controlador USB compuesto necesario para capturar después de volver a vincularlo.</system:String>
+    <system:String x:Key="DeviceReady">Todos los drivers de duplicación de {0} están listos.</system:String>
+    <system:String x:Key="InstallingDriver">Instalando el driver de captura de {0}…</system:String>
+    <system:String x:Key="RepairingDriver">Reparando el driver de captura de {0}…</system:String>
+    <system:String x:Key="ReconnectTimeout">Se agotó el tiempo de espera para que el dispositivo volviera a conectarse.</system:String>
+    <system:String x:Key="QuickInstallComplete">Instalación completa. El driver de duplicación de {0} está listo.</system:String>
+    <system:String x:Key="WaitingForDevice">Esperando un dispositivo Apple…</system:String>
+    <system:String x:Key="ConfirmOperation">Confirmar: {0}</system:String>
+    <system:String x:Key="ConfirmOperationBody" xml:space="preserve">Dispositivo: {0}&#xA;Esta operación solo cambia el filtro de duplicación de este dispositivo.</system:String>
+    <system:String x:Key="Operating">Operación: {0} — {1}…</system:String>
+    <system:String x:Key="ReplugTimeout">Se agotó el tiempo de espera de la desconexión o reconexión del dispositivo. La operación se revirtió o se completó; revisa el registro y reintenta.</system:String>
+    <system:String x:Key="DriverUninstalled">Se quitó el filtro de captura del dispositivo actual.</system:String>
+    <system:String x:Key="DriverInstalled">El filtro de captura se instaló y verificó en el dispositivo actual.</system:String>
+    <system:String x:Key="UnplugTitle">Desconecta el dispositivo</system:String>
+    <system:String x:Key="UnplugBody">El cambio de driver está completo. Desconecta este iPhone y espera a que desaparezca de la lista de dispositivos.</system:String>
+    <system:String x:Key="Unplugged">Desconectado</system:String>
+    <system:String x:Key="ReconnectTitle">Vuelve a conectar el dispositivo</system:String>
+    <system:String x:Key="ReconnectBody">El dispositivo se desconectó. Vuelve a conectarlo, desbloquea el iPhone y toca Confiar si te lo pide.</system:String>
+    <system:String x:Key="Reconnected">Reconectado</system:String>
+    <system:String x:Key="WaitingReconnect">Esperando a que el dispositivo se reconecte…</system:String>
+    <system:String x:Key="WaitingDisconnect">Esperando a que el dispositivo se desconecte…</system:String>
+    <system:String x:Key="DevicesReady">Dispositivos detectados: {0}. Todos los drivers de duplicación están listos.</system:String>
+    <system:String x:Key="DevicesMissing">Dispositivos detectados: {0}. Haz clic en el botón para instalar los drivers que faltan.</system:String>
+    <system:String x:Key="GroupCopiedTitle">Número de grupo copiado</system:String>
+    <system:String x:Key="GroupCopiedBody">Se copió el grupo de QQ 1050045279. Búscalo en QQ para unirte.</system:String>
+    <system:String x:Key="CannotCopyGroup">No se pudo copiar el número de grupo de QQ</system:String>
+    <system:String x:Key="Connected">Conectado</system:String>
+    <system:String x:Key="HistoricalDevice">Dispositivo conectado anteriormente</system:String>
+    <system:String x:Key="CaptureInstalled">Driver de captura instalado</system:String>
+    <system:String x:Key="CaptureMissing">Driver de captura no instalado</system:String>
+    <system:String x:Key="DeviceNumberFormat">{0} (dispositivo {1})</system:String>
+    <system:String x:Key="NamedDeviceFormat">{0} ({1})</system:String>
+    <system:String x:Key="DeviceOsFormat">{0} · iOS {1}</system:String>
+    <system:String x:Key="AppleUsbDeviceFormat">Dispositivo USB de Apple {0}</system:String>
+    <system:String x:Key="DeviceModelFormat">Modelo {0}</system:String>
+    <system:String x:Key="AppleServiceRunning">El servicio USB de Apple está en ejecución</system:String>
+    <system:String x:Key="AppleServiceStopped">El soporte USB de Apple está instalado, pero el servicio está detenido</system:String>
+    <system:String x:Key="AppleServiceMissing">El driver USB de Apple está instalado, pero falta Apple Mobile Device Service</system:String>
+    <system:String x:Key="AppleUsbDriverMissing">Apple Mobile Device Service está instalado, pero falta el paquete del driver USB de Apple</system:String>
+    <system:String x:Key="AppleSupportMissing">No se encontró Apple Devices ni Apple Mobile Device Support</system:String>
+    <system:String x:Key="AppleMuxReady">El driver USB de Apple y el servicio de comunicación con el dispositivo están listos (compatible con Apple Devices).</system:String>
+    <system:String x:Key="AppleMuxUnknownListener">un proceso desconocido</system:String>
+    <system:String x:Key="AppleMuxPortConflict">127.0.0.1:27015 está ocupado por {0}, pero no devolvió una lista válida de dispositivos Apple. Cierra la aplicación correspondiente y reintenta. En el caso de Apple Devices, cierra la app y finaliza AppleMobileDeviceLauncher.exe y AppleMobileDeviceProcess.exe en el Administrador de tareas; luego prepara el driver otra vez. No hace falta reinstalar los componentes de soporte de Apple por este conflicto de puerto.</system:String>
+    <system:String x:Key="LibUsbMissing">El servicio compartido libusb0 no está instalado</system:String>
+    <system:String x:Key="LibUsbFilesMismatch">Faltan archivos de libusb0 o no coinciden con la versión de confianza</system:String>
+    <system:String x:Key="LibUsbRunning">libusb0 {0} está en ejecución</system:String>
+    <system:String x:Key="LibUsbReadyOnConnect">libusb0 está instalado y se cargará cuando se conecte un dispositivo</system:String>
+    <system:String x:Key="LibUsbCheckFailed" xml:space="preserve">No se pudo inspeccionar libusb0: </system:String>
+    <system:String x:Key="UnknownVersion">versión desconocida</system:String>
+    <system:String x:Key="AppleMobileDevice">Dispositivo móvil de Apple</system:String>
+    <system:String x:Key="InvalidDeviceTarget">El dispositivo Apple de destino seleccionado no es válido.</system:String>
+    <system:String x:Key="DriverExecutableMissing">No se pudo determinar la ruta del ejecutable del administrador de drivers.</system:String>
+    <system:String x:Key="ElevatedProcessStartFailed">No se pudo iniciar el proceso de drivers con privilegios elevados.</system:String>
+    <system:String x:Key="ElevatedProcessTimeout">Se agotó el tiempo de la operación de drivers con privilegios elevados. Revisa el registro de la operación antes de reintentar.</system:String>
+    <system:String x:Key="ElevatedProcessNoResult">El proceso de drivers con privilegios elevados terminó con el código {0} sin devolver un resultado.</system:String>
+    <system:String x:Key="ElevatedInvalidResult">El proceso de drivers con privilegios elevados devolvió un resultado no válido.</system:String>
+    <system:String x:Key="UacCancelled">Se canceló la aprobación de administrador de Windows.</system:String>
+    <system:String x:Key="OfflineMsiFailed" xml:space="preserve">El MSI sin conexión de AppleMobileDeviceSupport falló con el código de salida {0}.&#xA;{1}&#xA;Registro: {2}</system:String>
+    <system:String x:Key="AppleDownloadUnavailable">No se pudo obtener automáticamente el instalador oficial de Apple. Se abrió la página de Apple Devices en Microsoft Store.</system:String>
+    <system:String x:Key="AppleCompatibilityDownloadUnavailable">No se pudo descargar el componente de compatibilidad de Apple Mobile Device Service que falta. Revisa la red y reintenta; los detalles se escribieron en el registro.</system:String>
+    <system:String x:Key="AppleSignatureInvalid">El instalador de Apple no pasó la validación de firma de Windows y no se ejecutó.</system:String>
+    <system:String x:Key="AppleInstallerFailed" xml:space="preserve">No se pudo instalar la compatibilidad USB de Apple (código {0}).</system:String>
+    <system:String x:Key="AppleRestartRequired" xml:space="preserve">Apple Mobile Device Support se instaló, pero Windows debe reiniciarse para terminar de registrar el driver y el servicio. Reinicia la PC y vuelve a comprobar.&#xA;Registro: {0}</system:String>
+    <system:String x:Key="AppleServiceNotReady" xml:space="preserve">El soporte USB de Apple está incompleto: el servicio o el paquete del driver USB de Apple no está listo. Conecta y desbloquea el iPhone y vuelve a comprobar.&#xA;Registro: {0}</system:String>
+    <system:String x:Key="Appearance">Apariencia</system:String>
+    <system:String x:Key="ThemeSystem">Usar la configuración del sistema</system:String>
+    <system:String x:Key="ThemeLight">Claro</system:String>
+    <system:String x:Key="ThemeDark">Oscuro</system:String>
+    <system:String x:Key="DriverOperationDetailsFormat">Detalles: {0}</system:String>
+    <system:String x:Key="DriverParentRemoved">Se quitó el dispositivo principal de Apple incorrecto. Vuelve a conectar el iPhone para volver a enlazar usbccgp.</system:String>
+    <system:String x:Key="DriverFilterRemovedReconnect">Se quitó el filtro de captura del dispositivo seleccionado. Vuelve a conectar el dispositivo para completar la descarga.</system:String>
+    <system:String x:Key="DriverFilterInstalledReconnect">Se instaló el filtro de captura del dispositivo seleccionado. Vuelve a conectar el dispositivo para completar la activación.</system:String>
+    <system:String x:Key="DriverParentRepairStopped">La reparación del driver principal se detuvo después de iniciar la solicitud de eliminación. Vuelve a conectar el iPhone y revisa el registro de la operación.</system:String>
+    <system:String x:Key="DriverParentRepairRejected">La reparación del driver principal se rechazó antes de cualquier cambio en el sistema.</system:String>
+    <system:String x:Key="DriverOperationRolledBack">La operación de drivers falló y se restauró todo el estado capturado.</system:String>
+    <system:String x:Key="DriverOperationRollbackIncomplete">La operación de drivers falló y la reversión quedó incompleta. Revisa el registro de la operación.</system:String>
+    <system:String x:Key="DriverResultTargetMismatch">El resultado del driver con privilegios elevados no coincidió con el dispositivo solicitado y se rechazó.</system:String>
+    <system:String x:Key="ApplePackageManagerStartFailed">No se pudo iniciar el administrador de paquetes.</system:String>
+    <system:String x:Key="AppleSupportProcessTimeout">Se agotó el tiempo de la operación del componente de soporte de Apple.</system:String>
+    <system:String x:Key="AppleInstallerStartFailed">No se pudo iniciar el instalador de Apple.</system:String>
+    <system:String x:Key="AppleSupportInstallTimeout">Se agotó el tiempo de la instalación del soporte USB de Apple.</system:String>
+    <system:String x:Key="DriverResultExitCodeMismatchFormat">El resultado del driver con privilegios elevados no coincidió con el código de salida del proceso {0}.</system:String>
+    <system:String x:Key="DriverCleanupProtectionFailed">No se pudo verificar y proteger el archivo del administrador de drivers. No se solicitó acceso de administrador.</system:String>
+    <system:String x:Key="DriverCleanupHostStartFailed">No se pudo iniciar con acceso de administrador el proceso de limpieza de drivers.</system:String>
+    <system:String x:Key="ParentManagerTitle" xml:space="preserve">Administrar el driver principal</system:String>
+    <system:String x:Key="ParentStatusFormat" xml:space="preserve">Principal: {0} · INF: {1}&#xA;Código de problema: {2} · {3}</system:String>
+    <system:String x:Key="ParentNoService" xml:space="preserve">Ningún servicio enlazado</system:String>
+    <system:String x:Key="ParentNoInf" xml:space="preserve">Sin paquete de driver</system:String>
+    <system:String x:Key="ParentHealthy" xml:space="preserve">Iniciado y en buen estado</system:String>
+    <system:String x:Key="ParentNeedsAttention" xml:space="preserve">No iniciado o requiere atención</system:String>
+    <system:String x:Key="ParentManagerHelp" xml:space="preserve">Puedes cambiar cualquier enlace actual del driver principal, ya sea de Apple, de terceros o ausente. La duplicación por cable normalmente requiere el dispositivo compuesto USB (usbccgp). Selecciona el driver de destino y luego revisa y confirma el cambio.</system:String>
+    <system:String x:Key="ParentDriverSelection">Driver de destino (driver compuesto del sistema y drivers disponibles para este dispositivo)</system:String>
+    <system:String x:Key="ParentCurrentDriver">Controlador actual · {0} · {1}</system:String>
+    <system:String x:Key="ParentDriverRecommended">Recomendado</system:String>
+    <system:String x:Key="ParentDriverListLimited">No se pudieron leer algunos controladores.</system:String>
+    <system:String x:Key="ParentNoChoices">No se encontraron controladores compatibles.</system:String>
+    <system:String x:Key="ParentShowDetails">Mostrar detalles técnicos</system:String>
+    <system:String x:Key="ParentHideDetails">Ocultar detalles técnicos</system:String>
+    <system:String x:Key="ParentResetHelp" xml:space="preserve">Reconstruir el dispositivo quita el driver principal seleccionado y sus interfaces secundarias. Vuelve a conectar el teléfono después. Los paquetes de drivers siguen instalados, así que Windows puede elegir el mismo driver otra vez; selecciona un driver arriba para cambiar el enlace.</system:String>
+    <system:String x:Key="ParentReset" xml:space="preserve">Reconstruir el dispositivo</system:String>
+    <system:String x:Key="ParentBind" xml:space="preserve">Enlazar el driver seleccionado</system:String>
+    <system:String x:Key="ParentConfirmTitle" xml:space="preserve">Confirmar el cambio del driver principal de Apple</system:String>
+    <system:String x:Key="ParentConfirmApply" xml:space="preserve">Confirmar el cambio</system:String>
+    <system:String x:Key="ParentConfirmBody" xml:space="preserve">Dispositivo: {0}&#xA;Controlador de destino: {1}&#xA;&#xA;Cambiar el controlador desconecta temporalmente el dispositivo. Se creará una copia de los ajustes, pero la recuperación podría fallar.</system:String>
+    <system:String x:Key="SetupParentRepairRequired">Abre el administrador de controladores. Usa la instalación con un clic o la gestión del controlador principal para reparar el controlador USB compuesto del dispositivo seleccionado. Después, vuelve a comprobarlo.</system:String>
+    <system:String x:Key="DriverOperationRejected">La operación del controlador se detuvo antes de cambiar el sistema.</system:String>
+    <system:String x:Key="ParentCompositeUnavailable" xml:space="preserve">El driver compuesto USB de Windows no está disponible. Abre la administración del driver principal para ver otras opciones.</system:String>
+    <system:String x:Key="ParentDeviceUnavailable" xml:space="preserve">El teléfono seleccionado está desconectado. Vuelve a conectarlo antes de continuar.</system:String>
+    <system:String x:Key="ParentListUnavailable" xml:space="preserve">No se pudo leer la lista de drivers. Reconstruye el dispositivo y reintenta; consulta el registro para ver los detalles.</system:String>
+    <system:String x:Key="ParentBackupFormat" xml:space="preserve">Instantánea del estado: {0}</system:String>
+    <system:String x:Key="ParentBindingComplete" xml:space="preserve">El driver principal se volvió a enlazar y el dispositivo se inició correctamente.</system:String>
+    <system:String x:Key="ParentBindingRestartRequired" xml:space="preserve">Windows aceptó el enlace del driver principal. Reinicia la PC y actualiza para verificarlo; la activación aún no se ha verificado.</system:String>
+    <system:String x:Key="ParentResetRestartRequired" xml:space="preserve">Windows requiere reiniciar la PC para terminar de quitar el dispositivo principal. Vuelve a conectar el teléfono y actualiza después.</system:String>
+    <system:String x:Key="ParentResetComplete" xml:space="preserve">Se solicitó quitar el dispositivo principal. Desconecta y vuelve a conectar el teléfono para que Windows lo enumere de nuevo y luego revisa el estado de su driver principal.</system:String>
+    <system:String x:Key="ParentChangeRejected" xml:space="preserve">No se hizo ningún cambio: cambió el estado del dispositivo, la confirmación o el driver de destino, o falló la preparación. Actualiza y confirma de nuevo; consulta el registro para ver los detalles.</system:String>
+    <system:String x:Key="ParentChangeRolledBack" xml:space="preserve">Falló el enlace del driver principal. Se restauró el enlace anterior; el problema original puede persistir. Consulta el registro para ver los detalles.</system:String>
+    <system:String x:Key="ParentRollbackRestartRequired" xml:space="preserve">Falló el enlace del driver principal. Windows aceptó restaurar el enlace anterior, pero hace falta reiniciar la PC. Actualiza después para verificar la recuperación.</system:String>
+    <system:String x:Key="ParentChangeRecoveryNeeded" xml:space="preserve">La operación del driver principal no se completó y no se pudo verificar la recuperación. Vuelve a conectar el teléfono y actualiza; usa la administración del driver principal o el Administrador de dispositivos para volver a enlazar si es necesario. La instantánea del estado y el registro contienen los detalles de la operación.</system:String>
+    <system:String x:Key="DriverWaitingSafeStop" xml:space="preserve">La operación está tardando más de lo esperado. Se solicitó la cancelación; se espera a que terminen el paso actual y la recuperación. Mantén esta ventana abierta. Registro: {0}</system:String>
+    <system:String x:Key="ParentListPartial" xml:space="preserve">No se pudieron leer algunas listas de drivers. Las opciones disponibles se siguen mostrando. Detalles:</system:String>
+    <system:String x:Key="ReconnectVerificationFailed" xml:space="preserve">Falló la verificación de la reconexión. Revisa la conexión, el código de problema del dispositivo, el enlace del driver principal y el estado del filtro de captura.</system:String>
+    <system:String x:Key="DriverRefreshFailed" xml:space="preserve">Falló la actualización del estado; se conserva el resultado de la operación anterior. Motivo: {0}. Registro: {1}</system:String>
+    <system:String x:Key="HelpBrowserFailedTitle" xml:space="preserve">No se puede abrir el sitio de ayuda</system:String>
+    <system:String x:Key="HelpBrowserFailed" xml:space="preserve">Abre {0} en tu navegador.</system:String>
+    <system:String x:Key="ParentReenumerateConfirmBody" xml:space="preserve">Dispositivo: {0}&#xA;Vuelve a conectar el iPhone después del restablecimiento para que Windows vuelva a detectarlo.</system:String>
+    <system:String x:Key="OpenLogFailedBody">Vuelve a abrir el administrador de controladores y vuelve a intentarlo.</system:String>
+</ResourceDictionary>

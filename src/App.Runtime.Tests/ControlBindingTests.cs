@@ -23,19 +23,16 @@ internal static partial class Program
         Directory.CreateDirectory(output);
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown, IsUiPreviewMode = true };
         app.InitializeComponent();
-        var main = CreateWorkspaceTestWindow(app, includeNativePreview: false);
+        var storePath = Path.Combine(Path.GetFullPath(output), $"bindings-{Guid.NewGuid():N}.json");
+        var bindings = new DeviceBindingManager(storePath);
+        var main = CreateWorkspaceTestWindow(app, includeNativePreview: false, deviceBindings: bindings);
         var vm = (MainViewModel)KeyboardField(main, "_viewModel");
         // Device discovery has its own modal onboarding prompt. This fixture
         // exercises control entries after discovery, so detach only that UI hook.
         vm.Devices.CollectionChanged -= (NotifyCollectionChangedEventHandler)Delegate.CreateDelegate(
             typeof(NotifyCollectionChangedEventHandler), main,
             typeof(MainWindow).GetMethod("OnDevicesCollectionChanged", KeyboardTestMembers)!);
-        // Use an isolated binding store; never read or modify real device bindings.
-        var storePath = Path.Combine(Path.GetFullPath(output), $"bindings-{Guid.NewGuid():N}.json");
-        var bindings = new DeviceBindingManager(storePath);
         var resolver = new DeviceIdentityResolver(bindings);
-        SetKeyboardField(vm, "_reverseBindings", bindings);
-        SetKeyboardField(vm, "_identityResolver", resolver);
         // Read the existing XAML buttons from their logical parent; realizing the
         // preview toolbar normally requires an active capture session.
         var buttons = ((Panel)main.FindName("PreviewQuickActions")).Children.OfType<Button>().ToArray();
@@ -239,7 +236,9 @@ internal static partial class Program
                 control.WiredTarget = network ? null : device.Udid;
                 control.ControlStatus.Begin(network ? ControlStatusMode.Wireless : ControlStatusMode.Usb, device.Name);
                 bindings.Bind(profile.Id, DeviceIdentityType.Wired, id + "-other", "Other phone", null, true);
-                AwaitBinding((Task)KeyboardCall(vm, network ? "RecoverWirelessControlAsync" : "RecoverUsbControlAsync", control)!);
+                AwaitBinding(network
+                    ? (Task)KeyboardCall(vm, "RecoverWirelessControlAsync", control, null)!
+                    : (Task)KeyboardCall(vm, "RecoverUsbControlAsync", control)!);
                 Failed(control);
                 BindingAssert(control.AppleUdid == id, "Recovery retargeted to a newly bound phone.");
             }

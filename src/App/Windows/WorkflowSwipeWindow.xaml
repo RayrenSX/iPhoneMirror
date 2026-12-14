@@ -1,0 +1,60 @@
+<chrome:RoundedWindow x:Class="IPhoneMirror.App.Windows.WorkflowSwipeWindow" x:ClassModifier="internal"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:chrome="clr-namespace:IPhoneMirror.UI.Controls"
+    xmlns:local="clr-namespace:IPhoneMirror.App.Windows"
+    xmlns:animations="clr-namespace:IPhoneMirror.UI.Animations"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="{DynamicResource FlowEditSwipe}" Width="630" SizeToContent="Height" MinWidth="550"
+    WindowStartupLocation="CenterOwner" ResizeMode="CanResize" ShowInTaskbar="False"
+    WindowStyle="None" AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource TextBrush}">
+    <Grid Style="{StaticResource SubWindowPageRoot}" animations:PageTransition.IsEnabled="True">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid Style="{StaticResource SubWindowHeader}" animations:WindowDragBehavior.IsEnabled="True">
+            <TextBlock Text="{DynamicResource FlowEditSwipe}" Style="{StaticResource SubWindowTitle}" Margin="0,0,48,0"/>
+            <Button Style="{StaticResource SubWindowCloseButton}" Click="CloseWindow">
+                <ui:SymbolIcon Symbol="Dismiss20" Style="{StaticResource ButtonSymbolIcon}"/>
+            </Button>
+        </Grid>
+        <Grid Grid.Row="1" Margin="0,12,0,12">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="0.85*"/><ColumnDefinition Width="20"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Border Style="{StaticResource CardBorder}" Padding="10">
+                <Viewbox Height="290" Stretch="Uniform">
+                    <Grid x:Name="Pad" Background="{DynamicResource WindowBackgroundBrush}" ClipToBounds="True"
+                          Cursor="Cross" MouseLeftButtonDown="BeginDraw" MouseMove="MoveDraw" MouseLeftButtonUp="FinishDraw"
+                          LostMouseCapture="LostDraw">
+                        <Image x:Name="Picture" Stretch="Fill"/>
+                        <Border BorderThickness="1" BorderBrush="{DynamicResource MutedTextBrush}" Opacity="0.6"/>
+                        <local:SwipePath x:Name="Route" IsHitTestVisible="False"/>
+                    </Grid>
+                </Viewbox>
+            </Border>
+            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                <TextBlock Text="{DynamicResource FlowSwipeEditorHint}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <TextBlock Grid.Column="1" Text="X (%)" HorizontalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="Y (%)" HorizontalAlignment="Center"/>
+                    <TextBlock Grid.Row="1" Text="{DynamicResource FlowSwipeStart}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="X1" Margin="4" TextChanged="Changed" AutomationProperties.Name="{DynamicResource MappingX}"/>
+                    <TextBox Grid.Row="1" Grid.Column="2" x:Name="Y1" Margin="4" TextChanged="Changed" AutomationProperties.Name="{DynamicResource MappingY}"/>
+                    <TextBlock Grid.Row="2" Text="{DynamicResource FlowSwipeEnd}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="X2" Margin="4" TextChanged="Changed" AutomationProperties.Name="{DynamicResource MappingEndX}"/>
+                    <TextBox Grid.Row="2" Grid.Column="2" x:Name="Y2" Margin="4" TextChanged="Changed" AutomationProperties.Name="{DynamicResource MappingEndY}"/>
+                </Grid>
+                <TextBlock Text="{DynamicResource MappingDuration}" Margin="0,12,0,6" TextWrapping="Wrap"/>
+                <TextBox x:Name="TimeMs" TextChanged="Changed" MaxLength="5" AutomationProperties.Name="{DynamicResource MappingDuration}"/>
+                <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="{DynamicResource ErrorBrush}" Margin="0,6,0,0"
+                           FontSize="{DynamicResource CaptionFontSize}" MinHeight="34" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+        </Grid>
+        <WrapPanel Grid.Row="2" HorizontalAlignment="Right">
+            <Button Content="{DynamicResource Cancel}" IsCancel="True" MinWidth="88"/>
+            <Button x:Name="ApplyButton" Content="{DynamicResource Apply}" Click="Accept" IsDefault="True"
+                    Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" MinWidth="88"/>
+        </WrapPanel>
+    </Grid>
+</chrome:RoundedWindow>

@@ -21,7 +21,6 @@ using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Updater;
 using IPhoneMirror.App.ViewModels;
 using IPhoneMirror.App.Windows;
-using Microsoft.Win32;
 using SymbolIcon = Wpf.Ui.Controls.SymbolIcon;
 using SymbolRegular = Wpf.Ui.Controls.SymbolRegular;
 
@@ -90,6 +89,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         public double PendingMoveY;
         public Func<bool>? PendingMoveCanSend;
         public double WheelRemainder;
+        public int ZoomWheelRemainder;
         public double WheelX;
         public double WheelY;
         public bool WheelDraining;
@@ -295,6 +295,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private const int BluetoothNotificationCenterHotKeyId = 0x4983;
     private const int BluetoothAppSwitcherHotKeyId = 0x4984;
     private const int BluetoothHomeHotKeyId = 0x4985;
+    private const int BluetoothSwipeBackHotKeyId = 0x4986;
     private const int BluetoothBossKeyHotKeyId = 0x4987;
     private const int BluetoothDockHotKeyId = 0x4988;
     private const int BluetoothSiriHotKeyId = 0x4990;
@@ -329,7 +330,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _activeControlWindow != 0 ? _activeControlUdid : _viewModel.SelectedDevice?.Udid);
 
     private bool IsBluetoothMouseCaptured =>
-        !Volatile.Read(ref _bluetoothWindowMouseEnabled) && IsBluetoothControlActive;
+        !Volatile.Read(ref _bluetoothWindowMouseEnabled) && IsBluetoothControlActive &&
+        (_activeControlWindow == 0 || _activeControlWindow != Volatile.Read(ref _independentAltMoveWindow));
 
     private bool IsBluetoothControlActiveFor(string? udid)
     {
@@ -346,7 +348,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _viewModel.IsUsbControlTarget(_viewModel.SelectedDevice?.Udid);
 
     private static readonly TimeSpan DeviceDragHoldDuration = TimeSpan.FromMilliseconds(350);
-    public MainWindow()
+    public MainWindow() : this(DeviceBindingManager.Shared) { }
+
+    internal MainWindow(DeviceBindingManager deviceBindings)
     {
         _keyboardHookProc = KeyboardHookProcedure;
         InitializeComponent();
@@ -382,12 +386,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         InitializePreviewWindowsHotkeys();
         _themeControlReady = true;
         _workspaceControlsReady = true;
-        _viewModel = new MainViewModel();
-        _bluetoothWindowMouseEnabled = _viewModel.BluetoothWindowMouseEnabled;
+        _viewModel = new MainViewModel(deviceBindings);
+        _bluetoothWindowMouseEnabled = _viewModel.ShowDesktopPointer;
         InitializeAutomation();
         MainPreviewHost.PointerInput += OnControlPointerInput;
         MainPreviewHost.KeyboardInput += OnControlKeyboardInput;
         MainPreviewHost.FilesDropped += OnMainNativePreviewFilesDropped;
+        MainPreviewHost.FrameGeometryChanged += OnMainPreviewFrameGeometryChanged;
         _viewModel.SetMediaCastOutputProviders(
             CaptureMediaCastNv12Frame, CaptureMediaCastVideoFrame,
             afterSequence => _mediaCastAudioDecoder.GetPacket(afterSequence));
@@ -404,10 +409,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _secondaryMirrors.KeyboardInput += OnIndependentKeyboardInput;
         _secondaryMirrors.SelectScreenTextRequested += (source, window) =>
             _ = OpenScreenTextSelectionAsync(source, window.Handle);
+        _secondaryMirrors.ScreenshotRequested += (source, window, action) =>
+            _ = CaptureSourceScreenshotAsync(source, window, action);
         _secondaryMirrors.FilesDropped += (device, window, paths) =>
             _ = QueuePreviewFileDrop(device, window, paths);
         _secondaryMirrors.KeyboardFocusChanged += OnIndependentKeyboardFocusChanged;
         _secondaryMirrors.PreviewCreated += ConfigurePreviewClickThrough;
+        _secondaryMirrors.PreviewCreated += ConfigureIndependentAltWindowMove;
+        _secondaryMirrors.PreviewCreated += preview => preview.TrySwipeBackRightClick = TryHandleIndependentSwipeBack;
         DataContext = _viewModel;
         RefreshIndependentWindowLayoutEditor();
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -422,6 +431,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _viewModel.DeviceCards.CollectionChanged += OnDeviceCardsCollectionChanged;
         _viewModel.DeviceVideoSizeChanged += OnDeviceVideoSizeChanged;
         _viewModel.DeviceSessionHandleChanged += OnDeviceSessionHandleChanged;
+        _viewModel.UsbPreviewRequested += OnUsbPreviewRequested;
+        _viewModel.UsbBatteryWarning += OnUsbBatteryWarning;
         _viewModel.DeviceProtectionStateChanged += OnDeviceProtectionStateChanged;
         _viewModel.MediaCastCommandReceived += OnMediaCastCommandReceived;
         _viewModel.MediaCastStopRequested += OnMediaCastStopRequested;
@@ -465,10 +476,14 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Closed += (_, _) => _deviceActionLifetime.Cancel();
         Closing += OnClosing;
         InitializeKeyboardMapping();
+        ConfigureGameInput();
+        Deactivated += (_, _) => ReleaseGameMapping();
         _viewModel.AddDiagnosticLog(AppLog.Event("main_window_created",
             ("thread", Environment.CurrentManagedThreadId),
             ("dpi", PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 0)));
     }
+
+    private WindowsAirPlayMediaSession? _windowsAirPlayMediaSession;
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
@@ -477,10 +492,20 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         // when the workspace opens. Bind input to the already-created HWND.
         _windowSource = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
         _windowSource?.AddHook(WindowMessageHook);
+        if (_windowSource is not null) WatchUsbDevices(_windowSource.Handle);
         // The GPU preview is an alpha-composited child. WPF must paint the
         // workspace beneath it, including pixels outside the device outline.
-        if (_windowSource is not null) Controls.NativePreviewHost.EnableParentPainting(_windowSource.Handle);
+        if (_windowSource is not null)
+        {
+            Controls.NativePreviewHost.EnableParentPainting(_windowSource.Handle);
+            _windowsAirPlayMediaSession = new(_windowSource.Handle, Dispatcher, _viewModel.AirPlayMusic,
+                new RelayCommand(() => _viewModel.StopCommand.Execute(null),
+                    () => _viewModel.IsAudioOnlyAirPlay &&
+                        DeviceViewModel.UdidEquals(_viewModel.SelectedDevice?.Udid, _viewModel.AirPlayMusic.DeviceId) &&
+                        _viewModel.StopCommand.CanExecute(null)));
+        }
         RegisterBluetoothControlHotkey();
+        RegisterWorkflowHotkeys();
         _viewModel.AddDiagnosticLog(AppLog.Event("main_window_input_source_initialized",
             ("attached", _windowSource is not null), ("visible", IsVisible)));
     }
@@ -512,6 +537,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         BluetoothShortcutAction.NotificationCenter => BluetoothNotificationCenterHotKeyId,
         BluetoothShortcutAction.AppSwitcher => BluetoothAppSwitcherHotKeyId,
         BluetoothShortcutAction.Home => BluetoothHomeHotKeyId,
+        BluetoothShortcutAction.SwipeBack => BluetoothSwipeBackHotKeyId,
         BluetoothShortcutAction.BossKey => BluetoothBossKeyHotKeyId,
         BluetoothShortcutAction.Dock => BluetoothDockHotKeyId,
         BluetoothShortcutAction.Siri => BluetoothSiriHotKeyId,
@@ -634,12 +660,17 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var allKeys = shortcuts.Values.Concat(settingShortcuts.Select(binding => binding.Shortcut)).ToArray();
         if (shortcuts.TryGetValue(BluetoothShortcutAction.BossKey, out var bossKey) && bossKey.IsMouse)
             return LocalizationService.Get("ShortcutSettingsBossKeyKeyboardOnly");
+        if (_mappingSettings.Game.Enabled && allKeys.Any(s => s.IsBound && s.Modifiers == 0 &&
+                GameMappingSettings.UsesKey((int)s.VirtualKey)))
+            return LocalizationService.Get("GameConflict");
         if (_mappingSettings.Mappings.Any(mapping => mapping.Key is { } key &&
                 KeyboardMappingKeys.Conflict(key, allKeys) is not null))
             return LocalizationService.Get("MappingShortcutConflict");
         var previous = GetConfiguredShortcuts();
         if (!KeyboardShortcut.HaveUniqueBoundValues(allKeys))
             return LocalizationService.Get("ShortcutSettingsDuplicate");
+        if (_workflowHotkeys.Values.FirstOrDefault(entry => allKeys.Contains(entry.Key)).Flow is { } workflow)
+            return LocalizationService.Format("FlowHotkeyUnavailable", workflow.Hotkey);
         // Windows hotkey routing can deliberately share a key with another
         // program. Probe app bindings only when the dialog changes them.
         var appBindingsChanged = hotkeys is null ||
@@ -673,6 +704,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             app.UpdateSettings.BluetoothAppSwitcherShortcutModifiers = (int)shortcuts[BluetoothShortcutAction.AppSwitcher].Modifiers;
             app.UpdateSettings.BluetoothHomeShortcutVirtualKey = (int)shortcuts[BluetoothShortcutAction.Home].VirtualKey;
             app.UpdateSettings.BluetoothHomeShortcutModifiers = (int)shortcuts[BluetoothShortcutAction.Home].Modifiers;
+            app.UpdateSettings.BluetoothSwipeBackShortcutVirtualKey = (int)shortcuts[BluetoothShortcutAction.SwipeBack].VirtualKey;
+            app.UpdateSettings.BluetoothSwipeBackShortcutModifiers = (int)shortcuts[BluetoothShortcutAction.SwipeBack].Modifiers;
             app.UpdateSettings.BluetoothBossShortcutVirtualKey = (int)shortcuts[BluetoothShortcutAction.BossKey].VirtualKey;
             app.UpdateSettings.BluetoothBossShortcutModifiers = (int)shortcuts[BluetoothShortcutAction.BossKey].Modifiers;
             app.UpdateSettings.BluetoothDockShortcutVirtualKey = (int)shortcuts[BluetoothShortcutAction.Dock].VirtualKey;
@@ -710,6 +743,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (MapMainPreviewFramePointer(e) is not { } mapped) return;
         e = mapped;
         var udid = _viewModel.SelectedDevice?.Udid;
+        if (TryHandleScreenOffPointer(e, udid)) return;
         if (!IsUsbControlActive && HandleWindowBluetoothPointer(e, udid)) return;
         if (TryHandlePointerShortcut(e, udid)) return;
         if (IsUsbControlActive)
@@ -720,14 +754,20 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         HandleControlPointerInput(e, _viewModel.SelectedDevice?.Udid);
     }
 
-    private bool TryHandleMouseShortcut(byte button) => button switch
+    private static int MouseShortcutVirtualKey(byte button) => button switch
     {
-        2 => _keyboardRouter.RouteShortcutTrigger((int)KeyboardShortcut.MouseRight),
-        4 => _keyboardRouter.RouteShortcutTrigger((int)KeyboardShortcut.MouseMiddle),
-        8 => _keyboardRouter.RouteShortcutTrigger((int)KeyboardShortcut.MouseXButton1),
-        16 => _keyboardRouter.RouteShortcutTrigger((int)KeyboardShortcut.MouseXButton2),
-        _ => false,
+        2 => (int)KeyboardShortcut.MouseRight,
+        4 => (int)KeyboardShortcut.MouseMiddle,
+        8 => (int)KeyboardShortcut.MouseXButton1,
+        16 => (int)KeyboardShortcut.MouseXButton2,
+        _ => 0,
     };
+
+    private bool TryHandleMouseShortcut(byte button)
+    {
+        var key = MouseShortcutVirtualKey(button);
+        return key != 0 && _keyboardRouter.RouteShortcutTrigger(key);
+    }
 
     private async Task HandleUsbPointerInputAsync(Controls.PreviewPointerEventArgs e,
         string? sourceUdid)
@@ -749,6 +789,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var sourceHeight = e.SourceHeight != 0 ? e.SourceHeight : _viewModel.SourceVideoHeight;
         if (e.Kind == Controls.PreviewPointerKind.Reset)
         {
+            state.ZoomWheelRemainder = 0;
+            _ = CancelPinchZoomAsync(sourceUdid);
             CancelWheelScroll(state);
             var wasPressed = state.Pressed;
             state.PressedButton = 0;
@@ -770,6 +812,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 e.Rotation, portrait, landscape, reverseX, reverseY);
         if (e.Kind == Controls.PreviewPointerKind.Wheel)
         {
+            if (_viewModel.WheelZoom && IsZoomModifierPressed)
+            {
+                if (!state.Pressed) await QueuePinchZoomAsync(e, sourceUdid, state, MapToDevice);
+                return;
+            }
+            state.ZoomWheelRemainder = 0;
+            if (_pinchZooms.ContainsKey(sourceUdid)) await CancelPinchZoomAsync(sourceUdid);
             // Velocity-based wheel simulation: the whole scroll gesture is
             // ONE continuous drag. Wheel events never emit moves themselves
             // — they only inject velocity, and the drain loop converts that
@@ -1043,7 +1092,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         if (absolute)
         {
-            _viewModel.ConfigureBluetoothAbsoluteDragGeometry(udid!, sourceWidth, sourceHeight, e.Rotation);
             var surface = (e.SurfaceWidth, e.SurfaceHeight);
             if (_windowBluetoothPointerInside &&
                 (_windowBluetoothPointerSurface != surface || sourceWidth != _lastControlGeometryWidth ||
@@ -1056,6 +1104,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         _windowBluetoothPointerInside = true;
         if (TryHandlePointerShortcut(e, udid)) return true;
+        if (!absolute && _viewModel.VisualPointer && udid != null &&
+            (e.Kind == Controls.PreviewPointerKind.Move ||
+             (e.Button == 1 && e.Kind is Controls.PreviewPointerKind.ButtonUp or Controls.PreviewPointerKind.ButtonDown)))
+        {
+            UpdateVisualPointer(e, udid, sourceWidth, sourceHeight, position.Value);
+            return true;
+        }
         // Entering while holding a Windows button must not start an iPad drag.
         if (e.Kind == Controls.PreviewPointerKind.ButtonUp && (_controlButtons & e.Button) == 0)
             return true;
@@ -1098,6 +1153,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void ResetWindowBluetoothPointer(string? udid)
     {
+        ResetVisualPointer();
         if (!_bluetoothWindowMouseEnabled || !_windowBluetoothPointerInside) return;
         _windowBluetoothPointerInside = false;
         _controlPointerInitialized = false;
@@ -1405,6 +1461,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Controls.PreviewPointerEventArgs e)
     {
         if (e.Kind == Controls.PreviewPointerKind.Reset) _ = ResetPreviewTouchesAsync(udid);
+        if (TryHandleScreenOffPointer(e, udid)) return;
         // Bluetooth Raw Input owns motion, buttons and wheel across both
         // surfaces. Keep native reset messages, but discard legacy duplicates.
         if (_rawMouseInputEnabled && IsBluetoothControlActiveFor(udid) &&
@@ -1764,7 +1821,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             if (Volatile.Read(ref _bluetoothRouteChanging) != 0 || !canSend() || !route.IsCurrent()) return;
-            if (!TryMapVirtualKey(key, out var usage, out var modifier)) return;
+            if (!DeviceKeyMap.TryMapPhysicalKey(key, e.ScanCode, out var usage, out var modifier)) return;
             if (down)
             {
                 if (modifier != 0) _controlModifierKeys.Add(key);
@@ -1778,7 +1835,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _controlKeyboardModifiers = ModifierMask(_controlModifierKeys);
             var bluetooth = route.Transport == "BluetoothDirect";
             var pasteRequested = false;
-            var pasteIntercepted = !bluetooth && TryInterceptUsbPasteKey(down, usage,
+            var pasteIntercepted = route.PasteTextAsync is not null && TryInterceptUsbPasteKey(down, key, usage,
                 _controlKeyboardModifiers, _controlKeyboardUsages, ref _pasteVPending, out pasteRequested);
             if (pasteRequested)
             {
@@ -1810,12 +1867,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         finally { ReleaseRoute(); }
     }
-    private static bool TryInterceptUsbPasteKey(bool isKeyDown, byte usage,
+    private static bool TryInterceptUsbPasteKey(bool isKeyDown, int virtualKey, byte usage,
         byte modifiers, HashSet<byte> keyboardUsages, ref bool pasteVPending,
         out bool pasteRequested)
     {
         pasteRequested = false;
-        if (usage != 0x19) return false;
+        // Clipboard shortcuts follow the Windows layout; the HID usage follows the physical key.
+        if (virtualKey != 0x56) return false;
 
         if (isKeyDown)
         {
@@ -1846,9 +1904,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _ => (byte)0,
         }).Where(usage => usage != 0);
 
-    private static bool TryMapVirtualKey(int key, out byte usage, out byte modifier) =>
-        DeviceKeyMap.TryMapVirtualKey(key, out usage, out modifier);
-
     private void OnClosed(object? sender, EventArgs e)
     {
         _deviceHubPanel?.Dispose();
@@ -1874,6 +1929,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             _rawInputBuffer = 0;
             _rawInputBufferSize = 0;
         }
+        if (_usbNotifications != 0) UnregisterDeviceNotification(_usbNotifications);
+        _usbNotifications = 0;
+        UnregisterWorkflowHotkeys();
         _windowSource?.RemoveHook(WindowMessageHook);
         _windowSource = null;
     }
@@ -1881,6 +1939,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private nint WindowMessageHook(nint hwnd, int message, nint wParam, nint lParam,
         ref bool handled)
     {
+        if (message == 0x0219) OnUsbDeviceChange(wParam, lParam); // WM_DEVICECHANGE
         if (message == 0x007C) // WM_STYLECHANGING
             Controls.NativePreviewHost.KeepParentPainting(wParam, lParam);
         if (message is 0x0231 or 0x0232) // WM_ENTERSIZEMOVE / WM_EXITSIZEMOVE
@@ -1996,9 +2055,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             ResetMainControlState();
         }
-        if (message == WmInput &&
-            (IsBluetoothControlActive || IsUsbControlActive) &&
-            (_rawMouseInputEnabled || _rawKeyboardInputEnabled))
+        if (message == WmInput && (IsGameCameraLocked ||
+            ((IsBluetoothControlActive || IsUsbControlActive) &&
+            (_rawMouseInputEnabled || _rawKeyboardInputEnabled))))
         {
             if (_rawMouseInputEnabled && GetRawInputType(lParam) == RimTypeMouse)
                 ProcessLatestQueuedRawMouseInput(hwnd, wParam, lParam);
@@ -2015,6 +2074,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         if (message == WmHotKey)
         {
+            if (TryHandleWorkflowHotkey(wParam)) { handled = true; return 0; }
             if (wParam == _previewInteractionHotkeyId && CanUsePreviewInteractionHotkey)
                 RestorePreviewInteraction();
             // Configurable shortcuts use the keyboard hook. Their WM_HOTKEY
@@ -2174,6 +2234,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             return;
         }
         if (input.Header.Type != RimTypeMouse) return;
+        if (TryHandleGameRawMouseInput(input, includeMouseMovement)) return;
         ProcessRawMouseInput(input, includeMouseMovement);
     }
 
@@ -2883,9 +2944,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private double GetInitialLightweightPreviewWidth(double maximumPreviewWidth)
     {
-        var aspect = _viewModel.SourceVideoWidth != 0 &&
-            _viewModel.SourceVideoHeight != 0
-            ? (double)_viewModel.SourceVideoWidth / _viewModel.SourceVideoHeight
+        var (width, height) = MainPreviewDimensions;
+        var aspect = width != 0 && height != 0
+            ? (double)width / height
             : LightweightDefaultPreviewAspect;
         var preferredWidth = Math.Max(LightweightMinimumPreviewWidth,
             Math.Round(Math.Max(520, PreviewPanel.ActualHeight) * aspect));
@@ -3048,6 +3109,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (Application.Current is not App { IsSystemSessionEnding: true } &&
             _mappingWindow?.TryCloseEditor(resumeClose) == false) return;
         _shutdownStarted = true;
+        if (_transferWindow != null) await _transferWindow.StopAsync();
+        _workflow?.Close();
+        _windowsAirPlayMediaSession?.Dispose();
         await ShutdownAutomationAsync();
         DisposeKeyboardInputSubscriptions();
         DisposeKeyboardMapping();
@@ -3069,6 +3133,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _viewModel.DeviceCards.CollectionChanged -= OnDeviceCardsCollectionChanged;
         _viewModel.DeviceVideoSizeChanged -= OnDeviceVideoSizeChanged;
         _viewModel.DeviceSessionHandleChanged -= OnDeviceSessionHandleChanged;
+        _viewModel.UsbPreviewRequested -= OnUsbPreviewRequested;
+        _viewModel.UsbBatteryWarning -= OnUsbBatteryWarning;
         _viewModel.DeviceProtectionStateChanged -= OnDeviceProtectionStateChanged;
         _viewModel.MediaCastCommandReceived -= OnMediaCastCommandReceived;
         _viewModel.MediaCastStopRequested -= OnMediaCastStopRequested;
@@ -3113,6 +3179,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             }
             try
             {
+                ResetVisualPointer();
+                _transferWindow?.Close();
                 _projectionSettingsWindow?.Close();
                 _projectionSettingsWindow = null;
                 _mediaOutputSettingsWindow?.Close();
@@ -6113,6 +6181,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void OnDeviceListDragOver(object sender, DragEventArgs e)
     {
+        if (HandleDeviceFileDrop(e, drop: false)) return;
         if (e.Data.GetData(typeof(DeviceViewModel)) is not DeviceViewModel source)
         {
             e.Effects = DragDropEffects.None;
@@ -6136,6 +6205,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void OnDeviceListDrop(object sender, DragEventArgs e)
     {
+        if (HandleDeviceFileDrop(e, drop: true)) return;
         if (e.Data.GetData(typeof(DeviceViewModel)) is not DeviceViewModel source) return;
         var item = FindListBoxItem(e.OriginalSource as DependencyObject);
         var target = item?.DataContext as DeviceViewModel;
@@ -6374,6 +6444,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void OnMediaOutputSettingsRequested(string? udid, ulong sessionHandle)
     {
+        if (udid is not null && !DeviceViewModel.UdidEquals(udid, _viewModel.SelectedDevice?.Udid))
+        {
+            var target = _viewModel.Devices.FirstOrDefault(device => DeviceViewModel.UdidEquals(device.Udid, udid));
+            if (target is null) return;
+            _viewModel.SelectedDevice = target;
+        }
         if (_mediaOutputSettingsWindow is not null)
         {
             _mediaOutputSettingsWindow.Activate();
@@ -6484,6 +6560,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             else if (!_mediaCastAudioDecoder.IsRunning) RestartMediaCastAudioAtCurrentPosition();
         }
         OnMappingContextChanged(e.PropertyName);
+        if (e.PropertyName is nameof(MainViewModel.SelectedDevice) or nameof(MainViewModel.CurrentSessionHandle)
+            or nameof(MainViewModel.BluetoothControlIsInputEnabled)) ResetVisualPointer();
         if (e.PropertyName == nameof(MainViewModel.HideInterfaceDescriptions)) UpdatePreviewStatusPresentation();
         if (e.PropertyName is nameof(MainViewModel.MainPreviewRoundedCorners) or nameof(MainViewModel.MainPreviewPhoneFrame))
             QueueMainPreviewHostSync();
@@ -6492,9 +6570,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (e.PropertyName is nameof(MainViewModel.HidePreviewToolbar) or nameof(MainViewModel.HidePreviewStatusBar) &&
             !_viewModel.IsUpdatingApplicationDisplayMode)
             ApplyApplicationDisplayMode();
-        if (e.PropertyName == nameof(MainViewModel.BluetoothWindowMouseEnabled))
+        if (e.PropertyName == nameof(MainViewModel.PointerMode))
         {
-            var enabled = _viewModel.BluetoothWindowMouseEnabled;
+            ResetVisualPointer();
+            var enabled = _viewModel.ShowDesktopPointer;
             if (enabled != _bluetoothWindowMouseEnabled)
             {
                 var target = ActiveInputDeviceUdid;
@@ -6518,9 +6597,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (e.PropertyName is nameof(MainViewModel.IsLightweightApplicationMode) or
             nameof(MainViewModel.IsCapturing) or
             nameof(MainViewModel.IsMediaCasting) or
-            nameof(MainViewModel.IsMediaCastSelected) or
-            nameof(MainViewModel.SourceVideoWidth) or
-            nameof(MainViewModel.SourceVideoHeight))
+            nameof(MainViewModel.IsMediaCastSelected) ||
+            (e.PropertyName == nameof(MainViewModel.SourceVideoHeight) && MainPreviewHost.FrameDimensions is null))
         {
             if (e.PropertyName != nameof(MainViewModel.IsLightweightApplicationMode) &&
                 !HasLightweightWorkspacePanels)
@@ -6568,12 +6646,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             nameof(MainViewModel.IsVideoProtected))
         {
             if (e.PropertyName == nameof(MainViewModel.SourceVideoHeight) &&
-                _viewModel.SelectedDevice is { } resized && !_secondaryMirrors.IsOpen(resized) &&
-                (_usbTouchStates.ContainsKey(resized.Udid) || _previewTouches.ContainsKey(resized.Udid)))
-            {
-                MainPreviewHost.ReleasePointerCapture();
-                OnControlPointerInput(this, new Controls.PreviewPointerEventArgs(Controls.PreviewPointerKind.Reset, 0, 0, 0, 0));
-            }
+                MainPreviewHost.FrameDimensions is null)
+                ResetMainPreviewTouchesForGeometryChange();
             else if (e.PropertyName == nameof(MainViewModel.SelectedDevice))
             {
                 RefreshIndependentWindowLayoutEditor();
@@ -6607,6 +6681,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         bool activateIndependentWindow = true)
     {
         var controlActive = IsBluetoothControlActive;
+        if (!controlActive) ResetVisualPointer();
         var absoluteWindowMouseActive = controlActive && _bluetoothWindowMouseEnabled &&
             _viewModel.BluetoothUsesAbsoluteMouse;
         if (absoluteWindowMouseActive && !_absoluteWindowMouseActive)
@@ -6805,9 +6880,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 chromeWidth);
             var hasContentPreviewWidth = TryGetLightweightContentPreviewWidth(
                 maximumPreviewWidth, out var contentPreviewWidth);
-            var aspect = _viewModel.SourceVideoWidth != 0 &&
-                _viewModel.SourceVideoHeight != 0
-                ? (double)_viewModel.SourceVideoWidth / _viewModel.SourceVideoHeight
+            var (sourceWidth, sourceHeight) = MainPreviewDimensions;
+            var aspect = sourceWidth != 0 && sourceHeight != 0
+                ? (double)sourceWidth / sourceHeight
                 : LightweightDefaultPreviewAspect;
             var previewHeight = Math.Max(520, PreviewPanel.ActualHeight);
             var preferredPreviewWidth = hasContentPreviewWidth
@@ -6909,10 +6984,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         out double previewWidth)
     {
         previewWidth = 0;
-        if (!HasLightweightVideoPresentation || _viewModel.SourceVideoWidth == 0 ||
-            _viewModel.SourceVideoHeight == 0 || maximumWidth <= 0) return false;
-        var aspect = (double)_viewModel.SourceVideoWidth /
-            _viewModel.SourceVideoHeight;
+        var (width, height) = MainPreviewDimensions;
+        if (!HasLightweightVideoPresentation || width == 0 || height == 0 || maximumWidth <= 0) return false;
+        var aspect = (double)width / height;
         var previewHeight = PreviewPanel.ActualHeight > 0
             ? PreviewPanel.ActualHeight
             : Math.Max(520, ActualHeight);
@@ -7096,7 +7170,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         CompletePreviewStage.Visibility = showStage ? Visibility.Visible : Visibility.Collapsed;
         var rounded = _viewModel.MainPreviewRoundedCorners;
         CompletePreviewStage.CornerRadius = new CornerRadius(rounded ? 16 : 0);
-        var sideInset = _viewModel.SourceVideoWidth > _viewModel.SourceVideoHeight ? 1 : 8;
+        var (width, height) = MainPreviewDimensions;
+        var sideInset = width > height ? 1 : 8;
         PreviewViewportSlot.Margin = showStage ? new Thickness(sideInset, 0, sideInset, 0) : new Thickness(0);
         PreviewViewportSlot.FitHeight = showStage;
         RefreshCompletePreviewFit();
@@ -7129,8 +7204,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
-    private bool HasLightweightContentDimensions =>
-        _viewModel.SourceVideoWidth != 0 && _viewModel.SourceVideoHeight != 0;
+    private (uint Width, uint Height) MainPreviewDimensions =>
+        !_viewModel.IsMediaCastSelected && MainPreviewHost.FrameDimensions is { } dimensions
+            ? dimensions : (_viewModel.SourceVideoWidth, _viewModel.SourceVideoHeight);
+
+    private bool HasLightweightContentDimensions => MainPreviewDimensions is (> 0, > 0);
 
     private bool HasLightweightWorkspacePanels =>
         _leftWorkspacePanel != LeftWorkspacePanel.None || IsRightWorkspacePanelVisible;
@@ -7283,7 +7361,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         // dialog here blocks that task until its startup deadline expires.
         // Cover both cold shortcut startup and requests forwarded to an
         // already running workspace; setup remains available from its UI.
-        if ((Application.Current as App)?.LaunchOptions.Enabled == true ||
+        if ((Application.Current as App)?.LaunchOptions.IsCompactProjection == true ||
             _compactLaunchGate.CurrentCount == 0)
             return;
         if (device.IsMediaCast || string.IsNullOrWhiteSpace(device.Udid) ||
@@ -7310,6 +7388,31 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     private bool _mainPreviewHostSyncQueued;
+
+    private void OnMainPreviewFrameGeometryChanged((uint Width, uint Height)? previousFrameDimensions)
+    {
+        if (_shutdownStarted || !IsMainNativePreviewVisible) return;
+        // The first frame can confirm the aspect the status already supplied.
+        // In that case keep the current window bounds on reattachment.
+        var previous = previousFrameDimensions ?? (_viewModel.SourceVideoWidth, _viewModel.SourceVideoHeight);
+        if (previous != MainPreviewDimensions)
+        {
+            ResetMainPreviewTouchesForGeometryChange();
+            if (!HasLightweightWorkspacePanels) _lightweightWidthNeedsFit = true;
+            ApplyApplicationDisplayMode();
+        }
+        ApplyMainPreviewAppearance();
+        UpdateWorkspaceViewportConstraints();
+        RefreshMappingOverlays();
+    }
+
+    private void ResetMainPreviewTouchesForGeometryChange()
+    {
+        if (_viewModel.SelectedDevice is not { } device || _secondaryMirrors.IsOpen(device) ||
+            (!_usbTouchStates.ContainsKey(device.Udid) && !_previewTouches.ContainsKey(device.Udid))) return;
+        MainPreviewHost.ReleasePointerCapture();
+        OnControlPointerInput(this, new Controls.PreviewPointerEventArgs(Controls.PreviewPointerKind.Reset, 0, 0, 0, 0));
+    }
 
     private void QueueMainPreviewHostSync()
     {
@@ -7591,7 +7694,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
         _mediaCastPreviewWindow = window;
         ConfigurePreviewClickThrough(window);
-        window.SetPreviewTools(() => _ = OpenScreenTextSelectionAsync(DeviceViewModel.MediaCastUdid, window.Handle));
+        window.SetPreviewTools(() => _ = OpenScreenTextSelectionAsync(DeviceViewModel.MediaCastUdid, window.Handle),
+            screenshot: action => _ = CaptureSourceScreenshotAsync(DeviceViewModel.MediaCastUdid, window, action));
         window.WindowsHotkeysFor = PreviewWindowsHotkeysFor;
         window.FullScreenChanged += enabled => Dispatcher.BeginInvoke(
             DispatcherPriority.Render, () =>
@@ -7760,52 +7864,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         return output;
     }
 
-    private Task CaptureScreenshotAsync()
-    {
-        if (_mediaCastActive && _viewModel.IsMediaCastSelected)
-            return SaveScreenshotAsync(path => Task.FromResult(ScreenshotService.CaptureVisualPng(MediaCastVideoHost, path)), "media_cast");
-        return SaveScreenshotAsync(path => Task.Run(() => _viewModel.CaptureScreenshot(path)), "device");
-    }
-
-    private async Task SaveScreenshotAsync(Func<string, Task<string>> capture, string mode)
-    {
-        if (!await _screenshotGate.WaitAsync(0))
-        {
-            _viewModel.AddUiLog(LocalizationService.Get("ScreenshotBusy"));
-            return;
-        }
-        try
-        {
-            var suggested = ScreenshotService.CreateDefaultPath();
-            var dialog = new SaveFileDialog
-            {
-                Title = LocalizationService.Get("ScreenshotSaveTitle"),
-                Filter = LocalizationService.Get("ScreenshotPngFilter"),
-                DefaultExt = ".png",
-                AddExtension = true,
-                OverwritePrompt = true,
-                InitialDirectory = Path.GetDirectoryName(suggested),
-                FileName = Path.GetFileName(suggested),
-            };
-            if (dialog.ShowDialog(this) != true) return;
-            var path = dialog.FileName;
-            var saved = await capture(path);
-            _viewModel.AddUiLog(LocalizationService.Format("ScreenshotSavedFormat", saved));
-            _viewModel.AddDiagnosticLog(AppLog.Event("screenshot_complete",
-                ("mode", mode), ("success", true)));
-        }
-        catch (Exception error)
-        {
-            _viewModel.AddDiagnosticLog(AppLog.Event("screenshot_failed",
-                ("error", AppLog.Error(error))));
-            _viewModel.AddUiLog(LocalizationService.Format("ScreenshotFailedFormat", error.Message));
-        }
-        finally
-        {
-            _screenshotGate.Release();
-        }
-    }
-
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         var key = ResolvePreviewKey(e);
@@ -7862,6 +7920,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         if (_rawMouseInputEnabled || _shortcutSettingsWindow is not null) return;
         var button = e.ChangedButton switch { MouseButton.Right => (byte)2, MouseButton.Middle => (byte)4, MouseButton.XButton1 => (byte)8, MouseButton.XButton2 => (byte)16, _ => (byte)0 };
+        if (e.OriginalSource != MainPreviewHost && MatchesSwipeBackMouseBinding(button)) return;
         if (button != 0 && TryHandleMouseShortcut(button))
             e.Handled = true;
     }
@@ -8042,23 +8101,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var target = _activeControlWindow != 0 ? _activeControlUdid :
             _viewModel.SelectedDevice?.Udid;
         if (action == BluetoothShortcutAction.ReverseControl) return;
-        if (action == BluetoothShortcutAction.Dock && !CanSendDockShortcut(target))
+        // Globe+A can become an ordinary A in the focused iPhone app.
+        if (action == BluetoothShortcutAction.Dock && !IsIPadControlTarget(target))
         {
             Skipped("dock_requires_ipad");
             return;
         }
         var canSend = CapturePointerSendGuard(GetControlKeyboardWindow(target));
-        var indigoButton = GetIndigoButton(action);
-        var usage = action switch
-        {
-            BluetoothShortcutAction.ControlCenter => (byte)0x06, // C
-            BluetoothShortcutAction.NotificationCenter => (byte)0x11, // N
-            BluetoothShortcutAction.AppSwitcher => (byte)0,
-            BluetoothShortcutAction.Home => (byte)0x0B, // H
-            BluetoothShortcutAction.Dock => (byte)0x04, // A
-            BluetoothShortcutAction.Siri => (byte)0x16, // S
-            _ => (byte)0,
-        };
         DirectKeyboardRoute? sentRoute = null;
         SemaphoreSlim? sessionGate = null;
         DiagnosticLogger.ReverseControl("keyboard_input", "system_shortcut_requested",
@@ -8067,57 +8116,16 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             if (!canSend() || _shortcutSettingsWindow is not null) { Skipped("invalidated_while_waiting"); return; }
-            var route = _viewModel.CaptureDirectKeyboardRoute(target);
+            var route = _viewModel.CaptureDirectKeyboardRoute(target, includeTouchOnly: true);
             if (route is null) { Skipped("route_unavailable"); return; }
             sessionGate = KeyboardSessionGate(route);
             await sessionGate.WaitAsync();
             sentRoute = route;
             if (!canSend() || !route.IsCurrent()) { Skipped("route_or_focus_changed"); return; }
-            var bluetoothTarget = route.Transport == "BluetoothDirect";
-            var usbTarget = !bluetoothTarget;
-            if (usbTarget && await _viewModel.TrySendDuoWiredShortcutAsync(target, action, usage,
-                    usesGlobe: usage != 0 && indigoButton is null,
-                    () => canSend() && route.IsCurrent()))
-            {
-                _viewModel.AddDiagnosticLog(AppLog.Event("system_shortcut_sent",
-                    ("action", action.ToString()), ("device", AppLog.Device(target)),
-                    ("bluetooth", true), ("usb", false)));
-                return;
-            }
-            if (action == BluetoothShortcutAction.AppSwitcher && bluetoothTarget)
-                await _viewModel.SendBluetoothAppSwitcherAsync(target, canSend);
-            else if (usage != 0 && bluetoothTarget)
-                await _viewModel.SendBluetoothSystemShortcutAsync(usage, target, canSend);
-            else if (indigoButton is { } consumer && bluetoothTarget)
-                await _viewModel.SendBluetoothConsumerShortcutAsync(
-                    consumer.Code, consumer.HoldMs, target, canSend);
-            if (usbTarget && action is BluetoothShortcutAction.ControlCenter or
-                    BluetoothShortcutAction.NotificationCenter)
-            {
-                // Globe+C/N is accepted as a keyboard report by iOS but can
-                // do nothing on a CoreDevice touch connection. Use the same
-                // physical edge gesture as the phone on these transports.
-                await SendUsbPanelGestureAsync(route, action, canSend);
-            }
-            else if (action == BluetoothShortcutAction.AppSwitcher && usbTarget)
-            {
-                // Keep both presses in one bridge command: delays between
-                // separate host writes can exceed iOS's double-click window.
-                var home = GetIndigoButton(BluetoothShortcutAction.Home)!.Value;
-                if (route.SendButtonAsync is not null)
-                    await route.SendButtonAsync(home.Page, home.Code, "double_press", canSend);
-            }
-            else if (indigoButton is { } button && usbTarget)
-            {
-                await SendUsbButtonPulseAsync(button, route, canSend);
-            }
-            else if (usage != 0 && usbTarget)
-            {
-                await SendUsbSystemShortcutAsync(usage, route, canSend);
-            }
+            if (!await DispatchSystemShortcutAsync(action, route, canSend)) { Skipped("route_unsupported"); return; }
             _viewModel.AddDiagnosticLog(AppLog.Event("system_shortcut_sent",
                 ("action", action.ToString()), ("device", AppLog.Device(target)),
-                ("bluetooth", bluetoothTarget), ("usb", usbTarget)));
+                ("bluetooth", route.Transport == "BluetoothDirect"), ("usb", route.Transport != "BluetoothDirect")));
         }
         catch (Exception error)
         {
@@ -8144,6 +8152,53 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
+    private static byte SystemShortcutUsage(BluetoothShortcutAction action) => action switch
+    {
+        BluetoothShortcutAction.ControlCenter => 0x06, // C
+        BluetoothShortcutAction.NotificationCenter => 0x11, // N
+        BluetoothShortcutAction.Home => 0x0B, // H
+        BluetoothShortcutAction.Dock => 0x04, // A
+        BluetoothShortcutAction.Siri => 0x16, // S
+        _ => 0,
+    };
+
+    private async Task<bool> DispatchSystemShortcutAsync(BluetoothShortcutAction action,
+        DirectKeyboardRoute route, Func<bool> canSend)
+    {
+        bool Current() => route.IsCurrent() && canSend();
+        if (!Current()) return false;
+        var target = route.Target;
+        var usage = SystemShortcutUsage(action);
+        var button = GetIndigoButton(action);
+        if (route.Transport == "BluetoothDirect")
+        {
+            if (action == BluetoothShortcutAction.AppSwitcher)
+                await _viewModel.SendBluetoothAppSwitcherAsync(target, Current);
+            else if (usage != 0)
+                await _viewModel.SendBluetoothSystemShortcutAsync(usage, target, Current);
+            else if (button is { } consumer)
+                await _viewModel.SendBluetoothConsumerShortcutAsync(consumer.Code, consumer.HoldMs, target, Current);
+            else return false;
+            return true;
+        }
+        if (await _viewModel.TrySendDuoWiredShortcutAsync(target, action, usage,
+                usesGlobe: usage != 0 && button is null, Current)) return true;
+        if (action is BluetoothShortcutAction.ControlCenter or BluetoothShortcutAction.NotificationCenter)
+            return await SendUsbPanelGestureAsync(route, action, Current);
+        if (route.SendButtonAsync is null) return false;
+        if (action == BluetoothShortcutAction.AppSwitcher)
+        {
+            var home = GetIndigoButton(BluetoothShortcutAction.Home)!.Value;
+            await route.SendButtonAsync(home.Page, home.Code, "double_press", Current);
+        }
+        else if (button is { } pulse)
+            await SendUsbButtonPulseAsync(pulse, route, Current);
+        else if (usage != 0)
+            await SendUsbSystemShortcutAsync(usage, route, Current);
+        else return false;
+        return true;
+    }
+
     private async Task SendUsbButtonPulseAsync(
         (ushort Page, ushort Code, int HoldMs) button, DirectKeyboardRoute route,
         Func<bool>? canSend = null)
@@ -8160,12 +8215,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
-    private async Task SendUsbPanelGestureAsync(DirectKeyboardRoute route,
+    private async Task<bool> SendUsbPanelGestureAsync(DirectKeyboardRoute route,
         BluetoothShortcutAction action, Func<bool> canSend)
     {
         var touch = _viewModel.CaptureTouchRoute(route.Target,
             () => route.IsCurrent() && canSend(), (x, y) => (x, y));
-        if (touch is null) return;
+        if (touch is null) return false;
         var product = _viewModel.Devices.FirstOrDefault(device =>
             DeviceViewModel.UdidEquals(device.Udid, route.Target))?.ProductType;
         var panel = AppleDisplayCatalog.Find(product);
@@ -8173,6 +8228,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             product?.StartsWith("iPhone", StringComparison.Ordinal) == true &&
             panel is not null && panel.Height < 2 * panel.Width;
         await SendPanelGestureAsync(touch, action == BluetoothShortcutAction.ControlCenter, fromBottom);
+        return true;
     }
 
     private static async Task SendPanelGestureAsync(MappedTouchRoute touch,

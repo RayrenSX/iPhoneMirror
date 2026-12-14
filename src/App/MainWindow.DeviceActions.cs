@@ -15,6 +15,7 @@ public partial class MainWindow
     internal Func<DeviceViewModel, DeviceAction, bool>? ConfirmDeviceAction { get; set; }
     internal Action<string> CopyDeviceInfoText { get; set; } = Clipboard.SetText;
     internal Action<DeviceViewModel, Window> CreateDeviceShortcut { get; set; } = CreateCompactShortcut;
+    internal Func<DeviceViewModel, string?>? RequestSourceDeviceName { get; set; }
 
     private static DeviceViewModel? DeviceMenuTarget(ContextMenu menu) =>
         (menu.PlacementTarget as FrameworkElement)?.DataContext as DeviceViewModel;
@@ -26,7 +27,13 @@ public partial class MainWindow
         var powerSource = device is null ? null : _viewModel.GetDevicePowerActionSource(device);
         foreach (var item in menu.Items.OfType<MenuItem>())
         {
-            var localAction = item.Tag is "CopyInfo" or "CreateShortcut";
+            if (item.Tag is "NekoDrop")
+            {
+                item.IsEnabled = CanUseDeviceNekoDrop(device);
+                item.Visibility = item.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+                continue;
+            }
+            var localAction = item.Tag is "Rename" or "CopyInfo" or "CreateShortcut";
             item.IsEnabled = device is not null && !device.IsMediaCast &&
                 (localAction || powerSource is not null && !_deviceActionsInProgress.Contains(powerSource.Udid));
             item.ToolTip = !localAction && device is not null && powerSource is null
@@ -39,6 +46,14 @@ public partial class MainWindow
     {
         if (sender is not MenuItem item || ItemsControl.ItemsControlFromItemContainer(item) is not ContextMenu menu ||
             DeviceMenuTarget(menu) is not { IsMediaCast: false } target) return;
+        if (item.Tag is "Rename")
+        {
+            var name = RequestSourceDeviceName is { } request ? request(target) :
+                TextInputWindow.Show(this, "DeviceActionRename", "DeviceActionRenamePrompt", target.DisplayName);
+            if (!string.IsNullOrWhiteSpace(name) && _viewModel.RenameSourceDevice(target, name) is { } error)
+                AppPromptWindow.Inform(LocalizationService.Get("DeviceActionRename"), error, this);
+            return;
+        }
         if (item.Tag as string == "CopyInfo")
         {
             try

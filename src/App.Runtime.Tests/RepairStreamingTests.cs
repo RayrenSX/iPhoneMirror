@@ -17,7 +17,9 @@ internal static partial class Program
         try
         {
             var task = TestRepairStreamingAsync();
-            WaitReviewTask(task);
+            // Let the two real FFmpeg processes report the connection errors
+            // and finish cleanup within the integration test's own deadline.
+            WaitReviewTask(task, TimeSpan.FromSeconds(35));
             Console.WriteLine("Repair streaming integration passed: real FFmpeg WHIP 401, RTMP connection failure and token redaction.");
             return 0;
         }

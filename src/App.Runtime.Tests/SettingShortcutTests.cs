@@ -183,15 +183,31 @@ internal static partial class Program
         using var second = core.CreateExternalSession(deviceB, false, 0).Handle!;
         try
         {
+            InteractionAssert(core.GetDeviceFrameSize(first) == (0u, 0u), "A session without frames reported input geometry.");
             var pixels = Enumerable.Repeat((byte)128, 64 * 96 * 3 / 2).ToArray();
             core.PushExternalFrame(first, 1, 64, 96, pixels);
             core.PushExternalFrame(second, 1, 96, 64, pixels);
+            InteractionAssert(core.GetDeviceFrameSize(first) == (64u, 96u) &&
+                core.GetDeviceFrameSize(second) == (96u, 64u), "Live geometry crossed capture sessions.");
             sessions.Set(new DeviceCaptureState { Udid = deviceA, Handle = first });
             sessions.Set(new DeviceCaptureState { Udid = deviceB, Handle = second });
             var screenshot = vm.CreateDeviceScreenshotCapture(deviceB);
             InteractionAssert(screenshot() is { Width: 96, Height: 64 } &&
                 vm.CreateDeviceScreenshotCapture(deviceA)() is { Width: 64, Height: 96 }, "Screenshots must read the requested preview's frame.");
-            ScreenshotService.CapturePng(screenshot, Path.Combine(output, "device-b.png"));
+            var destination = ScreenshotService.CapturePng(screenshot, Path.Combine(output, "device-b.png"));
+            var saved = File.ReadAllBytes(destination);
+            using (File.Open(destination, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                try
+                {
+                    ScreenshotService.CapturePng(screenshot, destination);
+                    throw new InvalidOperationException("Saving over a locked screenshot succeeded.");
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
+            InteractionAssert(File.ReadAllBytes(destination).SequenceEqual(saved) &&
+                !Directory.EnumerateFiles(output, ".screenshot-*.tmp").Any(),
+                "A failed overwrite damaged the previous screenshot or left an incomplete file.");
             sessions.Remove(deviceB);
             InteractionAssert(screenshot() is null, "A closed preview must not return a frame or fall back to a different device.");
         }
@@ -207,8 +223,9 @@ internal static partial class Program
     {
         var previous = app.UpdateSettings.SettingShortcuts;
         app.UpdateSettings.SettingShortcuts = new[] { PreviewShortcutSetting.FullScreen, PreviewShortcutSetting.MuteWindow,
-            PreviewShortcutSetting.RotateLeft, PreviewShortcutSetting.RotateRight, PreviewShortcutSetting.FixWindow }
-            .Zip(new[] { 0x75, 0x76, 0x77, 0x79, 0x74 }, (setting, virtualKey) =>
+            PreviewShortcutSetting.RotateLeft, PreviewShortcutSetting.RotateRight, PreviewShortcutSetting.FixWindow,
+            PreviewShortcutSetting.AutoSyncDeviceClipboard, PreviewShortcutSetting.ImageClipboard }
+            .Zip(new[] { 0x75, 0x76, 0x77, 0x79, 0x74, 0x72, 0x73 }, (setting, virtualKey) =>
                 new SettingShortcutBinding { Setting = setting, Trigger = SettingShortcutTrigger.Toggle, VirtualKey = virtualKey, Value = 0 }).ToList();
         KeyboardCall(main, "ConfigureKeyboardShortcuts", keys);
         try
@@ -220,6 +237,16 @@ internal static partial class Program
                 key(vk, true); key(vk, false);
                 DrainDispatcher();
             }
+            var originalText = app.UpdateSettings.AutoSyncDeviceClipboard;
+            var originalImages = app.UpdateSettings.ImageClipboard;
+            Press(0x72);
+            Press(0x73);
+            InteractionAssert(app.UpdateSettings.AutoSyncDeviceClipboard != originalText &&
+                app.UpdateSettings.ImageClipboard != originalImages, "Clipboard shortcuts did not toggle once per press.");
+            Press(0x72);
+            Press(0x73);
+            InteractionAssert(app.UpdateSettings.AutoSyncDeviceClipboard == originalText &&
+                app.UpdateSettings.ImageClipboard == originalImages, "Clipboard shortcuts did not restore user settings.");
             Press(0x75);
             InteractionAssert(first.IsFullScreen && !second.IsFullScreen, "Full screen must target only the foreground preview.");
             Press(0x75);
@@ -254,7 +281,7 @@ internal static partial class Program
     private static void TestIndependentWindowLayout(NativePreviewWindow preview, NativePreviewWindow positioned)
     {
         var preset = new IndependentWindowLayout(50, 80, 432, 654, true);
-        InteractionAssert((bool)KeyboardCall(preview, "ApplyInitialLayout", preset)! &&
+        InteractionAssert((bool)KeyboardCall(preview, "ApplyInitialLayout", preset, false)! &&
             (bool)KeyboardField(preview, "_isFixed"), "The window did not apply its saved size and lock before showing.");
         void AssertBounds()
         {
@@ -266,10 +293,10 @@ internal static partial class Program
         preview.SetSourceDimensions(844, 390);
         DrainDispatcher();
         AssertBounds();
-        InteractionAssert((bool)KeyboardCall(preview, "ApplyInitialLayout", preset with { X = -900000, Y = -900000 })! &&
+        InteractionAssert((bool)KeyboardCall(preview, "ApplyInitialLayout", preset with { X = -900000, Y = -900000 }, false)! &&
             UnfixGetWindowRect(preview.Handle, out var restored) && restored.Left > -900000 && restored.Top > -900000,
             "An unavailable display left the preview unreachable.");
-        InteractionAssert((bool)KeyboardCall(positioned, "ApplyInitialLayout", new IndependentWindowLayout(20, 40))!,
+        InteractionAssert((bool)KeyboardCall(positioned, "ApplyInitialLayout", new IndependentWindowLayout(20, 40), false)!,
             "The position-only preset did not apply.");
         InteractionAssert(UnfixGetWindowRect(positioned.Handle, out var before),
             "The positioned preview has no bounds.");

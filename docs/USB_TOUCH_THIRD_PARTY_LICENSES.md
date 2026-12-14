@@ -1,6 +1,6 @@
 # USB 反控组件来源与许可证说明
 
-本页描述 iPhoneMirror v1.8.5-pre7 随附桥接器的构建来源及主要依赖。具体许可义务见各组件完整文本。iPhoneMirror 自有代码的
+本页描述 Mirract 随附桥接器的构建来源及主要依赖。具体许可义务见各组件完整文本。Mirract 自有代码的
 GPL-3.0-only 不会自动改变独立桥接器或第三方代码的许可。
 
 ## iUsbBridge 与 USBMux 代码来源
@@ -9,9 +9,8 @@ GPL-3.0-only 不会自动改变独立桥接器或第三方代码的许可。
   仓库内 Python 源码，配方固定提交见 [SOURCE.md](../scripts/usb-bridge-recipe/SOURCE.md)。
 - 配方附带 [iUsbBridge 非商业使用许可](../scripts/usb-bridge-recipe/LICENSE)，它不是 OSI
   定义的开源许可证；商业用途需另行取得许可，具体义务以完整文本为准。
-- `tools/iostouch/qt/usb.py`、`usbmux_usb.py`、`usbmuxd_server.py` 的另一个来源是
-  [iPhoneUsbTouch](https://gitee.com/xiaozai-van-liu/iPhoneUsbTouch)。仓库 README 已记录
-  其许可资料不完整的状态；本次文档核对未补足该授权，不能把这些文件标成已取得 MIT/GPL 授权。
+- `tools/iostouch/qt/usb.py`、`usbmux_usb.py` 和 `usbmuxd_server.py` 中的 USBMux
+  共存实现由 RayrenSX 自主开发，属于 iUsbBridge。
 
 下面直接依赖版本与 [requirements.txt](../scripts/usb-bridge-recipe/requirements.txt) 对齐；
 未固定的传递依赖以实际构建环境元数据和随包许可证为准。Apple DDI 的实际打包状态见下文。

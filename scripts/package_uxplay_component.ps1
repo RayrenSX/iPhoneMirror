@@ -21,7 +21,7 @@ if (@(Get-ChildItem -LiteralPath $source -Recurse -Force | Where-Object {
     $_.Attributes -band [IO.FileAttributes]::ReparsePoint
 }).Count) { throw 'UxPlay component contains a reparse point.' }
 New-Item -ItemType Directory -Force -Path $OutputDirectory,(Split-Path -Parent $DescriptorPath) | Out-Null
-$name = "iPhoneMirror-UxPlay-v$Version-win-x64.zip"
+$name = "Mirract-UxPlay-v$Version-win-x64.zip"
 $releaseTag = if ($StandaloneRelease) { "uxplay-v$Version" } else { "v$Version" }
 $archivePath = Join-Path $OutputDirectory $name
 $temporary = "$archivePath.$([Guid]::NewGuid().ToString('N')).tmp"

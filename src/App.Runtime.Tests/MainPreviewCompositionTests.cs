@@ -14,7 +14,8 @@ namespace IPhoneMirror.App.Runtime.Tests;
 
 internal static partial class Program
 {
-    private static int RunMainPreviewCompositionTests(bool highDpi = false, bool livePhone = false)
+    private static int RunMainPreviewCompositionTests(bool highDpi = false, bool livePhone = false,
+        bool rotationOnly = false, bool toolbarVideoOnly = false, string? toolbarVideoOutput = null)
     {
         var previousContext = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
@@ -24,6 +25,7 @@ internal static partial class Program
         IPhoneMirror.SharedUI.Services.WindowWorkAreaController.EnableForApplication();
         SetApplicationDisplayMode(app, ApplicationDisplayMode.Complete);
         app.UpdateSettings.MirroringAutoControlMode = ReverseControlMode.None;
+        app.UpdateSettings.MainPreviewPhoneFrame = false;
         var main = livePhone ? new MainWindow { ShowInTaskbar = false } : CreateWorkspaceTestWindow(app);
         if (livePhone)
         {
@@ -186,15 +188,24 @@ internal static partial class Program
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
                 sampleWindow = CompositionWindowFromPoint(samplePoint);
             }
-            InteractionAssert(CompositionGetRootWindow(sampleWindow, 2) == hwnd,
-                stage + ": the preview is covered by another window.");
+            var sampleOwner = CompositionGetRootWindow(sampleWindow, 2);
+            if (sampleOwner != hwnd)
+            {
+                var className = new System.Text.StringBuilder(128);
+                _ = CompositionGetClassName(sampleOwner, className, className.Capacity);
+                PreviewStyleGetWindowRect(hwnd, out var frameBounds);
+                throw new InvalidOperationException($"{stage}: preview center ({middleX},{middleY}) is covered by {className}. " +
+                    $"Main={frameBounds.Left},{frameBounds.Top}..{frameBounds.Right},{frameBounds.Bottom}; " +
+                    $"native={bounds.Left},{bounds.Top}..{bounds.Right},{bounds.Bottom}.");
+            }
             var dc = PreviewStyleGetDC(0);
+            var visibleCorners = 0;
             int Distance(Color pixel, Color target) => Math.Max(Math.Abs(pixel.R - target.R),
                 Math.Max(Math.Abs(pixel.G - target.G), Math.Abs(pixel.B - target.B)));
             Color Pixel(int x, int y)
             {
                 var pixel = PreviewStyleGetPixel(dc, x, y);
-                InteractionAssert(pixel != uint.MaxValue, "Desktop preview pixel is unavailable.");
+                InteractionAssert(pixel != uint.MaxValue, $"{stage}: desktop preview pixel ({x},{y}) is unavailable.");
                 return Color.FromRgb((byte)pixel, (byte)(pixel >> 8), (byte)(pixel >> 16));
             }
             try
@@ -217,6 +228,19 @@ internal static partial class Program
                 foreach (var (x, y, dx, dy) in new[] { (left, top, 1, 1), (right, top, -1, 1),
                     (left, bottom, 1, -1), (right, bottom, -1, -1) })
                 {
+                    var corner = new CompositionPoint(x + dx * 2, y + dy * 2);
+                    if (CompositionMonitorFromPoint(corner, 0) == 0) continue;
+                    var owner = CompositionGetRootWindow(CompositionWindowFromPoint(corner), 2);
+                    if (owner != hwnd)
+                    {
+                        var className = new System.Text.StringBuilder(128);
+                        _ = CompositionGetClassName(owner, className, className.Capacity);
+                        // The maximized fixture intentionally spans the monitor. Windows can
+                        // still paint its taskbar in front of those desktop sample points.
+                        if (className.ToString() is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") continue;
+                        throw new InvalidOperationException($"{stage}: corner ({x},{y}) is covered by {className}.");
+                    }
+                    visibleCorners++;
                     var outside = Pixel(x + dx * 2, y + dy * 2);
                     if (square)
                     {
@@ -272,9 +296,10 @@ internal static partial class Program
                 if (top > bounds.Top + 4)
                     InteractionAssert(Distance(Pixel(middleX, top - 3), backdrop) <= 8,
                         stage + ": a separate rectangular fill is visible above the picture.");
+                InteractionAssert(visibleCorners >= 2, stage + ": too few preview corners were visible for sampling.");
             }
             finally { PreviewStyleReleaseDC(0, dc); }
-            Console.WriteLine($"PASS {stage}: native picture and current WPF background meet at all four corners.");
+            Console.WriteLine($"PASS {stage}: native picture and WPF background meet at {visibleCorners} visible corners.");
         }
 
         void VerifyMainPreviewAppearance()
@@ -291,9 +316,9 @@ internal static partial class Program
             var frameToggle = FindSetting<CheckBox>("MainPreviewPhoneFrameCheckBox");
             var hint = FindSetting<TextBlock>("MainPreviewPhoneFrameHint");
             var enabledHint = hint.Text;
-            var baseline = System.Text.Json.JsonSerializer.Deserialize<UpdateSettings>("{}")!;
+            var baseline = UpdateSettingsStore.DeserializeSettings("""{"MainPreviewPhoneFrame":false}""");
             InteractionAssert(baseline.MainPreviewRoundedCorners && !baseline.MainPreviewPhoneFrame,
-                "An existing settings file must retain rounded previews with the frame off.");
+                "A saved main preview frame opt-out must survive loading.");
             int FrameRotation() => NativeCore.GetDeviceWindowPhoneFrameOrientation(vm.CurrentSessionHandle, host.WindowHandle);
 
             InteractionAssert(corners.IsVisible && frameToggle.IsVisible && frameToggle.IsEnabled &&
@@ -359,6 +384,61 @@ internal static partial class Program
             Console.WriteLine("PASS main preview appearance: device artwork, framed pointer mapping, fullscreen restoration, square corners and saved prerequisite.");
         }
 
+        void VerifyRotationBeforeStatusPoll(ApplicationDisplayMode mode)
+        {
+            vm.SelectedApplicationDisplayMode = mode;
+            vm.MainPreviewPhoneFrame = true;
+            Settle();
+            int PresentedOrientation() => NativeCore.GetDeviceWindowPhoneFrameOrientation(session!.RawHandle, host.WindowHandle);
+            (int Width, int Height) ClientSize()
+            {
+                PreviewStyleGetClientRect(host.WindowHandle, out var bounds);
+                return (bounds.Right, bounds.Bottom);
+            }
+            void WaitFor(Func<bool> condition, bool dispatch, string error)
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                while (!condition() && timer.Elapsed < TimeSpan.FromSeconds(4))
+                {
+                    if (dispatch) AdvanceDispatcher(TimeSpan.FromMilliseconds(10));
+                    else Thread.Sleep(5);
+                }
+                InteractionAssert(condition(), error);
+            }
+
+            WaitFor(() => PresentedOrientation() == 0, true, $"{mode}: the portrait artwork did not present.");
+            foreach (var (nextWidth, nextHeight, nextOrientation) in new[] { (height, width, 1), (width, height, 0) })
+            {
+                var oldOrientation = PresentedOrientation();
+                var oldSize = ClientSize();
+                var staleStatus = core.GetDeviceSessionStatus(session!);
+                core.PushExternalFrame(session!, 1, nextWidth, nextHeight, nv12);
+                var packed = (nint)((nextWidth << 16) | nextHeight);
+                WaitFor(() => PreviewGeometryProperty(host.WindowHandle, "iPhoneMirrorPendingPreviewGeometry") == packed,
+                    false, $"{mode}: the decoder dimensions did not reach the main host.");
+                Thread.Sleep(100);
+                InteractionAssert(PresentedOrientation() == oldOrientation && ClientSize() == oldSize,
+                    $"{mode}: the renderer presented a rotated frame before the main host resized.");
+
+                WaitFor(() => PresentedOrientation() is >= 0 && (PresentedOrientation() & 1) == nextOrientation,
+                    true, $"{mode}: the rotated frame did not present after layout.");
+                var rotatedSize = ClientSize();
+                InteractionAssert(host.FrameDimensions == (nextWidth, nextHeight) &&
+                    (rotatedSize.Width > rotatedSize.Height) == (nextOrientation == 1),
+                    $"{mode}: the rotated picture used the old bounds {oldSize}, new bounds {rotatedSize}.");
+
+                var currentStatus = core.GetDeviceSessionStatus(session!);
+                KeyboardCall(vm, "ApplyCaptureStatus", currentStatus);
+                KeyboardCall(vm, "ApplyCaptureStatus", staleStatus);
+                Settle();
+                InteractionAssert(ClientSize() == rotatedSize,
+                    $"{mode}: a late status update resized the already-presented frame.");
+                KeyboardCall(vm, "ApplyCaptureStatus", currentStatus);
+            }
+            vm.MainPreviewPhoneFrame = false;
+            Console.WriteLine($"PASS {mode}: portrait and landscape present after the host resizes, without waiting for a status poll.");
+        }
+
         try
         {
             main.Topmost = true;
@@ -421,6 +501,12 @@ internal static partial class Program
                 NativeCore.SelectPreviewSession(session);
                 KeyboardCall(vm, "ApplyCaptureStatus", new NativeCaptureStatus { State = CaptureState.Handshaking });
                 VerifyWaitingForPicture();
+                KeyboardCall(vm, "ApplyCaptureStatus", new NativeCaptureStatus
+                {
+                    State = CaptureState.Streaming, Width = 1170, Height = 2532,
+                    Fps = 57.4, VideoFrames = 30, Message = "VIDEO_FRAME_PENDING",
+                });
+                VerifyWaitingForPicture();
                 vm.SelectedApplicationDisplayMode = ApplicationDisplayMode.Lightweight;
                 VerifyWaitingForPicture();
                 KeyboardCall(main, "ToggleFullScreen");
@@ -436,6 +522,21 @@ internal static partial class Program
                 Console.WriteLine("PASS: active session shows waiting status before the first frame in Complete, Lightweight and fullscreen.");
             }
             Settle();
+            if (toolbarVideoOnly)
+            {
+                VerifyToolbarFocusPreview(main, vm, host, luminance =>
+                {
+                    nv12.AsSpan(0, lumaLength).Fill(luminance);
+                    core.PushExternalFrame(session!, 1, width, height, nv12);
+                }, toolbarVideoOutput);
+                return 0;
+            }
+            if (rotationOnly)
+            {
+                VerifyRotationBeforeStatusPoll(ApplicationDisplayMode.Complete);
+                VerifyRotationBeforeStatusPoll(ApplicationDisplayMode.Lightweight);
+                return 0;
+            }
 
             var profile = DeviceCornerProfileResolver.Resolve("iPhone13,1");
             PreviewStyleGetWindowRect(hwnd, out var normal);
@@ -488,10 +589,8 @@ internal static partial class Program
             VerifyPicture("lightweight after switching device profile", green, iPhone17);
             vm.SelectedApplicationDisplayMode = ApplicationDisplayMode.Complete;
             VerifyCompletePicture("complete after switching device profile", green, iPhone17);
-            SetKeyboardField(vm, "_sourceVideoWidth", height);
-            SetKeyboardField(vm, "_sourceVideoHeight", width);
             core.PushExternalFrame(session!, 1, height, width, nv12);
-            KeyboardCall(main, "ApplyApplicationDisplayMode");
+            KeyboardCall(vm, "ApplyCaptureStatus", core.GetDeviceSessionStatus(session!));
             VerifyStageLayout();
             VerifyCompletePicture("complete landscape", green, iPhone17);
             vm.SelectedApplicationDisplayMode = ApplicationDisplayMode.Lightweight;
@@ -500,12 +599,15 @@ internal static partial class Program
             KeyboardCall(vm, "ApplyCaptureStatus", new NativeCaptureStatus { State = CaptureState.Stopped });
             Settle();
             InteractionAssert(!host.IsVisible && ((FrameworkElement)main.FindName("ReadyToMirrorState")).IsVisible &&
-                !((FrameworkElement)main.FindName("WaitingForPictureState")).IsVisible,
-                "Stopping capture must restore the ready card without the waiting indicator.");
+                !((FrameworkElement)main.FindName("WaitingForPictureState")).IsVisible && host.FrameDimensions is null,
+                "Stopping capture must restore the ready card and clear the renderer's dimensions.");
             KeyboardCall(vm, "ApplyCaptureStatus", new NativeCaptureStatus { State = CaptureState.Handshaking });
             VerifyWaitingForPicture();
             core.PushExternalFrame(session!, 1, height, width, nv12);
             KeyboardCall(vm, "ApplyCaptureStatus", core.GetDeviceSessionStatus(session!));
+            for (var attempt = 0; host.FrameDimensions != (height, width) && attempt < 20; ++attempt)
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+            InteractionAssert(host.FrameDimensions == (height, width), "The reattached preview did not receive the new frame geometry.");
             VerifyPicture("preview reattached after stopping", green,
                 DeviceCornerProfileResolver.Resolve("iPhone18,3"));
             return 0;
@@ -536,4 +638,10 @@ internal static partial class Program
 
     [DllImport("user32.dll", EntryPoint = "GetAncestor")]
     private static extern nint CompositionGetRootWindow(nint window, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "MonitorFromPoint")]
+    private static extern nint CompositionMonitorFromPoint(CompositionPoint point, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)]
+    private static extern int CompositionGetClassName(nint window, System.Text.StringBuilder className, int capacity);
 }

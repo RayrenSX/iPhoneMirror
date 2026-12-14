@@ -10,11 +10,16 @@ namespace IPhoneMirror.App.Services;
 
 internal static class ScreenTextRecognition
 {
-    internal static async Task<ScreenTextPage> ReadPageAsync(VideoFrame frame, CancellationToken cancellation = default)
+    internal static async Task<ScreenTextPage> ReadPageAsync(VideoFrame frame, CancellationToken cancellation = default, string? query = null)
     {
         cancellation.ThrowIfCancellationRequested();
         ScreenshotService.ValidateFrame(frame);
-        var engine = OcrEngine.TryCreateFromUserProfileLanguages() ??
+        // Avoid interpreting Latin glyphs as CJK punctuation when Windows uses a CJK profile.
+        var latin = query is { Length: > 0 } && query.All(char.IsAscii) && query.Any(char.IsAsciiLetter);
+        var english = latin ? OcrEngine.AvailableRecognizerLanguages.FirstOrDefault(language =>
+            language.LanguageTag.StartsWith("en-", StringComparison.OrdinalIgnoreCase)) : null;
+        var engine = (english == null ? null : OcrEngine.TryCreateFromLanguage(english)) ??
+            OcrEngine.TryCreateFromUserProfileLanguages() ??
             OcrEngine.AvailableRecognizerLanguages.Select(OcrEngine.TryCreateFromLanguage).FirstOrDefault();
         if (engine is null)
             throw new InvalidOperationException(LocalizationService.Get("ScreenTextNoLanguage"));

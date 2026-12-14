@@ -68,6 +68,43 @@ public partial class FirstRunSetupWindow
         }
     }
 
+    private void WelcomeChoices()
+    {
+        var row = CardRow();
+        foreach (var usage in new[] { SetupUsage.WiredOnly, SetupUsage.WirelessOnly, SetupUsage.MirrorAndControl })
+        {
+            var key = "SetupUsage" + usage;
+            var button = new Button { Style = (Style)FindResource("SetupToolCard"), Margin = new(6, 0, 6, 12),
+                Padding = new(16), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            var content = new StackPanel();
+            var icon = usage switch { SetupUsage.WiredOnly => "usb", SetupUsage.WirelessOnly => "wireless", _ => "game" };
+            var glyph = new System.Windows.Shapes.Path { Data = Symbol(icon), Width = 26, Height = 26,
+                Stretch = Stretch.Uniform, StrokeThickness = 1.5, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 0, 8) };
+            glyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "TextBrush");
+            content.Children.Add(glyph);
+            var title = Text(key, 16);
+            title.FontWeight = FontWeights.SemiBold;
+            content.Children.Add(title);
+            var hint = Text("SetupUsageHint" + usage, 13);
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
+            hint.Margin = new Thickness(0);
+            content.Children.Add(hint);
+            button.Content = content;
+            button.SetResourceReference(System.Windows.Automation.AutomationProperties.NameProperty, key);
+            button.Click += async (_, _) =>
+            {
+                if (_advancing || _state.Step != SetupStep.Welcome) return;
+                _state.SelectUsage(usage);
+                _state.QuickSetup = true;
+                try { await AdvanceAsync(); }
+                catch (Exception error) { if (!_closed) Failure(error); }
+            };
+            _actions.Add(button);
+            row.Children.Add(button);
+        }
+        Body.Children.Add(row);
+    }
+
     private void UsageChoices()
     {
         var row = CardRow();

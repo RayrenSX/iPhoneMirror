@@ -9,9 +9,14 @@ set_target_properties(iPhoneMirror.DnsSdShim PROPERTIES
     PREFIX ""
     OUTPUT_NAME "dnssd")
 
+add_library(iPhoneMirror.MusicRemote STATIC MusicRemote.cpp)
+target_compile_definitions(iPhoneMirror.MusicRemote PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(iPhoneMirror.MusicRemote PRIVATE /W4 /permissive- /utf-8 /EHsc)
+target_link_libraries(iPhoneMirror.MusicRemote PRIVATE ws2_32 dnsapi)
+
 add_executable(iPhoneMirror.WirelessHost WirelessHost.cpp DlnaRenderer.cpp)
 add_dependencies(iPhoneMirror.WirelessHost iPhoneMirror.DnsSdShim)
-target_link_libraries(iPhoneMirror.WirelessHost PRIVATE bcrypt ws2_32 winhttp)
+target_link_libraries(iPhoneMirror.WirelessHost PRIVATE iPhoneMirror.MusicRemote bcrypt ws2_32 winhttp)
 
 target_compile_definitions(iPhoneMirror.WirelessHost PRIVATE
     UNICODE
@@ -52,6 +57,13 @@ install(TARGETS iPhoneMirror.WirelessHost iPhoneMirror.DnsSdShim
     RUNTIME DESTINATION Wireless)
 
 if(IPHONEMIRROR_BUILD_TESTS)
+    add_executable(iPhoneMirror.MusicRemote.Tests tests/MusicRemoteTests.cpp)
+    target_compile_definitions(iPhoneMirror.MusicRemote.Tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(iPhoneMirror.MusicRemote.Tests PRIVATE /W4 /permissive- /utf-8 /EHsc)
+    target_link_libraries(iPhoneMirror.MusicRemote.Tests PRIVATE ws2_32 dnsapi)
+    add_test(NAME MusicRemoteTests COMMAND iPhoneMirror.MusicRemote.Tests)
+    set_tests_properties(MusicRemoteTests PROPERTIES TIMEOUT 15)
+
     add_executable(iPhoneMirror.DlnaHttpRequest.Tests tests/DlnaHttpRequestTests.cpp)
     target_compile_definitions(iPhoneMirror.DlnaHttpRequest.Tests PRIVATE
         UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -81,7 +93,7 @@ if(IPHONEMIRROR_BUILD_TESTS)
         UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(iPhoneMirror.IpcWriter.Tests PRIVATE
         /W4 /permissive- /utf-8 /EHsc)
-    target_link_libraries(iPhoneMirror.IpcWriter.Tests PRIVATE bcrypt ws2_32 winhttp)
+    target_link_libraries(iPhoneMirror.IpcWriter.Tests PRIVATE iPhoneMirror.MusicRemote bcrypt ws2_32 winhttp)
     add_test(NAME IpcWriterTests COMMAND iPhoneMirror.IpcWriter.Tests)
     set_tests_properties(IpcWriterTests PROPERTIES TIMEOUT 15)
 
@@ -159,6 +171,9 @@ if(IPHONEMIRROR_BUILD_TESTS)
         $<TARGET_FILE:iPhoneMirror.WirelessHost>)
     # This test sequentially starts a receiver for every unique catalog height.
     set_tests_properties(WirelessReceiverProtocolSmoke PROPERTIES TIMEOUT 90)
+    add_test(NAME WirelessReceiverMusicSmoke COMMAND iPhoneMirror.WirelessReceiver.ProtocolSmoke
+        $<TARGET_FILE:iPhoneMirror.WirelessHost> --music)
+    set_tests_properties(WirelessReceiverMusicSmoke PROPERTIES TIMEOUT 30)
     add_test(NAME WirelessReceiverMediaRouteSmoke COMMAND
         iPhoneMirror.WirelessReceiver.ProtocolSmoke
         $<TARGET_FILE:iPhoneMirror.WirelessHost> --media-route)

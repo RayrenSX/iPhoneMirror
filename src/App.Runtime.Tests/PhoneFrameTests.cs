@@ -387,7 +387,7 @@ internal static partial class Program
         var path = Path.Combine(Path.GetFullPath(output), "global-frame-settings.json");
         var store = new IPhoneMirror.App.Updater.UpdateSettingsStore(path);
         var settings = new IPhoneMirror.App.Updater.UpdateSettings();
-        InteractionAssert(!settings.PhoneFrameEnabled, "A new installation must keep phone frames disabled by default.");
+        InteractionAssert(settings.PhoneFrameEnabled, "A new installation must show independent preview phone frames by default.");
         settings.DeviceFrameColors["fixture-a"] = "white";
         foreach (var enabled in new[] { true, false })
         {
@@ -402,8 +402,9 @@ internal static partial class Program
 
         foreach (var (json, expected) in new[]
         {
-            ("{}", false),
-            ("{\"DeviceFrameEnabled\":null}", false),
+            ("{}", true),
+            ("{\"DeviceFrameEnabled\":null}", true),
+            ("{\"DeviceFrameEnabled\":{}}", true),
             ("{\"DeviceFrameEnabled\":{\"first\":false,\"second\":true}}", true),
             ("{\"DeviceFrameEnabled\":{\"first\":false,\"second\":false}}", false),
             ("{\"PhoneFrameEnabled\":false,\"DeviceFrameEnabled\":{\"first\":true}}", false),
@@ -414,7 +415,7 @@ internal static partial class Program
             File.WriteAllText(path, json);
             InteractionAssert(store.Load().PhoneFrameEnabled == expected &&
                 new IPhoneMirror.App.Updater.UpdateSettingsStore(path).Load().PhoneFrameEnabled == expected,
-                "Legacy migration must preserve an earlier opt-in and must never override an explicit global preference.");
+                "Missing preferences must use the default, and migration must retain saved frame choices.");
         }
         Console.WriteLine("PASS global phone frame persistence, restart/clone, legacy migration and explicit disable precedence.");
     }

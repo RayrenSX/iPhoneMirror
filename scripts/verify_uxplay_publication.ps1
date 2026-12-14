@@ -3,11 +3,13 @@ param([string]$DescriptorPath = (Join-Path $PSScriptRoot '../config/uxplay-compo
 $ErrorActionPreference = 'Stop'
 $descriptor = Get-Content -LiteralPath $DescriptorPath -Raw | ConvertFrom-Json
 $tag = if ($descriptor.release) { $descriptor.release } else { "v$($descriptor.version)" }
-$name = "iPhoneMirror-UxPlay-v$($descriptor.version)-win-x64.zip"
+$name = $descriptor.name
 $url = "https://github.com/RayrenSX/iPhoneMirror/releases/download/$tag/$name"
 if ($descriptor.schema -ne 1 -or $descriptor.version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$' -or
     $tag -cnotin @("v$($descriptor.version)", "uxplay-v$($descriptor.version)") -or
-    $descriptor.name -cne $name -or $descriptor.url -cne $url -or
+    $name -cnotin @("Mirract-UxPlay-v$($descriptor.version)-win-x64.zip",
+        "mirract-UxPlay-v$($descriptor.version)-win-x64.zip",
+        "iPhoneMirror-UxPlay-v$($descriptor.version)-win-x64.zip") -or $descriptor.url -cne $url -or
     $descriptor.size -le 0 -or $descriptor.sha256 -notmatch '^[0-9a-fA-F]{64}$') {
     throw 'Invalid pinned UxPlay descriptor.'
 }

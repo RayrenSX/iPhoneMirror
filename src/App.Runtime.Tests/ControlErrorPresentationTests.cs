@@ -91,6 +91,13 @@ internal static partial class Program
             waitingControl.ControlStatus.Report(ControlStatusMode.Usb, ControlStage.CheckingPermissions,
                 "Test phone", "Checking");
             MainViewModel.SetDeveloperModeWaiting(waitingControl, "Test phone");
+            MappingAssert(MainViewModel.CoreDeviceConnectionFailure(waitingControl) ==
+                LocalizationService.Get("UsbControlFailureDeveloperMode"),
+                "A paired device waiting for Developer Mode was told to pair again.");
+            var transportFailure = new DeviceControlSession("transport-test") { Failed = true, Status = "Device disconnected" };
+            MappingAssert(MainViewModel.CoreDeviceConnectionFailure(transportFailure) == transportFailure.Status &&
+                MainViewModel.CoreDeviceConnectionFailure(null) == LocalizationService.Get("CoreDeviceMirrorFailed"),
+                "A transport failure after successful binding lost its original cause.");
             MappingAssert(!waitingControl.Failed && !waitingControl.WiredEnabled && !waitingControl.WiredConnected,
                 "Developer Mode waiting enabled input or marked control failed.");
             MappingAssert(waitingControl.ControlStatus.Current is {

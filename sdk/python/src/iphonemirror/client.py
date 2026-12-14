@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import http.client
 import math
@@ -10,10 +11,13 @@ from pathlib import Path
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable, Iterable, TypeVar
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+
+
+_Result = TypeVar("_Result")
 
 
 class MirrorError(RuntimeError):
@@ -53,8 +57,10 @@ class Client:
             raise ValueError("timeout must be positive and finite")
         self.timeout = timeout
         self._http = build_opener(ProxyHandler({}), _NoRedirect())
+        self._screenshot_has_geometry: bool | None = None
 
-    def request(self, method: str, path: str, body=None, *, session=None, binary=False, timeout=None):
+    def request(self, method: str, path: str, body=None, *, session=None, binary=False, timeout=None,
+                screenshot_geometry=False):
         if not path.startswith("/") or ".." in path.split("/") or "?" in path or "#" in path:
             raise ValueError("Invalid API path")
         headers = {"X-API-Key": self.key, "Accept": "image/png" if binary else "application/json"}
@@ -74,6 +80,18 @@ class Client:
                 if binary:
                     if response.headers.get_content_type() != "image/png" or not content.startswith(b"\x89PNG\r\n\x1a\n"):
                         raise MirrorError("INVALID_RESPONSE", "Expected a PNG screenshot.")
+                    if screenshot_geometry:
+                        version = response.headers.get("X-Screenshot-Geometry-Version")
+                        self._screenshot_has_geometry = version is not None
+                        if version is not None:
+                            if (not version or len(content) < 33 or content[8:16] != b"\x00\x00\x00\rIHDR"):
+                                raise MirrorError("INVALID_RESPONSE", "Screenshot geometry is invalid.")
+                            width = int.from_bytes(content[16:20], "big")
+                            height = int.from_bytes(content[20:24], "big")
+                            if not width or not height:
+                                raise MirrorError("INVALID_RESPONSE", "Screenshot dimensions are invalid.")
+                            return Screenshot(content, {"width": width, "height": height,
+                                "version": version, "coordinateSpace": "capturePixels"})
                     return content
                 return json.loads(content) if content else None
         except HTTPError as error:
@@ -83,7 +101,7 @@ class Client:
             except (ValueError, KeyError, TypeError):
                 code, message = "HTTP_ERROR", f"Local API returned HTTP {error.code}."
             raise MirrorError(code, message, error.code) from None
-        except (URLError, TimeoutError, ConnectionError, OSError) as error:
+        except (URLError, OSError, http.client.HTTPException) as error:
             # Never include the request/headers or automatically replay an uncertain action.
             raise MirrorError("CONNECTION_FAILED", f"Local API connection failed ({type(error).__name__}); input may already have happened.") from None
         except (ValueError, UnicodeError):
@@ -96,6 +114,30 @@ class Client:
         if not isinstance(device_id, str) or not device_id or len(device_id) > 512:
             raise ValueError("Pass an explicit opaque device id from devices().")
         return Device(self, device_id)
+
+    def acquire_controls(self, device_ids: Iterable[str], seconds: int = 30) -> dict[str, Device | MirrorError]:
+        """Acquire distinct devices concurrently. Release each returned Device when finished."""
+        if type(seconds) is not int or not 5 <= seconds <= 300:
+            raise ValueError("Lease duration must be 5..300 seconds.")
+        return self._for_devices(device_ids, lambda device: device.acquire(seconds))
+
+    def screenshots(self, device_ids: Iterable[str]) -> dict[str, Screenshot | MirrorError]:
+        """Capture PNGs and geometry concurrently on already-mirroring devices."""
+        return self._for_devices(device_ids, Device.screenshot)
+
+    def _for_devices(self, device_ids: Iterable[str], operation: Callable[[Device], _Result]) -> dict[str, _Result | MirrorError]:
+        if isinstance(device_ids, str):
+            raise ValueError("Pass a collection of opaque device ids from devices().")
+        devices = [self.device(device_id) for device_id in dict.fromkeys(device_ids)]
+
+        def run(device):
+            try:
+                return operation(device)
+            except MirrorError as error:
+                return error
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            return dict(zip((device.id for device in devices), pool.map(run, devices)))
 
     def actions(self):
         return self.request("GET", "/hub/actions")["actions"]
@@ -143,6 +185,8 @@ class Device:
         self.path = "/devices/" + quote(device_id, safe="")
         self._token: str | None = None
         self._geometry: dict | None = None
+        self._geometry_from_lease = False
+        self._release_pending = False
         self._renew_at = 0.0
         self._seconds = 30
         self._lock = threading.RLock()
@@ -150,24 +194,66 @@ class Device:
     def status(self):
         return self.client.request("GET", self.path + "/status")
 
+    @property
+    def control_geometry(self) -> dict[str, Any] | None:
+        """Return a copy of the geometry captured when this device acquired control."""
+        with self._lock:
+            return self._geometry.copy() if self._geometry is not None else None
+
     def acquire(self, seconds=30):
         if type(seconds) is not int or not 5 <= seconds <= 300:
             raise ValueError("Lease duration must be 5..300 seconds.")
         with self._lock:
-            status = self.status()
-            result = self.client.request("POST", self.path + "/control/acquire",
-                                         {"durationSeconds": seconds}, session=self._token)
-            self._token, self._seconds = result["sessionToken"], seconds
-            self._geometry = status["geometry"]
-            self._renew_at = time.monotonic() + seconds * 0.5
+            if self._release_pending:
+                raise MirrorError("CONTROL_LOCKED", "Finish releasing this device before acquiring it again.")
+            self._acquire(seconds, replace_stale=True)
             return self
+
+    def _acquire(self, seconds, *, replace_stale):
+        previous = self._token
+        path = self.path + "/control/acquire"
+        body = {"durationSeconds": seconds}
+        try:
+            result = self.client.request("POST", path, body, session=previous)
+        except MirrorError as error:
+            if not replace_stale or previous is None or error.status != 409 or error.code != "CONTROL_LOCKED":
+                raise
+            previous = None
+            result = self.client.request("POST", path, body)
+        token, geometry = result["sessionToken"], result.get("geometry")
+        geometry_from_lease = geometry is not None
+        if not geometry_from_lease:
+            # Older servers expose geometry only through status.
+            try:
+                geometry = self.status()["geometry"]
+            except Exception:
+                if previous is None:
+                    try:
+                        self.client.request("POST", self.path + "/control/release", session=token)
+                    except MirrorError:
+                        pass
+                raise
+        self._token, self._seconds = token, seconds
+        self._geometry, self._geometry_from_lease = geometry, geometry_from_lease
+        self._renew_at = time.monotonic() + seconds * 0.5
 
     def release(self):
         with self._lock:
-            token, self._token = self._token, None
+            lost_lease = None
+            if self._token:
+                self._release_pending = True
+                try:
+                    self.client.request("POST", self.path + "/control/release", session=self._token)
+                except MirrorError as error:
+                    if error.status != 409 or error.code != "CONTROL_LOCKED":
+                        raise
+                    lost_lease = error
+            self._release_pending = False
+            self._token = None
             self._geometry = None
-            if token:
-                self.client.request("POST", self.path + "/control/release", session=token)
+            self._geometry_from_lease = False
+            if lost_lease is not None:
+                raise lost_lease
 
     def __enter__(self):
         return self.acquire()
@@ -180,30 +266,63 @@ class Device:
                 raise
 
     def _owned(self):
-        if not self._token:
+        if not self._token or self._release_pending:
             raise MirrorError("CONTROL_LOCKED", "Acquire this device before sending input.")
         if time.monotonic() >= self._renew_at:
-            self.acquire(self._seconds)  # same token; a revoked lease is never silently replaced
+            self._acquire(self._seconds, replace_stale=False)
         return self._token
 
+    def wait_for_text(self, text: str, timeout: float = 10) -> dict:
+        """Wait for a unique OCR match. Returns normalized coordinates without sending input."""
+        if not isinstance(text, str) or not 1 <= len(text.strip()) <= 100 or len(text) > 100 or not 0 <= timeout <= 300:
+            raise ValueError("Expected a nonempty phrase up to 100 characters and a timeout of 0–300 seconds")
+        deadline = time.monotonic() + timeout
+        version = None
+        while True:
+            result = self.client.request("POST", self.path + "/ocr", {"text": text})
+            if version is not None and result["geometryVersion"] != version:
+                raise MirrorError("GEOMETRY_CHANGED", "The target changed during OCR.")
+            version = result["geometryVersion"]
+            remaining = deadline - time.monotonic()
+            if result["matched"] or remaining <= 0:
+                return result
+            time.sleep(min(1, remaining))
+
     def screenshot(self) -> Screenshot:
+        if self.client._screenshot_has_geometry is not False:
+            result = self.client.request("GET", self.path + "/screenshot", binary=True, screenshot_geometry=True)
+            if isinstance(result, Screenshot):
+                return result
+            # An older server cannot identify the frame's session. Sample
+            # both sides of a new capture to keep the legacy geometry check.
         before = self.status()["geometry"]
-        png = self.client.request("GET", self.path + "/screenshot", binary=True)
+        result = self.client.request("GET", self.path + "/screenshot", binary=True, screenshot_geometry=True)
+        if isinstance(result, Screenshot):
+            return result
         after = self.status()["geometry"]
         if before != after:
             raise MirrorError("GEOMETRY_CHANGED", "The capture changed during screenshot; take a new screenshot.")
-        return Screenshot(png, after)
+        return Screenshot(result, after)
 
-    def _input(self, action: str, **body):
+    def screenshot_png(self) -> bytes:
+        """Read the current PNG in one request when input geometry is unnecessary."""
+        return self.client.request("GET", self.path + "/screenshot", binary=True)
+
+    def _input(self, action: str, *, geometry_version: str | None = None, **body):
         with self._lock:
             token = self._owned()
-            body["geometryVersion"] = self._geometry["version"]
+            lease_geometry = self._geometry["version"]
+            if geometry_version is not None and geometry_version != lease_geometry:
+                raise MirrorError("GEOMETRY_CHANGED", "The screenshot geometry differs from the control lease.")
+            body["geometryVersion"] = lease_geometry
             return self.client.request("POST", self.path + "/input/" + action, body, session=token)
 
     def _point(self, x, y):
         if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 <= v <= 1 for v in (x, y)):
             raise ValueError("Fractional coordinates must be finite and between 0 and 1.")
-        geometry = self.status()["geometry"]
+        # Current servers validate the geometry version sent with input. Older
+        # servers keep the SDK's preflight check for fractional coordinates.
+        geometry = self._geometry if self._geometry_from_lease else self.status()["geometry"]
         if self._geometry is None or geometry != self._geometry:
             raise MirrorError("GEOMETRY_CHANGED", "Acquire control using the current screenshot geometry.")
         w, h = geometry["width"], geometry["height"]
@@ -211,14 +330,14 @@ class Device:
             raise MirrorError("SCREENSHOT_UNAVAILABLE", "Wait for a decoded frame.")
         return min(x * w, w - 1), min(y * h, h - 1)
 
-    def tap(self, x, y):
-        return self._input("tap", x=x, y=y)
+    def tap(self, x, y, *, geometry_version: str | None = None):
+        return self._input("tap", x=x, y=y, geometry_version=geometry_version)
 
-    def tap_fraction(self, x, y):
+    def tap_fraction(self, x, y, *, geometry_version: str | None = None):
         with self._lock:
             self._owned()
             px, py = self._point(x, y)
-            return self.tap(px, py)
+            return self.tap(px, py, geometry_version=geometry_version)
 
     def swipe_fraction(self, x1, y1, x2, y2, duration=.3):
         with self._lock:
@@ -331,21 +450,29 @@ class Device:
         """Download in bounded chunks; refuse replacement and detect a changing source."""
         target = Path(destination)
         initial = None
-        created = False
+        created = None
+        completed = False
         offset = 0
         try:
             with target.open("xb") as file:
-                created = True
+                created = os.fstat(file.fileno())
                 while True:
                     part = self.read_file(remote_path, root, offset)
+                    if (not isinstance(part, dict) or type(part.get("size")) is not int or
+                            type(part.get("offset")) is not int or type(part.get("eof")) is not bool or
+                            not isinstance(part.get("data"), str) or part["size"] < 0):
+                        raise MirrorError("INVALID_RESPONSE", "Invalid file chunk metadata.")
                     identity = (part["size"], part.get("modified"))
                     if initial is None:
                         initial = identity
                     if identity != initial or part["offset"] != offset:
                         raise MirrorError("FILE_CHANGED", "The device file changed during download.")
-                    if not 0 <= part["size"] <= max_bytes:
+                    if part["size"] > max_bytes:
                         raise ValueError("File exceeds the download limit.")
-                    data = base64.b64decode(part["data"], validate=True)
+                    try:
+                        data = base64.b64decode(part["data"], validate=True)
+                    except ValueError as error:
+                        raise MirrorError("INVALID_RESPONSE", "Invalid file chunk encoding.") from error
                     if len(data) > 192 * 1024 or offset + len(data) > part["size"]:
                         raise MirrorError("INVALID_RESPONSE", "Invalid file chunk.")
                     file.write(data)
@@ -354,14 +481,18 @@ class Device:
                         if offset != part["size"]:
                             raise MirrorError("FILE_CHANGED", "The file ended early.")
                         break
-                    if not data:
+                    if not data or offset == part["size"]:
                         raise MirrorError("INVALID_RESPONSE", "Download made no progress.")
+            completed = True
             return {"path": str(target.resolve()), "bytes": offset}
-        except Exception:
-            # Never remove a pre-existing target when exclusive creation failed.
-            if created:
-                target.unlink(missing_ok=True)
-            raise
+        finally:
+            # Also clean up Ctrl+C. Leave a pre-existing or replaced path alone.
+            if created is not None and not completed:
+                try:
+                    if os.path.samestat(created, target.lstat()):
+                        target.unlink()
+                except FileNotFoundError:
+                    pass
 
     def export_crashes(self, destination, max_bytes=1024**3, max_files=5000):
         target = Path(destination)
@@ -397,7 +528,17 @@ class Device:
                         result = self.download(path, child, "crashes", max_bytes - total)
                         total += result["bytes"]
                         files += 1
-                cursor = page["nextOffset"]
-                if cursor is None:
+                next_offset = page["nextOffset"]
+                if next_offset is None:
                     break
+                # The bridge can filter every entry on a page (unreadable or
+                # removed files). Its cursor still advances over the raw names.
+                total_entries = page.get("total")
+                if (type(next_offset) is not int or not cursor < next_offset < 100000 or
+                        next_offset > cursor + 200 or
+                        (total_entries is not None and
+                         (type(total_entries) is not int or not next_offset < total_entries <= 100000)) or
+                        (not page["entries"] and (total_entries is None or next_offset != cursor + 200))):
+                    raise MirrorError("INVALID_RESPONSE", "Crash report listing made no progress.")
+                cursor = next_offset
         return {"path": str(target.resolve()), "files": files, "bytes": total}

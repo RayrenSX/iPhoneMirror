@@ -81,6 +81,19 @@ class DeleteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.files.removed, [])
         self.assertIn("/Downloads/测试.txt", self.files.entries)
 
+    async def test_read_only_snapshot_or_changed_permissions_never_delete(self):
+        entry = self.files.entries["/Downloads/测试.txt"]
+        for snapshot, current in (({"readOnly": True}, {}), ({}, {"st_mode": 0o444}),
+                                  ({}, {"readOnly": True})):
+            with self.subTest(snapshot=snapshot, current=current):
+                entry.update(current)
+                with self.assertRaises(HubError) as raised:
+                    await self.delete(expected={**self.snapshot, **snapshot})
+                self.assertEqual(raised.exception.code, "FILE_DELETE_FAILED")
+                self.assertEqual(self.files.removed, [])
+                for key in current:
+                    del entry[key]
+
     async def test_failure_and_missing_file_are_reported_without_retry(self):
         self.files.fail = True
         with self.assertRaises(HubError) as raised: await self.delete()

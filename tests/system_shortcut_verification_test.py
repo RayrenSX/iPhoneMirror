@@ -70,6 +70,20 @@ class ShortcutVerificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(up, ping)
         self.assertTrue(session._input_verified)
 
+    async def test_first_tap_verifies_after_touch_up(self):
+        frames = [dict(schema=bridge.MESSAGE_SCHEMA, kind=bridge.MESSAGE_KIND, seq=seq,
+                       points=[dict(pointerId=1, action=action, normalizedX=.5, normalizedY=.5)])
+                  for seq, action in enumerate(('down', 'up'), 1)]
+        session = self.session(frames)
+        async def send_report(*_, active_pointer_ids=None, **__):
+            session._active_touch_ids = set(active_pointer_ids)
+            self.events.append(('touch', bool(active_pointer_ids)))
+        session._send_touch_report = send_report
+        await self.serve(session)
+        self.assertEqual([('touch', True), ('touch', False), ('ping',)], self.events[:3])
+        self.assertEqual('input_verified', self.events[3][1]['code'])
+        self.assertTrue(session._input_verified)
+
     async def test_single_channel_chord_cannot_wait_for_a_ping_while_globe_is_down(self):
         session = self.session()
         session._ping_hid = AsyncMock(side_effect=AssertionError('A reply wait split the ordered button chord'))
@@ -172,7 +186,7 @@ class ShortcutVerificationTests(unittest.IsolatedAsyncioTestCase):
             events.append((page, code, state))
             if state == 2: pressed.discard((page, code))
         indigo = SimpleNamespace(__aenter__=AsyncMock(), __aexit__=AsyncMock(), send_button=button)
-        with patch.object(bridge, 'IndigoHIDService', return_value=indigo):
+        with patch.object(bridge, 'IndigoTouchService', return_value=indigo):
             await session._ensure_indigo()
             await session._ensure_indigo()
         self.assertFalse(pressed, 'New transport inherited a system button left pressed by a dead socket')
@@ -186,7 +200,7 @@ class ShortcutVerificationTests(unittest.IsolatedAsyncioTestCase):
         session.indigo = None
         indigo = SimpleNamespace(__aenter__=AsyncMock(), __aexit__=AsyncMock(), send_button=AsyncMock())
         session._ping_hid = AsyncMock(side_effect=TimeoutError('startup peer'))
-        with patch.object(bridge, 'IndigoHIDService', return_value=indigo):
+        with patch.object(bridge, 'IndigoTouchService', return_value=indigo):
             with self.assertRaises(TimeoutError): await session._ensure_indigo()
         self.assertIsNone(session.indigo)
         indigo.__aexit__.assert_awaited_once()

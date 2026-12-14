@@ -27,7 +27,7 @@
    <Border Style="{StaticResource SettingsSection}" VerticalAlignment="Top">
    <StackPanel>
     <TextBlock Text="{DynamicResource AdvancedUsbResolution}" Style="{StaticResource SubWindowSectionTitle}"/>
-    <TextBlock Text="{DynamicResource AdvancedUsbSizeHint}" Style="{StaticResource SecondaryText}" Margin="0,4,0,10"/>
+    <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource AdvancedUsbSizeHint}" Style="{StaticResource SecondaryText}" Margin="0,4,0,10"/>
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>

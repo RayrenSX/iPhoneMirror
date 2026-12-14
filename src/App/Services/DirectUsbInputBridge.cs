@@ -24,7 +24,12 @@ public sealed record TouchPoint(
     [property: JsonPropertyName("pointerId")] int PointerId,
     [property: JsonPropertyName("action")] string Action,
     [property: JsonPropertyName("normalizedX")] double NormalizedX,
-    [property: JsonPropertyName("normalizedY")] double NormalizedY);
+    [property: JsonPropertyName("normalizedY")] double NormalizedY)
+{
+    [JsonPropertyName("edgeSwipe")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool EdgeSwipe { get; init; }
+}
 
 public sealed partial class DirectUsbInputBridge : IAsyncDisposable
 {
@@ -42,6 +47,7 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
     private TaskCompletionSource<bool>? _readySignal;
     private string? _requestedUdid;
     private bool _requestedWireless;
+    private bool _allowsScreenStream;
     private string? _lastDiagnostic;
     private string? _lastFailureDiagnostic;
     private string? _lastErrorCode;
@@ -66,7 +72,10 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
     public bool IsReady { get; private set; }
     internal long InputGeneration => Interlocked.Read(ref _readyGeneration);
     public bool GateOpen { get; private set; }
+    internal bool SupportsClipboardImages { get; private set; }
     public string? AuthMode { get; private set; }
+    private bool _indigoKeyboard;
+    internal bool SupportsPhysicalKeyboard => AuthMode != "indigo" || _indigoKeyboard;
     public string? Udid { get; private set; }
     public int RateHz { get; private set; }
     public string? LastDiagnostic => _lastFailureDiagnostic ?? _lastDiagnostic;
@@ -81,7 +90,8 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
         int rateHz = 120,
         bool wireless = false,
         CancellationToken ct = default,
-        (uint Width, uint Height) previewSize = default)
+        (uint Width, uint Height) previewSize = default,
+        bool allowScreenStream = false)
     {
         if (string.IsNullOrWhiteSpace(udid))
             throw new ArgumentException("Bridge transport requires an explicit Apple UDID.", nameof(udid));
@@ -111,6 +121,7 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
             _lastFailureDiagnostic = null;
             _requestedUdid = udid;
             _requestedWireless = wireless;
+            _allowsScreenStream = allowScreenStream;
             bridgeScript ??= Path.Combine(AppContext.BaseDirectory, "tools", "iUsbBridge.exe");
             var usePackagedBridge = string.Equals(Path.GetExtension(bridgeScript), ".exe",
                 StringComparison.OrdinalIgnoreCase);
@@ -171,6 +182,7 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
             if (!usePackagedBridge)
                 psi.ArgumentList.Add(bridgeScript);
             psi.ArgumentList.Add(wireless ? "--wireless" : "--usb");
+            if (allowScreenStream) psi.ArgumentList.Add("--coredevice-projection");
             if (!NativeKeyboardVisible) psi.ArgumentList.Add("--hide-native-keyboard");
             psi.ArgumentList.Add("--rate-hz");
             psi.ArgumentList.Add(rateHz.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -250,7 +262,7 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
 
     public async Task SendTouchBatchAsync(IReadOnlyList<TouchPoint> points, long timestampNs,
         long sequence, CancellationToken ct = default, Func<bool>? canSend = null,
-        long? expectedGeneration = null)
+        long? expectedGeneration = null, bool requireAllContacts = false)
     {
         var generation = Interlocked.Read(ref _readyGeneration);
         var wireGeneration = Interlocked.Read(ref _wireGeneration);
@@ -259,6 +271,8 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
 
         if (points.Count == 0 || points.Count > CoreDeviceTouchProtocol.MaxSlots)
             throw new ArgumentOutOfRangeException(nameof(points), LocalizationService.Get("TouchBridgeInvalidBatch"));
+        if (points.Count != 1 && points.Any(point => point.EdgeSwipe))
+            throw new ArgumentException("An edge swipe requires a single-point batch.", nameof(points));
         if (points.Select(point => point.PointerId).Distinct().Count() != points.Count ||
             points.Any(point => point.Action is not ("down" or "move" or "up")))
             throw new ArgumentException("Touch batches require unique IDs and down/move/up actions.", nameof(points));
@@ -302,6 +316,8 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
                 else if (point.Action == "up") contacts.Remove(point.PointerId);
                 accepted.Add(point);
             }
+            if (requireAllContacts && accepted.Count != points.Count)
+                throw new InvalidOperationException("Insufficient free touch contacts for this gesture.");
             if (accepted.Count == 0) return;
             var frameSequence = NextSequence();
             var bytes = JsonSerializer.SerializeToUtf8Bytes(new
@@ -558,6 +574,10 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
                     SupportsAutomationClipboard = root.TryGetProperty("capabilities", out var caps) &&
                         caps.ValueKind == JsonValueKind.Array && caps.EnumerateArray().Any(c =>
                             c.ValueKind == JsonValueKind.String && c.GetString() == "iphoneMirror.clipboard.rpc.v1");
+                    SupportsClipboardImages = caps.ValueKind == JsonValueKind.Array && caps.EnumerateArray().Any(c =>
+                        c.ValueKind == JsonValueKind.String && c.GetString() == "iphoneMirror.clipboard.image.v1");
+                    _indigoKeyboard = caps.ValueKind == JsonValueKind.Array && caps.EnumerateArray().Any(c =>
+                        c.ValueKind == JsonValueKind.String && c.GetString() == "iphoneMirror.usb_keyboard.v1");
                     SupportsTouchDisplayPreview = caps.ValueKind == JsonValueKind.Array && caps.EnumerateArray().Any(c =>
                         c.ValueKind == JsonValueKind.String && c.GetString() == "iphoneMirror.touch_display_preview.v1");
                     Udid = _requestedUdid;
@@ -576,6 +596,11 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
                     GateOpen = root.TryGetProperty("gateOpen", out var g) && g.GetBoolean();
                     AuthMode = root.TryGetProperty("authMode", out var am)
                         ? am.GetString() : null;
+                    if (!_allowsScreenStream && string.Equals(AuthMode, "mediastream", StringComparison.OrdinalIgnoreCase))
+                    {
+                        RejectReady("bridge_screen_stream_not_allowed", LocalizationService.Get("TouchBridgeInvalidOutput"));
+                        return;
+                    }
                     if (!GateOpen)
                     {
                         IsReady = false;
@@ -678,6 +703,7 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
     public async Task SendKeyboardAsync(IReadOnlyCollection<byte> usages,
         CancellationToken ct = default, Func<bool>? canSend = null, bool releaseAll = false)
     {
+        if (!SupportsPhysicalKeyboard) return;
         var generation = Interlocked.Read(ref _readyGeneration);
         var wireGeneration = Interlocked.Read(ref _wireGeneration);
         if (!IsReady || _stdin is null)

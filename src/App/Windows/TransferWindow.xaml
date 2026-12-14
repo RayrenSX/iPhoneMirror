@@ -1,0 +1,139 @@
+<chrome:RoundedWindow x:ClassModifier="internal" x:Class="IPhoneMirror.App.Windows.TransferWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:chrome="clr-namespace:IPhoneMirror.UI.Controls"
+    xmlns:animations="clr-namespace:IPhoneMirror.UI.Animations"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="{DynamicResource LanSession}" Width="900" Height="648" MinWidth="710" MinHeight="510"
+    WindowStartupLocation="CenterScreen" ResizeMode="CanResize" WindowStyle="None"
+    AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource TextBrush}">
+    <Window.Resources>
+        <Style x:Key="SectionLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{DynamicResource FontSize16}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource DetailLabel}">
+            <Setter Property="Margin" Value="0,6,0,0"/>
+        </Style>
+        <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource CompactButton}">
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="Margin" Value="0,6,6,0"/>
+            <Setter Property="Padding" Value="10,5"/>
+        </Style>
+    </Window.Resources>
+    <Grid Style="{StaticResource SubWindowPageRoot}" animations:PageTransition.IsEnabled="True">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Grid Style="{StaticResource SubWindowHeader}" animations:WindowDragBehavior.IsEnabled="True">
+            <StackPanel Margin="0,0,50,14">
+                <TextBlock Text="{DynamicResource LanSession}" Style="{StaticResource SubWindowTitle}"/>
+                <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource TransferHint}" Style="{StaticResource SubWindowSubtitle}" TextWrapping="Wrap"/>
+            </StackPanel>
+            <Button Style="{StaticResource SubWindowCloseButton}" Click="CloseWindow">
+                <ui:SymbolIcon Symbol="Dismiss20" Style="{StaticResource ButtonSymbolIcon}"/>
+            </Button>
+        </Grid>
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                <Border Style="{StaticResource CardBorder}" Padding="16">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" x:Name="Lifetime" Margin="8,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource MutedTextBrush}"/>
+                            <TextBlock x:Name="SessionState" Style="{StaticResource SectionLabel}" AutomationProperties.LiveSetting="Polite"/>
+                        </DockPanel>
+                        <DockPanel Margin="0,10,0,0">
+                            <Button x:Name="_start" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Margin="10,0,0,0"
+                                    Content="{DynamicResource TransferStart}" Click="OnStart"/>
+                            <Button x:Name="EndSession" DockPanel.Dock="Right" Content="{DynamicResource TransferStop}"
+                                    Click="OnStop" Visibility="Collapsed" Margin="10,0,0,0"/>
+                            <Button DockPanel.Dock="Right" x:Name="RefreshAddresses" Click="ReloadAddresses" Margin="10,0,0,0"
+                                    Content="{DynamicResource TransferRefreshNetworks}"/>
+                            <ComboBox x:Name="_addresses" AutomationProperties.Name="{DynamicResource TransferRefreshNetworks}"/>
+                        </DockPanel>
+                        <StackPanel x:Name="Connection" Visibility="Collapsed">
+                            <DockPanel Margin="0,10,0,0">
+                                <TextBlock DockPanel.Dock="Right" x:Name="_code" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                <TextBox x:Name="_link" IsReadOnly="True" AutomationProperties.Name="{DynamicResource TransferCopyLink}"/>
+                            </DockPanel>
+                            <WrapPanel>
+                                <Button x:Name="CopyLink" Style="{StaticResource Action}" Click="CopyAddress" Content="{DynamicResource TransferCopyLink}"/>
+                                <Button Style="{StaticResource Action}" Click="OpenAddress" Content="{DynamicResource TransferOpenPage}"/>
+                            </WrapPanel>
+                        </StackPanel>
+                        <TextBlock Text="{DynamicResource LanHelp}" Style="{StaticResource Hint}"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Row="1" Style="{StaticResource CardBorder}" Padding="16" Margin="0,12,0,0" x:Name="_pendingPanel" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource TransferQueue}" Style="{StaticResource SectionLabel}"/>
+                        <ListBox x:Name="_pending" MaxHeight="150" Margin="0,8,0,0" SelectionMode="Extended" HorizontalContentAlignment="Stretch"
+                                 SelectionChanged="InputChanged" KeyDown="QueueKeyDown" AutomationProperties.Name="{DynamicResource TransferQueue}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel ToolTip="{Binding FullName}">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding DirectoryName}" MaxWidth="220" Margin="14,0,0,0"
+                                                   FontSize="{DynamicResource CaptionFontSize}" Opacity="0.75" VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <WrapPanel>
+                            <Button x:Name="_sharePending" Style="{StaticResource Action}" Click="OnSharePending" Content="{DynamicResource TransferSharePending}"/>
+                            <Button x:Name="RemoveFromQueue" Style="{StaticResource Action}" Click="RemovePending" Content="{DynamicResource TransferRemove}"/>
+                            <Button x:Name="ClearQueue" Style="{StaticResource Action}" Click="ClearPending" Content="{DynamicResource TransferClearPending}"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <Grid Grid.Row="2" Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource CardBorder}" Padding="16">
+                        <Grid>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <TextBlock Text="{DynamicResource TransferSendText}" Style="{StaticResource SectionLabel}"/>
+                            <TextBox x:Name="_send" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                                    Grid.Row="1" MinHeight="94" MaxHeight="250" Margin="0,10,0,0" TextChanged="InputChanged" AutomationProperties.Name="{DynamicResource TransferSendText}"/>
+                            <StackPanel Grid.Row="2">
+                                <WrapPanel>
+                                    <Button Style="{StaticResource Action}" Click="ReadClipboard" Content="{DynamicResource TransferReadClipboard}"/>
+                                    <Button x:Name="ShareText" Style="{StaticResource Action}" Click="Publish" Content="{DynamicResource TransferShareText}"/>
+                                </WrapPanel>
+                                <WrapPanel Margin="0,6,0,0">
+                                    <Button Style="{StaticResource Action}" Click="OnChooseFiles" Content="{DynamicResource TransferChooseFiles}"/>
+                                    <Button x:Name="ShareImage" Style="{StaticResource Action}" Click="OnShareImage" Content="{DynamicResource TransferClipboardImage}"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="SentSummary" Style="{StaticResource OptionalSettingsMessage}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Grid.Column="2" Style="{StaticResource CardBorder}" Padding="16">
+                        <Grid>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <TextBlock Text="{DynamicResource TransferReceivedText}" Style="{StaticResource SectionLabel}"/>
+                            <TextBox x:Name="_received" TextWrapping="Wrap" IsReadOnly="True" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                                     Grid.Row="1" MinHeight="94" MaxHeight="250" Margin="0,10,0,0" AutomationProperties.Name="{DynamicResource TransferReceivedText}"/>
+                            <StackPanel Grid.Row="2">
+                                <CheckBox x:Name="_automatic" Margin="0,8,0,0"><TextBlock Text="{DynamicResource TransferAutoCopy}" TextWrapping="Wrap"/></CheckBox>
+                                <WrapPanel>
+                                    <Button x:Name="CopyText" Style="{StaticResource Action}" Click="CopyReceived" Content="{DynamicResource TransferCopyReceived}"/>
+                                    <Button x:Name="OpenFolder" Style="{StaticResource Action}" Click="ShowFolder" Content="{DynamicResource TransferOpenFolder}"/>
+                                </WrapPanel>
+                                <ListBox x:Name="_files" MaxHeight="106" Margin="0,8,0,0" Visibility="Collapsed" DisplayMemberPath="Name"
+                                         SelectionChanged="InputChanged"/>
+                                <Button x:Name="CopyImage" Style="{StaticResource Action}" Content="{DynamicResource TransferCopyImage}"
+                                        HorizontalAlignment="Left" Visibility="Collapsed" Click="OnCopyImage"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+        </ScrollViewer>
+        <TextBlock Grid.Row="2" x:Name="_status" AutomationProperties.LiveSetting="Polite" Style="{StaticResource OptionalSettingsMessage}" Margin="0,12,0,0" MaxHeight="64"
+                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+    </Grid>
+</chrome:RoundedWindow>

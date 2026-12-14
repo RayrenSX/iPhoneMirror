@@ -152,8 +152,48 @@ internal static class ReviewFixRegressionTests
         using (File.Open(saved, FileMode.Open, FileAccess.Read, FileShare.Read))
             await ThrowsAsync<IOException>(() => PendingRecordingStore.CopyAndDeleteAsync(pending, saved));
         Check(File.ReadAllBytes(pending).SequenceEqual(payload), "failed recording save deleted its source");
+        Check(File.ReadAllBytes(saved).SequenceEqual(payload), "failed recording save damaged the existing file");
+        Check(!Directory.EnumerateFiles(root, ".recording-*.tmp").Any(),
+            "failed recording save left a temporary file in the destination directory");
         await PendingRecordingStore.CopyAndDeleteAsync(pending, saved);
         Check(!File.Exists(pending), "recording save could not retry after a destination failure");
+
+        File.WriteAllText(pending, "new recording");
+        File.WriteAllText(pending + ".finalized", "");
+        await ThrowsAsync<IOException>(() => PendingRecordingStore.SaveAsync(pending, pending));
+        await ThrowsAsync<IOException>(() => PendingRecordingStore.SaveAsync(pending, pending + ".finalized"));
+        Check(File.ReadAllText(pending) == "new recording", "saving to the original path discarded the recording");
+        await PendingRecordingStore.SaveAsync(pending, saved);
+        Check(File.ReadAllText(saved) == "new recording" && !File.Exists(pending) && !File.Exists(pending + ".finalized"),
+            "saving an MP4 on the same volume did not replace the existing file and remove the pending recording");
+
+        File.WriteAllBytes(pending, payload);
+        File.WriteAllText(pending + ".finalized", "");
+        using (File.OpenRead(pending))
+        {
+            var result = await PendingRecordingStore.CopyAndDeleteAsync(pending, saved);
+            Check(result == RecordingSaveResult.SavedWithRetainedCopy &&
+                File.ReadAllBytes(saved).SequenceEqual(payload) && File.Exists(pending + ".finalized"),
+                "copy must report success with a retained source when cleanup is blocked");
+        }
+        using (File.OpenRead(pending + ".finalized"))
+            PendingRecordingStore.Discard(pending);
+        Check(!File.Exists(pending), "a locked marker caused a completed discard to fail");
+        File.Delete(pending + ".finalized");
+
+        foreach (var copy in new[] { false, true })
+        {
+            File.WriteAllBytes(pending, payload);
+            File.WriteAllText(pending + ".finalized", "");
+            using (File.OpenRead(pending + ".finalized"))
+            {
+                if (copy) await PendingRecordingStore.CopyAndDeleteAsync(pending, saved);
+                else await PendingRecordingStore.SaveAsync(pending, saved);
+                Check(!File.Exists(pending) && File.ReadAllBytes(saved).SequenceEqual(payload),
+                    "a locked marker prevented a committed recording save");
+            }
+            File.Delete(pending + ".finalized");
+        }
     }
 
     private static async Task TestRecordingPublishFailureAsync(string root)

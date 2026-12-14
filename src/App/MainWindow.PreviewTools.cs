@@ -5,6 +5,7 @@ using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Windows;
+using IPhoneMirror.App.Updater;
 using Microsoft.Win32;
 
 namespace IPhoneMirror.App;
@@ -12,7 +13,26 @@ namespace IPhoneMirror.App;
 public partial class MainWindow
 {
     private bool _previewFileDropOpen;
+    private readonly IpaSigningProfileStore _ipaSigningProfiles = new();
     private ScreenTextFeedbackWindow? _screenTextFeedback;
+
+    private void OnIpaSigningProfilesClick(object sender, RoutedEventArgs e)
+    {
+        var target = _viewModel.SelectedDevice is { IsMediaCast: false } device
+            ? _viewModel.GetPreviewSharedFilesTarget(device) : null;
+        ShowIpaSigningProfiles(this, target);
+    }
+
+    private void ShowIpaSigningProfiles(Window owner, string? target, Guid? profile = null, string? targetName = null)
+    {
+        var devices = _viewModel.Devices.Where(device => !device.IsMediaCast)
+            .Select(device => (Id: _viewModel.GetPreviewSharedFilesTarget(device), Name: device.DisplayName))
+            .Where(device => IpaSigningProfile.CanBind(device.Id))
+            .Select(device => new IpaProfileDevice(device.Id!, device.Name));
+        if (target is not null && targetName is not null)
+            devices = devices.Prepend(new IpaProfileDevice(target, targetName));
+        new IpaSigningProfilesWindow(_ipaSigningProfiles, devices, target, profile) { Owner = owner }.ShowDialog();
+    }
 
     private void ShowPreviewFeedback(nint window, string key, string? source,
         Func<bool>? stillRelevant, params object[] values)
@@ -65,7 +85,9 @@ public partial class MainWindow
     private void OnMainPreviewDragOver(object sender, DragEventArgs e)
     {
         if (!e.Data.GetDataPresent(DataFormats.FileDrop, autoConvert: false)) return;
-        e.Effects = MainFileDropDevice is not null && !_previewFileDropOpen &&
+        e.Effects = MainFileDropDevice is { } device && !_previewFileDropOpen &&
+            (CurrentFileTransfer == FileTransferMethod.Safari ||
+                (UseNekoDropForFileDrops ? CanUseDeviceNekoDrop(device) : _viewModel.IsDeviceHubReady(device))) &&
             e.AllowedEffects.HasFlag(DragDropEffects.Copy) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
@@ -93,58 +115,108 @@ public partial class MainWindow
             _viewModel.GetDeviceSessionHandle(device.Udid) == session &&
             (window == _windowSource?.Handle ? ReferenceEquals(MainFileDropDevice, device) :
                 DeviceViewModel.UdidEquals(_secondaryMirrors.DeviceForWindow(window), device.Udid));
-        bool ControlReady()
+        return QueueFileTransfer(device, window, paths, Current);
+    }
+
+    private bool QueueFileTransfer(DeviceViewModel device, nint window, string[]? paths, Func<bool> Current, bool fromCard = false)
+    {
+        if (_previewFileDropOpen || _shutdownStarted || !Current()) return false;
+        bool ownerIsMain = fromCard || window == _windowSource?.Handle;
+        // A drop on a specific device must stay bound to that device.
+        var method = fromCard ? FileTransferMethod.SharedDocuments : CurrentFileTransfer;
+        if (method == FileTransferMethod.Safari)
         {
+            // Both native drop callbacks and the toolbar return before opening a WPF window.
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (!_shutdownStarted && !_bossKeyHidden && Current() && CurrentFileTransfer == method)
+                    OpenSafariTransfer(paths);
+            });
+            return true;
+        }
+        bool airDrop = paths is not null && method == FileTransferMethod.NekoDrop;
+        bool TransferAvailable()
+        {
+            if (!fromCard && CurrentFileTransfer != method) return false;
+            if (airDrop) return CanUseDeviceNekoDrop(device);
             if (_viewModel.IsDeviceHubReady(device)) return true;
             DiagnosticLogger.Error("shared_files", "control_required", ("device", AppLog.Device(device.Udid)));
             ShowPreviewFeedback(window, "PreviewFilesControlRequired", device.Udid, Current);
             return false;
         }
-        if (!Current() || !ControlReady()) return false;
+        if (!TransferAvailable()) return false;
 
         _previewFileDropOpen = true;
         Dispatcher.InvokeAsync(async () =>
         {
             try
             {
-                if (!Current() || !ControlReady()) return;
+                if (!Current() || !TransferAvailable()) return;
                 if (paths is null)
                 {
                     var picker = new OpenFileDialog
                     {
                         Title = LocalizationService.Get("PreviewFilesPick"), Multiselect = true, CheckFileExists = true,
                     };
-                    var accepted = window == _windowSource?.Handle ? picker.ShowDialog(this) : picker.ShowDialog();
+                    var accepted = ownerIsMain ? picker.ShowDialog(this) : picker.ShowDialog();
                     if (accepted != true || !Current()) return;
                     paths = picker.FileNames;
                 }
                 var candidates = paths;
                 var files = await Task.Run(() => candidates.Where(path => Path.IsPathFullyQualified(path) && File.Exists(path))
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
-                if (!Current() || !ControlReady()) return;
-                var packages = PreviewIpaActionWindow.IpaFiles(files);
-                if (packages.Length > 0)
+                if (!Current() || !TransferAvailable()) return;
+                if (airDrop && (files.Length != candidates.Length || files.Length == 0))
                 {
-                    var choice = new PreviewIpaActionWindow(device.DisplayName, files);
-                    if (window == _windowSource?.Handle) choice.Owner = this;
+                    AppPromptWindow.Inform(LocalizationService.Get("AirDropTitle"), LocalizationService.Get("NekoDropFilesOnly"), this);
+                    return;
+                }
+                var packages = PreviewIpaActionWindow.IpaFiles(files);
+                if (packages.Length > 0 && (!airDrop || _viewModel.IsDeviceHubReady(device)))
+                {
+                    var choice = new PreviewIpaActionWindow(device.DisplayName, files, airDrop);
+                    if (ownerIsMain) choice.Owner = this;
                     else new WindowInteropHelper(choice).Owner = window;
                     choice.ShowDialog();
-                    if (choice.SelectedAction is null || !Current() || !ControlReady()) return;
+                    if (choice.SelectedAction is null || !Current() || !_viewModel.IsDeviceHubReady(device)) return;
                     if (choice.SelectedAction == PreviewIpaAction.Install)
                     {
                         var installer = _viewModel.CapturePreviewIpaInstaller(device, Current);
                         var installDialog = new PreviewIpaInstallWindow(device.DisplayName, installer.Udid,
-                            packages, Current, installer.Install);
-                        if (window == _windowSource?.Handle) installDialog.Owner = this;
+                            packages, installer.IsCurrent, installer.Install, _ipaSigningProfiles,
+                            (dialog, profile) => ShowIpaSigningProfiles(dialog, installer.Udid, profile, device.DisplayName));
+                        if (ownerIsMain) installDialog.Owner = this;
                         else new WindowInteropHelper(installDialog).Owner = window;
                         installDialog.ShowDialog();
                         return;
                     }
                 }
-                var dialog = new PreviewFileTransferWindow(_viewModel, device, files, paths.Length - files.Length, Current);
-                if (window == _windowSource?.Handle) dialog.Owner = this;
+                if (airDrop)
+                {
+                    OpenNekoDrop(device, files);
+                    return;
+                }
+                var target = _viewModel.GetPreviewSharedFilesTarget(device);
+                DeviceViewModel? TransferDevice()
+                {
+                    if (_mappingClosing || _shutdownStarted || _bossKeyHidden) return null;
+                    var source = fromCard ? device.Udid : ownerIsMain ? MainFileDropDevice?.Udid : _secondaryMirrors.DeviceForWindow(window);
+                    if (!DeviceViewModel.UdidEquals(source, device.Udid)) return null;
+                    var connected = _viewModel.Devices.FirstOrDefault(d => DeviceViewModel.UdidEquals(d.Udid, source));
+                    return connected is not null && AppleDeviceIdentity.Matches(_viewModel.GetPreviewSharedFilesTarget(connected), target)
+                        ? connected : null;
+                }
+                var dialog = new PreviewFileTransferWindow(device.DisplayName, files, paths.Length - files.Length,
+                    () => TransferDevice() is not null, (bundle, file, token) =>
+                    {
+                        var connected = TransferDevice() ?? throw new InvalidOperationException(LocalizationService.Get("PreviewFilesConnectionUnavailable"));
+                        return _viewModel.PreviewSharedFilesAsync(connected, target, bundle, file,
+                            () => ReferenceEquals(TransferDevice(), connected), token);
+                    }, target, allowAirDrop: !fromCard);
+                if (ownerIsMain) dialog.Owner = this;
                 else new WindowInteropHelper(dialog).Owner = window;
                 dialog.ShowDialog();
+                if (dialog.UseAirDrop && Current()) OpenNekoDrop(device, files);
             }
             catch (Exception error)
             {

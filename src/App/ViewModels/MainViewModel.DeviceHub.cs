@@ -60,7 +60,11 @@ internal sealed partial class MainViewModel
             NotifySelectedDeviceProperties();
     }
 
-    internal async Task PrepareDeviceHubConnectionAsync(DeviceViewModel device, CancellationToken cancellation)
+    internal Task PrepareDeviceHubConnectionAsync(DeviceViewModel device, CancellationToken cancellation) =>
+        PrepareDeviceHubConnectionAsync(device, cancellation, allowScreenStream: false);
+
+    private async Task PrepareDeviceHubConnectionAsync(DeviceViewModel device, CancellationToken cancellation,
+        bool allowScreenStream)
     {
         cancellation.ThrowIfCancellationRequested();
         if (IsDeviceHubReady(device)) return;
@@ -79,7 +83,7 @@ internal sealed partial class MainViewModel
             return;
         }
         _deviceHubConnectionStartup.Add(device.Udid);
-        try { await StartAutomationControlAsync(device.Udid, device.IsWireless || device.IsPairedNetwork, cancellation); }
+        try { await StartAutomationControlAsync(device.Udid, device.IsWireless || device.IsPairedNetwork, cancellation, allowScreenStream); }
         finally { _deviceHubConnectionStartup.Remove(device.Udid); }
     }
 
@@ -128,7 +132,7 @@ internal sealed partial class MainViewModel
             throw new AutomationException("PREVIEW_FILES_CONTROL_REQUIRED", "", 503);
         if (string.IsNullOrWhiteSpace(udid))
             throw new AutomationException("PREVIEW_FILES_BINDING_REQUIRED", "");
-        if (!DeviceViewModel.UdidEquals(GetPreviewSharedFilesTarget(device), udid))
+        if (!AppleDeviceIdentity.Matches(GetPreviewSharedFilesTarget(device), udid))
             throw new AutomationException("CONTROL_NOT_AVAILABLE", "");
         var action = sourcePath is null ? "shared_document_apps" : "upload_file";
         object? arguments = sourcePath is null ? null : new { root = "documents", path = "", bundleId, sourcePath };

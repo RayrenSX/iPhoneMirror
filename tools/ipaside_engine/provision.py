@@ -18,8 +18,10 @@ from __future__ import annotations
 import base64
 import json
 import logging
+from pathlib import Path
 import shutil
 from typing import Any, Callable
+import uuid
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
@@ -386,6 +388,7 @@ def ensure_signing_assets(
     app_groups: list[str] | None = None,
     extension_bundle_ids: list[str] | None = None,
     original_bundle_id: str | None = None,
+    output_directory: Path | None = None,
 ) -> dict[str, Any]:
     """Provision cert + device + App ID + profile and cache a signing bundle.
 
@@ -423,10 +426,11 @@ def ensure_signing_assets(
     if not isinstance(profile_data, (bytes, bytearray)):
         raise gsa.GsaError("provisioning profile download did not return profile data")
 
-    signing_dir = paths.signing_dir(_account_slug(account))
+    signing_dir = output_directory if output_directory is not None else paths.signing_dir(_account_slug(account))
     p12_path = signing_dir / _IDENTITY_P12
     profile_path = signing_dir / _PROFILE
-    p12_path.write_bytes(signing.build_p12(cert_der, key_pem))
+    p12_password = uuid.uuid4().hex if output_directory is not None else signing.P12_PASSWORD
+    p12_path.write_bytes(signing.build_p12(cert_der, key_pem, p12_password))
     profile_path.write_bytes(bytes(profile_data))
 
     extension_profiles: dict[str, str] = {}
@@ -464,11 +468,12 @@ def ensure_signing_assets(
         "certificate_serial": serial,
         "udid": udid,
         "p12_path": str(p12_path),
-        "p12_password": signing.P12_PASSWORD,
+        "p12_password": p12_password,
         "profile_path": str(profile_path),
         "app_groups": app_groups or [],
         "app_group_ids": group_ids,
         "extension_profiles": extension_profiles,
     }
-    (signing_dir / _BUNDLE_CACHE).write_text(json.dumps(bundle, indent=2), encoding="utf-8")
+    if output_directory is None:
+        (signing_dir / _BUNDLE_CACHE).write_text(json.dumps(bundle, indent=2), encoding="utf-8")
     return bundle

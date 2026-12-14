@@ -2,7 +2,21 @@
 
 #include "Media/MediaFoundationDecoder.h"
 
+#include <mutex>
+
 namespace iPhoneMirror::media {
+
+// Capture and preview can release the last reference on different threads.
+// Keep one spare allocation per capture and reuse it only after the last reader.
+class Nv12FrameBufferPool {
+public:
+    [[nodiscard]] std::vector<std::uint8_t> take(std::size_t bytes);
+    void recycle(std::vector<std::uint8_t> pixels) noexcept;
+
+private:
+    std::mutex mutex_;
+    std::vector<std::uint8_t> spare_;
+};
 
 // The bundled AirPlay FFmpeg runtime also decodes High 4:4:4 Predictive AVC,
 // which the Windows H.264 MFT cannot decode. Only advertise that capability
@@ -10,7 +24,10 @@ namespace iPhoneMirror::media {
 class BundledH264Decoder {
 public:
     [[nodiscard]] static bool available() noexcept;
-    explicit BundledH264Decoder(const coremedia::FormatDescription& format);
+    [[nodiscard]] static bool has_single_cpu_budget() noexcept;
+    [[nodiscard]] bool has_adjustable_frame_buffer() const noexcept;
+    explicit BundledH264Decoder(const coremedia::FormatDescription& format,
+        bool reduce_frame_buffer = false);
     ~BundledH264Decoder();
     BundledH264Decoder(const BundledH264Decoder&) = delete;
     BundledH264Decoder& operator=(const BundledH264Decoder&) = delete;
@@ -18,6 +35,10 @@ public:
         std::span<const std::uint8_t> sample, std::int64_t timestamp);
     [[nodiscard]] std::vector<DecodedFrame> drain();
     void flush();
+    void set_frame_buffer_pool(std::shared_ptr<Nv12FrameBufferPool> pool) noexcept;
+    void set_reduced_deblocking(bool enabled) noexcept;
+    void set_output_limited(bool enabled) noexcept;
+    [[nodiscard]] bool can_recreate_from_format() const noexcept;
 
 private:
     struct Impl;

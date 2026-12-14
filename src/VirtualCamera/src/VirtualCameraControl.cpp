@@ -274,7 +274,7 @@ std::int32_t IM_VCAM_CALL im_vcam_register_media_source(
     const std::unique_ptr<std::remove_pointer_t<HKEY>, RegistryKeyCloser>
         close_class_key(raw_class_key);
 
-    constexpr wchar_t friendly_name[] = L"iPhoneMirror Virtual Camera Media Source";
+    constexpr wchar_t friendly_name[] = L"Mirract Virtual Camera Media Source";
     LSTATUS result = RegSetValueExW(
         raw_class_key, nullptr, 0, REG_SZ,
         reinterpret_cast<const BYTE*>(friendly_name), sizeof(friendly_name));

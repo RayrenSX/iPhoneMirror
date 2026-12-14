@@ -53,6 +53,7 @@ internal sealed class UsbTouchBridgeHost : IAsyncDisposable
             }
         }
     }
+    internal bool SupportsClipboardImages => _bridge.SupportsClipboardImages;
     internal bool SupportsAutomationClipboard => _bridge.SupportsAutomationClipboard;
     internal bool SupportsDeviceHub => _bridge.SupportsDeviceHub;
     internal bool SupportsTouchDisplayPreview => _bridge.SupportsTouchDisplayPreview;
@@ -68,6 +69,8 @@ internal sealed class UsbTouchBridgeHost : IAsyncDisposable
     internal string? Udid => _bridge.Udid;
     internal bool GateOpen => _bridge.GateOpen;
     internal string? AuthMode => _bridge.AuthMode;
+    internal bool SupportsPhysicalKeyboard => _bridge.SupportsPhysicalKeyboard;
+    internal bool AllowsScreenStream { get; private set; }
     internal string? LastErrorCode => _bridge.LastErrorCode;
     internal string? LastDiagnostic => _bridge.LastDiagnostic;
     internal ReverseControlState State { get; private set; } = ReverseControlState.Idle;
@@ -75,7 +78,7 @@ internal sealed class UsbTouchBridgeHost : IAsyncDisposable
 
     internal async Task StartAsync(UsbTouchTransport transport, string udid,
         string bridgePath, CancellationToken cancellationToken = default,
-        (uint Width, uint Height) previewSize = default)
+        (uint Width, uint Height) previewSize = default, bool allowScreenStream = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(udid);
         long version;
@@ -91,13 +94,14 @@ internal sealed class UsbTouchBridgeHost : IAsyncDisposable
             _startCancellation = startup;
             _requestedUdid = udid;
             _transport = transport;
+            AllowsScreenStream = allowScreenStream;
             State = ReverseControlState.Connecting;
             _bridge.OnEvent += OnBridgeEvent;
         }
         try
         {
             await _bridge.StartAsync(bridgePath, bridgePath, udid, 120,
-                transport == UsbTouchTransport.Wireless, startup.Token, previewSize);
+                transport == UsbTouchTransport.Wireless, startup.Token, previewSize, allowScreenStream);
             if (!string.Equals(_bridge.Udid, udid, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(LocalizationService.Get("TouchBridgeTargetMismatch"));
             lock (_gate)
@@ -140,11 +144,11 @@ internal sealed class UsbTouchBridgeHost : IAsyncDisposable
 
     internal Task SendTouchBatchAsync(IReadOnlyList<TouchPoint> points,
         long timestampNs, long sequence, CancellationToken cancellationToken = default,
-        Func<bool>? canSend = null, long? expectedGeneration = null)
+        Func<bool>? canSend = null, long? expectedGeneration = null, bool requireAllContacts = false)
     {
         EnsureReady();
         State = ReverseControlState.Controlling;
-        return _bridge.SendTouchBatchAsync(points, timestampNs, sequence, cancellationToken, canSend, expectedGeneration);
+        return _bridge.SendTouchBatchAsync(points, timestampNs, sequence, cancellationToken, canSend, expectedGeneration, requireAllContacts);
     }
 
     internal Task SendKeyboardAsync(IReadOnlyCollection<byte> usages,

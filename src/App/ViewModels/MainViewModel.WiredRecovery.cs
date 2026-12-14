@@ -44,7 +44,8 @@ internal sealed partial class MainViewModel
             {
                 // Reuse manual Retry, including the exact binding check and mux
                 // checkpoint. Do not stop/recreate capture or reset USB here.
-                await StartDeviceControlCoreAsync(control, device, false, token, automaticRecovery: true);
+                await StartDeviceControlCoreAsync(control, device, false, token, automaticRecovery: true,
+                    allowScreenStream: control.WiredBridge?.AllowsScreenStream == true && UsesCoreDeviceProjection(device.Udid));
             }
             else
             {

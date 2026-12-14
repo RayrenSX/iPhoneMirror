@@ -1,6 +1,6 @@
 # 本地工作区空间维护
 
-开发继续使用 C 盘的 `main` 工作区。v1.8.5-pre7 的本地构建位于 `outputs/iPhoneMirror-main/pre7/iPhoneMirror`。文件内的版本信息可用来辨认并列保存的构建。历史产物按各自目录识别。
+开发继续使用 C 盘的 `main` 工作区。Mirract 的本地构建交付放在 `outputs/iPhoneMirror-main` 下的对应版本目录，Windows 文件属性显示产品名称和版本。
 多次使用不同的 `--artifacts-path` 或发布目录会反复复制 .NET、桥接器及媒体依赖；这些临时目录应及时归档。
 
 从仓库根目录运行：

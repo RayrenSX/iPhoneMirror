@@ -179,6 +179,7 @@ $LocalizationResults = @(
 $English = Get-ResourceKeys $AppDictionaries['en-US']
 $ApplicationResources = @(
     Get-ResourceKeys (Join-Path $App 'App.xaml')
+    Get-ResourceKeys (Join-Path $App 'Controls/WorkspaceSettingsStyles.xaml')
     $LightThemeResources
     $DesignResources
 )

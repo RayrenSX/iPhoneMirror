@@ -59,7 +59,7 @@ class MediaAuthRecoveryTests(unittest.IsolatedAsyncioTestCase):
         return hid
 
     def session(self, hid):
-        session = bridge.TouchSession(Ipc(), 120, 'test-device')
+        session = bridge.TouchSession(Ipc(), 120, 'test-device', allow_screen_stream=True)
         session.hid = hid
         session._media_health = hid._bridge_media_health
         session.auth_mode = 'mediastream'
@@ -159,7 +159,7 @@ class MediaAuthRecoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(1, session._generation)
 
     async def test_missing_media_before_first_ready_does_not_fall_back_to_direct_hid(self):
-        session = bridge.TouchSession(Ipc(), 120, 'test-device')
+        session = bridge.TouchSession(Ipc(), 120, 'test-device', allow_screen_stream=True)
         dial, rsd, result = self.tunnel_types()
         receiver = Receiver(first_packet=False)
         with patch('pymobiledevice3.remote.userspace_tunnel.UserspaceDialPlane', dial), \
@@ -185,7 +185,7 @@ class MediaAuthRecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], self.hids)
 
     async def test_cancellation_during_media_restart_closes_both_sessions_and_preserves_mux(self):
-        session = bridge.TouchSession(Ipc(), 120, 'test-device')
+        session = bridge.TouchSession(Ipc(), 120, 'test-device', allow_screen_stream=True)
         session._remote_pairing_provision_attempted = True
         session._preflight_developer_environment = AsyncMock()
         mux = session._usb_mux_transport = Mock(failure_reason=None)
@@ -256,7 +256,7 @@ class MediaAuthRecoveryTests(unittest.IsolatedAsyncioTestCase):
                 self.displays.clear()
                 self.hids.clear()
                 self.media_stop.reset_mock()
-                session = bridge.TouchSession(Ipc(), 120, 'test-device')
+                session = bridge.TouchSession(Ipc(), 120, 'test-device', allow_screen_stream=True)
                 session._remote_pairing_provision_attempted = True
                 session._ddi_uses_cryptex = True
                 session._preflight_developer_environment = AsyncMock()

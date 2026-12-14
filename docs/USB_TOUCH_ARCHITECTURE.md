@@ -1,6 +1,6 @@
 # USB 与无线反控架构
 
-iPhoneMirror v1.8.5-pre7 随应用交付用仓库内 Python 源码和固定配方构建的桥接器。构建及载荷位置见[开发指南](DEVELOPMENT.md)。
+Mirract 随附的桥接器由仓库内的 Python 源码和固定配方构建。构建及载荷位置见[开发指南](DEVELOPMENT.md)。
 消息细节以[桥接调用文档](USB_TOUCH_BRIDGE_USAGE.md)为准；投屏总链路见[软件架构](ARCHITECTURE.md)。
 
 ## 系统概览
@@ -10,7 +10,7 @@ iPhoneMirror v1.8.5-pre7 随应用交付用仓库内 Python 源码和固定配�
 │                 Host (PC)                            │
 │                                                      │
 │  ┌─────────────┐    stdin/stdout     ┌────────────┐ │
-│  │ iPhoneMirror │◄───JSON IPC──────►│  Python     │ │
+│  │   Mirract    │◄───JSON IPC──────►│  Python     │ │
 │  │ (C# WPF)     │   双向格式不同     │ USB bridge  │ │
 │  │              │                   │  (自研)      │ │
 │  └─────────────┘                   └──────┬─────┘ │
@@ -51,6 +51,7 @@ PC → bridge 的 stdin 为 `4B LE 长度 + UTF-8 JSON`；bridge → PC 的 stdo
 ### 2. 独立 Demo (`tools/usb_mouse_demo.py`)
 - 直接调用 pymobiledevice3 API，不经过 stdin/stdout IPC
 - 支持 tap、swipe、Indigo 按钮（Home/音量）
+- 返回快捷键为单触点批次添加 `edgeSwipe: true`，桥接器用 Indigo 标记手势起始边缘。普通点按、拖动和多指触控继续使用会话原有通道。
 - 交互模式
 
 ### 3. C# 集成 (`src/App/Services/`)
@@ -58,7 +59,7 @@ PC → bridge 的 stdin 为 `4B LE 长度 + UTF-8 JSON`；bridge → PC 的 stdo
 - `CoreDeviceTouchProtocol.cs`: 协议常量
 - `UsbTouchBridgeHost.cs`: 管理桥接器生命周期、状态事件、输入队列和退出时按键释放
 
-### 4. 启用条件 (iPhoneMirror 集成)
+### 4. 启用条件（Mirract 集成）
 - 有线控制：选择有线来源，设备解锁并信任此电脑，按提示开启开发者模式；应用优先使用随包
   Personalized/Cryptex DDI，必要时尝试缓存与下载，再验证 mainTouchscreen（Service ID 257）。
   个性化签名、版本选择和回退条件见[桥接使用说明](USB_TOUCH_BRIDGE_USAGE.md#usb-模式)。

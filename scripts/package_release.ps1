@@ -77,13 +77,13 @@ $CoreDeviceArtifacts = @(
 )
 $StagingBase = Join-Path $BuildRoot 'release-staging'
 $StagingRoot = Join-Path $StagingBase ([Guid]::NewGuid().ToString('N'))
-$PackageName = "iPhoneMirror-v$Version-win-x64"
+$PackageName = "Mirract-v$Version-win-x64"
 $PackageRoot = Join-Path $StagingRoot $PackageName
 $ArchivePath = Join-Path $ReleaseRoot "$PackageName.zip"
 $LegacyLatestArchivePath = Join-Path $ReleaseRoot "$PackageName-latest.zip"
 $SbomAsset = Join-Path $ReleaseRoot "$PackageName-sbom.spdx.json"
 $ChecksumPath = Join-Path $ReleaseRoot 'SHA256SUMS.txt'
-$InstallerName = "iPhoneMirror-Setup-v$Version-x64.exe"
+$InstallerName = "Mirract-Setup-v$Version-x64.exe"
 $InstallerPath = Join-Path $ReleaseRoot $InstallerName
 $StagedArchive = Join-Path $StagingRoot "$PackageName.zip"
 $StagedSbomAsset = Join-Path $StagingRoot "$PackageName-sbom.spdx.json"
@@ -145,7 +145,7 @@ $RequiredArtifacts = @(
     'CHANGELOG.md',
     'CHANGELOG.zh-TW.md',
     'DRIVER_DEPENDENCIES.md',
-    'Assets\iPhoneMirror.ico',
+    'Assets\mirract.ico',
     'licenses\WPF-UI-LICENSE.md',
     'licenses\WPF-UI-ThirdPartyNotices.txt',
     'tools\iUsbBridge.exe',
@@ -254,7 +254,7 @@ function Update-ReleaseManifestAssets([string]$Path, [string]$ReleaseVersion,
         }
         $release = [PSCustomObject][ordered]@{
             tag_name = $tag
-            name = "iPhoneMirror $tag"
+            name = "Mirract $tag"
             body = $body
             published_at = [DateTimeOffset]::UtcNow.ToString(
                 'yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
@@ -387,6 +387,9 @@ function Assert-PublishedOutput {
     Assert-SafeWorkspaceDirectory $PublishRoot
     if (-not (Test-Path -LiteralPath $PublishRoot -PathType Container)) {
         throw "Published output is missing: $PublishRoot"
+    }
+    if (Test-Path -LiteralPath (Join-Path $PublishRoot 'tools\NekoDrop')) {
+        throw 'Published output contains an old NekoDrop bundle. Rebuild the application payload first.'
     }
     $reparseItems = @(Get-ChildItem -LiteralPath $PublishRoot -Recurse -Force |
         Where-Object {
@@ -753,7 +756,7 @@ try {
         & $SbomToolPath generate `
             -b $PackageRoot `
             -bc (Join-Path $Root 'src') `
-            -pn iPhoneMirror `
+            -pn Mirract `
             -pv $Version `
             -ps RayrenSX `
             -nsb 'https://github.com/RayrenSX/iPhoneMirror'
@@ -905,7 +908,7 @@ try {
                 licenseDeclared = $(if ($MediaOutputManifest.PrebuiltDirectory) { 'GPL-3.0-or-later' } else { 'GPL-3.0-only' })
                 copyrightText = 'NOASSERTION'
                 versionInfo = '8.1.2'
-                supplier = $(if ($MediaOutputManifest.PrebuiltDirectory) { 'Organization: iPhoneMirror' } else { 'Organization: gyan.dev' })
+                supplier = $(if ($MediaOutputManifest.PrebuiltDirectory) { 'Organization: Mirract' } else { 'Organization: gyan.dev' })
             })
         }
         if (Test-Path -LiteralPath (Join-Path $PackageRoot 'tools\CoreDevice\iPhoneMirror.MediaDecoder.exe')) {
@@ -956,7 +959,7 @@ try {
         [PSCustomObject]@{ Path = $StagedInstaller; Name = $InstallerName },
         [PSCustomObject]@{ Path = $StagedArchive; Name = [IO.Path]::GetFileName($ArchivePath) }
     )
-    $componentPath = Join-Path $Root "outputs\components\iPhoneMirror-UxPlay-v$Version-win-x64.zip"
+    $componentPath = Join-Path $Root "outputs\components\Mirract-UxPlay-v$Version-win-x64.zip"
     if (-not $OmitUxPlayRuntime) {
         $descriptorPath = Join-Path $Root 'config\uxplay-component.json'
         $descriptor = Get-Content -LiteralPath $descriptorPath -Raw | ConvertFrom-Json

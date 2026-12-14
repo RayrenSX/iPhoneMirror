@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 from audit_taiwan_content import check_changelog, check_web_references, unique_json, web_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
-LANGUAGES = ('zh-CN', 'zh-HK', 'zh-TW', 'en-US', 'ja-JP')
+LANGUAGES = ('zh-CN', 'zh-HK', 'zh-TW', 'en-US', 'ja-JP', 'es-ES')
 XKEY = '{http://schemas.microsoft.com/winfx/2006/xaml}Key'
 TOKEN = re.compile(r'(?<!\{)\{(?:\d+|[A-Za-z_]\w*)(?:,[^}:]+)?(?::[^}]+)?\}(?!\})|%(?:\d+\$)?[sd]|%[1-9]|%[A-Z_][A-Z0-9_]*%|\[(?:name(?:/ver)?|gb|mb)\]')
 EXCLUDED = {'bin', 'obj', 'native', 'Assets', '_internal', '.git', '__pycache__'}
@@ -72,9 +72,9 @@ def installer_resources():
     script_path = ROOT/'installer/iPhoneMirror.iss'
     script = script_path.read_text(encoding='utf-8-sig')
     codes = {'chinesesimp': 'zh-CN', 'chinesetrad': 'zh-HK',
-             'chinesetaiwan': 'zh-TW', 'english': 'en-US', 'japanese': 'ja-JP'}
+             'chinesetaiwan': 'zh-TW', 'english': 'en-US', 'japanese': 'ja-JP', 'spanish': 'es-ES'}
     language_ids = {'zh-CN': '$0804', 'zh-HK': '$0C04', 'zh-TW': '$0404', 'en-US': '$0409',
-                    'ja-JP': '$0411'}
+                    'ja-JP': '$0411', 'es-ES': '$0C0A'}
     # Read the actual compiler inputs. Cached files must not hide a deleted
     # [Languages] entry or a changed MessagesFile path.
     section = re.search(r'^\[Languages\]\s*\n(.*?)(?=^\[|\Z)', script, re.M | re.S)
@@ -154,26 +154,23 @@ def hardcoded_resources(inventory):
     # Conditional Chinese expressions do not end in a semicolon.
     values = re.findall(r'(?:return|\?|:)\s*"([^"\n]+)"', body)
     fallback = {lang: {} for lang in LANGUAGES}
-    # Each message is returned in this order: Taiwan, Hong Kong, Japanese,
-    # then the Simplified Chinese / English conditional.
-    order = ('zh-TW', 'zh-HK', 'ja-JP', 'zh-CN', 'en-US')
+    # Match the return branches in StartupDiagnostics.UserMessage.
+    order = ('zh-TW', 'zh-HK', 'ja-JP', 'es-ES', 'zh-CN', 'en-US')
     if len(values) != 2 * len(order):
         raise ValueError('Review StartupDiagnostics fallback inventory after code changes')
     for index, key in enumerate(('NativeComponentLoadFailure', 'StartupFailure')):
         for lang, value in zip(order, values[index*len(order):(index+1)*len(order)]):
             fallback[lang][f'StartupDiagnostics.UserMessage/{key}'] = value
     label_body = startup.split('internal static string Label', 1)[1].split('private static bool Find', 1)[0]
-    # Taiwan and Japanese have their own switch blocks before the shared tuple.
-    taiwan_body, rest = label_body.split('== "ja-JP")', 1)
-    japanese_body = rest.split('var labels', 1)[0]
-    taiwan_labels = dict(re.findall(r'"(Startup\w+)" => "([^"]+)"', taiwan_body))
-    japanese_labels = dict(re.findall(r'"(Startup\w+)" => "([^"]+)"', japanese_body))
+    switches = re.findall(r'return key switch\s*\{(.*?)\};', label_body, re.S)
+    if len(switches) != 3:
+        raise ValueError('Review StartupDiagnostics label switches after code changes')
+    for lang, block in zip(('zh-TW', 'ja-JP', 'es-ES'), switches):
+        for key, text in re.findall(r'"(Startup\w+)" => "([^"]+)"', block):
+            fallback[lang]['StartupDiagnostics.Label/' + key] = text
     for key, simplified, traditional, english in re.findall(r'"(Startup\w+)" => \("([^"]+)", "([^"]+)", "([^"]+)"\)', label_body):
-        for lang, value in zip(LANGUAGES, (simplified, traditional, taiwan_labels.pop(key), english,
-                                           japanese_labels.pop(key))):
+        for lang, value in zip(('zh-CN', 'zh-HK', 'en-US'), (simplified, traditional, english)):
             fallback[lang]['StartupDiagnostics.Label/' + key] = value
-    if taiwan_labels or japanese_labels:
-        raise ValueError('StartupDiagnostics: unmatched Taiwan or Japanese fallback labels')
     return shared, fallback
 
 
@@ -228,7 +225,12 @@ def check_catalog(name, catalog, errors):
         if name == 'Installer' and len(present) == len(languages) and key != 'Messages/RetryCancelCancel':
             # Chinese adds Alt+C to this optional action; the English catalog
             # intentionally uses a plain Cancel label. This is not a mismatch.
-            if len({tuple(sorted(c.upper() for c in re.findall(r'(?<!&)&([A-Za-z])',v))) for v in present}) != 1:
+            # Inno's Spanish catalog assigns local mnemonics (e.g. &Sí instead of &Yes).
+            keys_by_language = {lang: sorted(c.upper() for c in re.findall(r'(?<!&)&([^\W_])', v))
+                                for lang, v in zip(languages, present)}
+            reference = keys_by_language['en-US']
+            if any(len(keys) != len(reference) or (lang != 'es-ES' and keys != reference)
+                   for lang, keys in keys_by_language.items()):
                 errors.append(f'{name}/{key}: accelerator mismatch')
 
 
@@ -319,14 +321,16 @@ def audit(require_installer=False):
     if launcher_bytes.startswith(b'\xef\xbb\xbf') or b'\n' in launcher_bytes.replace(b'\r\n', b''):
         errors.append('Launcher: CMD requires BOM-free UTF-8 with CRLF line endings')
     messages = re.findall(r'^\s*echo (.+)$', launcher, re.M)
-    # Each message is echoed as Simplified, Traditional, English, Japanese.
-    if len(messages) != 8 or 'chcp 65001 >nul' not in launcher:
+    # Hong Kong and Taiwan share a Traditional Chinese line.
+    lines = ('zh-CN', 'zh-HK', 'en-US', 'ja-JP', 'es-ES')
+    if len(messages) != 2 * len(lines) or 'chcp 65001 >nul' not in launcher:
         errors.append('Launcher: review UTF-8 multilingual fallback messages')
     else:
         title = re.search(r'^title (.+)$', launcher, re.M)[1]
         catalogs['Launcher'] = {lang: {'Title': title,
-            'ExecutableMissing': messages[index], 'OperationIncomplete': messages[index+4]}
-            for index, lang in ((0, "zh-CN"), (1, "zh-HK"), (1, "zh-TW"), (2, "en-US"), (3, "ja-JP"))}
+            'ExecutableMissing': messages[index], 'OperationIncomplete': messages[index+len(lines)]}
+            for index, lang in enumerate(lines)}
+        catalogs['Launcher']['zh-TW'] = dict(catalogs['Launcher']['zh-HK'])
         check_catalog('Launcher', catalogs['Launcher'], errors)
     app_languages = set(catalogs['App'])
     for component, catalog in catalogs.items():
@@ -352,8 +356,8 @@ def write_report(catalogs, references, inventory, errors, warnings):
              '## 多语言对照', '']
     for project, catalog in catalogs.items():
         lines += [f'### {project}', '',
-                  '| Key / 位置 | 简体中文 | 繁體中文（香港） | 繁體中文（台灣） | English | 日本語 |',
-                  '| --- | --- | --- | --- | --- | --- |']
+                  '| Key / 位置 | 简体中文 | 繁體中文（香港） | 繁體中文（台灣） | English | 日本語 | Español |',
+                  '| --- | --- | --- | --- | --- | --- | --- |']
         for key in sorted(set().union(*(set(values) for values in catalog.values()))):
             values = [key, *(catalog.get(lang, {}).get(key, '[缺失]') for lang in LANGUAGES)]
             lines.append('| ' + ' | '.join(cell(value) for value in values) + ' |')

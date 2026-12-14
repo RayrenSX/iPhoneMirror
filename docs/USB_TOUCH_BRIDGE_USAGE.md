@@ -1,9 +1,19 @@
 # iUsbBridge.exe 调用文档
 
-本页描述 iPhoneMirror v1.8.5-pre7 随附的 `iUsbBridge.exe`。独立桥接器的构建来源见[开发指南](DEVELOPMENT.md#桥接器构建来源)。该输入桥接进程通过 Apple
+本页描述 Mirract 随附的 `iUsbBridge.exe`。独立桥接器的构建来源见[开发指南](DEVELOPMENT.md#桥接器构建来源)。该输入桥接进程通过 Apple
 usbmuxd 建立 CoreDevice 隧道，再向 Universal HID 服务发送触控和键盘报告。
 程序本身不提供交互式命令行输入；启动后通过标准输入接收二进制长度前缀的
 JSON 消息，通过标准输出发送 JSON Lines 状态事件。
+
+## USB 电池状态
+
+单独运行 `iUsbBridge.exe --usb-health`，向标准输入写入一行 `{"udid":"设备标识"}`。程序只读取指定的已信任 USB 设备，投屏时使用对应的本地 usbmux 通道。不会发起配对。标准输出为一行 JSON，随后进程退出。
+
+```json
+{"event":"usb_health","percent":67,"charging":true,"celsius":null}
+```
+
+电量按百分比表示，温度单位为摄氏度。设备未提供的字段为 `null`。连接失败或设备不匹配时三个读数均为空，调用方应显示不可用并清除旧读数。
 
 ## 1. 基本位置
 
@@ -27,7 +37,13 @@ dist/iUsbBridge.exe
 ```text
 iUsbBridge.exe [--usb | --wireless] [--udid UDID] [--rate-hz HZ] [--ddi-dir DIRECTORY]
 iUsbBridge.exe --enable-wifi-sync --udid UDID
+iUsbBridge.exe --device-action recover-wired-projection --usb --udid UDID
 ```
+
+有线 QuickTime 写入报 `-116` 时，应用先释放投屏会话并恢复普通 USB，再调用
+`recover-wired-projection`。它通过 pymobiledevice3 的 Instruments 进程控制确认并结束指定
+设备的 `sharingd` 和 `mediaserverd`，由 iOS 重启这些进程。设备须已信任此电脑，且
+Instruments 服务须可用。收到成功结果后，应用以原设置重试一次投屏。
 
 参数说明：
 
@@ -35,6 +51,7 @@ iUsbBridge.exe --enable-wifi-sync --udid UDID
 | --- | --- |
 | `--usb` | 只选择 usbmuxd 的 `USB` 设备。默认值。 |
 | `--wireless` | 优先连接 usbmuxd 的 `Network` 设备；若记录不存在，使用已完成配对的 RemotePairing mDNS 隧道，不会回退到 USB。 |
+| `--coredevice-projection` | 仅在主动启动 CoreDevice 投屏时传入，允许为 Universal HID 打开屏幕授权流。 |
 | `--udid` | 指定目标设备 UDID；不指定时使用该传输类型发现到的第一个设备。 |
 | `--rate-hz` | 输入速率提示值，默认 `120`。它不会改变键盘报告格式。 |
 | `--enable-wifi-sync` | 为指定 UDID 通过 USB 启用 Apple Wi-Fi 同步后退出；会改变设备设置，不启动通常的输入会话。必须同时提供 `--udid`。 |
@@ -50,6 +67,9 @@ iUsbBridge.exe --enable-wifi-sync --udid UDID
 ```
 
 USB 模式要求 iPhone 通过数据线连接、已解锁并信任此电脑。
+
+桥接器在后台准备替换用的 HID 连接，准备期间仍由原连接发送输入。如果已有触点、
+键盘或系统按键按下，桥接器会保留原连接来完成释放。首次触控的传输确认在触点释放后进行。
 
 在有线控制提示中点击“继续”后，若开发者模式尚未开启，桥接器会通过
 `com.apple.amfi.lockdown` 的 `action=0` 请求显示设置中的“开发者模式”开关。
@@ -129,11 +149,12 @@ stdout 每行是一个 JSON 对象。常见事件如下：
 | `error` | 消息格式、连接或 HID 发送失败；进程通常随后退出。 |
 | `clipboard_text` | 显式读取或可用的剪贴板监测返回文本，字段为 `text`。 |
 
-桥接器只会在 `gateOpen=true` 且已验证 mainTouchscreen（Service ID `257`）时发布
-`ready`。`authMode` 为 `mediastream` 或 `direct`；后者表示媒体流认证被拒后，
-通过 direct Universal HID 验证的回退路径。已挂载 DDI 缺少该 surface 时，桥接器会
+完整反控在 `gateOpen=true` 且验证所选触摸面后发布 `ready`。`authMode` 为 `mediastream` 或 `direct`。
+`direct` 表示使用独立验证的 Universal HID，适用于旧系统的普通反控和显式 CoreDevice 模式的授权回退。已挂载 DDI 缺少该触摸面时，桥接器会
 在旧镜像流程中自动重挂一次而非报告一个无法触控的 ready；Cryptex 流程保留现有镜像，
 通过重新连接刷新服务列表，仍缺少 surface 时报告失败。
+
+在 iOS/iPadOS 27 及以上，普通 USB 和 Wi-Fi 反控使用 Indigo。连接通过检查后发布 `gateOpen=true` 和 `authMode=indigo`，支持单指触控、屏幕边缘手势、系统按键和剪贴板读写。开发者镜像准备会检查 Indigo 服务。若 `ready.capabilities` 包含 `iphoneMirror.usb_keyboard.v1`，可以使用 `keyboard_batch` 转发完整按键集合。Indigo 按第 7 页发送发生变化的键，先按修饰键、最后释放修饰键。空集合释放直连按键。模拟键入粘贴、控制屏幕键盘显隐和多指触控仍需要 Universal HID。只有传入 `--coredevice-projection` 才允许启动屏幕授权流。
 
 USB 和 Wi-Fi 控制在 `direct` 和 `mediastream` 两种认证模式下都每 150 秒尝试刷新 HID，
 覆盖 Cryptex 的媒体认证路径。刷新沿用原有 CoreDevice/RSD 隧道、投屏 mux 和媒体认证，
@@ -257,6 +278,8 @@ USB 与无线反控均以约 0.8 秒间隔后台读取设备文本，在当前 R
 每次 PULL/SET 使用独立剪贴板连接，避免同一连接重复请求被设备拒绝；读取失败时
 退避至最长 8 秒，恢复后回到正常间隔，并记录
 `clipboard_poll_failed` / `clipboard_poll_recovered`。反控恢复期间暂停轮询。
+前台请求遇到剪贴板握手反复提前结束或被设备重置时，会尝试恢复该设备的剪贴板服务，再建立连接。等锁期间会话已更换时，取消旧会话的恢复。
+握手仍失败时，带编号的请求返回 `CLIPBOARD_CONNECT_FAILED`，现有 HID 会话可继续使用。
 支持 UTF-8、UTF-16 文本与 URL。优先读取主表示；若富文本的纯文本表示尚待解析，
 则在同一读取超时内用新连接补读一次。仍未解析的文本按读取失败处理，不误报为空剪贴板。
 主动粘贴排队后暂停新的轮询读取；等待连接锁最多 20 秒，覆盖一个正在执行的 8 秒轮询及其
@@ -351,9 +374,9 @@ p.wait(timeout=10)
 | `unsupported touch message schema` | 检查 `schema`、`kind`、字段名和长度前缀。 |
 | 按键卡住 | 发送 `keyboard_batch` 且 `usages: []`；关闭程序时桥接器也会尝试自动释放。 |
 
-## 10. 与 iPhoneMirror 主程序的关系
+## 10. 与 Mirract 主程序的关系
 
-iPhoneMirror 主程序通过同样的 stdin/stdout 协议启动 bridge。当前 USB 控制
+Mirract 主程序通过同样的 stdin/stdout 协议启动 bridge。当前 USB 控制
 路径传入 `--usb`；无线设备传入 `--wireless`。无线桥接会先检查所选 UDID 的
 usbmux `Network` 记录，缺失时再通过相同 UDID 的 RemotePairing 记录发现设备。
 

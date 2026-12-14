@@ -1,8 +1,8 @@
+using System.Buffers.Binary;
 using System.IO;
+using System.IO.Compression;
 using System.Text.Json;
 using System.Windows;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace IPhoneMirror.App.Services;
 
@@ -18,7 +18,7 @@ internal sealed record DeviceFrameProfile(string Id, string Name, string[] Produ
         get
         {
             if (_pixels?.TryGetTarget(out var cached) == true) return cached;
-            var pixels = ReadPixels(Id + ".png", PixelFormats.Pbgra32, 4);
+            var pixels = ReadPixels(Id, 4);
             if (Id == "iphone-17")
             {
                 // The visible span of each row excludes the metal above and
@@ -52,22 +52,27 @@ internal sealed record DeviceFrameProfile(string Id, string Name, string[] Produ
         get
         {
             if (_mask?.TryGetTarget(out var cached) == true) return cached;
-            var mask = ReadPixels(Id + "-screen.png", PixelFormats.Gray8, 1);
+            var mask = ReadPixels(Id + "-screen", 1);
             _mask = new(mask);
             return mask;
         }
     }
 
-    private byte[] ReadPixels(string file, PixelFormat format, int bytesPerPixel)
+    private byte[] ReadPixels(string asset, int bytesPerPixel)
     {
         using var stream = typeof(DeviceFrameCatalog).Assembly.GetManifestResourceStream(
-            "IPhoneMirror.App.DeviceFrames." + file) ?? throw new InvalidDataException("Missing device frame: " + file);
-        var bitmap = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-        if (bitmap.PixelWidth != FrameWidth || bitmap.PixelHeight != FrameHeight)
-            throw new InvalidDataException("Incorrect device frame dimensions: " + file);
-        var converted = new FormatConvertedBitmap(bitmap, format, null, 0);
-        var bytes = new byte[FrameWidth * FrameHeight * bytesPerPixel];
-        converted.CopyPixels(bytes, FrameWidth * bytesPerPixel, 0);
+            "IPhoneMirror.App.DeviceFrames." + asset + ".br") ?? throw new InvalidDataException("Missing device frame: " + asset);
+        Span<byte> dimensions = stackalloc byte[2 * sizeof(int)];
+        stream.ReadExactly(dimensions);
+        if (BinaryPrimitives.ReadInt32LittleEndian(dimensions) != FrameWidth ||
+            BinaryPrimitives.ReadInt32LittleEndian(dimensions[sizeof(int)..]) != FrameHeight)
+            throw new InvalidDataException("Incorrect device frame dimensions: " + asset);
+
+        var bytes = new byte[checked(FrameWidth * FrameHeight * bytesPerPixel)];
+        using var decoder = new BrotliStream(stream, CompressionMode.Decompress);
+        decoder.ReadExactly(bytes);
+        if (decoder.ReadByte() != -1)
+            throw new InvalidDataException("Excess pixel data in device frame: " + asset);
         return bytes;
     }
 

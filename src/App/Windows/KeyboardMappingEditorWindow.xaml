@@ -24,7 +24,7 @@
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel x:Name="StepHeading" Margin="0,0,0,24">
      <TextBlock x:Name="StepTitle" Text="{Binding Title}" FontSize="{DynamicResource PageTitleFontSize}" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"/>
-     <TextBlock Text="{Binding Subtitle}" Style="{StaticResource SecondaryText}" TextAlignment="Center" Margin="0,8,0,0"/>
+     <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{Binding Subtitle}" Style="{StaticResource SecondaryText}" TextAlignment="Center" Margin="0,8,0,0"/>
     </StackPanel>
     <ContentControl x:Name="StepContent" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
     <StackPanel Grid.Row="2" Margin="0,16,0,0" MaxWidth="440">

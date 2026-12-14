@@ -188,7 +188,7 @@ internal static class UxPlayComponentTests
     {
         ComponentDescriptor ForVersion(string path, Dictionary<string, byte[]> content, string version)
         {
-            var name = $"iPhoneMirror-UxPlay-v{version}-win-x64.zip";
+            var name = $"Mirract-UxPlay-v{version}-win-x64.zip";
             return Describe(path, content) with { Version = version, Name = name,
                 Url = $"https://github.com/RayrenSX/iPhoneMirror/releases/download/v{version}/{name}" };
         }

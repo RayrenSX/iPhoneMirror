@@ -22,11 +22,42 @@ log = logging.getLogger(__name__)
 _CLIENT_MEDIA_SESSION = 'avcMediaStreamOptionClientSessionID'
 
 
-def _is_own_media_session(session, session_id):
+def _media_session_id(session):
     try:
         current = session['connection']['options'][_CLIENT_MEDIA_SESSION]['uuid']
-        return current == session_id or isinstance(current, str) and uuid.UUID(current) == session_id
+        if isinstance(current, str):
+            return uuid.UUID(current)
+        return current if isinstance(current, uuid.UUID) else None
     except (TypeError, KeyError, ValueError):
+        return None
+
+
+@contextlib.asynccontextmanager
+async def _display_channel(rsd, service_factory):
+    # Each RemoteXPC channel gets one invocation. Reusing it can assert on iOS.
+    channel = service_factory(rsd)
+    try:
+        await asyncio.wait_for(channel.connect(), 6)
+        yield channel
+    finally:
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(channel.close(), .5)
+
+
+async def _media_session_ended(rsd, session_id):
+    try:
+        async with asyncio.timeout(3):
+            async with _display_channel(rsd, DisplayService) as query:
+                status = await query.get_media_stream_server_status()
+        sessions = status.get('sessions')
+        if not isinstance(sessions, list):
+            return False
+        if not sessions:
+            return status.get('running') is False
+        ids = {_media_session_id(item) for item in sessions}
+        return None not in ids and session_id not in ids
+    except Exception as error:
+        log.debug('CoreDevice media status unavailable: %s', type(error).__name__)
         return False
 
 
@@ -34,37 +65,25 @@ async def stop_display_media(rsd, session_id, *, service_factory=None):
     """Release remote observation without stopping a different client's stream."""
     service_factory = service_factory or DisplayService
 
-    @contextlib.asynccontextmanager
-    async def display_channel():
-        # A reused RemoteXPC channel can assert on iOS when the daemon sends
-        # the second media action's reply. Each channel gets one invocation.
-        channel = service_factory(rsd)
-        try:
-            await channel.connect()
-            yield channel
-        finally:
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(channel.close(), .5)
-
     async def stop():
         for attempt in range(2):
             try:
                 async with asyncio.timeout(3):
-                    async with display_channel() as query:
+                    async with _display_channel(rsd, service_factory) as query:
                         status = await query.get_media_stream_server_status()
                     sessions = status.get('sessions')
                     if type(sessions) is not list or any(
-                            not _is_own_media_session(item, session_id) for item in sessions):
+                            _media_session_id(item) != session_id for item in sessions):
                         log.warning('CoreDevice media release skipped: server reports another or unknown session')
                         return False
                     # The pinned SDK sends the startup UUID as the stop payload.
                     # iOS expects StopRequest; an idle server can still have
                     # a remote-observation assertion after its last RTP stream.
-                    async with display_channel() as stopper:
+                    async with _display_channel(rsd, service_factory) as stopper:
                         await stopper.invoke('com.apple.coredevice.feature.stopmediastream',
                                              {'stopAll': True},
                                              action_identifier='com.apple.coredevice.action.mediastreamstop')
-                    async with display_channel() as verification:
+                    async with _display_channel(rsd, service_factory) as verification:
                         status = await verification.get_media_stream_server_status()
                     if status.get('running') is not False or status.get('sessions') != []:
                         raise RuntimeError('CoreDevice media server did not become idle')
@@ -207,7 +226,8 @@ class DeviceHub:
             mirror = CoreDeviceMirror(self.owner, args.get('pipe', ''),
                                       args.get('width', 0), args.get('height', 0),
                                       args.get('panelWidth', 0), args.get('panelHeight', 0),
-                                      self.media_receiver_factory, direct_video=direct_video)
+                                      self.media_receiver_factory, direct_video=direct_video,
+                                      audio_pipe=args.get('audioPipe'))
             self.mirror = mirror
             try:
                 await mirror.start()
@@ -215,7 +235,10 @@ class DeviceHub:
                 await self._stop_mirror()
                 raise
             self.mirror_watch = asyncio.create_task(self._watch_mirror(mirror))
-            return {'decodedFrames': mirror.pipeline.frames}
+            result = {'decodedFrames': mirror.pipeline.frames}
+            if args.get('audioPipe') is not None:
+                result['audioState'] = mirror.audio_state
+            return result
         if action == 'mirror_stop':
             if self.mirror is not None and self.mirror.pipeline.pipe_name == args.get('pipe'):
                 pipeline = self.mirror.pipeline
@@ -226,12 +249,14 @@ class DeviceHub:
                         'decodedFrames': pipeline.frames, 'queueDrops': pipeline.queue_drops,
                         'displayDrops': pipeline.display_drops, 'packetGaps': pipeline.receiver.gaps,
                         'sourceFrames': pipeline.received_video, 'decoderFrames': pipeline.decoded_video,
-                        'decoderRestarts': pipeline.decoder_restarts[0]}
+                        'decoderRestarts': pipeline.decoder_restarts[0],
+                        'audioFrames': getattr(pipeline, 'audio_frames', 0)}
             return {'running': False}
         return await self.management.request(action, args)
 
     async def _watch_mirror(self, mirror):
         previous_at = time.monotonic()
+        last_probe = previous_at
         previous = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         while self.mirror is mirror:
             await asyncio.sleep(1)
@@ -252,10 +277,24 @@ class DeviceHub:
                          gaps, restarts, tiers, missing, ordered, escaped, pli, pipeline.source_frame_gap * 1000)
                 pipeline.source_frame_gap = 0.0
                 previous_at, previous = now, current
-            if (mirror.reader and mirror.reader.done() or pipeline.pipe_failed or
-                    time.monotonic() - pipeline.last_video > 30):
+            reason = None
+            if mirror.reader is not None and mirror.reader.done():
+                reason = 'reader_ended'
+            elif pipeline.pipe_failed:
+                reason = 'pipe_failed'
+            elif mirror.session_id is not None and now - max(last_probe, pipeline.last_video) >= 30:
+                # An independent UDP reader receives no EOF. A static screen
+                # is also silent, so confirm that our remote session is gone.
+                last_probe = now
+                last_video = pipeline.last_video
+                if await _media_session_ended(mirror.rsd, mirror.session_id):
+                    reason = 'session_ended'
+            if reason:
                 async with self.lock:
                     if self.mirror is mirror:
+                        if reason == 'session_ended' and pipeline.last_video != last_video:
+                            continue
+                        log.warning('CoreDevice media ended reason=%s', reason)
                         await self._stop_mirror()
                 return
 
@@ -297,23 +336,28 @@ class DeviceHub:
 
 class CoreDeviceMirror:
     def __init__(self, owner, pipe, width, height, panel_width=0, panel_height=0, media_receiver_factory=None,
-                 *, direct_video=False):
+                 *, direct_video=False, audio_pipe=None):
         self.rsd = owner.rsd
         display = getattr(self.rsd, '_bridge_touch_display', None)
         self.display_id = getattr(display, 'id', 1)
         self.transport = owner.transport
         self.answer = owner.stream_answer
         self.shares_gate = self.transport is not None and self.answer is not None
+        self.shared_session_id = (getattr(owner, '_gate_session_id', None) or _media_session_id(self.answer)
+                                  if self.shares_gate else None)
         self.media_receiver_factory = media_receiver_factory
         if getattr(display, 'multiple_panels', False):
             width = height = 0
             panel_width = panel_height = 0
         self.pipeline = MediaPipeline(pipe, width, height, live=True,
-                                      panel_width=panel_width, panel_height=panel_height, direct_video=direct_video)
+                                      panel_width=panel_width, panel_height=panel_height, direct_video=direct_video,
+                                      audio_pipe=audio_pipe)
         self.session_id = None
         self.service = None
         self.reader = None
         self.orientation_task = None
+        self.audio_task = None
+        self.audio_state = 'off'
         self._close_task = None
 
     async def start(self):
@@ -335,6 +379,46 @@ class CoreDeviceMirror:
                     await asyncio.sleep(.05)
         except TimeoutError as error:
             raise HubError('COREDEVICE_MIRROR_NO_FRAME') from error
+        if self.pipeline.audio_pipe_name:
+            self.audio_state = 'starting'
+            self.audio_task = asyncio.create_task(self._receive_audio())
+
+    async def _receive_audio(self):
+        # Pair this second stream with the phone's existing video session.
+        # Its own DisplayService stays open while audio is arriving.
+        transport = None
+        try:
+            session_id = self.shared_session_id if self.shares_gate else self.session_id
+            if not isinstance(session_id, uuid.UUID):
+                raise ValueError('Missing video session identity')
+            async with _display_channel(self.rsd, DisplayService) as service:
+                address = getattr(self.rsd, '_bridge_tunnel_address', None)
+                if address:
+                    transport = self.media_receiver_factory(str(ipaddress.IPv6Address(address)))
+                    receiver_ip = transport.local_ip
+                    if ipaddress.IPv6Address(receiver_ip) != ipaddress.IPv6Address(address):
+                        raise ValueError('Audio receiver did not bind to the device tunnel')
+                else:
+                    from pymobiledevice3.remote.core_device.screen_stream import open_media_receiver
+                    transport, receiver_ip = open_media_receiver(service, (1024 * 1024,))
+                answer = await asyncio.wait_for(service.start_audio_stream(
+                    receiver_ip=receiver_ip, receiver_port=transport.port, sender_ip=self.rsd.service.address[0],
+                    client_session_id=session_id, timeout=7), 9)
+                await self.pipeline.start_live_audio()
+                self.pipeline.configure_feedback(1, transport, answer, self.rsd.service.address[0])
+                self.audio_state = 'streaming'
+                while data := await transport.recv():
+                    if self.pipeline.decoder_errors[1] and self.pipeline.decoder_errors[1].startswith('audio_pipe_'):
+                        break
+                    self.pipeline.feed(data, 1)
+                self.audio_state = 'ended'
+        except Exception as error:
+            self.audio_state = 'unavailable'
+            log.warning('CoreDevice system audio unavailable: %s', type(error).__name__)
+        finally:
+            self.pipeline.feedback[1] = self.pipeline.senders[1] = None
+            if transport is not None:
+                transport.close()
 
     async def _open_video(self):
         if self.media_receiver_factory is None:
@@ -400,6 +484,9 @@ class CoreDeviceMirror:
     async def _close(self):
         released = True
         try:
+            if self.audio_task is not None:
+                self.audio_task.cancel()
+                await asyncio.gather(self.audio_task, return_exceptions=True)
             if self.session_id is not None:
                 released = await stop_display_media(self.rsd, self.session_id)
         finally:

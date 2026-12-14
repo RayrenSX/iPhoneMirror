@@ -1,4 +1,4 @@
-# 首次使用助手
+# Mirract 首次使用助手
 
 ## 入口与界面
 
@@ -11,7 +11,11 @@
 返回、关闭后继续及重新配置保留已有选择，跳过不会改写当前模式。
 已有投屏或控制会话需要先停止。重新运行时复用设备档案。
 
-v1.8.5-pre7 的完整向导在基础偏好后显示免费开源说明，显示满 3 秒后可继续。随后的「支持作者」可跳过，跳过不会留下待配置项。日常流程见[使用指南](USER_GUIDE.md#首次启动与设置向导)。
+v1.8.5 的完整向导在基础偏好后显示免费开源说明，显示满 3 秒后可继续。随后的「支持作者」可跳过，跳过不会留下待配置项。赞赏方式与切换说明见[支持作者](zh-CN/DONATE.md)。日常流程见[使用指南](USER_GUIDE.md#首次启动与设置向导)。
+
+欢迎页提供 USB 有线投屏、AirPlay 无线投屏和投屏 + 控屏三个快速入口。快速设置沿用当前语言、应用模式和主题。阅读免费开源说明后，向导直接进入对应的连接流程。返回欢迎页可改选「完整设置」。
+
+「保存并整理设置」之后、完成摘要之前会显示「使用 NekoDrop 隔空投送」。安装后返回向导，选择「检测安装」。勾选设为默认发送方式并点「下一步」后，设置才会生效。跳过会保留原设置。使用方法见[使用指南](USER_GUIDE.md#使用隔空投送)。
 
 ## 每次进入时的状态检查
 
@@ -48,9 +52,9 @@ Apple 版本兼容性沿用现有驱动模块的能力，本次没有新增未�
 
 | 类别 | 包含步骤 |
 | --- | --- |
-| 基础设置 | 欢迎、语言、应用模式、外观、使用用途 |
+| 基础设置 | 欢迎、语言、免费开源说明、支持作者、应用模式、外观、使用用途 |
 | 设备连接 | 连接方式、控制介绍、发现设备、驱动环境、身份读取、有线/无线/蓝牙绑定、逐设备摘要 |
-| 投屏体验 | 显示偏好、画质、帧率、解码、保存确认、完成摘要 |
+| 投屏体验 | 显示偏好、画质、帧率、解码、保存确认、NekoDrop 隔空投送、完成摘要 |
 
 类别使用圆点、勾选和细连接线表示进度。设置使用并排卡片，图标使用灰阶 WPF
 矢量图形，不依赖 emoji 字体；主题色用于选中状态、当前阶段和主按钮。
@@ -67,15 +71,19 @@ Apple 版本兼容性沿用现有驱动模块的能力，本次没有新增未�
 `FirstRunSetupState` 编排步骤与检查点，不管理设备连接。
 
 ```text
-Welcome → Preferences（语言）→ ApplicationMode → Appearance → Usage
+快速设置
+Welcome → FreeSoftwareNotice → Connection（USB）/ WirelessBackend（AirPlay）/ ControlIntroduction（投屏 + 控屏）
+
+完整设置
+Welcome → Preferences（语言）→ FreeSoftwareNotice → SupportAuthor → ApplicationMode → Appearance → Usage
   仅投屏 → MirrorConnection
-    无线 → WirelessBackend → Wireless → Display → Validation → Completed
+    无线 → WirelessBackend → Wireless → Display → Validation → NekoDrop → Completed
     有线 → Connection
       → [Environment → ReDetection → Profile → DeviceComplete] × 每台设备
-      → Display → Validation → Completed
+      → Display → Validation → NekoDrop → Completed
   投屏 + 控屏 → ControlIntroduction（三种方式同页）→ Connection
     → [Environment → ReDetection → Profile（统一设备绑定）→ DeviceComplete] × 每台设备
-    → Display → Validation → Completed
+    → Display → Validation → NekoDrop → Completed
 ```
 
 所有步骤均可跳过，耗时操作提供“取消操作”；运行中点击跳过，先取消并等待当前操作安全结束再继续。
@@ -83,7 +91,7 @@ Welcome → Preferences（语言）→ ApplicationMode → Appearance → Usage
 无线和蓝牙可稍后添加。纯无线路径跳过无线接收方式时直接进入显示偏好。
 跳过设备发现可以不连接设备直接完成向导。
 跳过身份读取或档案保存时，一并跳过依赖该身份的后续绑定；未保存有线档案的设备不会进入视频参数页。
-跳过项独立保留为 Skipped，结束页显示尚未完成的提示；没有配置任何设备时仅进入主界面，不强制投屏。
+跳过项独立保留为 Skipped。跳过支持作者或 NekoDrop 不影响完成状态，跳过其他配置时结束页会提示尚未完成。没有配置任何设备时仅进入主界面，不强制投屏。
 有线路径按需检查和准备驱动；纯无线路径不调用 USB 枚举或驱动助手。
 Display 可沿用当前配置或逐项调整：无线画质（已使用无线时），然后为每台有线设备
 调整画质、帧率、解码方式。纯无线路径在 AirPlay 绑定之前选择无线接收方式；

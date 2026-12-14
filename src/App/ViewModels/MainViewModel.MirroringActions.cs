@@ -29,7 +29,8 @@ internal sealed partial class MainViewModel
 
     private void ObserveMirroringVideo(DeviceCaptureState state, NativeCaptureStatus status)
     {
-        var isMirroring = status.State == CaptureState.Streaming && status.Width > 0 && status.Height > 0;
+        var isMirroring = status.State == CaptureState.Streaming &&
+            status.Width > 0 && status.Height > 0 && !status.IsVideoFramePending;
         if (state.IsMirroring != isMirroring)
         {
             state.IsMirroring = isMirroring;

@@ -20,9 +20,9 @@
                       LogicalName="TextSources.App.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\DriverInstaller\Localization\Strings.*.xaml" WithCulture="false"
                       LogicalName="TextSources.DriverInstaller.%(Filename)%(Extension)" />
-    <Content Include="..\App\Assets\iPhoneMirror.ico" Link="Assets\iPhoneMirror.ico"
+    <Content Include="..\App\Assets\mirract.ico" Link="Assets\mirract.ico"
              CopyToOutputDirectory="PreserveNewest" />
-    <Resource Include="..\App\Assets\iPhoneMirror.png" Link="Assets\iPhoneMirror.png" />
+    <Resource Include="..\App\Assets\mirract.png" Link="Assets\mirract.png" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

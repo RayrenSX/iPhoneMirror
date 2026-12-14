@@ -26,7 +26,7 @@ class CryptexControlRecoveryTests(unittest.IsolatedAsyncioTestCase):
             mount.assert_awaited_once()
 
     async def test_wireless_image_falls_back_only_when_service_is_absent(self):
-        session = bridge.TouchSession(Ipc(), 120, 'test-device', 'wireless')
+        session = bridge.TouchSession(Ipc(), 120, 'test-device', 'wireless', allow_screen_stream=True)
         rsd = SimpleNamespace(product_version='18.7.8', peer_info={'Services': {}})
         with patch.object(bridge, 'prepare_cryptex_ddi', AsyncMock()) as mount:
             await session._prepare_wireless_ddi_if_needed(rsd)
@@ -57,8 +57,8 @@ class CryptexControlRecoveryTests(unittest.IsolatedAsyncioTestCase):
             preflight.assert_awaited_once_with(rsd)
             cryptex.assert_not_awaited()
 
-    def session(self):
-        session = bridge.TouchSession(Ipc(), 120, 'test-device')
+    def session(self, *, allow_screen_stream=False):
+        session = bridge.TouchSession(Ipc(), 120, 'test-device', allow_screen_stream=allow_screen_stream)
         session._ddi_uses_cryptex = True
         session.hid = Hid()
         session.keyboard_service_id = 512
@@ -103,7 +103,8 @@ class CryptexControlRecoveryTests(unittest.IsolatedAsyncioTestCase):
         image.assert_not_awaited()
         gate.assert_not_awaited()
         await session._send_keyboard_report([4])
-        self.assertEqual([(512, []), (512, [4])], session.hid.keys)
+        # Idle preparation leaves the shared system keyboard state alone.
+        self.assertEqual([(512, [4])], session.hid.keys)
 
     async def test_media_auth_rotation_defers_held_input_then_refreshes_after_release(self):
         for kind in ('touch', 'keyboard', 'button'):
@@ -194,7 +195,7 @@ class CryptexControlRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_replacement_hid_closes_before_media_gate_on_stop_and_cancellation(self):
         for cancel in (False, True):
             with self.subTest(cancel=cancel):
-                session = self.session()
+                session = self.session(allow_screen_stream=True)
                 events = []
                 original = Hid()
                 replacement = Hid()

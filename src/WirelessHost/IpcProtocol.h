@@ -33,7 +33,21 @@ enum class MessageType : std::uint16_t {
     MediaVolume = 15,
     MirrorState = 16,
     MirrorGeometry = 17,
+    MusicMetadata = 18,
+    MusicArtwork = 19,
+    MusicControlAvailability = 20,
+    MusicControlRequest = 21,
 };
+
+// Music messages identify the audio sender in device_id and its session in
+// media_command_id. Metadata is title then artist (UTF-8 byte lengths in
+// stride[0..1]); artwork is a JPEG/PNG or empty to remove it. Availability
+// carries MusicControlFlags in reserved; a request carries a MusicControlCommand instead.
+inline constexpr std::size_t MaxMusicTextBytes = 4096;
+inline constexpr std::size_t MaxMusicArtworkBytes = 2U * 1024U * 1024U;
+inline constexpr std::uint32_t MusicCanControl = 1, MusicPlaybackKnown = 2, MusicPaused = 4;
+inline constexpr std::uint32_t MusicControlFlags = MusicCanControl | MusicPlaybackKnown | MusicPaused;
+enum class MusicControlCommand : std::uint32_t { Previous = 1, PlayPause = 2, Next = 3, Play = 4, Pause = 5 };
 
 // MirrorState carries this value in reserved. MirrorGeometry carries output
 // dimensions in width/height and source dimensions in stride[0]/stride[1].

@@ -29,7 +29,8 @@ internal static partial class Program
         var store = new UpdateSettingsStore(Path.Combine(Path.GetFullPath(output), "settings.json"));
         SetKeyboardField(app, "_settingsStore", store);
         SetApplicationDisplayMode(app, ApplicationDisplayMode.Complete);
-        var main = CreateWorkspaceTestWindow(app, includeNativePreview: false);
+        var main = CreateWorkspaceTestWindow(app, includeNativePreview: false, prepareToShow: window =>
+            PlaceOnReviewScreen(window, "Mirract QA - Projection settings"));
         try
         {
             var vm = (MainViewModel)KeyboardField(main, "_viewModel");
@@ -61,6 +62,14 @@ internal static partial class Program
             try
             {
                 var floatingControls = FindVisualDescendants<ProjectionAudioSettings>(floating).Single();
+                var obsPanel = FindVisualDescendants<BluetoothObsSettings>(main).Single();
+                var floatingObsPanel = FindVisualDescendants<BluetoothObsSettings>(floating).Single();
+                foreach (var panel in new[] { obsPanel, floatingObsPanel })
+                    InteractionAssert(!FindVisualDescendants<Button>(panel).Any(button => button.IsVisible),
+                        "The idle OBS panel should show instructions and the toggle only.");
+                InteractionAssert(obsPanel.IsVisible && floatingObsPanel.IsVisible &&
+                    FindVisualDescendants<CheckBox>(obsPanel).Single().IsEnabled == false,
+                    "Both settings entrances must show OBS even before USB capture starts.");
                 T Control<T>(ProjectionAudioSettings panel, string name) where T : FrameworkElement =>
                     (T)panel.FindName(name);
                 var route = Control<ComboBox>(mainControls, "RoutePicker");
@@ -70,6 +79,15 @@ internal static partial class Program
                 var volume = Control<Slider>(floatingControls, "VolumeSlider");
                 var mainWindowsAudio = Control<StackPanel>(mainControls, "WindowsAudioControls");
                 var floatingWindowsAudio = Control<StackPanel>(floatingControls, "WindowsAudioControls");
+                void AssertRouteHint(string key, Visibility expected)
+                {
+                    foreach (var panel in new[] { mainControls, floatingControls })
+                    {
+                        var hint = Control<TextBlock>(panel, "RouteHint");
+                        InteractionAssert(hint.Text == LocalizationService.Get(key) && hint.Visibility == expected,
+                            $"Expected {key} to be {expected}. Got '{hint.Text}' ({hint.Visibility}).");
+                    }
+                }
                 InteractionAssert(route.IsEnabled && route.SelectedIndex == 0 && buffer.Items.Count == 4,
                     "USB defaults must expose Windows audio with four buffer options.");
 
@@ -109,6 +127,14 @@ internal static partial class Program
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(350));
                 SaveWindowRender(floating, Path.Combine(output, "projection-audio.png"));
 
+                app.RefreshInterfaceDescriptionVisibility(hidden: true);
+                AssertRouteHint("ProjectionAudioWindowsHint", Visibility.Collapsed);
+                var capture = (DeviceCaptureState)KeyboardCall(vm, "GetOrCreateDeviceState", wired)!;
+                capture.IsStarting = true;
+                Select(wired);
+                AssertRouteHint("ProjectionAudioBusyHint", Visibility.Visible);
+                capture.IsStarting = false;
+
                 Select(wireless);
                 InteractionAssert(!route.IsEnabled && volume.IsEnabled && buffer.IsEnabled &&
                     route.SelectedIndex == 0 && buffer.SelectedIndex == 0,
@@ -116,9 +142,21 @@ internal static partial class Program
                 floatingControls.BringIntoView();
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(350));
                 SaveWindowRender(floating, Path.Combine(output, "projection-audio-airplay.png"));
+                AssertRouteHint("ProjectionAudioAirPlayHint", Visibility.Visible);
+                app.RefreshInterfaceDescriptionVisibility(hidden: false);
+                AssertRouteHint("ProjectionAudioAirPlayHint", Visibility.Visible);
+                app.RefreshInterfaceDescriptionVisibility(hidden: true);
                 Select(null);
-                InteractionAssert(!route.IsEnabled && !buffer.IsEnabled,
-                    "With no source, device-specific controls must be disabled.");
+                AssertRouteHint("StatusWaitingDevice", Visibility.Visible);
+                InteractionAssert(!route.IsEnabled && !buffer.IsEnabled && obsPanel.IsVisible && floatingObsPanel.IsVisible,
+                    "Without a source, OBS setup must stay visible while device-specific controls are disabled.");
+                if (int.TryParse(Environment.GetEnvironmentVariable("MIRRACT_REVIEW_OBS_SECONDS"), out var seconds) &&
+                    seconds is > 0 and <= 60)
+                {
+                    floating.Hide();
+                    obsPanel.BringIntoView();
+                    AdvanceDispatcher(TimeSpan.FromSeconds(seconds));
+                }
             }
             finally { floating.Close(); }
             Console.WriteLine("PASS projection audio settings, source gating, state synchronization and persistence");
@@ -129,5 +167,17 @@ internal static partial class Program
             CloseWorkspaceTestWindow(main);
             app.Shutdown();
         }
+    }
+
+    private static void PlaceOnReviewScreen(Window window, string title)
+    {
+        if (!int.TryParse(Environment.GetEnvironmentVariable("MIRRACT_REVIEW_SIDE_X"), out var x)) return;
+        window.Title = title;
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Loaded += (_, _) => window.Dispatcher.BeginInvoke(() =>
+        {
+            var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            _ = WorkspaceSetWindowPos(handle, 0, x, 70, 0, 0, 0x15);
+        });
     }
 }

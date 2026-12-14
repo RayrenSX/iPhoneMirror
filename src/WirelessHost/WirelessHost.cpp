@@ -4,10 +4,14 @@
 #include "DlnaRenderer.h"
 #include "HttpUrl.h"
 #include "HostCommon.h"
+#include "MusicMetadata.h"
+#include "MusicRemote.h"
+#include "../../third_party/airplay-server/patches/airplay-music-callback.h"
 #include "../../third_party/airplay-server/patches/airplay-mirror-codec-policy.h"
 
 #include <Windows.h>
 #include <bcrypt.h>
+#include <ws2tcpip.h>
 
 #include <algorithm>
 #include <array>
@@ -22,6 +26,7 @@
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -123,6 +128,9 @@ public:
 using StartServer = void* (__cdecl*)(const char*, unsigned int, unsigned int,
     IAirServerCallback*);
 using StopServer = void (__cdecl*)(void*);
+using SendMusicEventCommand = int (__cdecl*)(const void*, unsigned int);
+using StartServerWithMusic = void* (__cdecl*)(const char*, unsigned int, unsigned int,
+    IAirServerCallback*, void*, im_music_callback);
 using PlaybackStateCallback = int (__cdecl*)(void*, unsigned long long*);
 using SetPlaybackStateCallback = void (__cdecl*)(void*, void*, PlaybackStateCallback);
 
@@ -515,7 +523,47 @@ private:
 
 class AirPlayCallback final : public IAirServerCallback {
 public:
-    explicit AirPlayCallback(IpcWriter& writer) : writer_(writer) {}
+    explicit AirPlayCallback(IpcWriter& writer, SendMusicEventCommand send_music_event) :
+        writer_(writer), send_music_event_(send_music_event), music_remote_(
+        [this](std::uint64_t generation, bool available) {
+            std::scoped_lock lock(music_mutex_);
+            for (auto& [key, state] : music_sessions_)
+                if (state.generation == generation) {
+                    state.dacp_ready = available;
+                    sendMusicControl(state);
+                    return;
+                }
+        }) {}
+
+    static void musicEvent(void* cls, const void* key, int event, const char* device,
+        const char* name, const unsigned char* peer, int peer_length, const char* dacp,
+        const char* active_remote, const void* data, int length) noexcept {
+        try {
+            if (!key || !device || !*device || length < 0 || (length && !data)) return;
+            static_cast<AirPlayCallback*>(cls)->onMusic(key, event, device, name, peer,
+                peer_length, dacp, active_remote, {static_cast<const std::uint8_t*>(data),
+                    static_cast<std::size_t>(length)});
+        } catch (...) {
+            // An unavailable UI update must not interrupt the RTSP/audio stream.
+        }
+    }
+
+    void controlMusic(const iPhoneMirror::wireless::MessageHeader& header) {
+        const auto length = strnlen_s(header.device_id, sizeof(header.device_id));
+        if (!length || length == sizeof(header.device_id) || !header.media_command_id ||
+            header.reserved < 1 || header.reserved > 5) return;
+        std::scoped_lock lock(music_mutex_);
+        for (const auto& [key, state] : music_sessions_) {
+            if (state.device == std::string_view(header.device_id, length) &&
+                state.generation == header.media_command_id) {
+                if (state.event_ready && send_music_event_)
+                    send_music_event_(key, header.reserved);
+                else if (state.dacp_ready)
+                    music_remote_.enqueue(state.generation, header.reserved);
+                return;
+            }
+        }
+    }
 
     int take_audio_discovery_request() noexcept {
         return audio_discovery_request_.exchange(0);
@@ -1128,6 +1176,140 @@ public:
 
 private:
     IpcWriter& writer_;
+    SendMusicEventCommand send_music_event_;
+    struct MusicSession {
+        std::uint64_t generation;
+        std::string device, name;
+        std::optional<iPhoneMirror::wireless::MusicTrack> track;
+        bool event_ready{}, dacp_ready{};
+        std::optional<bool> paused;
+    };
+    std::mutex music_mutex_;
+    std::map<const void*, MusicSession> music_sessions_;
+    std::uint64_t music_generation_{GetTickCount64() << 16};
+    // Destroy the worker (and finish its callbacks) before the session map and mutex.
+    iPhoneMirror::wireless::MusicRemote music_remote_;
+
+    void sendMusicControl(const MusicSession& state) {
+        using namespace iPhoneMirror::wireless;
+        const auto flags = (state.event_ready || state.dacp_ready ? MusicCanControl : 0U) |
+            (state.paused.has_value() ? MusicPlaybackKnown : 0U) |
+            (state.paused == true ? MusicPaused : 0U);
+        sendMusic(state, MessageType::MusicControlAvailability, {}, flags);
+    }
+
+    void sendMusic(const MusicSession& session, iPhoneMirror::wireless::MessageType type,
+        std::span<const std::uint8_t> payload = {}, std::uint32_t flags = 0,
+        std::uint32_t title_size = 0, std::uint32_t artist_size = 0) {
+        iPhoneMirror::wireless::MessageHeader header;
+        header.type = type;
+        header.media_command_id = session.generation;
+        header.reserved = flags;
+        header.stride[0] = title_size;
+        header.stride[1] = artist_size;
+        writer_.send_device(header, session.name.c_str(), session.device.c_str(), payload);
+    }
+
+    void onMusic(const void* key, int event, const char* device, const char* name,
+        const unsigned char* peer, int peer_length, const char* dacp, const char* active_remote,
+        std::span<const std::uint8_t> data) {
+        using namespace iPhoneMirror::wireless;
+        if (strnlen_s(device, DeviceIdBytes) >= DeviceIdBytes) return;
+        std::scoped_lock lock(music_mutex_);
+        if (event == IM_MUSIC_BEGIN) {
+            for (auto it = music_sessions_.begin(); it != music_sessions_.end();) {
+                if (it->first == key || it->second.device == device) {
+                    music_remote_.remove(it->second.generation);
+                    it = music_sessions_.erase(it);
+                } else ++it;
+            }
+            music_sessions_.emplace(key, MusicSession{++music_generation_, device,
+                std::string(safe_text(name, DeviceNameBytes - 1)), std::nullopt});
+        }
+        const auto it = music_sessions_.find(key);
+        if (it == music_sessions_.end() || it->second.device != device) return;
+        auto& session = it->second;
+        switch (event) {
+        case IM_MUSIC_BEGIN:
+            // Establish the generation and reset stale metadata even for a sender
+            // which never transmits track tags or advertises remote control.
+            sendMusic(session, MessageType::MusicControlAvailability);
+            [[fallthrough]];
+        case IM_MUSIC_REMOTE: {
+            char address[INET6_ADDRSTRLEN]{};
+            const int family = peer_length == 4 ? AF_INET : peer_length == 16 ? AF_INET6 : AF_UNSPEC;
+            if (peer && family != AF_UNSPEC && inet_ntop(family, peer, address, sizeof(address)) &&
+                dacp && *dacp && active_remote && *active_remote)
+                music_remote_.configure(session.generation, address, dacp, active_remote);
+            break;
+        }
+        case IM_MUSIC_EVENT_READY:
+        case IM_MUSIC_EVENT_CLOSED:
+            if (event == IM_MUSIC_EVENT_CLOSED && session.paused == true) {
+                music_remote_.remove(session.generation);
+                sendMusic(session, MessageType::Disconnected);
+                music_sessions_.erase(it);
+                break;
+            }
+            if (session.event_ready != (event == IM_MUSIC_EVENT_READY)) {
+                session.event_ready = event == IM_MUSIC_EVENT_READY;
+                if (session.event_ready && !session.paused.has_value()) session.paused = false;
+                sendMusicControl(session);
+            }
+            break;
+        case IM_MUSIC_PAUSED:
+        case IM_MUSIC_PLAYING:
+            if (session.paused != (event == IM_MUSIC_PAUSED)) {
+                session.paused = event == IM_MUSIC_PAUSED;
+                sendMusicControl(session);
+            }
+            break;
+        case IM_MUSIC_TAGS: {
+            MusicTrack track;
+            if (data.size() > 256 * 1024 || !read_music_tags(data, 0, track) ||
+                (track.title.empty() && track.artist.empty() && track.identity.empty())) return;
+            if (session.track) {
+                const auto& previous = *session.track;
+                const bool different_id = !previous.identity.empty() && !track.identity.empty() &&
+                    previous.identity != track.identity;
+                const bool different_title = !previous.title.empty() && !track.title.empty() &&
+                    previous.title != track.title;
+                const bool different_artist = !previous.artist.empty() && !track.artist.empty() &&
+                    previous.artist != track.artist;
+                if (!different_id && !different_title && !different_artist) {
+                    if (track.title.empty()) track.title = previous.title;
+                    if (track.artist.empty()) track.artist = previous.artist;
+                    if (track.identity.empty()) track.identity = previous.identity;
+                    if (track.title == previous.title && track.artist == previous.artist) {
+                        session.track = std::move(track);
+                        return;
+                    }
+                } else {
+                    sendMusic(session, MessageType::MusicArtwork);
+                }
+            }
+            const std::string text = track.title + track.artist;
+            sendMusic(session, MessageType::MusicMetadata,
+                {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, 0,
+                static_cast<std::uint32_t>(track.title.size()), static_cast<std::uint32_t>(track.artist.size()));
+            session.track = std::move(track);
+            break;
+        }
+        case IM_MUSIC_ART: {
+            constexpr std::uint8_t png[]{137, 80, 78, 71, 13, 10, 26, 10};
+            const bool jpeg = data.size() >= 3 && data[0] == 0xff && data[1] == 0xd8 && data[2] == 0xff;
+            if (data.size() <= MaxMusicArtworkBytes && (jpeg ||
+                (data.size() >= sizeof(png) && std::memcmp(data.data(), png, sizeof(png)) == 0)))
+                sendMusic(session, MessageType::MusicArtwork, data);
+            break;
+        }
+        case IM_MUSIC_END:
+            music_remote_.remove(session.generation);
+            sendMusic(session, MessageType::Disconnected);
+            music_sessions_.erase(it);
+            break;
+        }
+    }
     std::atomic_int audio_discovery_request_{};
     std::mutex playback_mutex_;
     // Mask the tick count to 48 bits before shifting so the high bits are not
@@ -1368,6 +1550,8 @@ bool receive_playback_updates(HANDLE pipe, AirPlayCallback& callback,
                     }
                 });
             if (changed) dlna.notify_transport_changed();
+        } else if (header.type == iPhoneMirror::wireless::MessageType::MusicControlRequest) {
+            callback.controlMusic(header);
         } else if (header.type ==
             iPhoneMirror::wireless::MessageType::MediaStopRequest) {
             bool changed{};
@@ -1441,7 +1625,7 @@ int wmain(int argc, wchar_t** argv) {
     const auto effective_mode = receiver_mode == L"media" ? L"media" :
         receiver_mode == L"combined" ? L"combined" : L"mirror";
     const auto effective_receiver_name = receiver_name_wide.empty()
-        ? std::wstring(L"iPhoneMirror AirPlay") : receiver_name_wide;
+        ? std::wstring(L"Mirract AirPlay") : receiver_name_wide;
     const auto media_only = std::wstring_view(effective_mode) == L"media";
     const auto mirror_no_audio = !media_only && iphone_mirror_diagnostic_mirror_flag_enabled(
         L"IPHONE_MIRROR_DIAGNOSTIC_MIRROR_NO_AUDIO");
@@ -1507,6 +1691,8 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     const auto start_server = reinterpret_cast<StartServer>(GetProcAddress(library, StartExport));
+    const auto start_with_music = reinterpret_cast<StartServerWithMusic>(
+        GetProcAddress(library, "fgServerStartWithMusic"));
     const auto stop_server = reinterpret_cast<StopServer>(GetProcAddress(library, StopExport));
     const auto set_playback_state_callback = reinterpret_cast<SetPlaybackStateCallback>(
         GetProcAddress(library, "fgServerSetPlaybackStateCallback"));
@@ -1523,7 +1709,8 @@ int wmain(int argc, wchar_t** argv) {
         return 5;
     }
 
-    AirPlayCallback callback(writer);
+    AirPlayCallback callback(writer, reinterpret_cast<SendMusicEventCommand>(
+        GetProcAddress(library, "fgServerSendMusicEventCommand")));
     auto receiver_name = utf8(effective_receiver_name);
     writer.send_text(iPhoneMirror::wireless::MessageType::Log,
         std::format("wireless_host server_start receiver_fp={} capability={}x{}@{} "
@@ -1532,7 +1719,10 @@ int wmain(int argc, wchar_t** argv) {
             capability_height, capability_fps,
             utf8(effective_mode), raop_port, airplay_port, dlna_port,
             dlna_ssdp_port, mirror_no_audio, audio_event, video_only_capabilities).c_str());
-    const auto server = start_server(receiver_name.c_str(), raop_port, airplay_port, &callback);
+    const auto server = start_with_music ?
+        start_with_music(receiver_name.c_str(), raop_port, airplay_port, &callback,
+            &callback, &AirPlayCallback::musicEvent) :
+        start_server(receiver_name.c_str(), raop_port, airplay_port, &callback);
     if (!server) {
         writer.send_text(iPhoneMirror::wireless::MessageType::Log,
             "wireless_host airplay_server_start_failed");

@@ -1,4 +1,4 @@
-﻿; Traditional Chinese (Taiwan) for iPhoneMirror. Based on the Inno Setup
+﻿; Traditional Chinese (Taiwan) for Mirract. Based on the Inno Setup
 ; ChineseTraditional.isl translation by Enfeng Tsao and Samuel Lee.
 ; Keep placeholders, accelerators and empty optional labels intact.
 [LangOptions]
@@ -303,4 +303,4 @@ AssocingFileExtension=正在將 %1 與檔案副檔名 %2 產生關聯...
 AutoStartProgramGroupDescription=開啟:
 AutoStartProgram=自動開啟 %1
 AddonHostProgramNotFound=%1 無法在您所選的資料夾中找到。%n%n您是否還要繼續？
-DeleteUserDataPrompt=是否同時刪除 iPhoneMirror 的使用者設定和已下載的更新？選擇「否」會保留這些資料，以便日後重新安裝。
+DeleteUserDataPrompt=是否同時刪除 Mirract 的使用者設定和已下載的更新？選擇「否」會保留這些資料，以便日後重新安裝。

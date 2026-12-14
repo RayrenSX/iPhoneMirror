@@ -22,6 +22,7 @@ internal static partial class Program
         var owner = CreateWorkspaceTestWindow(app, includeNativePreview: false);
         try
         {
+            owner.ApplyPreviewToolbar(new PreviewToolbarSettings { Items = PreviewToolbarSettings.AvailableItems.ToList() });
             var page = (FrameworkElement)owner.FindName("MirroringPanel");
             var center = (FrameworkElement)owner.FindName("CenterPanel");
             var scroll = (ScrollViewer)owner.FindName("MirroringActionsScrollViewer");
@@ -35,7 +36,7 @@ internal static partial class Program
             var expectedBindings = new Dictionary<string, string>
             {
                 ["SidebarWirelessControlButton"] = "CanToggleWirelessControl", ["SidebarUsbControlButton"] = "CanToggleWiredControl",
-                ["SidebarBluetoothControlButton"] = "CanToggleBluetoothControl", ["SidebarQuickMediaOutputButton"] = "CanUseVisualPreviewTools",
+                ["SidebarBluetoothControlButton"] = "CanToggleBluetoothControl", ["SidebarQuickMediaOutputButton"] = "CanOpenPreviewMediaOutput",
                 ["SidebarQuickImageSettingsButton"] = "HasMirroringVideo",
                 ["SidebarQuickPreviewWindowButton"] = "CanUseVisualPreviewTools", ["SidebarQuickScreenshotButton"] = "CanUseVisualPreviewTools",
                 ["SidebarCopyScreenTextButton"] = "CanUseVisualPreviewTools", ["SidebarSendPreviewFilesButton"] = "CanUseVisualPreviewTools",
@@ -112,7 +113,7 @@ internal static partial class Program
             }
             finally { sessions.Remove(device.Udid); KeyboardCall(vm, "NotifyCaptureSessionChanged"); }
             owner.MinWidth = 600; owner.MinHeight = 400;
-            foreach (var culture in new[] { "zh-CN", "zh-TW", "zh-HK", "en-US", "ja-JP" })
+            foreach (var culture in new[] { "zh-CN", "zh-TW", "zh-HK", "en-US", "ja-JP", "es-ES" })
             {
                 DisplayLanguage(culture);
                 foreach (var theme in new[] { AppTheme.Dark, AppTheme.Light })
@@ -157,7 +158,7 @@ internal static partial class Program
                     }
                 }
             }
-            Console.WriteLine("PASS: all eleven sidebar actions, preserved commands/enabled bindings, five languages, both themes, narrow/short layouts and scroll reachability.");
+            Console.WriteLine("PASS: all eleven sidebar actions, preserved commands/enabled bindings, six languages, both themes, narrow/short layouts and scroll reachability.");
             return 0;
         }
         finally { CloseWorkspaceTestWindow(owner); app.Shutdown(); }

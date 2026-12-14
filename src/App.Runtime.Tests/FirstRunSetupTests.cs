@@ -86,8 +86,47 @@ internal static partial class Program
         optionalSupport.Skip();
         Check(optionalSupport.Step == SetupStep.ApplicationMode && !optionalSupport.HasSkippedSteps,
             "Skipping voluntary support must not mark setup incomplete.");
+        var airDropStore = new FirstRunSetupStore(Path.Combine(Path.GetFullPath(output), "airdrop-checkpoint.json"));
         foreach (var usage in Enum.GetValues<SetupUsage>())
         {
+            var quick = new FirstRunSetupState { Usage = usage, QuickSetup = true };
+            quick.Next();
+            Check(quick.Step == SetupStep.FreeSoftwareNotice, "Quick setup skipped the free software notice.");
+            airDropStore.Save(quick);
+            quick = airDropStore.Load();
+            quick.Next();
+            Check(quick.Step == (usage switch
+            {
+                SetupUsage.WirelessOnly => SetupStep.WirelessBackend,
+                SetupUsage.WiredOnly => SetupStep.Connection,
+                _ => SetupStep.ControlIntroduction,
+            }), "Quick setup lost its route on resume.");
+            quick.Previous();
+            Check(quick.Step == SetupStep.FreeSoftwareNotice, "Quick setup went back to an unrelated page.");
+            quick.Previous();
+            Check(quick.Step == SetupStep.Welcome, "Quick setup did not return to the three choices.");
+            airDropStore.Save(new() { Usage = usage, Step = SetupStep.NekoDrop, Disposition = SetupDisposition.InProgress });
+            var airDrop = airDropStore.Load();
+            Check(airDrop.Step == SetupStep.Usage, "An old AirDrop checkpoint bypassed device setup.");
+            airDrop.Previous();
+            Check(airDrop.Step == SetupStep.Appearance, "Back from usage must return to appearance.");
+
+            airDrop.Step = SetupStep.Validation;
+            airDrop.Record(SetupOutcome.Verified);
+            airDrop.Next();
+            Check(airDrop.Step == SetupStep.NekoDrop && airDrop.Category == SetupCategory.Experience,
+                "AirDrop must follow validation in the final setup category.");
+            airDropStore.Save(airDrop);
+            airDrop = airDropStore.Load();
+            Check(airDrop.Step == SetupStep.NekoDrop, "Setup did not restore the AirDrop page after validation.");
+            airDrop.Skip();
+            Check(airDrop.Step == SetupStep.Completed && !airDrop.HasSkippedSteps,
+                "Skipping AirDrop must reach the completion page without marking setup incomplete.");
+            airDrop.Previous();
+            Check(airDrop.Step == SetupStep.NekoDrop, "Back from completion must return to AirDrop.");
+            airDrop.Previous();
+            Check(airDrop.Step == SetupStep.Validation, "Back from AirDrop must return to validation.");
+
             var state = new FirstRunSetupState { Usage = usage, Devices = [new() { Id = "a" }, new() { Id = "b" }] };
             var visited = new List<(SetupStep Step, int Device)>();
             for (var count = 0; state.Step != SetupStep.Completed && count < 60; count++)
@@ -97,6 +136,9 @@ internal static partial class Program
                 state.Next();
             }
             Check(state.Step == SetupStep.Completed, "Flow did not terminate: " + usage);
+            Check(visited.Count(v => v.Step == SetupStep.NekoDrop) == 1 &&
+                visited[^2].Step == SetupStep.Validation && visited[^1].Step == SetupStep.NekoDrop,
+                "AirDrop must appear once, immediately before completion: " + usage);
             Check(visited.FindIndex(v => v.Step == SetupStep.FreeSoftwareNotice) ==
                 visited.FindIndex(v => v.Step == SetupStep.Preferences) + 1 &&
                 visited.FindIndex(v => v.Step == SetupStep.SupportAuthor) ==
@@ -123,10 +165,11 @@ internal static partial class Program
                     Check(visited.Count(v => v.Step == SetupStep.Profile) == 2 && visited.Any(v => v.Step == SetupStep.ControlIntroduction) &&
                         !visited.Any(v => v.Step is SetupStep.WirelessBackend or SetupStep.Wireless or SetupStep.Bluetooth),
                         "Control setup must visit the combined binder once per device.");
-                state.Previous(); state.Previous(); state.Previous();
+                state.Previous(); state.Previous(); state.Previous(); state.Previous();
                 Check(state.Step == SetupStep.DeviceComplete && state.DeviceIndex == 1, "Back did not return to last device.");
                 state.SelectUsage(SetupUsage.WirelessOnly);
-                Check(state.Devices.Count == 0 && state.GlobalOutcomes.Keys.All(s => s is SetupStep.Welcome or SetupStep.Preferences or SetupStep.FreeSoftwareNotice or SetupStep.SupportAuthor or SetupStep.ApplicationMode or SetupStep.Appearance), "Changing branch reused incompatible checkpoints.");
+                Check(state.Devices.Count == 0 && state.GlobalOutcomes.Keys.All(s => s is SetupStep.Welcome or SetupStep.Preferences or SetupStep.FreeSoftwareNotice or
+                    SetupStep.SupportAuthor or SetupStep.ApplicationMode or SetupStep.Appearance), "Changing branch reused incompatible checkpoints.");
             }
         }
         foreach (var usage in Enum.GetValues<SetupUsage>())
@@ -310,6 +353,51 @@ internal static partial class Program
                         Check(scrollbarFindings.Count == 0, string.Join(Environment.NewLine, scrollbarFindings));
                         if (step == SetupStep.ControlIntroduction)
                             Check(!ComponentVisuals<CheckBox>(window).Any(), "Control introduction still asks users to enable individual features.");
+                        if (step == SetupStep.NekoDrop)
+                        {
+                            var buttons = ComponentVisuals<Button>(window).ToArray();
+                            var enableAirDrop = buttons.Single(button => Equals(button.Content, LocalizationService.Get("SetupNekoDropEnable")));
+                            Check(buttons.Any(button => Equals(button.Content, LocalizationService.Get("SetupNekoDropDownload"))) &&
+                                ((Button)window.FindName("Next")).IsEnabled && ((Button)window.FindName("Skip")).IsEnabled,
+                                "AirDrop setup must offer download and activation without blocking setup.");
+                            if (culture == "zh-CN" && theme == AppTheme.Light && width == 880 && textScale == 1)
+                            {
+                                var settings = app.UpdateSettings;
+                                var originalPath = settings.NekoDropExecutablePath;
+                                var originalPreference = settings.UseNekoDropForFileDrops;
+                                var fixturePath = Path.Combine(Path.GetFullPath(output), "NekoDrop-fixture", "nekodrop.exe");
+                                var status = (TextBlock)window.FindName("Status");
+                                try
+                                {
+                                    settings.UseNekoDropForFileDrops = false;
+                                    settings.NekoDropExecutablePath = Path.Combine(Path.GetDirectoryName(fixturePath)!, "missing", "nekodrop.exe");
+                                    enableAirDrop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                                    Check(!settings.UseNekoDropForFileDrops && status.Text == LocalizationService.Get("SetupNekoDropMissing"),
+                                        "AirDrop was enabled without a compatible installation.");
+
+                                    Directory.CreateDirectory(Path.GetDirectoryName(fixturePath)!);
+                                    // The detector reads version metadata and the setup action never launches this fixture.
+                                    File.Copy(typeof(object).Assembly.Location, fixturePath, overwrite: true);
+                                    settings.NekoDropExecutablePath = fixturePath;
+                                    enableAirDrop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                                    var preference = ComponentVisuals<CheckBox>(window).Single();
+                                    Check(!settings.UseNekoDropForFileDrops && status.Text == LocalizationService.Get("SetupNekoDropDetected") &&
+                                        preference.IsEnabled && preference.IsChecked == false,
+                                        "Detection must not change the file drop route.");
+                                    preference.IsChecked = true;
+                                    Check(!settings.UseNekoDropForFileDrops && (bool)KeyboardCall(window, "SaveNekoDropPreference")! &&
+                                        settings.UseNekoDropForFileDrops, "Only an explicit choice should enable NekoDrop.");
+                                    status.Text = "";
+                                    status.Visibility = Visibility.Collapsed;
+                                }
+                                finally
+                                {
+                                    settings.NekoDropExecutablePath = originalPath;
+                                    settings.UseNekoDropForFileDrops = originalPreference;
+                                    if (File.Exists(fixturePath)) File.Delete(fixturePath);
+                                }
+                            }
+                        }
                         if (step == SetupStep.FreeSoftwareNotice)
                         {
                             Check(window.State.Category == SetupCategory.Basics && !((Button)window.FindName("Next")).IsEnabled &&
@@ -367,7 +455,8 @@ internal static partial class Program
                             Check(!text.Text.StartsWith("Setup", StringComparison.Ordinal), "Missing localization: " + text.Text);
                         if (ReviewCapture)
                             SaveWindowRender(window, Path.Combine(output, $"{culture}-{theme}-{width}-{textScale}-{step}.png"));
-                        else if (width == 880 && culture == "zh-CN" || width == 600 && culture == "en-US" && step is SetupStep.Preferences or SetupStep.ControlIntroduction or SetupStep.Usage)
+                        else if (width == 880 && culture == "zh-CN" || width == 600 && culture == "en-US" && step is SetupStep.Preferences or SetupStep.ControlIntroduction or SetupStep.Usage ||
+                            width == 600 && culture == "es-ES" && step == SetupStep.Welcome)
                         {
                             var bitmap = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
                             bitmap.Render(window);
@@ -446,7 +535,9 @@ internal static partial class Program
                             Check(running.IsCompleted && ((Button)window.FindName("Previous")).IsEnabled, "Cancellation left navigation blocked.");
                         }
                         window.Close(); Check(window.IsVisible, "Close discarded progress without confirmation.");
-                        ((System.Windows.Controls.Border)window.FindName("ExitPanel")).Visibility = Visibility.Collapsed;
+                        ((Button)window.FindName("ContinueSetupButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Check(((Grid)window.FindName("SetupContent")).IsVisible && ((Grid)window.FindName("SetupContent")).IsEnabled,
+                            "Continuing setup did not restore the underlying page.");
                         typeof(FirstRunSetupWindow).GetField("_allowClose", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, true);
                     }
                     finally { window.Close(); }
@@ -657,8 +748,10 @@ internal static partial class Program
                 Check(!((Button)flow.FindName("Next")).IsEnabled && flow.State.GlobalOutcomes.GetValueOrDefault(SetupStep.Validation) != SetupOutcome.Verified,
                     "Wireless save failure was marked complete.");
                 ((Button)flow.FindName("Skip")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-                Check(flow.State.Step == SetupStep.Completed && flow.State.GlobalOutcomes[SetupStep.Validation] == SetupOutcome.Skipped,
-                    "Saving preferences could not be explicitly skipped.");
+                Check(flow.State.Step == SetupStep.NekoDrop && flow.State.GlobalOutcomes[SetupStep.Validation] == SetupOutcome.Skipped &&
+                    flowStore.Load().Step == SetupStep.NekoDrop, "Skipping validation must lead to the optional AirDrop page.");
+                ((Button)flow.FindName("Next")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(flow.State.Step == SetupStep.Completed, "Continuing from AirDrop did not reach the completion page.");
                 Check(((Button)flow.FindName("Next")).IsEnabled && ((TextBlock)flow.FindName("Heading")).Text == LocalizationService.Get("SetupTitlePartial"),
                     "Partial setup was blocked or presented as fully configured.");
                 flow.State.Disposition = SetupDisposition.InProgress;

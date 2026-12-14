@@ -192,6 +192,8 @@ internal static partial class Program
             Set("keyboardInput", (Action<Controls.PreviewKeyboardEventArgs>)keys.Add);
             using var preview = (Windows.NativePreviewWindow)constructor.Invoke(values);
             preview.BluetoothWindowMouseEnabled = absolute;
+            var altHeld = false;
+            preview.ReadAltKeyFromHook = () => altHeld;
             SetKeyboardField(preview, "_inputForegroundWindow", (Func<nint>)(() => preview.Handle));
             nint Message(int message, nint point = 0) =>
                 (nint)KeyboardCall(preview, "WindowProcedure", preview.Handle, message, (nint)0, point, false)!;
@@ -210,9 +212,14 @@ internal static partial class Program
             Message(0x201); Message(0x202);
             InteractionAssert(pointers.Any(p => p.Kind == Controls.PreviewPointerKind.ButtonDown),
                 "a newly opened preview must forward a click in its interior");
-            InteractionAssert(Message(0x84, Point(x, top + 2)) == 2 &&
-                Message(0x84, Point(right, y)) == 11 && Message(0x84, Point(left + 2, top + 2)) == 13,
-                "automatic touch control must leave caption movement and edge/corner sizing available");
+            InteractionAssert(Message(0x84, Point(x, top + 2)) == (absolute ? 2 : 1) &&
+                Message(0x84, Point(right, y)) == 11 && Message(0x84, Point(left + 2, top + 2)) == (absolute ? 13 : 1),
+                $"{mode}: touch previews must admit top-edge taps and absolute Bluetooth must retain its caption and resize corner.");
+            altHeld = true;
+            InteractionAssert(Message(0x84, Point(x, top + 2)) == 2 && Message(0x84, Point(left + 2, top + 2)) == 13,
+                $"{mode}: Alt must restore the caption and resize corner.");
+            altHeld = false;
+            Message(0x84, Point(x, y));
             object[] cursor = [preview.Handle, 0x20, preview.Handle, (nint)11, false];
             type.GetMethod("WindowProcedure", InteractionMembers)!.Invoke(preview, cursor);
             InteractionAssert(!(bool)cursor[4], "touch control must leave the resize cursor to Windows");

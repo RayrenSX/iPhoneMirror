@@ -5,7 +5,7 @@
 
 ## 当前使用条件
 
-USB／无线触控最低要求 iOS／iPadOS 17.4、开发者模式、匹配 DDI 与实际服务验证；普通 USB/AirPlay 投屏和蓝牙反控分别判断。v1.8.5-pre7 的实验性 CoreDevice 投屏需要 iOS／iPadOS 27+，只提供画面。USB／无线触控仍以设备实际服务验证为准。
+USB／无线触控最低要求 iOS／iPadOS 17.4、开发者模式、匹配 DDI 与实际服务验证；普通 USB/AirPlay 投屏和蓝牙反控分别判断。实验性 CoreDevice 投屏需要 iOS／iPadOS 27+，启动画面后会向设备请求系统音频。USB／无线触控仍以设备实际服务验证为准。
 
 下表及“实测设备”保留早期记录；其中“未测试”指该次探测，并非整个项目从未测试该系统。当前设备管理与 CoreDevice 视频边界见[设备管理说明](DEV_DEVICE_HUB.zh-CN.md)。
 

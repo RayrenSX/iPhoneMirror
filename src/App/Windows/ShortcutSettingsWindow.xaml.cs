@@ -301,6 +301,7 @@ public sealed class ShortcutBindingRow : INotifyPropertyChanged
             BluetoothShortcutAction.NotificationCenter => "ShortcutSettingsNotificationCenter",
             BluetoothShortcutAction.AppSwitcher => "ShortcutSettingsAppSwitcher",
             BluetoothShortcutAction.Home => "ShortcutSettingsHome",
+            BluetoothShortcutAction.SwipeBack => "ShortcutSettingsSwipeBack",
             BluetoothShortcutAction.BossKey => "ShortcutSettingsBossKey",
             BluetoothShortcutAction.Dock => "ShortcutSettingsDock",
             BluetoothShortcutAction.Siri => "ShortcutSettingsSiri",

@@ -3,8 +3,10 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Interop;
+using static IPhoneMirror.App.Interop.PreviewWindowProperties;
 
 namespace IPhoneMirror.App.Controls;
 
@@ -21,13 +23,14 @@ internal sealed class NativePreviewHost : HwndHost
     private const int WsClipChildren = 0x02000000;
     private const int GwlStyle = -16;
     private const int WsExNoRedirectionBitmap = 0x00200000;
-    private const string MainPreviewProperty = "iPhoneMirrorMainPreview";
+    private const int WmPreviewGeometryChanged = 0x8140;
     private const int SwHide = 0;
     private const int SwShowNoActivate = 4;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
     private const uint SwpNoCopyBits = 0x0100;
     private nint _window;
+    private nint _arrangingFrameGeometry;
     private bool _presentationVisible;
     private byte _capturedMouseButtons;
     private (int Left, int Top, int Right, int Bottom)? _appliedClip;
@@ -52,6 +55,19 @@ internal sealed class NativePreviewHost : HwndHost
     }
     internal nint WindowHandle => _window;
 
+    internal (uint Width, uint Height)? FrameDimensions
+    {
+        get
+        {
+            if (_window == 0) return null;
+            var geometry = _arrangingFrameGeometry != 0 &&
+                GetPropW(_window, PendingPreviewGeometry) == _arrangingFrameGeometry
+                ? _arrangingFrameGeometry : GetPropW(_window, AppliedPreviewGeometry);
+            var packed = unchecked((uint)geometry.ToInt64());
+            return packed > ushort.MaxValue ? (packed >> 16, packed & 0xFFFF) : null;
+        }
+    }
+
     internal static void EnableParentPainting(nint window)
     {
         var style = GetWindowLongW(window, GwlStyle);
@@ -71,6 +87,7 @@ internal sealed class NativePreviewHost : HwndHost
     internal event EventHandler<PreviewPointerEventArgs>? PointerInput;
     internal event EventHandler<PreviewKeyboardEventArgs>? KeyboardInput;
     internal event Action<string[]>? FilesDropped;
+    internal event Action<(uint Width, uint Height)?>? FrameGeometryChanged;
 
     public NativePreviewHost()
     {
@@ -108,11 +125,13 @@ internal sealed class NativePreviewHost : HwndHost
         if (_window == 0) throw new InvalidOperationException(
             LocalizationService.Get("PreviewChildCreateFailed"));
         _ = SetPropW(_window, MainPreviewProperty, 1);
+        ResetFrameGeometry(_window);
         NativeTouchInput.RegisterTouchWindow(_window);
         NativeFileDrop.DragAcceptFiles(_window, true);
         if (!Activate())
         {
             _ = RemovePropW(_window, MainPreviewProperty);
+            _ = RemovePropW(_window, AppliedPreviewGeometry);
             DestroyWindow(_window);
             _window = 0;
             throw new InvalidOperationException(LocalizationService.Get("PreviewRendererAttachFailed"));
@@ -238,9 +257,12 @@ internal sealed class NativePreviewHost : HwndHost
         if (hwnd.Handle != 0)
         {
             _ = RemovePropW(hwnd.Handle, MainPreviewProperty);
+            _ = RemovePropW(hwnd.Handle, PendingPreviewGeometry);
+            _ = RemovePropW(hwnd.Handle, AppliedPreviewGeometry);
             DestroyWindow(hwnd.Handle);
         }
         _window = 0;
+        _arrangingFrameGeometry = 0;
         _windowMouse.OnLeave();
         _appliedClip = null;
         _appliedPosition = null;
@@ -249,6 +271,33 @@ internal sealed class NativePreviewHost : HwndHost
     protected override nint WndProc(nint hwnd, int message, nint wParam, nint lParam,
         ref bool handled)
     {
+        if (message == WmPreviewGeometryChanged)
+        {
+            var pending = GetPropW(hwnd, PendingPreviewGeometry);
+            if (pending != 0 && pending != _arrangingFrameGeometry &&
+                pending != GetPropW(hwnd, AppliedPreviewGeometry))
+            {
+                var previousDimensions = FrameDimensions;
+                // A rapid reversal must also wait while this layout is in flight.
+                _ = SetPropW(hwnd, AppliedPreviewGeometry, 1);
+                _arrangingFrameGeometry = pending;
+                FrameGeometryChanged?.Invoke(previousDimensions);
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+                {
+                    if (hwnd != _window || _arrangingFrameGeometry != pending) return;
+                    if (GetPropW(hwnd, PendingPreviewGeometry) == pending)
+                    {
+                        // Finish the queued width fit and move the child HWND before presentation.
+                        UpdateLayout();
+                        UpdateWindowPos();
+                        _ = SetPropW(hwnd, AppliedPreviewGeometry, pending);
+                    }
+                    _arrangingFrameGeometry = 0;
+                });
+            }
+            handled = true;
+            return 0;
+        }
         if (message == NativeFileDrop.Message)
         {
             var paths = NativeFileDrop.Read(wParam);
@@ -271,8 +320,9 @@ internal sealed class NativePreviewHost : HwndHost
         if (message == NativeTouchInput.WmTouch)
         {
             var (width, height) = GetClientSize();
+            var (sourceWidth, sourceHeight) = FrameDimensions.GetValueOrDefault();
             NativeTouchInput.Dispatch(hwnd, wParam, lParam, CapturePointerInput && CaptureTouchInput,
-                width, height, 0, 0, 0, input =>
+                width, height, sourceWidth, sourceHeight, 0, input =>
                 {
                     if (input.Kind == PreviewPointerKind.TouchDown) { Focus(); SetFocus(hwnd); }
                     PointerInput?.Invoke(this, input);
@@ -342,7 +392,7 @@ internal sealed class NativePreviewHost : HwndHost
                 case 0x0207: // WM_MBUTTONDOWN
                 case 0x020B: // WM_XBUTTONDOWN
                 case 0x0203 when BluetoothWindowMouseEnabled: // WM_LBUTTONDBLCLK
-                case 0x0206 when BluetoothWindowMouseEnabled: // WM_RBUTTONDBLCLK
+                case 0x0206 when BluetoothWindowMouseEnabled || CaptureTouchInput: // WM_RBUTTONDBLCLK
                 case 0x0209 when BluetoothWindowMouseEnabled: // WM_MBUTTONDBLCLK
                     // STATIC children do not take keyboard focus on click.
                     // Restore both WPF and native focus after a toolbar/editor
@@ -447,8 +497,9 @@ internal sealed class NativePreviewHost : HwndHost
     {
         if (PointerInput is not { } handler) return;
         var (width, height) = GetClientSize();
+        var (sourceWidth, sourceHeight) = FrameDimensions.GetValueOrDefault();
         handler(this, new PreviewPointerEventArgs(kind, GetSignedLowWord(position), GetSignedHighWord(position),
-            button, wheel, width, height) { WindowsButtons = windowsButtons });
+            button, wheel, width, height, sourceWidth, sourceHeight) { WindowsButtons = windowsButtons });
     }
 
     private (int Width, int Height) GetClientSize()
@@ -556,13 +607,6 @@ internal sealed class NativePreviewHost : HwndHost
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ShowWindow(nint window, int command);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetPropW(nint window, string name, nint value);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern nint RemovePropW(nint window, string name);
 
     [DllImport("user32.dll")]
     private static extern int SetWindowRgn(nint window, nint region, [MarshalAs(UnmanagedType.Bool)] bool redraw);

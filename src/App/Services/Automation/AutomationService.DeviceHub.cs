@@ -42,7 +42,7 @@ internal sealed partial class AutomationService
             using var read = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _stop.Token);
             return await execute(target, target.IsCurrent, read.Token);
         }
-        var lease = ownership.Require(target.PhysicalId, principal, token);
+        var lease = ownership.Require(target, principal, token);
         using var owner = ownership.Use(lease);
         if (!await lease.Operation.WaitAsync(0, cancellation))
             throw new AutomationException("CONTROL_LOCKED", "Another device operation is in progress.");

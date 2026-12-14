@@ -182,6 +182,7 @@ internal sealed partial class DeviceHubPanel : UserControl, IDisposable
     private void RenewContext()
     {
         _connecting = false;
+        CancelDownload.Visibility = Visibility.Collapsed;
         CloseMenus();
         _context.Cancel();
         _context.Dispose();
@@ -390,7 +391,7 @@ internal sealed partial class DeviceHubPanel : UserControl, IDisposable
             case 0: await LoadInfoAsync(op); break;
             case 1: await LoadAppsAsync(op); break;
             case 2: await LoadProfilesAsync(op); break;
-            case 3: await LoadDocumentScopesAsync(op); await BrowseAsync(op, targetPath: _listedFilePath); break;
+            case 3: await RefreshFilesAsync(op); break;
             case 4: StatusText.Text = L("PanelLogHint"); break;
             case 5: await ControlActionAsync(op, "settings-read"); break;
         }
@@ -483,10 +484,13 @@ internal sealed partial class DeviceHubPanel : UserControl, IDisposable
         // Setting choices are localized resources; preserve the actual protocol values.
     }
 
-    private static TextBlock Label(string key, string style = "HubCaption")
+    private static TextBlock Label(string key, string style = "HubCaption", bool description = false)
     {
-        var label = new TextBlock(); label.SetResourceReference(TextBlock.TextProperty, "DeviceHub" + key);
-        label.SetResourceReference(StyleProperty, style); return label;
+        var label = new TextBlock();
+        label.SetResourceReference(TextBlock.TextProperty, "DeviceHub" + key);
+        label.SetResourceReference(StyleProperty, style);
+        if (description) label.SetResourceReference(VisibilityProperty, "InterfaceDescriptionsVisibility");
+        return label;
     }
 
     private sealed class HubRow(string id, string title, string detail, string glyph, JsonElement data) : INotifyPropertyChanged

@@ -1,8 +1,8 @@
-# iPhoneMirror architecture
+# Mirract architecture
 
 [Documentation](README.md) · [简体中文架构](../ARCHITECTURE.md)
 
-This page describes v1.8.5-pre7.
+This page describes v1.8.5.
 
 | Layer | Responsibility |
 | --- | --- |
@@ -21,7 +21,7 @@ Each active source has a separate session. Main and independent previews attach 
 
 ## Device identity, control, and files
 
-The source list merges verified identities when the app can establish that they belong to the same device. Paired wireless discovery validates an existing pairing before reporting wireless availability. Eligible devices on iOS or iPadOS 27 or later can start experimental CoreDevice video through the bridge. That video path is separate from regular AirPlay and from the existing USB or Wi-Fi touch-control requirements.
+The source list merges verified identities when the app can establish that they belong to the same device. Paired wireless discovery validates an existing pairing before reporting wireless availability. Eligible devices on iOS or iPadOS 27 or later can start experimental CoreDevice mirroring through the bridge. Video and system audio share a device session identity and have independent transports, decoders and local pipes. Each session forwards available audio into the Windows playback and recording paths.
 
 The app routes input to the focused preview and its active session. USB and Wi-Fi input use the bridge. Bluetooth uses Windows BLE HID. Device Management reuses an authorized device connection. Windows Explorer mapping uses local WebDAV to expose the file domains the device permits. Signing and installation are separate steps.
 

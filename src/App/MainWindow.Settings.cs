@@ -102,4 +102,12 @@ public partial class MainWindow
         RestoreSettingsCategory("projection");
         SetSettingsPanelVisible(true);
     }
+
+    private void OnWaitingWirelessSettingsClick(object sender, RoutedEventArgs e)
+    {
+        RestoreSettingsCategory("projection");
+        SetSettingsPanelVisible(true);
+        ProjectionSettingsScrollViewer.ScrollToTop();
+        ProjectionSettingsTab.Focus();
+    }
 }

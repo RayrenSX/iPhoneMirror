@@ -63,7 +63,7 @@ UTF-8 XML plist
 DeviceID 指定设备，PortNumber 是网络字节序的 iOS 端口。连接 62078 后，socket 变成
 Lockdown 隧道；Lockdown plist 使用 4 字节大端长度前缀。
 
-iPhoneMirror 当前使用：
+Mirract 当前使用：
 
 - `ListDevices`：多设备和 UDID；
 - `ReadPairRecord`：判断主机是否存在配对记录；
@@ -116,7 +116,7 @@ Apple FourCC 数值使用显示顺序，例如 `ASYN = 0x6173796e`，但整数�
 - ASYN：不直接 RPLY，偏移 12 是 HPD1/HPA1/NEED/FEED/EAT!/SPRP 等；
 - RPLY：带 64-bit correlation id。
 
-iPhoneMirror 的 `StreamDecoder` 允许任意 USB read 边界：一个 read 可包含半个包、一个包或
+Mirract 的 `StreamDecoder` 允许任意 USB read 边界：一个 read 可包含半个包、一个包或
 多个包。Windows 参考实现只处理多个完整包，并对跨 read 的包标注 TODO，这是高码率下的
 稳定性风险。
 
@@ -169,7 +169,7 @@ bitsPerChannel   16
 ```
 
 因此 QuickTime 系统音频通常不是 AAC，而是未压缩的 48 kHz 双声道 16-bit PCM。输出 WAV
-只需要写 WAV 头；OBS 可捕获 iPhoneMirror 的 WASAPI 应用音频，MP4/RTMP/SRT/WHIP 则由
+只需要写 WAV 头；OBS 可捕获 Mirract 的 WASAPI 应用音频，MP4/RTMP/SRT/WHIP 则由
 输出进程通过有界管道读取源 PCM 并编码为 AAC/Opus。
 
 ## 7. H.264/HEVC 流
@@ -194,14 +194,18 @@ D3D11 渲染，不再改写 HPD1，也不会为切换档位重连 USB。
 
 ### 当前有线模式与尺寸协商
 
-v1.8.5-pre7 提供两种按设备保存的 USB 协议选项。操作步骤见[使用指南](USER_GUIDE.md#有线模式)，版本变化见[pre7 发布说明](releases/v1.8.5-pre7.zh-CN.md)。
+v1.8.5 提供两种按设备保存的 USB 协议选项。操作步骤见[使用指南](USER_GUIDE.md#有线模式)，版本变化见[1.8.5 发布说明](releases/v1.8.5.zh-CN.md)。
 
 | 界面模式 | 协议及条件 |
 |---|---|
-| AirPlay 模式（推荐，界面 A） | `Valeria=false`，iPhone/iPad 使用原生 presentation 协商、真实状态栏及只读系统方向；需要随包 AVC 4:4:4 解码组件和方向辅助服务 |
+| AirPlay 模式（推荐，界面 A） | `Valeria=false`，iPhone/iPad 使用原生 presentation 协商、真实状态栏及只读系统方向。AVC 4:4:4 解码使用随包组件。 |
 | 演示模式（兼容，界面 B） | `Valeria=true`，按型号请求显示尺寸；手机状态栏使用演示值，不提供视频 App 的 AirPlay 外接播放 |
 
-推荐模式在确认解码与方向服务可用后同时启用 `Stevenote` 与 `H264DecoderSupports444`。未自定义尺寸时声明至少 `4096×4096` 的对称接收能力；自定义宽高取长边构造对称能力。能力范围不是解码输出尺寸，设备实际编码帧不会被插值放大到 4096。源帧按有期限的系统方向观测旋转，普通旋转不重启 USB。
+推荐模式使用随包解码组件，同时启用 `Stevenote` 与 `H264DecoderSupports444`。未自定义尺寸时声明至少 `4096×4096` 的对称接收能力。自定义宽高取长边构造对称能力。设备实际编码帧按源分辨率输出。
+
+方向观察在启动失败或中途断开时自动重试。USB 反控发布或更换共享 USBMux 端点后，未持有端点的方向观察进程会立即重启并接入当前端点。方向读取中断时，投屏继续沿用最近一次有效方向。帮助进程通过 `IM_ORIENTATION_UNAVAILABLE` 报告首次失败，随后每次读取失败以 `IM_ORIENTATION_RETRY_FAILED` 报告。
+
+开始出画后，方向持续不可用至少 3 秒才显示预览提示，最多显示 8 秒。若曾按有效方向出帧，且重试连续失败 5 次、缓存方向也已过期，达到宽限时间后可在恢复窗口切换到演示模式并重新连接该设备。收到有效方向时，程序直接关闭提示并重新计数，即使当前画面仍停留在同一帧。
 
 缺少完整解码组件报 `-2110`；方向服务不可用或中断报 `-2111`。推荐模式不会静默降为旧的低清普通协商，可由用户停止后选择演示模式。原生 AVC 4:4:4 经随包 FFmpeg 软件解码并转为现有 NV12 呈现格式；解码 DLL 与录制用 `ffmpeg.exe` 是不同载荷。核心只加载配套运行库，不从 PATH 随意替换。
 
@@ -222,7 +226,7 @@ v1.8.5-pre7 提供两种按设备保存的 USB 协议选项。操作步骤见[�
 - 线程状态与错误传播不足，不适合 GUI/多设备生产环境；
 - HPD1 分辨率硬编码为 2160×3840，不代表实际输出能力。
 
-iPhoneMirror 的设计：
+Mirract 的设计：
 
 - Apple 官方 27015 只负责发现、配对、Lockdown；
 - 驱动准备通过只读 `ListDevices` 检查 127.0.0.1:27015，兼容商店版 Apple Devices

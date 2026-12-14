@@ -113,7 +113,7 @@ internal static class BluetoothMouseOrientationMapper
         _ => (dx, dy),
     };
 
-    private static (double X, double Y) ApplyAbsoluteQuarterTurn(
+    internal static (double X, double Y) ApplyAbsoluteQuarterTurn(
         double x, double y, int turns) => turns switch
     {
         1 => (y, 1 - x),

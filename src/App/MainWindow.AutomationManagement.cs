@@ -10,9 +10,9 @@ public partial class MainWindow
     internal async Task StartAutomationBackgroundAsync()
     {
         if (_shutdownStarted || Application.Current is not App app) return;
-        app.AutomationBackground = true;
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         Hide();
+        _viewModel.EnterAutomationBackground();
         StartInTray();
         await StartAutomationOnStartupAsync();
         if (!AutomationRunning)
@@ -32,7 +32,7 @@ public partial class MainWindow
 
     private async Task<object> ManageAutomationUiAsync(string action, string? id, bool enableControl, CancellationToken cancellation)
     {
-        if (action == "status") return new { managementVersion = 1, background = (Application.Current as App)?.AutomationBackground == true,
+        if (action == "status") return new { managementVersion = 1, background = _viewModel.IsAutomationBackground,
             mainWindowVisible = IsVisible, apiRunning = AutomationRunning, independentWindowOpen = _secondaryMirrors.HasAnyOpen };
         if (!await _automationManagementGate.WaitAsync(0, cancellation))
             throw new AutomationException("MANAGEMENT_BUSY", "Another device preparation is active.");
@@ -60,7 +60,7 @@ public partial class MainWindow
             return new { capturing = target.Device.Capturing, controlAvailable = target.Device.ControlAvailable,
                 mainWindowVisible = IsVisible,
                 actionRequired = enableControl && !target.Device.ControlAvailable
-                    ? "Check device binding, unlock/trust, Developer Mode and matching DDI in iPhoneMirror diagnostics." : null };
+                    ? "Check device binding, unlock/trust, Developer Mode and matching DDI in Mirract diagnostics." : null };
         }
         finally { _automationManagementGate.Release(); }
     }

@@ -98,6 +98,7 @@ class AppDocumentsTests(unittest.IsolatedAsyncioTestCase):
         service = SimpleNamespace(browse=AsyncMock(return_value=[
             {'CFBundleIdentifier': 'com.test.private', 'CFBundleDisplayName': 'Private'},
             {'CFBundleIdentifier': 'com.test.string', 'UIFileSharingEnabled': 'true'},
+            None, {'UIFileSharingEnabled': True}, {'CFBundleIdentifier': 'invalid', 'UIFileSharingEnabled': True},
             {'CFBundleIdentifier': 'com.test.documents', 'CFBundleDisplayName': 'Docs', 'UIFileSharingEnabled': True}]),
             close=AsyncMock(), __aenter__=None)
         from contextlib import asynccontextmanager

@@ -60,7 +60,7 @@ internal static partial class Program
             factories["toolbar"] = () => new PreviewToolbarSettingsWindow(new() { Items = [] }, [], _ => { }, _ => true);
             factories["ipa-choice"] = () => new PreviewIpaActionWindow("Test iPhone", [@"C:\Fixture\demo.ipa"]);
             factories["ipa-install"] = () => new PreviewIpaInstallWindow("Test iPhone", "fixture", [@"C:\Fixture\demo.ipa"],
-                () => true, (_, _) => Task.CompletedTask);
+                () => true, (_, _) => Task.CompletedTask, new IpaSigningProfileStore(Path.Combine(output, "ipa-fixture.bin")));
             factories["file-transfer"] = () => new PreviewFileTransferWindow("Test iPhone", [], 0, () => true,
                 (_, _, _) => Task.FromResult(JsonSerializer.SerializeToElement(new { apps = Array.Empty<object>() })));
             var handle = new WindowInteropHelper(owner).Handle;
@@ -69,7 +69,7 @@ internal static partial class Program
             factories["mapping-picking-toolbar"] = () => (Window)Activator.CreateInstance(
                 typeof(KeyboardMappingOverlayWindow).GetNestedType("PickingToolbarWindow", BindingFlags.NonPublic)!,
                 BindingFlags.Instance | BindingFlags.NonPublic, null, [owner, new Border { Width = 180, Height = 40 }], null)!;
-            factories["protected-overlay"] = () => ProtectedContentOverlayWindow.ShowFor(handle, "Test audio");
+            factories["protected-overlay"] = () => PreviewStatusOverlayWindow.ShowFor(handle, "Test audio");
             factories["text-feedback"] = () => new ScreenTextFeedbackWindow(handle, owner, "Test feedback", () => true);
             factories["text-selection"] = () => new ScreenTextSelectionWindow(handle,
                 BitmapSource.Create(4, 4, 96, 96, PixelFormats.Bgra32, null, new byte[64], 16),

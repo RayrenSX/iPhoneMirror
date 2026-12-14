@@ -32,7 +32,7 @@ public partial class MainWindow
     private async Task InitializeDeviceStartupAsync()
     {
         var options = (Application.Current as App)?.LaunchOptions;
-        if (options is not { Enabled: true } || options.AutomationBackground)
+        if (options is not { IsCompactProjection: true })
         {
             await _viewModel.RefreshAsync();
             return;
@@ -77,12 +77,12 @@ public partial class MainWindow
                 {
                     var device = devices[index];
                     phase = "preview_start";
-                    if ((Application.Current as App)?.LaunchOptions.Enabled == true)
+                    if ((Application.Current as App)?.LaunchOptions.IsCompactProjection == true)
                         _viewModel.SelectedDevice = device;
                     var result = await _secondaryMirrors.ShowAsync(device);
                     _compactLaunchCancellation.Token.ThrowIfCancellationRequested();
                     if (!result.Success) throw new InvalidOperationException(result.Message);
-                    if ((Application.Current as App)?.LaunchOptions.Enabled == true)
+                    if ((Application.Current as App)?.LaunchOptions.IsCompactProjection == true)
                     {
                         if (!_compactPreviewActive)
                             _secondaryMirrors.PreviewClosed += OnCompactPreviewClosed;

@@ -13,9 +13,16 @@ public partial class PreviewIpaActionWindow : IPhoneMirror.UI.Controls.RoundedWi
     internal static string[] IpaFiles(IEnumerable<string> files) =>
         files.Where(file => string.Equals(Path.GetExtension(file), ".ipa", StringComparison.OrdinalIgnoreCase)).ToArray();
 
-    internal PreviewIpaActionWindow(string deviceName, string[] files)
+    internal PreviewIpaActionWindow(string deviceName, string[] files, bool useNekoDrop = false)
     {
         InitializeComponent();
+        if (useNekoDrop)
+        {
+            TransferButton.SetResourceReference(System.Windows.Automation.AutomationProperties.NameProperty, "NekoDropHandOff");
+            TransferTitle.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty, "NekoDropHandOff");
+            TransferHint.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty, "FileDropNekoHint");
+            TransferHint.Visibility = Visibility.Visible;
+        }
         var packages = IpaFiles(files);
         TargetText.Text = LocalizationService.Format("IpaDropTarget", deviceName, packages.Length);
         FilesText.Text = string.Join(Environment.NewLine, packages.Take(3).Select(Path.GetFileName));

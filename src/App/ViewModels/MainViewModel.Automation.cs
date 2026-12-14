@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Threading;
 using IPhoneMirror.App.Interop;
 using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
@@ -10,17 +11,15 @@ internal sealed partial class MainViewModel : IAutomationBackend
 {
     internal DeviceInputService DeviceInput { get; } = new();
     internal AutomationOwnership AutomationOwnership { get; } = new();
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (uint Width, uint Height)> _automationGeometry = new(StringComparer.OrdinalIgnoreCase);
-    internal void ObserveAutomationGeometry(string source, uint width, uint height) => _automationGeometry[source] = (width, height);
     internal Func<string, bool>? AutomationHumanInputBusy { get; set; }
     internal void ConfigureAutomationInputAdmission() => _bluetoothControl.InputAdmission = () =>
         AutomationOwnership.EnterInput(AutomationPhysicalId(_bluetoothControlDeviceUdid ?? ""));
     internal bool AutomationBluetoothBusy(string physical) =>
         _bluetoothControlDeviceUdid is { } source && AutomationPhysicalId(source) == physical && _bluetoothControl.HasPendingInput;
 
-    private Task<T> AutomationUiAsync<T>(Func<T> read, CancellationToken cancellation) =>
-        Application.Current.Dispatcher.InvokeAsync(read,
-            System.Windows.Threading.DispatcherPriority.Normal, cancellation).Task;
+    private Task<T> AutomationUiAsync<T>(Func<T> read, CancellationToken cancellation,
+        DispatcherPriority priority = DispatcherPriority.Normal) =>
+        Application.Current.Dispatcher.InvokeAsync(read, priority, cancellation).Task;
 
     internal string AutomationPhysicalId(string source)
     {
@@ -51,14 +50,19 @@ internal sealed partial class MainViewModel : IAutomationBackend
     {
         var capture = await AutomationUiAsync(() =>
         {
-            var device = Devices.FirstOrDefault(d => AutomationDeviceId.Encode(d.Udid) == id &&
-                (!d.IsMediaCast || d.IsWireless)) ?? throw new AutomationException("DEVICE_NOT_FOUND", "Device was not found.", 404);
-            return (Device: device, Handle: _sessions.Get(device.Udid)?.Handle);
+            var device = FindAutomationDevice(id);
+            var state = _sessions.Get(device.Udid);
+            return (Device: device, State: state, Handle: state?.Handle);
         }, cancellation);
         NativeCaptureStatus? status = null;
-        if (capture.Handle is { IsClosed: false, IsInvalid: false } handle)
+        (uint Width, uint Height) frameSize = default;
+        if (capture.State?.IsStopping != true && capture.Handle is { IsClosed: false, IsInvalid: false } handle)
         {
-            try { status = await Task.Run(() => _core.GetDeviceSessionStatus(handle), cancellation); }
+            try
+            {
+                (status, frameSize) = await Task.Run(() =>
+                    (_core.GetDeviceSessionStatus(handle), _core.GetDeviceFrameSize(handle) ?? default), cancellation);
+            }
             catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException) { }
         }
         return await AutomationUiAsync(() =>
@@ -67,65 +71,59 @@ internal sealed partial class MainViewModel : IAutomationBackend
             if (!Devices.Contains(device)) throw new AutomationException("DEVICE_NOT_FOUND", "Device was not found.", 404);
             var profile = _identityResolver.ResolveProfile(device).Profile;
             var physical = profile?.Id.ToString("N") ?? device.Udid;
-            var keyboard = CaptureDirectKeyboardRoute(device.Udid, automation: true);
+            var keyboard = CaptureDirectKeyboardRoute(device.Udid, automation: true, includeTouchOnly: true);
             var control = FindControl(device.Udid);
             var bridge = GetReadyUsbControlBridge(device.Udid);
             var native = capture.Handle;
-            var sameCapture = ReferenceEquals(_sessions.Get(device.Udid)?.Handle, native);
-            var width = sameCapture ? status?.Width ?? 0 : 0;
-            var height = sameCapture ? status?.Height ?? 0 : 0;
-            ObserveAutomationGeometry(device.Udid, width, height);
-            bool CaptureActive() => !_disposed && native is { IsClosed: false, IsInvalid: false } &&
-                ReferenceEquals(_sessions.Get(device.Udid)?.Handle, native);
-            bool CaptureCurrent() => CaptureActive() &&
-                _automationGeometry.TryGetValue(device.Udid, out var dimensions) && dimensions == (width, height);
+            var sameCapture = capture.State?.IsStopping != true && ReferenceEquals(_sessions.Get(device.Udid)?.Handle, native);
+            var (width, height) = sameCapture ? frameSize : default;
             var preferences = ControlPreferencesFor(device.Udid);
             var portrait = (BluetoothMouseDirection)preferences.PortraitDirection;
             var landscape = (BluetoothMouseDirection)preferences.LandscapeDirection;
             var reverseX = preferences.ReverseHorizontal;
             var reverseY = preferences.ReverseVertical;
             var generation = control?.Router.Generation ?? keyboard?.Generation ?? 0;
-            var geometry = new AutomationGeometry(width, height,
-                $"{native?.RawHandle ?? 0:x}:{width}:{height}:{(int)portrait}:{(int)landscape}:{reverseX}:{reverseY}");
+            var geometry = CreateAutomationGeometry(native?.RawHandle ?? 0, width, height, preferences);
             var binding = _identityResolver.ResolveControlBinding(device,
                 bridge is not null ? (control?.WiredEnabled == true ? ReverseControlMode.Usb : ReverseControlMode.Wireless) : ReverseControlMode.Bluetooth);
-            bool Current() => !_disposed && keyboard?.IsCurrent() == true &&
-                (native is null || (ReferenceEquals(_sessions.Get(device.Udid)?.Handle, native) &&
-                    _automationGeometry.TryGetValue(device.Udid, out var size) && size == (width, height))) &&
-                preferences.HasSameDirection(ControlPreferencesFor(device.Udid)) &&
-                (control is null || control.Router.Generation == generation) &&
-                binding?.Matches(_identityResolver.ResolveControlBinding(device,
-                    bridge is not null ? (control?.WiredEnabled == true ? ReverseControlMode.Usb : ReverseControlMode.Wireless) : ReverseControlMode.Bluetooth)) == true;
+            bool? CheckCurrent()
+            {
+                if (_disposed || keyboard?.IsCurrent() != true || capture.State?.IsStopping == true ||
+                    !ReferenceEquals(_sessions.Get(device.Udid)?.Handle, native) ||
+                    !preferences.HasSameDirection(ControlPreferencesFor(device.Udid)) ||
+                    (control is not null && control.Router.Generation != generation) ||
+                    binding?.Matches(_identityResolver.ResolveControlBinding(device,
+                        bridge is not null ? (control?.WiredEnabled == true ? ReverseControlMode.Usb : ReverseControlMode.Wireless) : ReverseControlMode.Bluetooth)) != true)
+                    return false;
+                if (native is null) return true;
+                if (native.IsClosed || native.IsInvalid) return false;
+                return _core.GetDeviceFrameSize(native) is { } size ? size == (width, height) : null;
+            }
+            bool Current() => CheckCurrent() == true;
             var touching = bridge is not null && width > 0 && height > 0 && binding is not null;
             var clipboard = bridge?.SupportsAutomationClipboard == true && binding is not null && keyboard is not null;
+            var keyboardAvailable = keyboard is not null && bridge?.SupportsPhysicalKeyboard != false;
             var online = device.State != ConnectionState.Disconnected;
             var capturing = sameCapture && native is { IsClosed: false, IsInvalid: false } &&
                 status?.State is CaptureState.Streaming;
             var dto = new AutomationDevice(id, device.Name, device.ProductType, device.OsVersion,
-                device.IsWireless ? "airplay" : "usb", online, keyboard is not null && binding is not null,
+                device.AutomationConnection, online, keyboard is not null && binding is not null,
                 profile?.Id, keyboard?.Transport, capturing, geometry,
-                new(touching, touching, touching, touching, touching, touching, keyboard is not null,
-                    clipboard, clipboard, clipboard, capturing && width > 0 && height > 0));
+                new(touching, touching, touching, touching, touching, touching, keyboardAvailable,
+                    clipboard && keyboard?.PasteTextAsync is not null, clipboard, clipboard,
+                    capturing && width > 0 && height > 0 && status?.IsVideoFramePending != true));
             // Capture the route on its owner thread. Workers use only the guarded
             // delegates, never enumerate WPF collections to choose a target.
             Func<bool>? admitted = null;
             var route = CaptureTouchRoute(device.Udid, () => Current() && admitted?.Invoke() != false,
                 (x, y) => BluetoothMouseOrientationMapper.MapNormalized(x, y, width, height, 0,
                     portrait, landscape, reverseX, reverseY), automation: true);
-            return new AutomationTarget(dto, device.Udid, physical, Current,
+            return new AutomationTarget(dto, device.Udid, physical, CheckCurrent,
                 p => BluetoothMouseOrientationMapper.MapNormalized(p.X, p.Y, width, height, 0,
                     portrait, landscape, reverseX, reverseY),
                 guard => { admitted = guard; return route; }, keyboard,
                 bridge is null || !clipboard ? null : (kind, text, token) =>
-                    bridge.AutomationClipboardAsync(kind, text, Current, token),
-                token => Task.Run(() =>
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (!CaptureCurrent()) return null;
-                    var frame = _core.GetDeviceOutputFrame(native, 0, 0, owned: true);
-                    token.ThrowIfCancellationRequested();
-                    return CaptureCurrent() && frame?.Width == width && frame.Height == height ? frame : null;
-                }, token)) { CaptureCurrent = CaptureCurrent, CaptureActive = CaptureActive,
+                    bridge.AutomationClipboardAsync(kind, text, Current, token)) {
                     SessionCurrent = () => keyboard?.IsCurrent() == true,
                     DeviceHub = bridge?.SupportsDeviceHub == true ?
                         (action, args, guard, ct) => bridge.DeviceHubAsync(action, args, guard, ct) : null,
@@ -134,6 +132,44 @@ internal sealed partial class MainViewModel : IAutomationBackend
                     (bridge is null && _bluetoothControl.HasPendingInput) };
         }, cancellation);
     }
+
+    private DeviceViewModel FindAutomationDevice(string id) =>
+        Devices.FirstOrDefault(d => (!d.IsMediaCast || d.IsWireless) && AutomationDeviceId.Encode(d.Udid) == id)
+        ?? throw new AutomationException("DEVICE_NOT_FOUND", "Device was not found.", 404);
+
+    private static AutomationGeometry CreateAutomationGeometry(ulong handle, uint width, uint height,
+        DeviceControlPreferences preferences) => new(width, height,
+        $"{handle:x}:{width}:{height}:{preferences.PortraitDirection}:{preferences.LandscapeDirection}:{preferences.ReverseHorizontal}:{preferences.ReverseVertical}");
+
+    Task<AutomationScreenshotTarget> IAutomationBackend.ResolveScreenshotAsync(string id, CancellationToken cancellation) =>
+        AutomationUiAsync(() =>
+        {
+            var device = FindAutomationDevice(id);
+            var source = device.Udid;
+            var state = _sessions.Get(source);
+            var handle = state?.Handle;
+            var handleId = handle?.RawHandle ?? 0;
+            var preferences = ControlPreferencesFor(source);
+            bool Current() => !_disposed && handle is { IsClosed: false, IsInvalid: false } &&
+                state?.IsStopping != true &&
+                ReferenceEquals(_sessions.Get(source)?.Handle, handle);
+            AutomationGeometry? GetCurrentGeometry(VideoFrame frame)
+            {
+                if (!Current()) return null;
+                var status = _core.GetDeviceSessionStatus(handle!);
+                if (!Current() || status.State != CaptureState.Streaming || status.IsVideoFramePending ||
+                    _core.GetDeviceFrameSize(handle!) != (frame.Width, frame.Height) ||
+                    state?.VideoProtected == true || !preferences.HasSameDirection(ControlPreferencesFor(source)))
+                    return null;
+                return CreateAutomationGeometry(handleId, frame.Width, frame.Height, preferences);
+            }
+            return new AutomationScreenshotTarget(source, device.State != ConnectionState.Disconnected, handle,
+                token =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    return Task.FromResult(state?.VideoProtected == true ? null : ReadDeviceScreenshot(source, handle));
+                }, Current, GetCurrentGeometry);
+        }, cancellation, DispatcherPriority.Background);
 
     Task<bool> IAutomationBackend.IsHumanInputBusyAsync(string physicalId, CancellationToken cancellation) =>
         AutomationUiAsync(() => AutomationHumanInputBusy?.Invoke(physicalId) != false, cancellation);

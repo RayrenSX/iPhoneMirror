@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Windows;
 using IPhoneMirror.App;
 using IPhoneMirror.App.Interop;
+using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
 using IPhoneMirror.App.ViewModels;
 
@@ -68,19 +69,28 @@ internal static partial class Program
     private static void TestExhaustedBridgeCleanupOwnership()
     {
         var vm = new MainViewModel();
-        var control = (DeviceControlSession)KeyboardCall(vm, "GetOrCreateControl", "retry-cleanup-phone")!;
+        var device = DeviceViewModel.FromNative(new NativeDeviceInfo
+        { Udid = "retry-cleanup-phone", Name = "Retry cleanup fixture", State = ConnectionState.Ready });
+        var control = (DeviceControlSession)KeyboardCall(vm, "GetOrCreateControl", device.Udid)!;
+        InteractionAssert(control.WiredRecovery.TryTakeFinalRetry(), "Fixture could not exhaust the final retry budget.");
+        Task ExhaustBridge(UsbTouchBridgeHost exhaustedBridge)
+        {
+            control.WiredBridge = exhaustedBridge;
+            control.WiredTarget = device.Udid;
+            control.WiredEnabled = true;
+            control.ControlStatus.Begin(ControlStatusMode.Usb, device.Name);
+            return (Task)KeyboardCall(vm, "RetryExhaustedUsbControlAsync", control, exhaustedBridge, device)!;
+        }
+
         var host = new UsbTouchBridgeHost();
         SetKeyboardField(host, "_started", 1);
         var bridge = (DirectUsbInputBridge)KeyboardField(host, "_bridge");
         var lifecycle = (SemaphoreSlim)KeyboardField(bridge, "_lifecycleLock");
         lifecycle.Wait();
-        control.WiredBridge = host;
-        control.WiredTarget = control.DeviceUdid;
-        control.Failed = true;
         try
         {
-            var cleanup = (Task)KeyboardCall(vm, "DisposeFailedUsbBridgeAsync", control, host)!;
-            InteractionAssert(control.Stopping && ReferenceEquals(control.WiredBridge, host),
+            var cleanup = ExhaustBridge(host);
+            InteractionAssert(control.Starting && control.WiredFinalRetryInProgress && ReferenceEquals(control.WiredBridge, host),
                 "Recovery exhaustion released ownership before bridge disposal completed.");
             var teardown = (Task)KeyboardCall(vm, "DisableWiredControlForCaptureTeardownAsync", control.DeviceUdid)!;
             AdvanceDispatcher(TimeSpan.FromMilliseconds(20));
@@ -96,8 +106,7 @@ internal static partial class Program
             SetKeyboardField(failedHost, "_started", 1);
             var failedBridge = (DirectUsbInputBridge)KeyboardField(failedHost, "_bridge");
             ((CancellationTokenSource)KeyboardField(failedBridge, "_cts")).Dispose();
-            control.WiredBridge = failedHost;
-            WaitReviewTask((Task)KeyboardCall(vm, "DisposeFailedUsbBridgeAsync", control, failedHost)!);
+            WaitReviewTask(ExhaustBridge(failedHost));
             InteractionAssert(ReferenceEquals(control.WiredBridge, failedHost),
                 "Failed cleanup discarded the resource needed by a later retry.");
             using var restored = new CancellationTokenSource();
@@ -142,7 +151,9 @@ internal static partial class Program
                 SetKeyboardField(window, "_mediaSource", new Uri("http://127.0.0.1:0/test.m3u8"));
                 SetKeyboardField(window, "_mediaShouldPlay", true);
                 KeyboardCall(window, "CompleteMediaCastMediaEnded", element, generation);
-                InteractionAssert((int)KeyboardField(window, "_mediaRecoveryRevision") == (exitCode == 0 ? 0 : 1),
+                var terminal = (MediaCastPlaybackStatus)KeyboardField(window, "_mediaTerminalStatus");
+                InteractionAssert(exitCode == 0 ? terminal == MediaCastPlaybackStatus.Completed :
+                    terminal == MediaCastPlaybackStatus.Unknown && !gate.IsCurrent(generation, element),
                     "MediaEnded did not distinguish clean HLS EOF from an error requiring recovery.");
                 InteractionAssert((bool)KeyboardField(window, "_mediaShouldPlay") == (exitCode != 0),
                     "An HLS transport failure was treated as successful programme completion.");
@@ -178,9 +189,14 @@ internal static partial class Program
                 InteractionAssert(!repeated.Started && !repeated.IsNewError && repeated.Error == first.Error,
                     "Automatic polling restarted a failed receiver or erased its error.");
             }
-            var manual = await controller.EnsureStartedAsync("Retry regression", backend: WirelessReceiverBackend.Original);
+            using var listener = new TcpListener(IPAddress.Any, 0) { ExclusiveAddressUse = true };
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            var manual = await controller.EnsureStartedAsync("Retry regression",
+                backend: WirelessReceiverBackend.Original, raopPort: port);
             InteractionAssert(manual.Started && !(bool)KeyboardField(controller, "_automaticRestartBlocked"),
-                "Manual Apply did not release the crash guard and retry startup.");
+                $"Manual Apply did not release the crash guard and retry startup: {manual.Error}");
             InteractionAssert(controller.StartError == first.Error,
                 "Creating a process cleared the previous error before Ready was confirmed.");
         }

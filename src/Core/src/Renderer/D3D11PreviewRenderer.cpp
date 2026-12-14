@@ -556,7 +556,7 @@ struct D3D11PreviewRenderer::Impl {
     UINT local_render_width{};
     UINT local_render_height{};
     bool using_limited_pass{};
-    std::int64_t last_timestamp{};
+    detail::PresentedPreviewFrame last_presented_frame;
     std::shared_ptr<const media::DecodedFrame> last_frame;
     std::uint64_t rendered_frames{};
     std::chrono::steady_clock::time_point first_presented_at{};
@@ -1622,22 +1622,25 @@ struct D3D11PreviewRenderer::Impl {
         auto source_turns = landscape ? 1 : 0;
         hide_artwork_sensor = false;
         if (artwork_active) {
+            std::optional<int> physical_turns;
             if (frame.device_orientation_turns && frame.width != frame.height &&
                 (*frame.device_orientation_turns & 1U) == static_cast<unsigned>(landscape)) {
-                source_turns = static_cast<int>(*frame.device_orientation_turns % 4U);
-                // If telemetry goes away, only new frame evidence may
-                // establish a fallback side for this landscape run.
-                if (frame.wireless_landscape_run != 0) wireless_landscape_orientation = {};
-            } else if (landscape && artwork_sensor) {
+                physical_turns = static_cast<int>(*frame.device_orientation_turns % 4U);
+                source_turns = *physical_turns;
+            }
+            if (landscape && artwork_sensor) {
+                const auto observed = detail::landscape_sensor_turns(frame, *uploaded_artwork, *artwork_sensor);
                 const auto previous_side = wireless_landscape_orientation.confirmed();
                 const auto detected = frame.wireless_landscape_run != 0
-                    ? wireless_landscape_orientation.observe(frame, *uploaded_artwork, *artwork_sensor)
-                    : detail::landscape_sensor_turns(frame, *uploaded_artwork, *artwork_sensor);
+                    ? wireless_landscape_orientation.observe(frame, *artwork_sensor, observed, physical_turns)
+                    : observed;
                 if (frame.wireless_landscape_run != 0 && detected && previous_side != detected)
                     logging::write(std::format("d3d_preview wireless_frame_side run={} turns={}",
                         frame.wireless_landscape_run, *detected));
-                source_turns = detected.value_or(1);
-                hide_artwork_sensor = !detected;
+                source_turns = detected.value_or(source_turns);
+                // The video already contains the island on the observed side.
+                // While a wireless flip is being confirmed, avoid adding a second one.
+                hide_artwork_sensor = (observed && *observed != source_turns) || (!detected && !physical_turns);
             }
         }
         artwork_rotation = (turns + source_turns) % 4;
@@ -1862,7 +1865,7 @@ struct D3D11PreviewRenderer::Impl {
                     presented_artwork_rotation.store(-1, std::memory_order_relaxed);
                     wireless_landscape_orientation = {};
                     last_frame.reset();
-                    last_timestamp = 0;
+                    last_presented_frame.clear();
                     publish_diagnostic_field(diagnostic_output_snapshot,
                         DiagnosticSourceHdrMask, 0);
                     refresh_requested.store(false, std::memory_order_release);
@@ -1887,7 +1890,11 @@ struct D3D11PreviewRenderer::Impl {
                     if (!target_resized &&
                         now + std::chrono::milliseconds(4) < next_present_due) {
                         ++cadence.cap_waits;
-                        sleep_preview(std::chrono::milliseconds(1));
+                        // One timer wake is enough to reach the polling window.
+                        // Still service resize, clear and settings within 8 ms.
+                        const auto remaining = next_present_due - now - std::chrono::milliseconds(4);
+                        sleep_preview(std::min(std::chrono::ceil<std::chrono::milliseconds>(remaining),
+                            std::chrono::milliseconds(8)));
                         continue;
                     }
                 } else {
@@ -1900,9 +1907,8 @@ struct D3D11PreviewRenderer::Impl {
                 auto frame = provider ? provider() : nullptr;
                 cadence.provider_ms += std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - provider_started).count();
-                if ((!frame || frame->timestamp_100ns == 0) && force_refresh)
-                    frame = last_frame;
-                if (!frame || frame->timestamp_100ns == 0) {
+                if (!frame && force_refresh) frame = last_frame;
+                if (!frame) {
                     if (target_resized) present_black();
                     if (force_refresh) refresh_requested.store(true, std::memory_order_release);
                     ++cadence.empty_waits;
@@ -1930,7 +1936,7 @@ struct D3D11PreviewRenderer::Impl {
                     continue;
                 }
                 if (!force_refresh && !target_resized && !output_mode_changed &&
-                    frame->timestamp_100ns == last_timestamp) {
+                    last_presented_frame.matches(frame)) {
                     ++cadence.duplicate_waits;
                     sleep_preview(std::chrono::milliseconds(1));
                     continue;
@@ -1951,12 +1957,16 @@ struct D3D11PreviewRenderer::Impl {
                     continue;
                 }
                 ++cadence.presented;
-                last_timestamp = frame->timestamp_100ns;
+                last_presented_frame.set(frame);
                 if (requested_fps != 0) {
                     const auto interval = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                         std::chrono::duration<double>(1.0 / static_cast<double>(effective_fps)));
-                    const auto now = std::chrono::steady_clock::now();
-                    do { next_present_due += interval; } while (next_present_due <= now);
+                    // A slow upload may already have consumed the next frame's
+                    // interval. Let the next iteration fetch fresh video then.
+                    // Rebase after an idle gap so we cannot accumulate catch-up frames.
+                    if (render_started >= next_present_due + interval)
+                        next_present_due = render_started;
+                    next_present_due += interval;
                 }
                 if (render_ms >= 20.0 || rendered_frames <= 3 || rendered_frames % 300 == 0) {
                     const auto frame_age_ms = frame->received_at.time_since_epoch().count() != 0

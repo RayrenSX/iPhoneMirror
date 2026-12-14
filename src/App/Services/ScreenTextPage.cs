@@ -37,22 +37,35 @@ internal sealed class ScreenTextPage
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             if (text.Length > 0) text.AppendLine();
-            var lineStart = text.Length;
-            text.Append(line);
             var previous = 0;
+            Rect previousBounds = Rect.Empty;
             foreach (var (token, bounds) in lineWords)
             {
                 if (token.Length == 0 || bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) continue;
                 var index = line.IndexOf(token, previous, StringComparison.Ordinal);
                 if (index < 0) continue;
+                var separator = line.AsSpan(previous, index - previous);
+                // Windows OCR can insert an ASCII space between each CJK glyph.
+                // Keep the separator when the image actually has a gap between labels.
+                if (!(separator.SequenceEqual(" ") && !previousBounds.IsEmpty &&
+                    IsUnspacedScript(line[previous - 1]) && IsUnspacedScript(token[0]) &&
+                    bounds.Left - previousBounds.Right <= Math.Min(previousBounds.Height, bounds.Height) * 0.35))
+                    text.Append(separator);
                 int[] boundaries = [.. StringInfo.ParseCombiningCharacters(token), token.Length];
-                words.Add(new Word(lineStart + index, boundaries, bounds));
+                words.Add(new Word(text.Length, boundaries, bounds));
+                text.Append(token);
                 previous = index + token.Length;
+                previousBounds = bounds;
             }
+            text.Append(line.AsSpan(previous));
         }
         Text = text.ToString();
         Words = words;
     }
+
+    private static bool IsUnspacedScript(char c) => c is
+        >= '\u3400' and <= '\u4dbf' or >= '\u4e00' and <= '\u9fff' or >= '\uf900' and <= '\ufaff' or
+        >= '\u3041' and <= '\u3096' or >= '\u30a1' and <= '\u30fa';
 
     internal Word? HitWord(Point point, bool nearest)
     {

@@ -1,8 +1,8 @@
 # Windows Driver Dependency Inventory
 
-This document defines every driver-level dependency used by iPhoneMirror and
+This document defines every driver-level dependency used by Mirract and
 whether it is bundled, supplied by Windows, or acquired from an official vendor.
-The local v1.8.5-pre7 build uses the same product version for iPhoneMirror and Driver Manager. Each dependency below has its own version and verification record. For rebinding and recovery, see [parent-driver management](PARENT_DRIVER_MANAGEMENT.md). See the [pre7 release notes](releases/v1.8.5-pre7.md) for the application changes.
+The local v1.8.5 build uses the same product version for Mirract and Driver Manager. Each dependency below has its own version and verification record. For rebinding and recovery, see [parent-driver management](PARENT_DRIVER_MANAGEMENT.md). See the [1.8.5 release notes](releases/v1.8.5.md) for the application changes.
 
 | Component | Purpose | Delivery | Verification |
 |---|---|---|---|
@@ -27,7 +27,7 @@ while starting and stopping a running camera is available to the normal user.
 Wireless AirPlay uses bundled user-mode libraries and Windows network APIs; it
 does not require Bonjour or an additional network driver.
 
-Apple USB support installers are absent from normal public iPhoneMirror Setup and ZIP assets
+Apple USB support installers are absent from normal public Mirract Setup and ZIP assets
 because Apple has not granted this project redistribution rights. When Apple USB
 support is missing, the driver manager uses this order: a trusted MSI beside the
 application or in its package cache, the standalone `AppleMobileDeviceSupport64.msi`
@@ -44,7 +44,7 @@ The compatibility fallback does not install the complete iTunes application.
 The driver manager extracts `AppleMobileDeviceSupport64.msi` from Apple's
 official signed package, validates the extracted MSI signature and SHA256,
 then installs only that component. The downloaded package and extracted MSI
-are never redistributed as iPhoneMirror release assets. The UI reports the
+are never redistributed as Mirract release assets. The UI reports the
 large vendor download's progress, preserves a bounded MSI diagnostic log, and
 explains when Windows Installer requires a reboot before the service is ready.
 

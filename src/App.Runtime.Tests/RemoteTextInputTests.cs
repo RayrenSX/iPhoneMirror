@@ -86,7 +86,7 @@ internal static partial class Program
         InteractionAssert(TextFrames().Length == 0, "Text queued before focus loss survived refocus.");
 
         var route = KeyboardCall(KeyboardField(window, "_viewModel"), "CaptureDirectKeyboardRoute",
-            KeyboardField(window, "ActiveInputDeviceUdid"), false)!;
+            KeyboardField(window, "ActiveInputDeviceUdid"), false, false)!;
         var sessionGate = (SemaphoreSlim)KeyboardCall(window, "KeyboardSessionGate", route)!;
         sessionGate.Wait();
         try

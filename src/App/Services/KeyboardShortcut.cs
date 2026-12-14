@@ -65,6 +65,9 @@ internal readonly record struct KeyboardShortcut(uint Modifiers, uint VirtualKey
                 settings.BluetoothHomeShortcutModifiers,
                 settings.BluetoothHomeShortcutVirtualKey,
                 HomeDefault),
+            BluetoothShortcutAction.SwipeBack => FromStoredSettings(
+                settings.BluetoothSwipeBackShortcutModifiers,
+                settings.BluetoothSwipeBackShortcutVirtualKey, Unbound),
             BluetoothShortcutAction.BossKey => FromStoredSettings(
                 settings.BluetoothBossShortcutModifiers,
                 settings.BluetoothBossShortcutVirtualKey, BossKeyDefault, allowMouse: false),
@@ -242,4 +245,5 @@ internal enum BluetoothShortcutAction
     VolumeUp,
     VolumeDown,
     LockScreen,
+    SwipeBack,
 }

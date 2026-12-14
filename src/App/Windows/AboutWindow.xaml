@@ -9,6 +9,7 @@
         Foreground="{DynamicResource TextBrush}"
         AutomationProperties.AutomationId="AboutWindow"
         xmlns:chrome="clr-namespace:IPhoneMirror.UI.Controls"
+        xmlns:controls="clr-namespace:IPhoneMirror.App.Controls"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent">
     <chrome:RoundedWindow.Resources>
         <Style x:Key="AboutCheckUpdatesButtonStyle"
@@ -107,10 +108,10 @@
                                         HorizontalAlignment="Left" VerticalAlignment="Center"
                                         Background="{DynamicResource ControlFillBrush}"
                                         BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
-                                    <Image Source="pack://application:,,,/Assets/iPhoneMirror.png" Width="46" Height="46"/>
+                                    <Image Source="pack://application:,,,/Assets/mirract.png" Width="46" Height="46"/>
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="iPhoneMirror" Style="{StaticResource SubWindowTitle}"/>
+                                    <TextBlock Text="{DynamicResource AppDisplayName}" Style="{StaticResource SubWindowTitle}"/>
                                     <Button x:Name="AboutVersionButton" Content="{Binding VersionText}"
                                             Click="OnVersionClick" Background="Transparent" BorderThickness="0" Padding="0"
                                             HorizontalAlignment="Left" MinHeight="24" Cursor="Hand"
@@ -274,7 +275,7 @@
             </TabItem>
             <TabItem x:Name="DonationTab" Header="{DynamicResource SupportAuthor}"
                      AutomationProperties.AutomationId="DonationTab">
-                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                <ScrollViewer VerticalScrollBarVisibility="Visible"
                               HorizontalScrollBarVisibility="Disabled" Padding="0">
                     <StackPanel Margin="0,14,0,0">
                         <Border Background="{DynamicResource DonationHeaderBrush}" BorderBrush="{DynamicResource BorderSoftBrush}"
@@ -365,92 +366,7 @@
                             </Grid>
                         </Border>
 
-                        <Border x:Name="DonationIntegrityError" Visibility="Collapsed"
-                                Background="{DynamicResource ErrorSurfaceBrush}"
-                                BorderBrush="{DynamicResource ErrorBrush}" BorderThickness="1"
-                                CornerRadius="12" Padding="16" Margin="0,0,0,16"
-                                AutomationProperties.AutomationId="DonationIntegrityError">
-                            <TextBlock Text="{DynamicResource DonationIntegrityFailure}"
-                                       Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap"/>
-                        </Border>
-
-                        <TextBlock TextAlignment="Center" Margin="0,0,0,12" TextWrapping="Wrap"
-                                   Visibility="{Binding Visibility, ElementName=DonationPaymentCards}"
-                                   FontSize="{DynamicResource SecondaryFontSize}"
-                                   Foreground="{DynamicResource MutedTextBrush}">
-                            <Run Text="{DynamicResource DonationRecipientLabel}"/>
-                            <Run Text="{Binding DonationRecipientName, Mode=OneWay}"
-                                 Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/>
-                        </TextBlock>
-
-                        <Grid x:Name="DonationPaymentCards" Visibility="Collapsed" UseLayoutRounding="True"
-                              SizeChanged="OnDonationCardsSizeChanged">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition x:Name="DonationCardsRowGap" Height="0"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="16"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Border x:Name="WeChatDonationCard" Background="{DynamicResource SuccessSurfaceBrush}"
-                                    BorderBrush="{DynamicResource SuccessBrush}" BorderThickness="1"
-                                    CornerRadius="12" Padding="16">
-                                <StackPanel>
-                                    <DockPanel HorizontalAlignment="Center" LastChildFill="True" Margin="0,0,0,8">
-                                        <Border DockPanel.Dock="Left" Width="24" Height="24" CornerRadius="12"
-                                                Background="{DynamicResource DonationWeChatBrush}" Margin="0,0,8,0">
-                                            <TextBlock Text="微" Foreground="White" FontWeight="Bold"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                        </Border>
-                                        <TextBlock Text="{DynamicResource DonationWeChatTitle}"
-                                                   Style="{StaticResource SubWindowSectionTitle}"
-                                                   Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
-                                    </DockPanel>
-                                    <Border Background="White" CornerRadius="12" Padding="8"
-                                            HorizontalAlignment="Center">
-                                        <Image x:Name="WeChatDonationQrCode" Width="240" Height="270" Stretch="Uniform"
-                                               SnapsToDevicePixels="True"
-                                               RenderOptions.BitmapScalingMode="HighQuality"
-                                               AutomationProperties.AutomationId="WeChatDonationQrCode"
-                                               AutomationProperties.Name="{DynamicResource DonationWeChatQrAccessibleName}"/>
-                                    </Border>
-                                    <TextBlock Text="{DynamicResource DonationWeChatScanHint}"
-                                               Style="{StaticResource SubWindowSubtitle}"
-                                               TextAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Border>
-                            <Border x:Name="AlipayDonationCard" Grid.Column="2"
-                                    Background="{DynamicResource InfoSurfaceBrush}"
-                                    BorderBrush="{DynamicResource InfoBrush}" BorderThickness="1"
-                                    CornerRadius="12" Padding="16">
-                                <StackPanel>
-                                    <DockPanel HorizontalAlignment="Center" LastChildFill="True" Margin="0,0,0,8">
-                                        <Border DockPanel.Dock="Left" Width="24" Height="24" CornerRadius="12"
-                                                Background="{DynamicResource DonationAlipayBrush}" Margin="0,0,8,0">
-                                            <TextBlock Text="支" Foreground="White" FontWeight="Bold"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                        </Border>
-                                        <TextBlock Text="{DynamicResource DonationAlipayTitle}"
-                                                   Style="{StaticResource SubWindowSectionTitle}"
-                                                   Foreground="{DynamicResource InfoBrush}" VerticalAlignment="Center"/>
-                                    </DockPanel>
-                                    <Border Background="White" CornerRadius="12" Padding="8"
-                                            HorizontalAlignment="Center">
-                                        <Image x:Name="AlipayDonationQrCode" Width="240" Height="270" Stretch="Uniform"
-                                               SnapsToDevicePixels="True"
-                                               RenderOptions.BitmapScalingMode="HighQuality"
-                                               AutomationProperties.AutomationId="AlipayDonationQrCode"
-                                               AutomationProperties.Name="{DynamicResource DonationQrAccessibleName}"/>
-                                    </Border>
-                                    <TextBlock Text="{DynamicResource DonationScanHint}"
-                                               Style="{StaticResource SubWindowSubtitle}"
-                                               TextAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Border>
-                        </Grid>
+                        <controls:DonationPaymentPanel x:Name="DonationPayments"/>
 
                         <Border Background="{DynamicResource PanelAltBrush}"
                                 BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1"

@@ -85,8 +85,8 @@ internal static class WirelessReceiverConfiguration
         }
     }
 
-    internal const string DefaultReceiverName = "iPhoneMirror AirPlay";
-    internal const string MediaReceiverName = "iPhoneMirror Video";
+    internal const string DefaultReceiverName = "Mirract AirPlay";
+    internal const string MediaReceiverName = "Mirract Video";
     internal const string ExecutableName = "iPhoneMirror.WirelessHost.exe";
     internal const string UxPlayExecutableName = "iPhoneMirror.UxPlayHost.exe";
     private static readonly string[] OriginalRequiredRuntimeFiles =

@@ -1,11 +1,21 @@
 # Working repository
 
 - Use `C:/Users/Ray/Documents/iphoneMirror` on local branch `main` for ongoing work.
-- Keep recent fixes and features integrated here. Before starting, inspect `git status`, recent commits, and fetch `origin` when network access is available. Preserve pending changes when synchronizing.
+- Keep recent fixes and features integrated here. Before starting, inspect `git status` and recent commits, and fetch `origin` and the configured Gitee remote when network access is available. Preserve pending changes when synchronizing.
 - Do not create another branch or linked worktree unless the user explicitly requests one. If reviewing work elsewhere, integrate the approved changes and fixes into this `main` before delivering a build.
 - Build deliveries from this integrated working tree. Use `outputs/iPhoneMirror-main` as the current delivery directory and do not overwrite a running program; stop or update it only with appropriate task authorization.
 - Keep settings in the three existing categories: application, projection, and reverse control. Display each setting group directly; do not add collapsible groups or hide settings behind merged groups.
 - Recovery archives in `work/main-consolidation` are historical backups, not active working copies. Do not resume development there.
+
+# GitHub and Gitee synchronization
+
+- Use local `main` as the shared source. When publishing repository updates, synchronize its code and documentation changes to both GitHub (`origin`) and Gitee, and verify both default branches include the updates. Report any synchronization that remains pending.
+- The root `README.md` shown on GitHub must default to English. The root `README.md` shown on Gitee must default to Simplified Chinese and use `README.zh-CN.md` as its source. Keep the Chinese root README change on the Gitee side when integrating shared commits, and keep the language switch links working on both platforms.
+
+# Release documentation
+
+- Update documentation before tagging every release, including prereleases. Update the English and Simplified Chinese READMEs, `CHANGELOG.md`, the versioned release notes and index under `docs/releases/`, the current release notes under `docs/en/` and `docs/zh-CN/`, and any user, build, or configuration guides affected by the release. Keep other maintained translations current where affected.
+- Publish the same version and source tag on GitHub and Gitee. Verify each release page has the matching release notes and download links, and each repository homepage shows its default README language.
 
 # iUsbBridge synchronization
 

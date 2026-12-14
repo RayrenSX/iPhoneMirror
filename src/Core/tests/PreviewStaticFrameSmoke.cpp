@@ -328,8 +328,9 @@ void test_static_rotation(HWND window, D3D11PreviewRenderer& preview,
     std::uint64_t landscape_run = 0;
     for (const bool limited : {false, true}) {
         preview.set_render_size_limit(limited ? 160 : 0, limited ? 80 : 0);
-        const auto show_landscape = [&](int source_side, int expected_side, std::uint64_t run,
-                                        std::optional<unsigned> physical_turns = std::nullopt) {
+        const auto show_landscape = [&](int source_side, int expected, std::uint64_t run,
+                                        std::optional<unsigned> physical_turns = std::nullopt,
+                                        bool dim_activity = false) {
             auto landscape = std::make_shared<DecodedFrame>();
             landscape->width = landscape->stride = 224;
             landscape->height = 112;
@@ -338,15 +339,15 @@ void test_static_rotation(HWND window, D3D11PreviewRenderer& preview,
             landscape->device_orientation_turns = physical_turns;
             landscape->color.range = iPhoneMirror::coremedia::ColorRange::Full;
             landscape->nv12.resize(224 * 112 * 3 / 2, 128);
-            std::fill_n(landscape->nv12.begin(), 224 * 112, std::uint8_t{200});
+            const std::uint8_t background = dim_activity ? 37 : 200;
+            std::fill_n(landscape->nv12.begin(), 224 * 112, background);
             if (source_side) {
-                for (int y = 36; y < 76; ++y) for (int x = 6; x < 16; ++x) {
+                for (int y = dim_activity ? 25 : 36; y < 76; ++y) for (int x = 6; x < 16; ++x) {
                     const auto column = source_side == 3 ? x : 223 - x;
                     landscape->nv12[y * 224 + column] = 0;
                 }
             }
             provided.store(landscape);
-            const auto expected = expected_side ? expected_side : 5;
             const auto deadline = std::chrono::steady_clock::now() + 2s;
             do { pump_for(10ms); } while (preview.presented_phone_frame_orientation() != expected &&
                 std::chrono::steady_clock::now() < deadline);
@@ -356,10 +357,13 @@ void test_static_rotation(HWND window, D3D11PreviewRenderer& preview,
             std::string diagnostic;
             const auto left = sample_owned_pixel(window, 19.0 / 240.0, 0.5, diagnostic);
             const auto right = sample_owned_pixel(window, 1.0 - 19.0 / 240.0, 0.5, diagnostic);
-            require(((expected_side == 3 || source_side == 3) ? left >= 0 && left < 35 : left > 140) &&
-                    ((expected_side == 1 || source_side == 1) ? right >= 0 && right < 35 : right > 140),
+            const auto matches = [background](int value, bool cutout) {
+                return cutout ? value >= 0 && value < 20 : std::abs(value - background) <= 10;
+            };
+            require(matches(left, expected == 3 || source_side == 3) &&
+                    matches(right, expected == 1 || source_side == 1),
                 name + ": extra or missing landscape cutout " + diagnostic);
-            if (expected_side == 0 && source_side == 0) {
+            if (expected == 5 && source_side == 0) {
                 const auto screen = sample_owned_pixel(window, 0.5, 0.5, diagnostic);
                 require(screen > 140, name + ": test picture is unavailable " + diagnostic);
                 for (int y : {43, 53, 61, 68, 78}) {
@@ -373,38 +377,46 @@ void test_static_rotation(HWND window, D3D11PreviewRenderer& preview,
                 }
             }
         };
-        for (const int side : {3, 1, 0}) show_landscape(side, side, 0);
+        for (const int side : {3, 1}) {
+            show_landscape(side, side, 0);
+            show_landscape(side, side, 0, side == 3 ? 1U : 3U, true);
+        }
+        show_landscape(0, 5, 0);
         // A screen with no baked-in sensor pixels must still show the notch
         // on either side when capture supplies the physical orientation.
         show_landscape(0, 3, 0, 3);
         show_landscape(0, 1, 0, 1);
-        show_landscape(1, 0, ++landscape_run);
+        show_landscape(1, 5, ++landscape_run);
         preview.request_refresh();
         pump_for(50ms);
         require(preview.presented_phone_frame_orientation() == 5,
             name + ": a repaint of one wireless frame must not confirm orientation");
-        show_landscape(0, 0, landscape_run);
-        show_landscape(3, 0, landscape_run);
+        show_landscape(0, 5, landscape_run);
+        show_landscape(3, 5, landscape_run);
         show_landscape(3, 3, landscape_run);
         show_landscape(0, 3, landscape_run);
         // Brief contrary content must not move the locked island. Evidence
         // persisting across three frames and 100 ms can flip the same run.
-        show_landscape(1, 3, landscape_run);
-        show_landscape(1, 3, landscape_run);
+        show_landscape(1, 7, landscape_run);
+        show_landscape(1, 7, landscape_run);
         show_landscape(0, 3, landscape_run);
-        show_landscape(1, 3, landscape_run);
-        show_landscape(1, 3, landscape_run);
+        show_landscape(1, 7, landscape_run);
+        show_landscape(1, 7, landscape_run);
         show_landscape(1, 1, landscape_run);
         show_landscape(0, 1, landscape_run);
         // Capture may have observed portrait even if the preview never drew it.
-        show_landscape(0, 0, ++landscape_run);
-        show_landscape(1, 0, landscape_run);
+        show_landscape(0, 5, ++landscape_run);
+        show_landscape(1, 5, landscape_run);
         show_landscape(1, 1, landscape_run);
         show_landscape(0, 1, landscape_run);
-        show_landscape(1, 3, landscape_run, 3);
-        show_landscape(0, 0, landscape_run);
-        show_landscape(3, 0, landscape_run);
-        show_landscape(3, 3, landscape_run);
+        // A fresh physical orientation clears evidence gathered before the change.
+        // If a new cutout disagrees, hide the extra artwork while checking it.
+        show_landscape(1, 7, landscape_run, 3, true);
+        show_landscape(1, 1, landscape_run, 3, true);
+        show_landscape(0, 1, landscape_run, 3);
+        show_landscape(0, 1, landscape_run, 1);
+        show_landscape(0, 3, landscape_run, 3);
+        show_landscape(0, 5, ++landscape_run);
     }
     preview.set_rotation(0);
     preview.set_phone_frame(false);

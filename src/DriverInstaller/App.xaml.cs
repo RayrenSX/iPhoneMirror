@@ -114,6 +114,7 @@ public partial class App : Application
             ("kind", "interactive"),
             ("culture", DriverLocalization.Culture.Name));
         var window = new MainWindow();
+        window.Activated += (_, _) => DriverLocalization.RefreshDescriptionVisibility();
         MainWindow = window;
         window.Show();
     }

@@ -129,7 +129,7 @@ jobs:
         if: github.event_name != 'workflow_dispatch' || inputs.build_installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: outputs/releases/iPhoneMirror-Setup-v*-x64.exe
+          path: outputs/releases/Mirract-Setup-v*-x64.exe
           archive: false
           if-no-files-found: error
           retention-days: 14

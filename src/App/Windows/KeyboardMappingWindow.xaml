@@ -4,7 +4,7 @@
     xmlns:chrome="clr-namespace:IPhoneMirror.UI.Controls"
     xmlns:animations="clr-namespace:IPhoneMirror.UI.Animations"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-    Title="{DynamicResource MappingTitle}" Width="740" Height="680" MinWidth="560" MinHeight="560"
+    Title="{DynamicResource MappingTitle}" Width="740" Height="730" MinWidth="560" MinHeight="560"
     WindowStartupLocation="CenterOwner" ResizeMode="CanResize" WindowStyle="None"
     AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource TextBrush}">
     <Grid Style="{StaticResource SubWindowPageRoot}" animations:PageTransition.IsEnabled="True">
@@ -26,6 +26,12 @@
                 <CheckBox x:Name="EnabledBox" Content="{DynamicResource MappingEnable}"
                     Click="OnEnabledClick" AutomationProperties.AutomationId="MappingEnable"/>
                 <TextBlock x:Name="RuntimeStatus" TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}" Margin="0,8,0,0"/>
+                <DockPanel>
+                    <Button x:Name="RemovePausedGame" DockPanel.Dock="Right" Margin="10,6,0,0" Visibility="Collapsed"
+                            Style="{StaticResource CompactButton}" Content="{DynamicResource GameExclude}" Click="RemoveGameFromResume"/>
+                    <TextBlock x:Name="PausedBindings" Style="{StaticResource OptionalSettingsMessage}"
+                               VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
+                </DockPanel>
                 <CheckBox x:Name="SuppressBox" Margin="0,12,0,0" Click="OnSuppressClick"
                           AutomationProperties.Name="{DynamicResource MappingSuppress}">
                     <TextBlock Text="{DynamicResource MappingSuppress}" TextWrapping="Wrap"/>
@@ -34,42 +40,88 @@
                     Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
             </StackPanel>
         </Border>
-        <Border Grid.Row="2" Style="{StaticResource CardBorder}" Padding="14">
-            <Grid>
-                <TextBlock x:Name="EmptyText" Text="{DynamicResource MappingEmpty}" TextWrapping="Wrap"
-                    HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}"/>
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <ItemsControl x:Name="MappingList" ItemsSource="{Binding Rows}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1" Padding="0,12">
-                                    <StackPanel>
-                                        <Grid>
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                            <StackPanel Margin="0,0,12,0">
-                                                <TextBlock Text="{Binding KeyText}" FontWeight="SemiBold" FontSize="{DynamicResource FontSize16}" TextWrapping="Wrap"/>
-                                                <TextBlock Text="{Binding ActionText}" Margin="0,5,0,0"/>
-                                                <TextBlock Text="{Binding ParameterText}" Margin="0,4,0,0" TextWrapping="Wrap"
-                                                    Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <Border Style="{StaticResource CardBorder}" Padding="16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="{DynamicResource ResetImageSettings}" Click="ResetGame" Margin="8,0,0,0"/>
+                            <CheckBox x:Name="GameBox" Click="ChangeGame" AutomationProperties.AutomationId="GameControlCheckBox">
+                                <TextBlock Text="{DynamicResource GameControl}" TextWrapping="Wrap"/>
+                            </CheckBox>
+                        </DockPanel>
+                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource GameHelp}" TextWrapping="Wrap" Margin="0,6,0,0"
+                            Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
+                        <Grid Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="20"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <Button x:Name="PickStick" Click="PickGame" HorizontalAlignment="Stretch">
+                                    <TextBlock Text="{DynamicResource PickStick}" TextWrapping="Wrap" TextAlignment="Center"/>
+                                </Button>
+                                <TextBlock x:Name="StickCenter" Margin="0,4,0,10" HorizontalAlignment="Center"
+                                    Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" x:Name="StickValue" Foreground="{DynamicResource AccentBrush}" Margin="8,0,0,0"/>
+                                    <TextBlock Text="{DynamicResource StickRadius}" TextWrapping="Wrap"/>
+                                </DockPanel>
+                                <Slider x:Name="StickSlider" Minimum="2" Maximum="30" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    Margin="0,5,0,0" ValueChanged="GameSliderChanged" LostMouseCapture="GameSliderCommit"
+                                    PreviewKeyUp="GameSliderCommit" AutomationProperties.Name="{DynamicResource StickRadius}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <Button x:Name="PickLook" Click="PickGame" HorizontalAlignment="Stretch">
+                                    <TextBlock Text="{DynamicResource PickLook}" TextWrapping="Wrap" TextAlignment="Center"/>
+                                </Button>
+                                <TextBlock x:Name="LookCenter" Margin="0,4,0,10" HorizontalAlignment="Center"
+                                    Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" x:Name="LookValue" Foreground="{DynamicResource AccentBrush}" Margin="8,0,0,0"/>
+                                    <TextBlock Text="{DynamicResource LookSpeed}" TextWrapping="Wrap"/>
+                                </DockPanel>
+                                <Slider x:Name="LookSlider" Minimum="20" Maximum="300" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    Margin="0,5,0,0" ValueChanged="GameSliderChanged" LostMouseCapture="GameSliderCommit"
+                                    PreviewKeyUp="GameSliderCommit" AutomationProperties.Name="{DynamicResource LookSpeed}"/>
+                            </StackPanel>
+                        </Grid>
+                        <CheckBox Margin="0,10,0,0" x:Name="InvertBox" Click="ChangeGame" Content="{DynamicResource GameInvertY}"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource CardBorder}" Padding="14" MinHeight="66">
+                    <Grid>
+                        <TextBlock x:Name="EmptyText" Text="{DynamicResource MappingEmpty}" TextWrapping="Wrap"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}"/>
+                            <ItemsControl x:Name="MappingList" ItemsSource="{Binding Rows}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1" Padding="0,12">
+                                            <StackPanel>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <StackPanel Margin="0,0,12,0">
+                                                        <TextBlock Text="{Binding KeyText}" FontWeight="SemiBold" FontSize="{DynamicResource FontSize16}" TextWrapping="Wrap"/>
+                                                        <TextBlock Text="{Binding ActionText}" Margin="0,5,0,0"/>
+                                                        <TextBlock Text="{Binding ParameterText}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                                            Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
+                                                    </StackPanel>
+                                                    <CheckBox Grid.Column="1" IsChecked="{Binding Enabled, Mode=OneWay}"
+                                                        Content="{DynamicResource MappingEnabled}" Click="OnRowEnabledClick" VerticalAlignment="Top"/>
+                                                </Grid>
+                                                <WrapPanel Margin="0,8,0,0" HorizontalAlignment="Right">
+                                                    <Button Content="{DynamicResource MappingEdit}" Click="OnEditClick" MinWidth="76" Margin="0,0,8,0"/>
+                                                    <Button Content="{DynamicResource MappingDelete}" Click="OnDeleteClick" MinWidth="76"/>
+                                                </WrapPanel>
                                             </StackPanel>
-                                            <CheckBox Grid.Column="1" IsChecked="{Binding Enabled, Mode=OneWay}"
-                                                Content="{DynamicResource MappingEnabled}" Click="OnRowEnabledClick" VerticalAlignment="Top"/>
-                                        </Grid>
-                                        <WrapPanel Margin="0,8,0,0" HorizontalAlignment="Right">
-                                            <Button Content="{DynamicResource MappingEdit}" Click="OnEditClick" MinWidth="76" Margin="0,0,8,0"/>
-                                            <Button Content="{DynamicResource MappingDelete}" Click="OnDeleteClick" MinWidth="76"/>
-                                        </WrapPanel>
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </Grid>
-        </Border>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
         <StackPanel Grid.Row="3" Margin="0,12,0,0">
-            <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{DynamicResource ErrorBrush}"/>
-            <TextBlock Text="{DynamicResource MappingAutoSave}" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"
+            <TextBlock x:Name="ErrorText" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource ErrorBrush}"/>
+            <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource MappingAutoSave}" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"
                 FontSize="{DynamicResource CaptionFontSize}" Margin="0,4,0,8"/>
             <WrapPanel HorizontalAlignment="Right">
                 <Button Content="{DynamicResource Close}" Click="OnCloseClick" MinWidth="90" Margin="0,0,8,0"/>

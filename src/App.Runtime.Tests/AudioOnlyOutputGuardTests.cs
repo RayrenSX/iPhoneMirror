@@ -19,15 +19,16 @@ internal static partial class Program
             using var fixture = new CaptureReviewFixture();
             var vm = (MainViewModel)fixture.Vm;
             fixture.State("audio-output-offline", 891);
-            SetKeyboardField(vm, "_selectedDevice", fixture.Device("audio-output-offline"));
-            SetKeyboardField(vm, "_pendingRecordingPath", null);
+            var source = (Models.DeviceViewModel)fixture.Device("audio-output-offline");
+            vm.Devices.Add(source);
+            SetKeyboardField(vm, "_selectedDevice", source);
             SetKeyboardField(vm, "_mediaOutputCapabilitiesLoaded", true);
             SetKeyboardField(vm, "_mediaOutputCapabilities", new MediaOutputCapabilities(
                 true, true, true, true, true, true, true, "libx264", "unused", ""));
             var cameraCapabilities = new VirtualCameraCapabilities(true, true, true, false, false, "");
             SetKeyboardField(vm, "_virtualCameraCapabilities", cameraCapabilities);
             SetKeyboardField(vm, "_virtualCameraCapabilityReader", (Func<VirtualCameraCapabilities>)(() => cameraCapabilities));
-            var originalOutput = (MediaOutputCoordinator)KeyboardField(vm, "_mediaOutput");
+            var byDevice = (Dictionary<string, MediaOutputCoordinator>)KeyboardField(vm, "_deviceOutputs");
             var originalCamera = (VirtualCameraService)KeyboardField(vm, "_virtualCamera");
             var record = new AudioGuardOutputSession();
             var stream = new AudioGuardOutputSession();
@@ -35,13 +36,14 @@ internal static partial class Program
             var cameraStarts = 0;
             var camera = new VirtualCameraService((_, _, _) => null,
                 (_, _, _) => { cameraStarts++; return 0; }, _ => 0, () => 0);
-            SetKeyboardField(vm, "_mediaOutput", output);
+            byDevice["audio-output-offline"] = output;
             SetKeyboardField(vm, "_virtualCamera", camera);
             var changed = new HashSet<string>();
             vm.PropertyChanged += (_, e) => { if (e.PropertyName is { } name) changed.Add(name); };
             Task<(bool Success, string Message)> Start(MediaOutputKind kind) =>
                 (Task<(bool Success, string Message)>)KeyboardCall(vm, "StartMediaOutputAsync",
-                    new MediaOutputRequest(kind, "unused", 160, 160, 30, 500))!;
+                    new MediaOutputRequest(kind, kind == MediaOutputKind.Recording
+                        ? System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"{Guid.NewGuid():N}.mp4") : "unused", 160, 160, 30, 500))!;
             void CheckNotifications()
             {
                 foreach (var name in new[] { nameof(vm.CanStartMediaOutput), nameof(vm.CanStartRecording),
@@ -81,7 +83,14 @@ internal static partial class Program
                     "Audio-only state hid the stop actions for an existing output.");
                 WaitReviewTask(output.StopAsync());
                 changed.Clear();
-                KeyboardCall(vm, "SetAudioOnlyAirPlay", false);
+                vm.SetMediaCastOutputProviders((_, _) => null, (_, _) => null, null);
+                vm.BeginMediaCast(1);
+                vm.UpdateMediaCastStatistics(1920, 1080, true);
+                InteractionAssert(vm.IsMediaCastSelected && !vm.IsAudioOnlyAirPlay && vm.AirPlayMusic.DeviceId is null &&
+                    vm.CanStartRecording && vm.CanStartStreaming && vm.CanUseVisualPreviewTools,
+                    "A video cast inherited the previous music session's controls or audio-only guards.");
+                vm.EndMediaCast();
+                InteractionAssert(vm.SelectedDevice == source, "Stopping a cast lost the previous source.");
                 CheckNotifications();
                 InteractionAssert(vm.CanStartRecording && vm.CanStartStreaming && vm.CanUseVirtualCamera,
                     "Returning to video did not restore output actions.");
@@ -101,9 +110,8 @@ internal static partial class Program
             {
                 WaitReviewTask(output.DisposeAsync().AsTask());
                 WaitReviewTask(camera.DisposeAsync().AsTask());
-                SetKeyboardField(vm, "_mediaOutput", originalOutput);
+                byDevice.Clear();
                 SetKeyboardField(vm, "_virtualCamera", originalCamera);
-                SetKeyboardField(vm, "_mediaOutputUdid", null);
             }
             return 0;
         }

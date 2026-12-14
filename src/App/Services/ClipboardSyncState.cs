@@ -7,20 +7,23 @@ internal sealed class ClipboardSyncState(
     Func<uint> getSequence,
     Func<string, object, bool> isSourceCurrent,
     Action<string, string, Exception?> completed,
-    Func<Task>? retryDelay = null)
+    Func<Task>? retryDelay = null,
+    bool automaticSyncEnabled = true)
 {
     // Our writes advance these tokens, including for events still queued on the
     // dispatcher; external copies leave older tokens invalidated.
-    internal sealed class SequenceSnapshot(uint sequence)
+    internal sealed class SequenceSnapshot(uint sequence, int policyVersion)
     {
         internal uint Sequence = sequence;
+        internal int PolicyVersion { get; } = policyVersion;
     }
 
-    private sealed class Update(object source, string text, SequenceSnapshot snapshot)
+    private sealed class Update(object source, string text, SequenceSnapshot snapshot, bool selectedOnly)
     {
         internal readonly object Source = source;
         internal readonly string Text = text;
         internal readonly SequenceSnapshot Snapshot = snapshot;
+        internal readonly bool SelectedOnly = selectedOnly;
         internal bool Applied;
         internal bool BusyReported;
         internal int Attempts;
@@ -35,12 +38,30 @@ internal sealed class ClipboardSyncState(
     private string? _selectedDevice;
     private Task? _pump;
     private bool _stopped;
+    private bool _automaticSyncEnabled = automaticSyncEnabled;
+    private int _policyVersion;
+
+    internal void SetAutomaticSyncEnabled(bool enabled)
+    {
+        lock (_sequenceLock)
+        {
+            if (_automaticSyncEnabled == enabled) return;
+            _automaticSyncEnabled = enabled;
+            _policyVersion++;
+            _reads.Clear();
+            _snapshots.Clear();
+        }
+        _latest.Clear();
+    }
 
     internal void SelectDevice(string? device)
     {
         // Losing keyboard focus must not stop clipboard synchronization while
         // the user is pasting into another Windows application.
-        if (!string.IsNullOrWhiteSpace(device)) _selectedDevice = device;
+        if (string.IsNullOrWhiteSpace(device) || string.Equals(device, _selectedDevice, StringComparison.OrdinalIgnoreCase)) return;
+        if (_selectedDevice is { } previous && _latest.TryGetValue(previous, out var update) && update.SelectedOnly)
+            _latest.Remove(previous);
+        _selectedDevice = device;
     }
 
     internal SequenceSnapshot CaptureSequence()
@@ -55,7 +76,7 @@ internal sealed class ClipboardSyncState(
                 else if (snapshot.Sequence == sequence) current = snapshot;
             }
             if (current is not null) return current;
-            current = new SequenceSnapshot(sequence);
+            current = new SequenceSnapshot(sequence, _policyVersion);
             _snapshots.Add(new WeakReference<SequenceSnapshot>(current));
             return current;
         }
@@ -67,7 +88,7 @@ internal sealed class ClipboardSyncState(
     {
         lock (_sequenceLock)
         {
-            if (_stopped) return null;
+            if (_stopped || !_automaticSyncEnabled) return null;
             if (readId is not { } id)
                 return eventName == "clipboard_text" ? CaptureSequence() : null;
             var key = (source, id);
@@ -90,12 +111,13 @@ internal sealed class ClipboardSyncState(
         }
     }
 
-    internal void Observe(string device, object source, string? text, SequenceSnapshot snapshot)
+    internal void Observe(string device, object source, string? text, SequenceSnapshot snapshot, bool selectedOnly = false)
     {
-        if (_stopped) return;
+        if (_stopped || snapshot.PolicyVersion != _policyVersion) return;
+        if (selectedOnly && !string.Equals(device, _selectedDevice, StringComparison.OrdinalIgnoreCase)) return;
         // Empty/non-text contents cancel any older retry without clearing the
         // Windows clipboard. Keep them in the cache to recognize A -> empty -> A.
-        _latest[device] = new Update(source, text ?? string.Empty, snapshot);
+        _latest[device] = new Update(source, text ?? string.Empty, snapshot, selectedOnly);
     }
 
     internal Task FlushAsync()

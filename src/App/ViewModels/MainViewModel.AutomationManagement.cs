@@ -6,7 +6,8 @@ internal sealed partial class MainViewModel
 {
     internal HashSet<string> AutomationControlStartup { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    internal async Task StartAutomationControlAsync(string source, bool wireless, CancellationToken cancellation)
+    internal async Task StartAutomationControlAsync(string source, bool wireless, CancellationToken cancellation,
+        bool allowScreenStream = false)
     {
         cancellation.ThrowIfCancellationRequested();
         if (!AutomationControlStartup.Add(source)) throw new InvalidOperationException("Control preparation already active.");
@@ -15,7 +16,7 @@ internal sealed partial class MainViewModel
         {
             // The bridge owns its DDI/download/mount deadlines. A shorter
             // API deadline would cancel a healthy first-time preparation.
-            startup = wireless ? StartWirelessControlAsync(source) : StartUsbControlAsync(source);
+            startup = StartDeviceControlAsync(source, wireless, allowScreenStream);
             await startup.WaitAsync(cancellation);
             cancellation.ThrowIfCancellationRequested();
         }

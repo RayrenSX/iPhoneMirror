@@ -33,7 +33,7 @@ inline constexpr GUID OutputFrameRateAttribute{
 
 inline constexpr wchar_t MediaSourceClsidString[] =
     L"{4C0D85FD-695A-491D-945B-21DDF7EEC1E2}";
-inline constexpr wchar_t DefaultFriendlyName[] = L"iPhoneMirror Virtual Camera";
+inline constexpr wchar_t DefaultFriendlyName[] = L"Mirract Virtual Camera";
 inline constexpr wchar_t FrameChannelPipeName[] =
     L"\\\\.\\pipe\\iPhoneMirror.VirtualCamera.FrameChannel.v1";
 

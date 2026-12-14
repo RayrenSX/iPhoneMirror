@@ -52,7 +52,7 @@ int wmain(int argc, wchar_t** argv) {
 
     int exit_code = 2;
     const auto start_result = im_vcam_start_ex(
-        L"iPhoneMirror Virtual Camera", width, height, frame_rate);
+        L"Mirract Virtual Camera", width, height, frame_rate);
     if (start_result < 0) {
         print_hr("start virtual camera", start_result);
     } else {

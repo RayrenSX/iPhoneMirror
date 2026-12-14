@@ -198,6 +198,44 @@ class IpaSigningTests(unittest.TestCase):
         self.assertEqual(messages[1]["code"], "IPA_INVALID_MODE")
         self.assertNotIn("never-print", result.stdout + result.stderr)
 
+    def test_cached_account_check_is_explicit(self):
+        from ipaside_engine import gsa
+        with patch.object(gsa, "load_session", return_value={"email": "test@example.com"}) as load:
+            result = signing.execute({"action": "account_status", "email": "test@example.com"}, self.root)
+            self.assertEqual(result, {"status": "authenticated"})
+            load.assert_called_once_with("test@example.com")
+        with patch.object(gsa, "load_session", side_effect=gsa.GsaError("cached session missing")):
+            with self.assertRaises(signing.SigningFailure) as failed:
+                signing.execute({"action": "account_status", "email": "test@example.com"}, self.root)
+            self.assertEqual(failed.exception.code, "IPA_ACCOUNT_REQUIRED")
+
+    def test_profile_selection_ignores_incompatible_candidates(self):
+        expired = signing.SigningFailure("IPA_PROFILE_EXPIRED")
+        exact = "com.example.app"
+        entries = [("expired", exact, expired), ("wildcard", "com.example.*", None), ("exact", exact, None)]
+        self.assertEqual(signing._select_profile(entries, exact), "exact")
+        self.assertEqual(signing._select_profile(entries[:-1], exact), "wildcard")
+        with self.assertRaises(signing.SigningFailure) as failed:
+            signing._select_profile(entries[:1], exact)
+        self.assertEqual(failed.exception.code, "IPA_PROFILE_EXPIRED")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DPAPI")
+    def test_protected_host_files_validate_device_before_install(self):
+        from ipaside_engine.protected_state import _crypt
+        request = self.request.copy()
+        certificate = Path(request["certificate"])
+        profile = Path(request["profiles"][0])
+        for path in (certificate, profile):
+            path.write_bytes(_crypt(path.read_bytes(), True))
+        request.update(action="validate_identity", protectedFiles=True)
+        self.assertEqual(signing.execute(request, self.root), {"status": "valid"})
+        with self.assertRaises(signing.SigningFailure) as failed:
+            signing.execute({**request, "udid": "other-device"}, self.root)
+        self.assertEqual(failed.exception.code, "IPA_PROFILE_DEVICE_MISMATCH")
+        with self.assertRaises(signing.SigningFailure) as invalid:
+            signing.execute({**request, "certificatePassword": "wrong-password"}, self.root)
+        self.assertEqual(invalid.exception.code, "IPA_BAD_CERTIFICATE")
+
     @unittest.skipUnless(os.environ.get("IUSBBRIDGE_SIGNING_TEST_EXE"), "Packaged bridge opt-in")
     def test_packaged_bridge_checks_and_signs_p12_without_python_installation(self):
         ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)

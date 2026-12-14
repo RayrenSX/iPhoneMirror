@@ -3,8 +3,10 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
+using IPhoneMirror.App.Updater;
 using IPhoneMirror.App.ViewModels;
 using IPhoneMirror.App.Windows;
 
@@ -24,6 +26,9 @@ internal static partial class Program
             TestRepairPreferencesWithBindings(app);
             TestRepairCompactGuidance(app);
             TestRepairStallWarning();
+            TestUsbOrientationRetryNotice();
+            TestUsbOrientationNoticeSwitchesSource(app);
+            TestUsbProjectionSettingsReportsTeardownFailure(app);
             TestRepairTimelineAndFrames();
             TestRepairSetupLayout(app);
             TestRepairWindowLimits();
@@ -34,6 +39,280 @@ internal static partial class Program
             return 0;
         }
         finally { app.Shutdown(); }
+    }
+
+    private static void TestUsbOrientationRetryNotice()
+    {
+        using var fixture = new CaptureReviewFixture();
+        var state = new DeviceCaptureState { Udid = "repair-wired-orientation" };
+        var status = (Interop.NativeCaptureStatus)fixture.Status("Streaming");
+        IEnumerable<CaptureStatusNoticeWindow> Notices() => Application.Current.Windows
+            .OfType<CaptureStatusNoticeWindow>().Where(notice => notice.IsVisible);
+        void Publish(string message)
+        {
+            status.Message = message;
+            KeyboardCall(fixture.Vm, "UpdateUsbOrientationWarning", state, status);
+        }
+
+        try
+        {
+            Publish("USB_ORIENTATION_UNAVAILABLE");
+            InteractionAssert(!Notices().Any(), "The startup direction warning opened a retry notice.");
+            Publish("USB_ORIENTATION_RETRIES_EXHAUSTED");
+            var first = Notices().Single();
+            Publish("USB_ORIENTATION_RETRIES_EXHAUSTED");
+            InteractionAssert(Notices().Single() == first && first.IsWarning && !state.HasUsbOrientationWarning,
+                "The same orientation outage produced a duplicate notice or kept the banner behind the dialog.");
+            first.Close();
+            Publish("USB_ORIENTATION_RETRIES_EXHAUSTED");
+            InteractionAssert(!Notices().Any(), "The dismissed notice reopened before orientation recovered.");
+            Publish("投屏中");
+            Publish("USB_ORIENTATION_RETRIES_EXHAUSTED");
+            InteractionAssert(Notices().Single() != first, "Recovery did not rearm the direction warning.");
+            Publish("投屏中");
+            InteractionAssert(!Notices().Any() && !state.HasUsbOrientationWarning,
+                "Recovery left a stale direction warning visible.");
+
+            var clicks = 0;
+            var switchNotice = CaptureStatusNoticeWindow.CreateUsbOrientationWarning("iPhone", () => ++clicks == 2);
+            switchNotice.Show();
+            try
+            {
+                var switchButton = (Button)switchNotice.FindName("RecoveryButton");
+                InteractionAssert(switchButton.IsVisible && switchNotice.HasRecoveryAction,
+                    "The orientation notice must show its mode switch action.");
+                switchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                InteractionAssert(switchNotice.IsVisible && clicks == 1,
+                    "A rejected mode switch should leave the notice available for retry.");
+                switchButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                InteractionAssert(!switchNotice.IsVisible && clicks == 2,
+                    "The mode switch action did not close its notice after succeeding.");
+            }
+            finally { if (switchNotice.IsVisible) switchNotice.Close(); }
+        }
+        finally { Publish("投屏中"); }
+    }
+
+    private static int RunUsbOrientationWarningPreview()
+    {
+        var app = new App { IsUiPreviewMode = true, ShutdownMode = ShutdownMode.OnLastWindowClose };
+        app.InitializeComponent();
+        Localization.LocalizationService.Initialize(Localization.LocalizationService.SimplifiedChinese);
+        CaptureStatusNoticeWindow.CreateUsbOrientationWarning("iPhone", () => true).Show();
+        return app.Run();
+    }
+
+    private static int RunUsbOrientationSwitchLive(bool fromSettings = false)
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var app = new App { IsUiPreviewMode = true, ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.InitializeComponent();
+        if (fromSettings) SetApplicationDisplayMode(app, ApplicationDisplayMode.Complete);
+        DiagnosticLogger.Initialize();
+        var window = new MainWindow { ShowInTaskbar = false, Width = 1800, Height = 820 };
+        var vm = (MainViewModel)KeyboardField(window, "_viewModel");
+        var failure = string.Empty;
+        var notices = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        notices.Tick += (_, _) =>
+        {
+            foreach (var notice in app.Windows.OfType<CaptureStatusNoticeWindow>()
+                         .Where(notice => notice.IsVisible && notice.HasFailure).ToArray())
+            {
+                failure = $"{notice.BodyText} ({notice.FailureCodeText})";
+                notice.Close();
+            }
+        };
+        void WaitUntil(Func<bool> condition, TimeSpan timeout, string description)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (watch.Elapsed < timeout && failure.Length == 0 && !condition())
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+            InteractionAssert(failure.Length == 0 && condition(), $"{description} {failure}");
+        }
+        notices.Start();
+        try
+        {
+            window.Show();
+            bool Wired(DeviceViewModel device) => !device.IsWireless && !device.IsPairedNetwork && !device.IsMediaCast;
+            WaitUntil(() => vm.Devices.Any(Wired), TimeSpan.FromSeconds(45), "No wired test device was discovered.");
+            var device = vm.Devices.Single(Wired);
+            vm.SelectedDevice = device;
+            vm.SelectedUsbProjectionMode = vm.UsbProjectionModes.Single(option => option.Mode == UsbProjectionMode.AirPlay);
+            vm.SelectedMirroringAutoControlMode = vm.MirroringAutoControlModes[0];
+            InteractionAssert(vm.StartCommand.CanExecute(null), "The wired test device cannot start mirroring.");
+            vm.StartCommand.Execute(null);
+            WaitUntil(() => vm.HasMirroringVideo, TimeSpan.FromSeconds(65), "AirPlay did not display a real frame.");
+            var firstHandle = vm.CurrentSessionHandle;
+            Console.WriteLine($"LIVE AirPlay frame: {vm.SourceVideoWidth}x{vm.SourceVideoHeight}, session {firstHandle}.");
+
+            var previews = (MultiDevicePreviewManager)KeyboardField(window, "_secondaryMirrors");
+            var opened = previews.ShowAsync(device);
+            WaitReviewTask(opened);
+            InteractionAssert(opened.Result.Success, $"The independent preview could not open. {opened.Result.Message}");
+            var previewWindows = (System.Collections.IDictionary)KeyboardField(previews, "_windows");
+            var preview = (NativePreviewWindow)previewWindows[device.Udid]!;
+            var transitions = new List<ulong>();
+            vm.DeviceSessionHandleChanged += (udid, handle) =>
+            {
+                if (DeviceViewModel.UdidEquals(device.Udid, udid)) transitions.Add(handle);
+            };
+
+            var state = (DeviceCaptureState)KeyboardCall(vm, "GetOrCreateDeviceState", device)!;
+            var core = (Interop.NativeCore)KeyboardField(vm, "_core");
+            void VerifySwitch(UsbProjectionMode mode, Action selectMode)
+            {
+                var oldHandle = vm.CurrentSessionHandle;
+                transitions.Clear();
+                selectMode();
+                WaitUntil(() => !vm.IsBusy && vm.HasMirroringVideo && vm.CurrentSessionHandle != oldHandle,
+                    TimeSpan.FromSeconds(115), $"Switching to {mode} did not restart mirroring with a real frame.");
+                var resumed = core.GetDeviceSessionStatus(state.Handle!);
+                InteractionAssert(state.UsbProjectionMode == mode &&
+                    transitions.Count >= 2 && transitions[0] == 0 && transitions[^1] == vm.CurrentSessionHandle &&
+                    resumed.VideoFrames > 0 && resumed.Width > 0 && resumed.Height > 0,
+                    $"The old session was not released before {mode} delivered video.");
+                InteractionAssert(ReferenceEquals(previewWindows[device.Udid], preview) &&
+                    preview.SessionHandle == vm.CurrentSessionHandle,
+                    "The independent preview did not follow the replacement session.");
+                Console.WriteLine($"LIVE {mode} frame: {resumed.Width}x{resumed.Height}, session {vm.CurrentSessionHandle}, frames {resumed.VideoFrames}.");
+            }
+
+            if (fromSettings)
+            {
+                KeyboardCall(window, "OnCloseDevicePanelClick", window, new RoutedEventArgs());
+                KeyboardCall(window, "SetSettingsPanelVisible", true);
+                ((RadioButton)window.FindName("ProjectionSettingsTab")).IsChecked = true;
+                FinishWorkspaceReveal(window);
+                var selector = (ListBox)window.FindName("UsbProjectionModeList");
+                selector.BringIntoView();
+                window.UpdateLayout();
+                WaitUntil(() => selector.IsVisible && selector.IsEnabled,
+                    TimeSpan.FromSeconds(4),
+                    $"Live selector unavailable. Visible={selector.IsVisible}, enabled={selector.IsEnabled}, " +
+                    $"settings={vm.UsbProjectionSettingsVisibility}, canChange={vm.CanChangeUsbProjectionMode}, " +
+                    $"panel={((FrameworkElement)window.FindName("ControlPanel")).Visibility}, " +
+                    $"page={((FrameworkElement)window.FindName("ProjectionSettingsScrollViewer")).Visibility}.");
+                foreach (var mode in new[] { UsbProjectionMode.Demo, UsbProjectionMode.AirPlay })
+                {
+                    VerifySwitch(mode, () =>
+                    {
+                        selector.SetCurrentValue(ListBox.SelectedItemProperty,
+                            vm.UsbProjectionModes.Single(option => option.Mode == mode));
+                        InteractionAssert(vm.IsBusy && selector.IsVisible && !selector.IsEnabled,
+                            "The mode selector disappeared or accepted another switch while restarting.");
+                    });
+                    InteractionAssert(selector.IsVisible && selector.IsEnabled &&
+                        selector.SelectedItem is UsbProjectionModeOption option && option.Mode == mode,
+                        "The mode selector did not recover after the new frame arrived.");
+                }
+            }
+            else
+            {
+                VerifySwitch(UsbProjectionMode.Demo, () =>
+                {
+                    var status = core.GetDeviceSessionStatus(state.Handle!);
+                    status.Message = "USB_ORIENTATION_RETRIES_EXHAUSTED";
+                    KeyboardCall(vm, "UpdateUsbOrientationWarning", state, status);
+                    var warning = app.Windows.OfType<CaptureStatusNoticeWindow>().Single(notice => notice.IsVisible);
+                    ((Button)warning.FindName("RecoveryButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                });
+            }
+            return 0;
+        }
+        finally
+        {
+            notices.Stop();
+            CloseWorkspaceTestWindow(window, TimeSpan.FromSeconds(90));
+            app.Shutdown();
+        }
+    }
+
+    private static void TestUsbProjectionSettingsReportsTeardownFailure(App app)
+    {
+        using var fixture = new CaptureReviewFixture();
+        var vm = (MainViewModel)fixture.Vm;
+        var source = (DeviceViewModel)fixture.Device("usb-settings-teardown-failure");
+        var (rawState, _) = fixture.State(source.Udid, 198);
+        var state = (DeviceCaptureState)rawState;
+        var preferences = app.UpdateSettings.Clone();
+        var coreGate = (SemaphoreSlim)KeyboardField(vm, "_coreGate");
+        vm.Devices.Add(source);
+        SetKeyboardField(vm, "_selectedDevice", source);
+        fixture.OnStop = _ => throw new InvalidOperationException("Simulated teardown failure");
+        CaptureStatusNoticeWindow? observed = null;
+        var watcher = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+        watcher.Tick += (_, _) =>
+        {
+            if (observed is not null) return;
+            observed = app.Windows.OfType<CaptureStatusNoticeWindow>().FirstOrDefault(notice => notice.IsVisible);
+            observed?.Close();
+        };
+        watcher.Start();
+        try
+        {
+            var selector = new ListBox { DataContext = vm };
+            selector.SetBinding(UIElement.IsEnabledProperty, nameof(MainViewModel.CanChangeUsbProjectionMode));
+            InteractionAssert((bool)KeyboardCall(vm, "TryBeginSessionLifecycleOperation", source.Udid)! &&
+                !selector.IsEnabled, "Starting a capture lifecycle operation did not disable the selector.");
+            KeyboardCall(vm, "EndSessionLifecycleOperation", source.Udid);
+            InteractionAssert(vm.UsbProjectionSettingsVisibility == Visibility.Visible && selector.IsEnabled,
+                "Active wired projection hid or disabled the mode selector.");
+            vm.SelectedUsbProjectionMode = vm.UsbProjectionModes.Single(option => option.Mode == UsbProjectionMode.Demo);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (observed is null && watch.Elapsed < TimeSpan.FromSeconds(5))
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+            InteractionAssert(observed is { HasFailure: true } &&
+                observed.TitleText == Localization.LocalizationService.Format("UsbProjectionModeSwitchFailedFormat", source.DisplayName) &&
+                observed.FailureStageText == CaptureErrorGuidance.FailureStageText(Interop.CaptureFailureStage.SessionTeardown) &&
+                fixture.Stops == 1 && fixture.Destroys == 1 && !state.HasSession &&
+                !vm.IsBusy && vm.CanChangeUsbProjectionMode && coreGate.CurrentCount == 1 &&
+                vm.CaptureStatus == observed.BodyText,
+                "Failed teardown did not report the switch error and release the capture controls.");
+        }
+        finally
+        {
+            watcher.Stop();
+            app.RestoreUpdateSettings(preferences);
+        }
+    }
+
+    private static void TestUsbOrientationNoticeSwitchesSource(App app)
+    {
+        using var fixture = new CaptureReviewFixture();
+        var vm = (MainViewModel)fixture.Vm;
+        var source = (DeviceViewModel)fixture.Device("orientation-warning-source");
+        var selected = (DeviceViewModel)fixture.Device("orientation-warning-selected");
+        var (rawState, _) = fixture.State(source.Udid, 197);
+        var state = (DeviceCaptureState)rawState;
+        var preferences = app.UpdateSettings.Clone();
+        var coreGate = (SemaphoreSlim)KeyboardField(vm, "_coreGate");
+        vm.Devices.Add(source);
+        vm.Devices.Add(selected);
+        SetKeyboardField(vm, "_selectedDevice", selected);
+        var status = (Interop.NativeCaptureStatus)fixture.Status("Streaming");
+        status.Message = "USB_ORIENTATION_RETRIES_EXHAUSTED";
+        coreGate.Wait();
+        try
+        {
+            KeyboardCall(vm, "UpdateUsbOrientationWarning", state, status);
+            var notice = app.Windows.OfType<CaptureStatusNoticeWindow>().Single(window => window.IsVisible);
+            var button = (Button)notice.FindName("RecoveryButton");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            InteractionAssert(!notice.IsVisible && vm.IsBusy && vm.SelectedDevice == selected &&
+                state.UsbProjectionMode == UsbProjectionMode.Demo &&
+                app.UpdateSettings.DeviceVideoPreferences[source.Udid].UsbProjectionMode == UsbProjectionMode.Demo &&
+                !app.UpdateSettings.DeviceVideoPreferences.ContainsKey(selected.Udid),
+                "One click must save Demo mode and start a restart for the affected source only.");
+        }
+        finally
+        {
+            // Allow the switch to reach the session gate without opening real USB hardware.
+            SetKeyboardField(vm, "_disposed", true);
+            coreGate.Release();
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
+            KeyboardCall(vm, "ClearUsbOrientationNotice", source.Udid);
+            app.RestoreUpdateSettings(preferences);
+        }
     }
 
     private static void TestRepairRotation()
@@ -91,6 +370,30 @@ internal static partial class Program
             AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
             InteractionAssert(warning.Visibility == Visibility.Collapsed,
                 "Recovered video retained the old stall warning.");
+
+            SetKeyboardField(vm, "_selectedDevice", fixture.Device("repair-wired-orientation"));
+            var orientationWarning = (TextBlock)window.FindName("UsbOrientationWarningText");
+            status.Message = "USB_ORIENTATION_UNAVAILABLE";
+            KeyboardCall(vm, "ApplyCaptureStatus", status);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
+            InteractionAssert(vm.IsCapturing && orientationWarning.IsVisible &&
+                orientationWarning.Text == Localization.LocalizationService.Get("UsbOrientationWarning"),
+                "Missing USB rotation metadata did not leave capture active with an inline warning.");
+            var independentWarning = PreviewStatusOverlayWindow.ShowFor(new WindowInteropHelper(window).Handle);
+            try
+            {
+                InteractionAssert(independentWarning.IsVisible && !independentWarning.ShowActivated &&
+                    !independentWarning.IsHitTestVisible &&
+                    independentWarning.Content is Border { Child: TextBlock text } &&
+                    text.Text == orientationWarning.Text,
+                    "The independent preview's orientation warning must show the same text without taking input.");
+            }
+            finally { independentWarning.Close(); }
+            status.Message = "投屏中";
+            KeyboardCall(vm, "ApplyCaptureStatus", status);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
+            InteractionAssert(vm.IsCapturing && !orientationWarning.IsVisible,
+                "Restored rotation metadata did not clear the inline warning.");
         }
         finally { CloseWorkspaceTestWindow(window); WaitReviewTask(vm.ShutdownAsync()); }
     }

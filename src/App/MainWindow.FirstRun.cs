@@ -16,11 +16,13 @@ public partial class MainWindow
             return false;
         }
         var wizard = new FirstRunSetupWindow(_viewModel, rerun: rerun);
+        var usedNekoDrop = UseNekoDropForFileDrops;
         if (IsVisible) { wizard.Owner = this; wizard.WindowStartupLocation = WindowStartupLocation.CenterOwner; }
         var shutdownMode = Application.Current.ShutdownMode;
         Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         try { wizard.ShowDialog(); }
         finally { Application.Current.ShutdownMode = shutdownMode; }
+        if (UseNekoDropForFileDrops != usedNekoDrop) RefreshNekoDropSettings();
         ApplyApplicationDisplayMode();
         if (_startupServicesStarted) ApplyTrayMode();
         return wizard.StartRequested;

@@ -22,8 +22,8 @@
             <Button x:Name="TransferButton" HorizontalContentAlignment="Left" Padding="16,12" Click="TransferClick"
                     AutomationProperties.Name="{DynamicResource IpaDropTransfer}">
                 <StackPanel>
-                    <TextBlock Text="{DynamicResource IpaDropTransfer}" FontWeight="SemiBold"/>
-                    <TextBlock Text="{DynamicResource IpaDropTransferHint}" TextWrapping="Wrap" Margin="0,4,0,0"
+                    <TextBlock x:Name="TransferTitle" Text="{DynamicResource IpaDropTransfer}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="TransferHint" Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource IpaDropTransferHint}" TextWrapping="Wrap" Margin="0,4,0,0"
                                Foreground="{DynamicResource MutedTextBrush}"/>
                 </StackPanel>
             </Button>
@@ -31,7 +31,7 @@
                     AutomationProperties.Name="{DynamicResource IpaDropInstall}">
                 <StackPanel>
                     <TextBlock Text="{DynamicResource IpaDropInstall}" FontWeight="SemiBold"/>
-                    <TextBlock Text="{DynamicResource IpaDropInstallHint}" TextWrapping="Wrap" Margin="0,4,0,0"
+                    <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource IpaDropInstallHint}" TextWrapping="Wrap" Margin="0,4,0,0"
                                Foreground="{DynamicResource MutedTextBrush}"/>
                 </StackPanel>
             </Button>

@@ -7,6 +7,9 @@ internal static partial class Program
 {
     private static int RunKeyboardRouterTests()
     {
+        TestUsbPasteKeyboardState();
+        MappingAssert(!DeviceKeyMap.TryMapPhysicalKey(0xE2, 0x73, out _, out _),
+            "The Japanese Ro key must not use the ISO extra key's HID usage.");
         TestFunctionKeyRoutingDiagnostics();
         TestShortcutReleaseRecoveryModel();
         TestShortcutPressRecoveryModel();

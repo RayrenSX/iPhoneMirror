@@ -1,6 +1,7 @@
 <Application x:Class="IPhoneMirror.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:system="clr-namespace:System;assembly=mscorlib"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
     <Application.Resources>
         <ResourceDictionary>
@@ -16,7 +17,19 @@
                 <ResourceDictionary Source="Controls/ModernControls.xaml"/>
             </ResourceDictionary.MergedDictionaries>
 
+        <system:String x:Key="AppDisplayName">Mirract</system:String>
         <Visibility x:Key="InterfaceDescriptionsVisibility">Collapsed</Visibility>
+
+        <Style x:Key="OptionalSettingsMessage" TargetType="TextBlock" BasedOn="{StaticResource DetailLabel}">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,6,0,0"/>
+            <Setter Property="AutomationProperties.LiveSetting" Value="Polite"/>
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
 
         <!-- Brand artwork uses a stable palette; keep it separate from window
              layout so all donation surfaces share the same resources. -->

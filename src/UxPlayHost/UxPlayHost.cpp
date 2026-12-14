@@ -38,7 +38,7 @@ namespace {
 
 using namespace iPhoneMirror::host_common;
 
-constexpr std::wstring_view DefaultReceiverName = L"iPhoneMirror AirPlay";
+constexpr std::wstring_view DefaultReceiverName = L"Mirract AirPlay";
 constexpr std::size_t MaxQueuedMessages = 96;
 constexpr std::size_t MaxQueuedBytes =
     iPhoneMirror::wireless::MaxPayloadBytes + 8U * 1024U * 1024U;
@@ -902,7 +902,7 @@ void read_uxplay_output(HANDLE output, StreamForwarder& forwarder,
     // UxPlay's Windows option parser tokenizes the process command line a
     // second time and does not consistently preserve quoted whitespace in
     // the -n value. Use a DNS-SD-safe single token so a display name such as
-    // "iPhoneMirror AirPlay" cannot be misread as an extra CLI option.
+    // "Mirract AirPlay" cannot be misread as an extra CLI option.
     for (auto& character : configured_name) {
         if (character == L' ' || character == L'\t') character = L'-';
     }

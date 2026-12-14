@@ -86,6 +86,7 @@ $SourceRoot = (Resolve-Path -LiteralPath $BuildSourceRoot).Path
     -SourceRoot $SourceRoot
 & (Join-Path $ReceiverRoot 'patches\Apply-AirPlayDisconnectGracePatch.ps1') `
     -SourceRoot $SourceRoot
+& (Join-Path $ReceiverRoot 'patches\Apply-AirPlayMusicPatch.ps1') -SourceRoot $SourceRoot
 
 $CompatibilityMarkers = @(
     @{ Path = 'AirPlayServerLib\lib\http_parser.c';
@@ -188,7 +189,7 @@ foreach ($Marker in @('IPHONE_MIRROR_AIRPLAY_WIDTH', 'IPHONE_MIRROR_AIRPLAY_HEIG
         'IPHONE_MIRROR_MEDIA_CAST_BLOCKED',
         'IPHONE_MIRROR_AIRPLAY_MODE',
         'IPHONE_MIRROR_MEDIA_CAST_FAIRPLAY',
-        'IPHONE_MIRROR_RAOP_MEDIA_CAST_BLOCKED',
+        'IPHONE_MIRROR_RAOP_MEDIA_CAST_BLOCKED', 'fgServerStartWithMusic', 'fgServerSendMusicEventCommand',
         'IPHONE_MIRROR_AIRPLAY_PAIRING_SEED',
         'IPHONE_MIRROR_AIRPLAY_PUBLIC_KEY',
         'IPHONE_MIRROR_ALAC_AUDIO_DECODE',

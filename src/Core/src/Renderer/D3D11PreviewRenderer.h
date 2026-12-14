@@ -11,6 +11,30 @@
 
 namespace iPhoneMirror::renderer {
 
+namespace detail {
+
+// Source timestamps can repeat across capture sessions and zero is a valid
+// timestamp. Track the presented picture without holding an extra GPU frame.
+class PresentedPreviewFrame final {
+public:
+    [[nodiscard]] bool matches(const std::shared_ptr<const media::DecodedFrame>& frame) const noexcept {
+        return frame && timestamp_ == frame->timestamp_100ns && frame_.lock() == frame;
+    }
+
+    void set(const std::shared_ptr<const media::DecodedFrame>& frame) noexcept {
+        frame_ = frame;
+        timestamp_ = frame->timestamp_100ns;
+    }
+
+    void clear() noexcept { frame_.reset(); }
+
+private:
+    std::weak_ptr<const media::DecodedFrame> frame_;
+    std::int64_t timestamp_{};
+};
+
+} // namespace detail
+
 enum class MonitorHdrCapability : std::uint8_t {
     Unknown,
     Sdr,

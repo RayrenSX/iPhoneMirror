@@ -161,6 +161,7 @@ internal static partial class Program
         await TestAutomationLeaseRecoveryAsync();
         await TestAutomationScreenshotSharingAsync();
         await TestAutomationScreenshotQueueAsync();
+        await TestMixedFleetTrafficAsync();
         TestAutomationKeyPersistence();
         var owner = new AutomationOwnership();
         var backend = new AutomationTestBackend(owner);
@@ -193,6 +194,8 @@ internal static partial class Program
         backend.HumanBusy = false;
         var acquired = await Json(await http.PostAsJsonAsync("/api/v1/devices/a/control/acquire", new { }));
         var session = acquired.GetProperty("sessionToken").GetString()!;
+        Expect(acquired.GetProperty("geometry").GetProperty("version").GetString() == "1:1",
+            "Acquire did not return the geometry bound to its lease.");
         Expect(!owner.HumanAllowed("phone-a"), "UI admission remained open during API lease.");
         try { using var admission = owner.EnterInput("phone-a"); throw new InvalidOperationException("UI transport bypassed lease."); }
         catch (OperationCanceledException) { }
@@ -200,6 +203,8 @@ internal static partial class Program
         await Error(await http.PostAsJsonAsync("/api/v1/devices/alias/control/acquire", new { }), 409, "CONTROL_LOCKED");
         Expect((await http.PostAsJsonAsync("/api/v1/devices/b/control/acquire", new { })).IsSuccessStatusCode, "Another device was blocked.");
         http.DefaultRequestHeaders.Add("X-Control-Session", session);
+        await Error(await http.PostAsJsonAsync("/api/v1/devices/alias/control/acquire", new { }), 409, "CONTROL_LOCKED");
+        await Error(await http.PostAsJsonAsync("/api/v1/devices/alias/input/tap", new { x = 20, y = 30 }), 409, "CONTROL_LOCKED");
         foreach (var (action, body) in new (string, object)[]
         {
             ("tap", new { x = 20, y = 30 }), ("long-press", new { x = 20, y = 30, duration = .05 }),
@@ -229,6 +234,8 @@ internal static partial class Program
         var png = await http.GetAsync("/api/v1/devices/a/screenshot");
         var bytes = await png.Content.ReadAsByteArrayAsync();
         Expect(png.Content.Headers.ContentType?.MediaType == "image/png" && bytes.Take(8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }), "Screenshot is not PNG.");
+        Expect(png.Headers.GetValues(AutomationScreenshot.GeometryHeader).Single() == "1:1", "PNG geometry did not match the acquired lease.");
+        await Error(await http.PostAsJsonAsync("/api/v1/devices/a/ocr", new { text = " " }), 400, "INVALID_REQUEST");
         var screenshotBurst = await Task.WhenAll(Enumerable.Range(0, 12)
             .Select(_ => http.GetAsync("/api/v1/devices/a/screenshot")));
         foreach (var response in screenshotBurst)
@@ -241,7 +248,8 @@ internal static partial class Program
         await Error(await http.GetAsync("/api/v1/devices/a/clipboard"), 422, "CAPABILITY_NOT_SUPPORTED");
         backend.Supported = true;
         var spec = await Json(await http.GetAsync("/api/v1/openapi.json"));
-        Expect(spec.GetProperty("openapi").GetString() == "3.1.0" && spec.GetProperty("paths").EnumerateObject().Count() == 21 &&
+        Expect(spec.GetProperty("openapi").GetString() == "3.1.0" && spec.GetProperty("paths").EnumerateObject().Count() == 22 &&
+            spec.GetProperty("paths").TryGetProperty("/api/v1/devices/{id}/ocr", out _) &&
             spec.GetProperty("paths").TryGetProperty("/api/v1/devices/{id}/apps/launch", out _) &&
             !spec.GetProperty("paths").TryGetProperty("/api/v1/devices/{id}/coredevice/start", out _), "Incomplete OpenAPI document.");
         Expect((await http.GetStringAsync("/api/docs")).Contains("capture"), "Local docs missing.");
@@ -254,6 +262,8 @@ internal static partial class Program
         Expect(release.IsSuccessStatusCode, "Release did not drain input.");
         Expect(!(await longPress).IsSuccessStatusCode && owner.HumanAllowed("phone-a"), "Cancelled lease kept ownership or reported success.");
         Expect(backend.Events.Count(x => x == "down") == backend.Events.Count(x => x == "up"), "Cancellation lost touch-up.");
+        await Error(await http.PostAsJsonAsync("/api/v1/devices/a/control/acquire", new { }), 409, "CONTROL_LOCKED");
+        Expect(owner.HumanAllowed("phone-a"), "Renewing a released token silently reclaimed input ownership.");
         await host.StopAsync();
         settings.Permissions = ["device.read"];
         await host.StartAsync(settings, key);
@@ -311,7 +321,28 @@ internal static partial class Program
         expired.Deadline = 0;
         await WaitReleased();
         if (backend.Events.Count(x => x == "up") != 1) throw new InvalidOperationException("Expiry lost touch-up.");
-        await Hold();
+        try
+        {
+            await service.AcquireAsync("a", "client", expired.Token, 30, default);
+            throw new InvalidOperationException("Renewing an expired token opened a new lease.");
+        }
+        catch (AutomationException error) when (error.Code == "CONTROL_LOCKED") { }
+        var held = await Hold();
+        var geometryRechecked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checks = 0;
+        backend.GeometryUnavailable = () =>
+        {
+            if (Interlocked.Increment(ref checks) >= 2) geometryRechecked.TrySetResult();
+        };
+        await geometryRechecked.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        try
+        {
+            await service.InputAsync("a", "client", held.Token, "touch-up", new() { TouchId = held.TouchId }, default);
+            throw new InvalidOperationException("Unverified geometry admitted input.");
+        }
+        catch (AutomationException error) when (error.Code == "CONTROL_LOCKED") { }
+        backend.GeometryUnavailable = null;
+        if (!owner.IsCurrent(held)) throw new InvalidOperationException("A temporary frame-size read failure revoked the lease.");
         backend.Geometry++;
         await WaitReleased();
         if (backend.Events.Count(x => x == "up") != 2) throw new InvalidOperationException("Geometry change lost cleanup on the same session.");
@@ -354,6 +385,37 @@ internal static partial class Program
         backend.FailUp = false;
         await service.RevokeAllAsync();
         if (!owner.HumanAllowed("phone-a") || active.Touch is not null) throw new InvalidOperationException("Touch cleanup did not recover.");
+        var finishKeyboard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releases = 0;
+        backend.KeyboardRelease = () =>
+        {
+            Interlocked.Increment(ref releases);
+            return finishKeyboard.Task;
+        };
+        await service.AcquireAsync("a", "client", null, 30, default);
+        var pendingLease = owner.Snapshot().Single();
+        try
+        {
+            await service.ReleaseAsync("a", "client", pendingLease.Token, default);
+            throw new InvalidOperationException("Lease was released before the keyboard write finished.");
+        }
+        catch (AutomationException error) when (error.Status == 503) { }
+        if (owner.HumanAllowed("phone-a")) throw new InvalidOperationException("Manual input reopened during release.");
+        backend.DeviceIds = ["b"];
+        finishKeyboard.SetResult();
+        await service.ReleaseAsync("a", "client", pendingLease.Token, default);
+        // Also cover a retry that arrives strictly after background cleanup.
+        await service.ReleaseAsync("a", "client", pendingLease.Token, default);
+        try
+        {
+            await service.ReleaseAsync("missing", "client", pendingLease.Token, default);
+            throw new InvalidOperationException("A completed release masked an unrelated missing device.");
+        }
+        catch (AutomationException error) when (error.Code == "DEVICE_NOT_FOUND") { }
+        if (releases != 1 || !owner.HumanAllowed("phone-a"))
+            throw new InvalidOperationException("Retried cleanup duplicated a pending keyboard release or leaked ownership.");
+        backend.KeyboardRelease = null;
+        backend.DeviceIds = ["a", "alias", "b"];
         var reservation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         backend.BeforeReserve = () => reservation.Task;
         var delayedAcquire = service.AcquireAsync("a", "client", null, 30, default);
@@ -384,10 +446,114 @@ internal static partial class Program
         a.SetResult(new VideoFrame(1, 1, 4, 1, [0, 0, 255, 255]));
         b.SetResult(new VideoFrame(1, 1, 4, 1, [255, 0, 0, 255]));
         var images = await Task.WhenAll(shared, isolated);
-        if (count != 2 || images[0].SequenceEqual(images[1])) throw new InvalidOperationException("Screenshot work was duplicated or devices shared pixels.");
+        if (count != 2 || images[0].Png.SequenceEqual(images[1].Png)) throw new InvalidOperationException("Screenshot work was duplicated or devices shared pixels.");
         await Task.Delay(30);
         await service.ScreenshotAsync("a", default);
         if (count != 3) throw new InvalidOperationException("Completed screenshot was never evicted.");
+    }
+
+    private static async Task TestMixedFleetTrafficAsync()
+    {
+        const int count = 15;
+        var ids = Enumerable.Range(1, count).Select(i => $"fleet-{i}").ToArray();
+        var owner = new AutomationOwnership();
+        var encodersBusy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishScreenshots = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = 0;
+        const uint width = 1170, height = 2532;
+        var frame = new VideoFrame(width, height, width * 4, 1, new byte[width * height * 4]);
+        var backend = new AutomationTestBackend(owner)
+        {
+            DeviceIds = ids,
+            CaptureSize = (width, height),
+            GeometryPerDevice = true,
+            CaptureFrame = async (_, token) =>
+            {
+                if (Interlocked.Increment(ref entered) == 2) encodersBusy.TrySetResult();
+                await finishScreenshots.Task.WaitAsync(token);
+                return frame;
+            },
+        };
+        await using var host = new AutomationApiHost(new(backend, owner, new DeviceInputService()));
+        using var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        var key = new string('C', 64);
+        var settings = new AutomationSettings { Port = port, RequestBurst = count * 2, RequestsPerSecond = 1, ScreenshotsPerSecond = count };
+        await host.StartAsync(settings, key);
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        http.DefaultRequestHeaders.Add("X-API-Key", key);
+        var leases = await Task.WhenAll(ids.Select(async id =>
+        {
+            using var reply = await http.PostAsJsonAsync($"/api/v1/devices/{id}/control/acquire", new { durationSeconds = 30 });
+            reply.EnsureSuccessStatusCode();
+            var lease = await reply.Content.ReadFromJsonAsync<JsonElement>();
+            return (Id: id, Token: lease.GetProperty("sessionToken").GetString()!, Version: lease.GetProperty("geometry").GetProperty("version").GetString()!);
+        }));
+        var screenshots = ids.Select(id => http.GetAsync($"/api/v1/devices/{id}/screenshot")).ToArray();
+        try
+        {
+            await encodersBusy.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await Task.WhenAll(leases.Select(async lease =>
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/devices/{lease.Id}/input/tap")
+                { Content = JsonContent.Create(new { x = 20, y = 30, geometryVersion = lease.Version }) };
+                request.Headers.Add("X-Control-Session", lease.Token);
+                using var reply = await http.SendAsync(request);
+                if (reply.StatusCode != HttpStatusCode.Accepted)
+                    throw new InvalidOperationException($"A concurrent screenshot blocked tap on {lease.Id}: {reply.StatusCode}.");
+            })).WaitAsync(TimeSpan.FromSeconds(2));
+            if (backend.Events.Count(value => value == "up") != count)
+                throw new InvalidOperationException("The fleet did not dispatch a complete tap on each device.");
+        }
+        finally
+        {
+            finishScreenshots.TrySetResult();
+            var completed = await Task.WhenAll(screenshots);
+            for (var i = 0; i < completed.Length; i++)
+            {
+                using var reply = completed[i];
+                if (!reply.IsSuccessStatusCode || !reply.Headers.TryGetValues(AutomationScreenshot.GeometryHeader, out var versions) ||
+                    versions.Single() != leases[i].Version)
+                    throw new InvalidOperationException($"Fleet screenshot failed or returned another device's geometry: {reply.StatusCode}.");
+            }
+        }
+        Console.WriteLine("Mixed traffic: 15 leases, 15 PNGs at 1170x2532 and 15 taps completed. Taps finished while both PNG workers were blocked.");
+
+        await host.StopAsync();
+        settings.ScreenshotsPerSecond = 30;
+        await host.StartAsync(settings, key);
+        var holdResponse = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var captureEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        backend.CaptureFrame = async (_, token) =>
+        {
+            captureEntered.TrySetResult();
+            await holdResponse.Task.WaitAsync(token);
+            return frame;
+        };
+        var path = $"/API/V1/DEVICES/{ids[0]}/SCREENSHOT/";
+        var readers = Enumerable.Range(0, 30).Select(_ => http.GetAsync(path)).ToList();
+        try
+        {
+            await captureEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await Task.Delay(300);
+            readers.AddRange(Enumerable.Range(0, 3).Select(_ => http.GetAsync(path)));
+            var rejected = await (await Task.WhenAny(readers).WaitAsync(TimeSpan.FromSeconds(2)));
+            if ((int)rejected.StatusCode != 429 ||
+                !(await rejected.Content.ReadAsStringAsync()).Contains("Too many screenshots are awaiting a response", StringComparison.Ordinal))
+                throw new InvalidOperationException("Coalesced screenshots bypassed the HTTP concurrency limit.");
+            using var status = await http.GetAsync($"/api/v1/devices/{ids[0]}/status");
+            status.EnsureSuccessStatusCode();
+        }
+        finally
+        {
+            holdResponse.TrySetResult();
+            foreach (var response in await Task.WhenAll(readers)) response.Dispose();
+        }
+        using var after = await http.GetAsync(path);
+        after.EnsureSuccessStatusCode();
+        Console.WriteLine("Mixed traffic: 32 coalesced screenshot callers left status responsive; admission recovered after the response.");
     }
 
     private static void TestAutomationKeyPersistence()
@@ -487,26 +653,41 @@ internal static partial class Program
 
     private sealed class AutomationTestBackend(AutomationOwnership ownership) : IAutomationBackend
     {
+        internal string[] DeviceIds = ["a", "alias", "b"];
+        internal (uint Width, uint Height) CaptureSize = (100, 200);
+        internal bool GeometryPerDevice;
         internal bool Online = true, Supported = true, HumanBusy, FailUp;
         internal int Geometry = 1, Generation = 1;
+        internal volatile Action? GeometryUnavailable;
         internal Func<string, CancellationToken, Task<VideoFrame?>>? CaptureFrame;
         internal bool ScreenshotReady = true;
-        internal Action? Resolving;
+        internal Action? ResolvingScreenshot;
+        internal Action? BeforeResolveScreenshot;
+        internal Func<Task>? KeyboardRelease;
         internal Func<string, object?, Func<bool>, CancellationToken, Task<JsonElement>>? Hub;
         internal Func<Task>? BeforeReserve;
         internal string ClipboardText = "initial";
         internal readonly ConcurrentQueue<string> Events = new();
         private readonly object _inputSync = new();
         private readonly object _keyboardSession = new();
+        private string GeometryVersion(string id, int geometry, int generation) =>
+            GeometryPerDevice ? $"{id}:{geometry}:{generation}" : $"{geometry}:{generation}";
         public async Task<IReadOnlyList<AutomationDevice>> GetDevicesAsync(CancellationToken cancellation) =>
-            await Task.WhenAll(new[] { "a", "alias", "b" }.Select(async id => (await ResolveAsync(id, cancellation)).Device));
+            await Task.WhenAll(DeviceIds.Select(async id => (await ResolveAsync(id, cancellation)).Device));
         public Task<AutomationTarget> ResolveAsync(string id, CancellationToken cancellation)
         {
-            if (id is not ("a" or "alias" or "b")) throw new AutomationException("DEVICE_NOT_FOUND", "Missing device.", 404);
-            var physical = id == "b" ? "phone-b" : "phone-a";
+            if (!DeviceIds.Contains(id)) throw new AutomationException("DEVICE_NOT_FOUND", "Missing device.", 404);
+            var physical = $"phone-{(id == "alias" ? "a" : id)}";
             var generation = Generation;
             var geometry = Geometry;
             bool SessionCurrent() => Online && generation == Generation;
+            bool? CheckCurrent()
+            {
+                if (!SessionCurrent()) return false;
+                if (GeometryUnavailable is not { } unavailable) return geometry == Geometry;
+                unavailable();
+                return null;
+            }
             Task Send(string action, double x, double y, CancellationToken token)
             {
                 using var admission = ownership.EnterInput(physical);
@@ -518,14 +699,14 @@ internal static partial class Program
                 (modifiers, usages, guard) =>
                 {
                     using var admission = ownership.EnterInput(physical);
+                    if (guard is null && usages.Count == 0 && KeyboardRelease is { } release) return release();
                     if (guard?.Invoke() != false) Events.Enqueue("key:" + string.Join(',', usages));
                     return Task.CompletedTask;
                 });
             var device = new AutomationDevice(id, "Test phone", "iPhone", "26", "usb", Online, true, null,
-                "WiredDirect", true, new(100, 200, geometry + ":" + generation), new(Supported, Supported, Supported, Supported,
+                "WiredDirect", true, new(CaptureSize.Width, CaptureSize.Height, GeometryVersion(id, geometry, generation)), new(Supported, Supported, Supported, Supported,
                     Supported, Supported, Supported, Supported, Supported, Supported, Supported && ScreenshotReady));
-            Resolving?.Invoke();
-            return Task.FromResult(new AutomationTarget(device, id, physical, () => SessionCurrent() && geometry == Geometry, p => p,
+            return Task.FromResult(new AutomationTarget(device, id, physical, CheckCurrent, p => p,
                 guard => new(id, guard, Send, (x, y) => (x, y)), keyboard,
                 (kind, text, token) =>
                 {
@@ -533,9 +714,21 @@ internal static partial class Program
                     if (kind != "read_clipboard") ClipboardText = text!;
                     if (kind == "paste_text") Events.Enqueue("paste");
                     return Task.FromResult<string?>(ClipboardText);
-                }, token => CaptureFrame?.Invoke(id, token) ?? Task.FromResult<VideoFrame?>(new VideoFrame(2, 2, 8, 1, new byte[16])))
-                { SessionCurrent = SessionCurrent, CaptureCurrent = () => SessionCurrent() && geometry == Geometry,
-                    CaptureActive = SessionCurrent, DeviceHub = Hub });
+                }) { SessionCurrent = SessionCurrent, DeviceHub = Hub });
+        }
+        public Task<AutomationScreenshotTarget> ResolveScreenshotAsync(string id, CancellationToken cancellation)
+        {
+            if (!DeviceIds.Contains(id)) throw new AutomationException("DEVICE_NOT_FOUND", "Missing device.", 404);
+            BeforeResolveScreenshot?.Invoke();
+            var generation = Generation;
+            var geometry = Geometry;
+            var screenshotReady = Supported && ScreenshotReady;
+            bool Active() => Online && generation == Generation;
+            ResolvingScreenshot?.Invoke();
+            return Task.FromResult(new AutomationScreenshotTarget(id, Online, generation, token => screenshotReady
+                ? CaptureFrame?.Invoke(id, token) ?? Task.FromResult<VideoFrame?>(new VideoFrame(2, 2, 8, 1, new byte[16]))
+                : Task.FromResult<VideoFrame?>(null), Active, frame => Active() && geometry == Geometry
+                    ? new(frame.Width, frame.Height, GeometryVersion(id, geometry, generation)) : null));
         }
         public Task<bool> IsHumanInputBusyAsync(string identity, CancellationToken cancellation) => Task.FromResult(HumanBusy);
         public async Task ReserveAsync(string identity, Action reserve, CancellationToken cancellation)

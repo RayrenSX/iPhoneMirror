@@ -34,7 +34,7 @@ internal static partial class Program
     private static async Task TestAutomationScreenshotQueueAsync()
     {
         using var stop = new CancellationTokenSource();
-        var queue = new AutomationScreenshotQueue(stop.Token);
+        var queue = new AutomationScreenshotQueue<byte[]>(stop.Token);
         using (var cancelledBeforeQueue = new CancellationTokenSource())
         {
             cancelledBeforeQueue.Cancel();
@@ -48,7 +48,7 @@ internal static partial class Program
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var running = 0; var maximum = 0; var captures = 0;
-        async Task<byte[]> Capture(CancellationToken token)
+        async Task<byte[]?> Capture(CancellationToken token)
         {
             Interlocked.Increment(ref captures);
             var active = Interlocked.Increment(ref running);
@@ -71,7 +71,36 @@ internal static partial class Program
         await Task.WhenAll(jobs).WaitAsync(TimeSpan.FromSeconds(5));
         if (maximum != 2 || captures != 15) throw new InvalidOperationException("Screenshot burst exceeded the encoder bound or duplicated a source.");
 
-        var stalled = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var warmingEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var endFirstAttempt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var warmAttempts = 0;
+        async Task<byte[]?> WaitingForFrame(CancellationToken token)
+        {
+            if (Interlocked.Increment(ref warmAttempts) == 2) warmingEntered.TrySetResult();
+            await endFirstAttempt.Task.WaitAsync(token);
+            return null;
+        }
+        using (var warmCancellation = new CancellationTokenSource())
+        {
+            var warmingJobs = Enumerable.Range(0, 2).Select(i => queue.CaptureAsync("warming-" + i,
+                WaitingForFrame, warmCancellation.Token, TimeSpan.FromSeconds(2))).ToArray();
+            try
+            {
+                await warmingEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                var ready = queue.CaptureAsync("ready", _ => Task.FromResult<byte[]?>([1]), default);
+                endFirstAttempt.SetResult();
+                await ready.WaitAsync(TimeSpan.FromSeconds(1));
+                if (warmingJobs.Any(job => job.IsCompleted))
+                    throw new InvalidOperationException("A source waiting for its first frame held an encoder slot.");
+            }
+            finally
+            {
+                warmCancellation.Cancel();
+                try { await Task.WhenAll(warmingJobs); } catch (OperationCanceledException) { }
+            }
+        }
+
+        var stalled = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var lastWaiter = new CancellationTokenSource();
         var allCancelled = queue.CaptureAsync("stalled", _ => { started.SetResult(); return stalled.Task; }, lastWaiter.Token);
@@ -81,16 +110,16 @@ internal static partial class Program
         catch (OperationCanceledException) { }
         try
         {
-            await queue.CaptureAsync("stalled", _ => Task.FromResult(new byte[] { 9 }), default);
+            await queue.CaptureAsync("stalled", _ => Task.FromResult<byte[]?>(new byte[] { 9 }), default);
             throw new InvalidOperationException("Unfinished native work was replaced by another job.");
         }
         catch (AutomationException error) when (error.Status == 429) { }
         stalled.SetResult([7]);
         try { await queue.DrainAsync(); } catch (OperationCanceledException) { }
-        await queue.CaptureAsync("stalled", _ => Task.FromResult(new byte[] { 9 }), default);
+        await queue.CaptureAsync("stalled", _ => Task.FromResult<byte[]?>(new byte[] { 9 }), default);
 
-        var blocked = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var capacityJobs = Enumerable.Range(0, AutomationScreenshotQueue.Capacity)
+        var blocked = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var capacityJobs = Enumerable.Range(0, AutomationScreenshotQueue<byte[]>.Capacity)
             .Select(i => queue.CaptureAsync("capacity-" + i, _ => blocked.Task, default)).ToArray();
         try
         {
@@ -127,7 +156,7 @@ internal static partial class Program
         backend.CaptureFrame = null;
         backend.ScreenshotReady = false;
         var waitingForFrame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        backend.Resolving = () => waitingForFrame.TrySetResult();
+        backend.ResolvingScreenshot = () => waitingForFrame.TrySetResult();
         var warming = service.ScreenshotAsync("a", default);
         await waitingForFrame.Task.WaitAsync(TimeSpan.FromSeconds(2));
         // Another status request can observe the new geometry before this
@@ -135,7 +164,7 @@ internal static partial class Program
         backend.Geometry++;
         backend.ScreenshotReady = true;
         await warming.WaitAsync(TimeSpan.FromSeconds(2));
-        backend.Resolving = null;
+        backend.ResolvingScreenshot = null;
         backend.ScreenshotReady = false;
         var readWithoutFrame = false;
         backend.CaptureFrame = (_, _) => { readWithoutFrame = true; return Task.FromResult<VideoFrame?>(null); };
@@ -158,6 +187,20 @@ internal static partial class Program
         oldFrame.SetResult(new VideoFrame(1, 1, 4, 0, new byte[4]));
         try { await stale; throw new InvalidOperationException("Screenshot from a replaced capture was returned."); }
         catch (AutomationException error) when (error.Code == "SCREENSHOT_UNAVAILABLE") { }
+        backend.ScreenshotReady = false;
+        var attempts = 0;
+        backend.BeforeResolveScreenshot = () =>
+        {
+            if (++attempts != 2) return;
+            backend.Generation++;
+            backend.ScreenshotReady = true;
+        };
+        backend.CaptureFrame = (_, _) => throw new InvalidOperationException("An old screenshot read from the new capture session.");
+        try { await service.ScreenshotAsync("a", default); throw new InvalidOperationException("Screenshot followed a replaced capture while waiting."); }
+        catch (AutomationException error) when (error.Code == "SCREENSHOT_UNAVAILABLE" && error.Message.Contains("session changed")) { }
+        backend.BeforeResolveScreenshot = null;
+        backend.CaptureFrame = null;
+        await service.ScreenshotAsync("a", default).WaitAsync(TimeSpan.FromSeconds(2));
         await TestScreenshotDeadlinesAsync();
         await TestScreenshotCancellationRaceAsync();
         TestFastScreenshotPng();
@@ -167,14 +210,14 @@ internal static partial class Program
     private static async Task TestScreenshotCancellationRaceAsync()
     {
         using var stop = new CancellationTokenSource();
-        var queue = new AutomationScreenshotQueue(stop.Token);
+        var queue = new AutomationScreenshotQueue<byte[]>(stop.Token);
         // Race completion with the last waiter leaving, including callbacks
         // which are still using the token after the capture itself completes.
         for (var iteration = 0; iteration < 200; iteration++)
         {
             using var cancel = new CancellationTokenSource();
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var finish = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finish = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
             var job = queue.CaptureAsync("race", _ => { entered.SetResult(); return finish.Task; }, cancel.Token);
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
             await Task.WhenAll(Task.Run(cancel.Cancel), Task.Run(() => finish.TrySetResult([1])));
@@ -187,7 +230,7 @@ internal static partial class Program
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var callbackEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var callbackCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var native = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var native = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var pending = queue.CaptureAsync("slow-callback", token =>
         {
             token.Register(() =>
@@ -215,7 +258,7 @@ internal static partial class Program
             try { await queue.DrainAsync(); } catch (OperationCanceledException) { }
             try
             {
-                await queue.CaptureAsync("slow-callback", _ => Task.FromResult(new byte[] { 2 }), default);
+                await queue.CaptureAsync("slow-callback", _ => Task.FromResult<byte[]?>(new byte[] { 2 }), default);
                 throw new InvalidOperationException("Unfinished cancellation cleanup was removed from the bounded backlog.");
             }
             catch (AutomationException error) when (error.Status == 429) { }
@@ -225,7 +268,7 @@ internal static partial class Program
         using (var cleanupDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
             while (true)
             {
-                try { await queue.CaptureAsync("slow-callback", _ => Task.FromResult(new byte[] { 2 }), cleanupDeadline.Token); break; }
+                try { await queue.CaptureAsync("slow-callback", _ => Task.FromResult<byte[]?>(new byte[] { 2 }), cleanupDeadline.Token); break; }
                 catch (AutomationException error) when (error.Status == 429)
                 { await Task.Delay(10, cleanupDeadline.Token); }
             }
@@ -235,11 +278,11 @@ internal static partial class Program
     private static async Task TestScreenshotDeadlinesAsync()
     {
         using var stop = new CancellationTokenSource();
-        var queue = new AutomationScreenshotQueue(stop.Token);
-        var native = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queue = new AutomationScreenshotQueue<byte[]>(stop.Token);
+        var native = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var active = 0;
-        Task<byte[]> Read(CancellationToken _) { if (Interlocked.Increment(ref active) == 2) entered.SetResult(); return native.Task; }
+        Task<byte[]?> Read(CancellationToken _) { if (Interlocked.Increment(ref active) == 2) entered.SetResult(); return native.Task; }
         var first = queue.CaptureAsync("first", Read, default);
         var second = queue.CaptureAsync("second", Read, default);
         await entered.Task;
@@ -257,12 +300,12 @@ internal static partial class Program
         if (active != 2) throw new InvalidOperationException("A deadline started extra native operations.");
         native.SetResult([1]);
         try { await queue.DrainAsync(); } catch (OperationCanceledException) { }
-        await queue.CaptureAsync("recovered", _ => Task.FromResult(new byte[] { 2 }), default);
+        await queue.CaptureAsync("recovered", _ => Task.FromResult<byte[]?>(new byte[] { 2 }), default);
 
         using var releaseCallback = new ManualResetEventSlim();
         var callbackEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var callbackDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var slowNative = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slowNative = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var deadline = queue.CaptureAsync("deadline-callback", token =>
         {
             token.Register(() =>

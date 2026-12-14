@@ -378,7 +378,7 @@ class DiscoveryTests(unittest.IsolatedAsyncioTestCase):
 
 class InputCleanupTests(unittest.IsolatedAsyncioTestCase):
     async def test_media_session_releases_touch_and_keyboard_before_closing_hid(self):
-        s = b.TouchSession(SimpleNamespace(emit=AsyncMock()), 120, 'test-device')
+        s = b.TouchSession(SimpleNamespace(emit=AsyncMock()), 120, 'test-device', allow_screen_stream=True)
         events = []
         async def report(*_): events.append('touch-up')
         async def keyboard(*_): events.append('key-up')
@@ -418,7 +418,7 @@ class InputCleanupTests(unittest.IsolatedAsyncioTestCase):
             started.set()
             await asyncio.Event().wait()
         indigo = SimpleNamespace(__aenter__=stalled, __aexit__=AsyncMock())
-        with patch.object(b, 'IndigoHIDService', return_value=indigo):
+        with patch.object(b, 'IndigoTouchService', return_value=indigo):
             task = asyncio.create_task(s._apply_button(12, 64, 'down'))
             await started.wait()
             task.cancel()

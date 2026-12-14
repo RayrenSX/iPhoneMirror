@@ -19,7 +19,7 @@ internal sealed class TrayIconService : IDisposable
     private NativeRect _panelWorkArea;
     private bool _disposed;
 
-    internal TrayIconService(Action open, string tooltip = "iPhoneMirror")
+    internal TrayIconService(Action open, string tooltip = AppIdentity.DisplayName)
     {
         _open = open;
         _source = new HwndSource(new HwndSourceParameters("iPhoneMirror.Tray")
@@ -36,7 +36,7 @@ internal sealed class TrayIconService : IDisposable
             Id = 1,
             Flags = 1 | 2 | 4 | 0x80, // message, icon, tooltip, show tooltip under v4
             Callback = CallbackMessage,
-            Icon = LoadImageW(0, Path.Combine(AppContext.BaseDirectory, "Assets", "iPhoneMirror.ico"),
+            Icon = LoadImageW(0, Path.Combine(AppContext.BaseDirectory, "Assets", "mirract.ico"),
                 1, 0, 0, 0x10 | 0x40),
             Tip = tooltip,
             Info = string.Empty,
@@ -69,7 +69,7 @@ internal sealed class TrayIconService : IDisposable
         {
             var notification = (int)(lParam.ToInt64() & 0xffff);
             // NIN_SELECT / NIN_KEYSELECT, or the shell's context menu request.
-            if (notification is 0x400 or 0x401 or 0x7b)
+            if (notification is 0x400 or 0x401 or 0x405 or 0x7b)
                 _source.Dispatcher.BeginInvoke(() =>
                 {
                     if (!_disposed) _open();
@@ -77,6 +77,17 @@ internal sealed class TrayIconService : IDisposable
             handled = true;
         }
         return 0;
+    }
+
+    internal void ShowWarning(string message)
+    {
+        if (_disposed || _data.Window == 0) return;
+        var notification = _data;
+        notification.Flags = 0x10; // NIF_INFO
+        notification.InfoTitle = AppIdentity.DisplayName;
+        notification.InfoFlags = 2; // NIIF_WARNING
+        notification.Info = message.Length <= 255 ? message : message[..255];
+        Shell_NotifyIconW(1, ref notification);
     }
 
     internal void ShowPanel(Window panel)

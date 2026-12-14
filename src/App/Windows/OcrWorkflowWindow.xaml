@@ -1,0 +1,271 @@
+<chrome:RoundedWindow x:ClassModifier="internal" x:Class="IPhoneMirror.App.Windows.OcrWorkflowWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:chrome="clr-namespace:IPhoneMirror.UI.Controls"
+    xmlns:local="clr-namespace:IPhoneMirror.App.Windows"
+    xmlns:animations="clr-namespace:IPhoneMirror.UI.Animations"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="{DynamicResource FlowTitle}" Width="994" Height="706" MinWidth="790" MinHeight="560"
+    WindowStartupLocation="CenterOwner" ResizeMode="CanResize" WindowStyle="None"
+    AllowsTransparency="True" Background="Transparent" Foreground="{DynamicResource TextBrush}">
+    <Window.Resources>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
+            <Setter Property="FontSize" Value="{DynamicResource CaptionFontSize}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Section" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="{DynamicResource FontSize16}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="RowAction" TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Padding" Value="2"/>
+            <Setter Property="Margin" Value="2,0,0,0"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+        </Style>
+    </Window.Resources>
+    <Grid Style="{StaticResource SubWindowPageRoot}" animations:PageTransition.IsEnabled="True">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid Style="{StaticResource SubWindowHeader}" animations:WindowDragBehavior.IsEnabled="True">
+            <DockPanel Margin="0,0,52,16">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" x:Name="Files">
+                    <Button Content="{DynamicResource FlowImport}" Click="Import" Margin="12,0,8,0"/>
+                    <Button x:Name="ExportButton" Content="{DynamicResource FlowExport}" Click="Export"/>
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Text="{DynamicResource FlowTitle}" Style="{StaticResource SubWindowTitle}"/>
+                    <TextBlock Text="{DynamicResource FlowHelp}" Style="{StaticResource SubWindowSubtitle}"
+                        TextWrapping="Wrap" Visibility="{DynamicResource InterfaceDescriptionsVisibility}"/>
+                </StackPanel>
+            </DockPanel>
+            <Button Style="{StaticResource SubWindowCloseButton}" Click="CloseWindow">
+                <ui:SymbolIcon Symbol="Dismiss20" Style="{StaticResource ButtonSymbolIcon}"/>
+            </Button>
+        </Grid>
+        <DockPanel Grid.Row="1" x:Name="LibraryTools" Margin="0,0,0,12">
+            <Button DockPanel.Dock="Right" x:Name="TargetsButton" Click="ShowTargets" Margin="8,0,0,0" MaxWidth="182">
+                <TextBlock x:Name="TargetLabel" TextTrimming="CharacterEllipsis"/>
+            </Button>
+            <Grid DockPanel.Dock="Right" Width="145">
+                <TextBox x:Name="Hotkey" MaxLength="50" TextChanged="OptionsChanged" PreviewKeyDown="CaptureHotkey"
+                    GotKeyboardFocus="HotkeyFocusChanged" LostKeyboardFocus="HotkeyFocusChanged"
+                    InputMethod.IsInputMethodEnabled="False"
+                    AutomationProperties.Name="{DynamicResource FlowHotkey}" AutomationProperties.HelpText="{DynamicResource FlowHotkeyHint}"
+                    ToolTip="{DynamicResource FlowHotkeyHint}" VerticalContentAlignment="Center"/>
+                <TextBlock IsHitTestVisible="False" Text="{DynamicResource FlowHotkeyExample}" Margin="10,0,6,0"
+                    VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                            <Setter Property="TextWrapping" Value="NoWrap"/>
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text, ElementName=Hotkey}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+            <TextBlock DockPanel.Dock="Right" Text="{DynamicResource FlowHotkey}" VerticalAlignment="Center" Margin="8,0,8,0"/>
+            <Button DockPanel.Dock="Left" x:Name="LibraryButton" Content="{DynamicResource FlowLibrary}" Click="ShowLibrary"/>
+            <Button DockPanel.Dock="Left" x:Name="SaveButton" Content="{DynamicResource FlowSave}" Click="SaveCurrent" Margin="8,0,8,0"/>
+            <TextBlock x:Name="ProfileLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1*"/><ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="1.15*" MinWidth="410"/>
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource CardBorder}" Padding="16">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                        <Button DockPanel.Dock="Right" x:Name="RefreshButton" Content="{DynamicResource RefreshFrame}" Click="RefreshFrame"/>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                            <TextBlock Text="{DynamicResource FlowPreview}" Style="{StaticResource Section}"/>
+                            <TextBlock x:Name="DeviceLabel" Style="{StaticResource Hint}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right" x:Name="ClearButton" Click="ClearRegion" Margin="8,0,0,0"
+                                Content="{DynamicResource FlowClear}"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="RangeLabel" FontWeight="SemiBold"/>
+                            <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Style="{StaticResource Hint}" Text="{DynamicResource FlowRangeHint}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <Border Background="{DynamicResource WindowBackgroundBrush}" CornerRadius="8" Padding="4">
+                        <Grid>
+                            <TextBlock x:Name="Placeholder" Text="{DynamicResource FlowNoDevice}" Style="{StaticResource Hint}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="18"/>
+                            <Viewbox Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Canvas x:Name="Surface" ClipToBounds="True" Cursor="Cross" Background="Transparent"
+                                    MouseLeftButtonDown="BeginRegion" MouseLeftButtonUp="EndRegion" MouseMove="MoveRegion"
+                                    LostMouseCapture="LostRegion">
+                                    <Image x:Name="Preview" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <Rectangle x:Name="Region" IsHitTestVisible="False" Stroke="{DynamicResource AccentBrush}" Fill="{DynamicResource InfoSurfaceBrush}"/>
+                                    <local:SwipePath x:Name="SwipeLine" IsHitTestVisible="False"/>
+                                    <Rectangle x:Name="Hit" IsHitTestVisible="False" Stroke="{DynamicResource SuccessBrush}" Fill="{DynamicResource SuccessSurfaceBrush}"/>
+                                </Canvas>
+                            </Viewbox>
+                        </Grid>
+                    </Border>
+                </DockPanel>
+            </Border>
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Border Style="{StaticResource CardBorder}" Padding="12">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                <Button Content="{DynamicResource FlowAddAction}" x:Name="AddActionButton" Click="ShowActions"/>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Section}" Text="{DynamicResource FlowSteps}"/>
+                            <TextBlock x:Name="CountLabel" Margin="8,0,0,0" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock x:Name="StepHelp" DockPanel.Dock="Bottom" Text="{DynamicResource FlowStepHint}"
+                            Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+                        <TextBlock x:Name="EmptySteps" DockPanel.Dock="Top" Text="{DynamicResource FlowEmptyEditor}"
+                            Style="{StaticResource Hint}" Margin="0,4,0,0" Visibility="Collapsed"/>
+                        <ScrollViewer x:Name="StepScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl x:Name="Steps">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,2,0,2">
+                                            <TextBlock Width="25" Text="{Binding Number}" VerticalAlignment="Center" FontWeight="SemiBold"
+                                                Foreground="{DynamicResource AccentBrush}"/>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0,0,0">
+                                                <Button Click="TestStep" ToolTip="{DynamicResource FlowTest}" AutomationProperties.Name="{DynamicResource FlowTest}">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource RowAction}">
+                                                            <Setter Property="IsEnabled" Value="{Binding CanTest, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsText}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Text, ElementName=Phrase}" Value="">
+                                                                    <Setter Property="IsEnabled" Value="False"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                    <ui:SymbolIcon Symbol="Search20" FontSize="16"/>
+                                                </Button>
+                                                <Button Click="PickGesture" ToolTip="{DynamicResource FlowPickGesture}">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource RowAction}">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Setter Property="IsEnabled" Value="{Binding CanTest, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsTouch}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                    <ui:SymbolIcon Symbol="Cursor20" FontSize="16"/>
+                                                </Button>
+                                                <Button Click="PickInstalledApp" ToolTip="{DynamicResource FlowPickApp}">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource RowAction}">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsApp}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                    <ui:SymbolIcon Symbol="Search20" FontSize="16"/>
+                                                </Button>
+                                                <Button Click="MoveUp" IsEnabled="{Binding CanMoveUp}" ToolTip="{DynamicResource FlowUp}" Style="{StaticResource RowAction}">
+                                                    <ui:SymbolIcon Symbol="ArrowUp20" FontSize="16"/>
+                                                </Button>
+                                                <Button Click="MoveDown" IsEnabled="{Binding CanMoveDown}" ToolTip="{DynamicResource FlowDown}" Style="{StaticResource RowAction}">
+                                                    <ui:SymbolIcon Symbol="ArrowDown20" FontSize="16"/>
+                                                </Button>
+                                                <Button Click="DeleteStep" ToolTip="{DynamicResource MappingDelete}" Style="{StaticResource RowAction}">
+                                                    <ui:SymbolIcon Symbol="Delete20" FontSize="16"/>
+                                                </Button>
+                                            </StackPanel>
+                                            <DockPanel>
+                                                <TextBlock x:Name="StepLabelText" DockPanel.Dock="Left" Text="{Binding Label}" MaxWidth="{Binding LabelWidth}"
+                                                    ToolTip="{Binding Label}" TextTrimming="CharacterEllipsis"
+                                                    VerticalAlignment="Center" Margin="0,0,8,0" Padding="0,7"/>
+
+                                                <Grid>
+                                                    <Button x:Name="SwipeButton" Click="ShowSwipeOptions" Content="{Binding SwipeLabel}"
+                                                            Visibility="{Binding SwipeVisibility}" ToolTip="{Binding SwipeDetails}"
+                                                            GotKeyboardFocus="SwipeFocused" LostKeyboardFocus="SwipeBlurred"
+                                                            Padding="6,3" HorizontalAlignment="Stretch"
+                                                            AutomationProperties.HelpText="{DynamicResource FlowSwipeHint}"/>
+                                                    <Grid Visibility="{Binding InputVisibility}">
+                                                        <TextBox x:Name="Phrase" Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                            AutomationProperties.Name="{Binding Label}" AutomationProperties.HelpText="{Binding Help}"
+                                                            ToolTip="{Binding Help}" VerticalContentAlignment="Center"
+                                                            MaxLength="{Binding MaxLength}" AcceptsReturn="{Binding IsPaste}" TextWrapping="{Binding InputWrapping}"
+                                                            MaxHeight="86" VerticalScrollBarVisibility="Auto" Padding="8,5" KeyDown="StepKeyDown"
+                                                            GotKeyboardFocus="StepFocusChanged" LostKeyboardFocus="StepFocusChanged"
+                                                            DataObject.Pasting="PasteSteps" TextChanged="StepChanged"/>
+                                                        <TextBlock IsHitTestVisible="False" Margin="10,0,6,0" VerticalAlignment="Center"
+                                                            TextTrimming="CharacterEllipsis" Text="{Binding Hint}">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                                                    <Setter Property="TextWrapping" Value="NoWrap"/>
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Text, ElementName=Phrase}" Value="">
+                                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Grid>
+                                                </Grid>
+                                            </DockPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+                <Border Grid.Row="1" Style="{StaticResource CardBorder}" Padding="12,8" Margin="0,10,0,0" x:Name="Options">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBox DockPanel.Dock="Right" x:Name="Seconds" TextChanged="OptionsChanged" Width="72" MaxLength="3" Text="15" TextAlignment="Center"
+                                AutomationProperties.Name="{DynamicResource FlowTimeout}"/>
+                            <TextBlock Text="{DynamicResource FlowTimeout}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+        <StackPanel Grid.Row="3" Margin="0,14,0,0">
+            <TextBlock x:Name="ActiveWorkflow" Visibility="Collapsed" TextTrimming="CharacterEllipsis"
+                Margin="0,0,0,4" FontWeight="SemiBold"/>
+            <TextBlock x:Name="ConfirmMessage" Visibility="Collapsed" TextWrapping="Wrap" FontWeight="SemiBold"
+                Margin="0,0,0,8" AutomationProperties.LiveSetting="Assertive"/>
+            <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+                <Button x:Name="Stop" Content="{DynamicResource FlowStop}" Click="Cancel" Visibility="Collapsed" MinWidth="88"/>
+                <Button x:Name="Confirm" Content="{DynamicResource FlowAccept}" Style="{StaticResource PrimaryButton}"
+                        Click="ConfirmClick" Visibility="Collapsed" Margin="8,0,0,0"/>
+                <Button x:Name="Run" Content="{DynamicResource FlowRun}" Style="{StaticResource PrimaryButton}" Click="Execute" MinWidth="128"/>
+            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="100">
+                <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                    Foreground="{DynamicResource MutedTextBrush}"/>
+            </ScrollViewer>
+            </DockPanel>
+        </StackPanel>
+    </Grid>
+</chrome:RoundedWindow>

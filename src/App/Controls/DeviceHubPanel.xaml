@@ -335,11 +335,15 @@
                     </Border>
                 </ScrollViewer>
             </Grid>
-            <StackPanel Grid.Row="4">
+            <DockPanel Grid.Row="4">
+                <Button x:Name="CancelDownload" DockPanel.Dock="Right" Visibility="Collapsed"
+                        Content="{DynamicResource Cancel}" Margin="6,8,0,0" VerticalAlignment="Center"
+                        Style="{StaticResource HubAction}" Click="OnCancelDownloadClick"
+                        AutomationProperties.AutomationId="DeviceHubCancelDownloadButton"/>
                 <TextBlock x:Name="StatusText" Margin="0,10,0,0" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" MaxHeight="64" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite">
                     <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></TextBlock.Style>
                 </TextBlock>
-            </StackPanel>
+            </DockPanel>
         </Grid>
     </Border>
 </UserControl>

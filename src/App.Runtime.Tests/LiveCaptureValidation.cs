@@ -4,11 +4,27 @@ using System.Text.Json;
 using System.Windows;
 using IPhoneMirror.App;
 using IPhoneMirror.App.Interop;
+using IPhoneMirror.App.Services;
 
 namespace IPhoneMirror.App.Runtime.Tests;
 
 internal static partial class Program
 {
+    private static string SelectLiveUsbDevice(NativeCore core, string selector)
+    {
+        const string prefix = "auto-product:";
+        var model = selector.StartsWith(prefix, StringComparison.Ordinal) ? selector[prefix.Length..] : null;
+        var devices = core.GetDevices(refreshMetadata: model is not null)
+            .Where(d => d.UsbConnected != 0 && !string.IsNullOrWhiteSpace(d.Udid) &&
+                string.Equals(d.ConnectionType, "USB", StringComparison.OrdinalIgnoreCase))
+            .Where(d => model is not null ? model.Length > 0 && d.ProductType.Equals(model, StringComparison.OrdinalIgnoreCase)
+                : selector == "auto" || d.Udid.Equals(selector, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (devices.Length != 1)
+            throw new InvalidOperationException($"Matched {devices.Length} USB devices. Specify a unique auto-product:<model> or device ID.");
+        Console.WriteLine(model is null ? "Selected one USB device; identifier omitted."
+            : $"Selected USB model: {AppleProductNames.Resolve(model)}; identifier omitted.");
+        return devices[0].Udid;
+    }
 
     // Explicit hardware entry point; no fault injection or synthetic Ready state.
     private static int RunLiveCaptureValidation(string udid, string output)
@@ -22,20 +38,7 @@ internal static partial class Program
         try
         {
             using var core = new NativeCore();
-            const string modelPrefix = "auto-product:";
-            var selectedModel = udid.StartsWith(modelPrefix, StringComparison.Ordinal) ? udid[modelPrefix.Length..] : null;
-            if (udid == "auto" || selectedModel is not null)
-            {
-                var devices = core.GetDevices(refreshMetadata: selectedModel is not null)
-                    .Where(d => string.Equals(d.ConnectionType, "USB", StringComparison.OrdinalIgnoreCase))
-                    .Where(d => selectedModel is null || string.Equals(d.ProductType, selectedModel, StringComparison.OrdinalIgnoreCase)).ToArray();
-                InteractionAssert(devices.Length == 1, selectedModel is null
-                    ? "Auto capture requires exactly one connected USB device."
-                    : "Selected model must match exactly one connected USB device.");
-                udid = devices[0].Udid;
-                Console.WriteLine(selectedModel is null ? "Auto-selected the sole connected USB device; identifier omitted."
-                    : $"Selected authorized USB model: {IPhoneMirror.App.Services.AppleProductNames.Resolve(selectedModel)}; identifier omitted.");
-            }
+            udid = SelectLiveUsbDevice(core, udid);
             for (var cycle = 1; cycle <= 2; cycle++)
             {
                 var start = core.StartCapture(udid, playAudio: false);

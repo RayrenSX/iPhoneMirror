@@ -74,10 +74,13 @@ internal static partial class Program
         // Actual unmanaged hook callback, with non-injected test packets. No
         // global SendInput and no real phone: only the bridge writer is replaced.
         var data = Marshal.AllocHGlobal(24);
-        void Key(int vk, bool down)
+        void Key(int vk, bool down) => PhysicalKey(vk, 0, down);
+        void PhysicalKey(int vk, int scan, bool down, bool extended = false)
         {
             for (var offset = 0; offset < 24; offset += 4) Marshal.WriteInt32(data, offset, 0);
             Marshal.WriteInt32(data, 0, vk);
+            Marshal.WriteInt32(data, 4, scan);
+            Marshal.WriteInt32(data, 8, extended ? 1 : 0);
             KeyboardCall(main, "KeyboardHookProcedure", 0, down ? (nint)0x100 : (nint)0x101, data);
         }
         void SetMapping(bool enabled)
@@ -224,6 +227,38 @@ internal static partial class Program
                 MappingAssert(MappingFrames(packets).Count == 1 &&
                     MappingFrames(packets)[0].GetProperty("text").GetString() == clipboardText,
                     $"{mode}: Direct mode clipboard paste regressed.");
+                // Repeat on both full HID and the camera-compatible iOS 27 route.
+                foreach (var indigo in new[] { false, true })
+                {
+                    SetKeyboardField(bridge, "<AuthMode>k__BackingField", indigo ? "indigo" : "direct");
+                    SetKeyboardField(bridge, "_indigoKeyboard", indigo);
+                    // Spanish (Latin America) OEM positions from issue #114, plus
+                    // French AZERTY A and extended keypad Divide.
+                    foreach (var (vk, scan, expectedUsage) in new[]
+                    {
+                        (0xDC, 0x29, 0x35), (0xDB, 0x0C, 0x2D), (0xDD, 0x0D, 0x2E),
+                        (0xBA, 0x1A, 0x2F), (0xBB, 0x1B, 0x30), (0xC0, 0x27, 0x33),
+                        (0xDE, 0x28, 0x34), (0xBF, 0x2B, 0x31), (0xBC, 0x33, 0x36),
+                        (0xBE, 0x34, 0x37), (0xBD, 0x35, 0x38), (0xE2, 0x56, 0x64),
+                        (0x41, 0x10, 0x14), (0x6F, 0x35, 0x54),
+                    })
+                    {
+                        packets.SetLength(0);
+                        var extended = vk == 0x6F;
+                        PhysicalKey(vk, scan, true, extended);
+                        PhysicalKey(vk, scan, false, extended);
+                        Finish();
+                        var keyReports = MappingFrames(packets);
+                        MappingAssert(keyReports.Count == 2 &&
+                            keyReports[0].GetProperty("usages").EnumerateArray().Select(v => v.GetInt32())
+                                .SequenceEqual(new[] { expectedUsage }) &&
+                            keyReports[1].GetProperty("usages").GetArrayLength() == 0,
+                            $"{mode}: VK {vk:X2} scan {scan:X2} did not press and release HID usage {expectedUsage:X2}.");
+                    }
+                }
+                SetKeyboardField(bridge, "<AuthMode>k__BackingField", "direct");
+                SetKeyboardField(bridge, "_indigoKeyboard", false);
+                Console.WriteLine($"PASS {mode}: physical keys in Spanish (Latin America) and AZERTY, ISO extra key and extended keypad Divide.");
                 packets.SetLength(0);
                 var writerGate = (SemaphoreSlim)KeyboardField(bridge, "_sendLock");
                 writerGate.Wait();

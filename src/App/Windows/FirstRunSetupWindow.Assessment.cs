@@ -122,6 +122,7 @@ public partial class FirstRunSetupWindow
             LocalizationService.Format("SetupCheckRemaining", remaining);
         DeviceLabel.Visibility = Visibility.Collapsed;
         StepIndicator.Visibility = Visibility.Collapsed;
+        CompactStage.Visibility = Visibility.Collapsed;
         PageSymbol.Visibility = Visibility.Visible;
         PageSymbol.Data = _assessing ? Geometry.Parse("M12,2 A10,10 0 1 1 2,12") : Symbol(remaining == 0 ? "check" : "settings");
     }
@@ -131,19 +132,21 @@ public partial class FirstRunSetupWindow
         PromptPanel.Children.Clear();
         Status.Text = Details.Text = ""; Help.Visibility = DetailsExpander.Visibility = Visibility.Collapsed;
         Page.Margin = new(16, 4, 16, 4); Page.SetResourceReference(MaxWidthProperty, "SetupAssessmentMaxWidth"); Heading.SetResourceReference(TextBlock.FontSizeProperty, "FontSize28");
+        Scroller.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         Scroller.VerticalContentAlignment = VerticalAlignment.Top;
         PageSymbol.Width = PageSymbol.Height = 32;
-        PageSymbol.Margin = new(0, 0, 0, 12);
+        PageSymbol.Margin = new(0, 0, 0, 8);
         PageSymbol.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,
             _assessing ? "AccentBrush" : _assessmentResults.Any(r => r.NeedsAttention) ? "WarningBrush" : "SuccessBrush");
-        Description.Margin = new(12, 10, 12, 12); Description.MinHeight = 32;
+        Description.Margin = new(12, 6, 12, 8); Description.MinHeight = 32;
         if (!preserveRows || _assessmentItems is null)
         {
             Body.Children.Clear(); _actions.Clear(); _checkRows.Clear();
-            var tools = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new(-6, 0, -6, 16) };
+            var tools = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new(-6, 0, -6, 12) };
             var driverTool = CreateToolCard(true, () => OpenToolFromSummaryAsync(true));
             var bindingTool = CreateToolCard(false, () => OpenToolFromSummaryAsync(false));
             driverTool.Margin = bindingTool.Margin = new(6, 0, 6, 0);
+            driverTool.Padding = bindingTool.Padding = new(18, 12, 18, 12);
             tools.Children.Add(driverTool);
             tools.Children.Add(bindingTool);
             Body.Children.Add(tools);
@@ -291,6 +294,7 @@ public partial class FirstRunSetupWindow
         PromptPanel.Visibility = PromptPanel.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         Body.Visibility = Visibility.Visible;
         Body.IsEnabled = !_selectingTask;
+        ArrangeFooter();
     }
 
     private async Task ContinueAssessmentAsync()

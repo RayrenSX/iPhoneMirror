@@ -1,0 +1,47 @@
+<UserControl x:Class="IPhoneMirror.App.Controls.BluetoothPointerModePicker"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:updater="clr-namespace:IPhoneMirror.App.Updater">
+    <StackPanel>
+        <TextBlock Text="{DynamicResource BluetoothPointerModeTitle}" TextWrapping="Wrap"
+                   Style="{DynamicResource ControlSectionTitle}"/>
+        <ComboBox x:Name="Picker" Margin="0,8,0,0" SelectedValuePath="Tag"
+                  SelectedValue="{Binding PointerMode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                  IsEnabled="{Binding CanSelectPointerMode}"
+                  AutomationProperties.Name="{DynamicResource BluetoothPointerModeTitle}"
+                  AutomationProperties.AutomationId="BluetoothPointerModePicker">
+            <ComboBoxItem Tag="{x:Static updater:BluetoothPointerMode.Hidden}" Content="{DynamicResource BluetoothModeHidden}"/>
+            <ComboBoxItem Tag="{x:Static updater:BluetoothPointerMode.Visual}" Content="{DynamicResource BluetoothModeVisual}"/>
+            <ComboBoxItem Tag="{x:Static updater:BluetoothPointerMode.Absolute}" Content="{DynamicResource BluetoothModeAbsolute}"
+                          IsEnabled="{Binding CanConfigureBluetoothWindowMouse}"/>
+        </ComboBox>
+        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource MutedTextBrush}"
+                   FontSize="{DynamicResource CaptionFontSize}">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Text" Value="{DynamicResource BluetoothModeHiddenHint}"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding PointerMode}" Value="{x:Static updater:BluetoothPointerMode.Visual}">
+                            <Setter Property="Text" Value="{DynamicResource BluetoothModeVisualHint}"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding PointerMode}" Value="{x:Static updater:BluetoothPointerMode.Absolute}">
+                            <Setter Property="Text" Value="{DynamicResource BluetoothModeAbsoluteHint}"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+        <TextBlock Text="{DynamicResource SettingsBluetoothModeLockedHint}" TextWrapping="Wrap"
+                   Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}" Margin="0,6,0,0">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding CanConfigureBluetoothWindowMouse}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+    </StackPanel>
+</UserControl>

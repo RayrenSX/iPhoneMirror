@@ -15,20 +15,21 @@ public sealed class ProfileListItem : INotifyPropertyChanged
 {
     internal ProfileListItem(DeviceBindingProfile profile) => Profile = profile;
     internal DeviceBindingProfile Profile { get; private set; }
+    private string? _reportedName;
     public Guid Id => Profile.Id;
-    public string DisplayName => string.IsNullOrWhiteSpace(Profile.DisplayName)
-        ? L("DeviceBindingUnnamedDevice") : Profile.DisplayName;
-    public string DeviceName => FirstMeaningful(Profile.WiredIdentity?.DeviceName,
+    public string DisplayName => FirstMeaningful(Profile.CustomDisplayName, _reportedName, Profile.DisplayName);
+    public string DeviceName => FirstMeaningful(Profile.CustomDisplayName, _reportedName, Profile.WiredIdentity?.DeviceName,
         Profile.AirPlayIdentity?.DeviceName, Profile.BluetoothIdentity?.DeviceName,
         Profile.DisplayName);
     public string ModelName => FirstMeaningful((Profile.WiredIdentity?.Fingerprint ??
         Profile.AirPlayIdentity?.Fingerprint ?? Profile.DeviceFingerprint)?.ProductName,
         (Profile.WiredIdentity?.Fingerprint ?? Profile.AirPlayIdentity?.Fingerprint ??
         Profile.DeviceFingerprint)?.ProductType, L("DeviceBindingModelUnknown"));
-    internal void Update(DeviceBindingProfile profile)
+    internal void Update(DeviceBindingProfile profile, string? reportedName = null)
     {
-        if (Equals(Profile, profile)) return;
+        if (Equals(Profile, profile) && _reportedName == reportedName) return;
         Profile = profile;
+        _reportedName = reportedName;
         PropertyChanged?.Invoke(this, new(nameof(DisplayName)));
         PropertyChanged?.Invoke(this, new(nameof(DeviceName)));
         PropertyChanged?.Invoke(this, new(nameof(ModelName)));
@@ -90,16 +91,26 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
     public DeviceViewModel? SelectedAirPlayDevice { get => _selectedAirPlayDevice; set { _selectedAirPlayDevice = value; Notify(nameof(CanBindAirPlay)); } }
     public BluetoothClientInfo? SelectedBluetoothClient { get => _selectedBluetoothClient; set { _selectedBluetoothClient = value; Notify(nameof(CanBindBluetooth)); Notify(nameof(CanConnectBluetooth)); } }
     private DeviceBindingProfile? Profile => SelectedProfile?.Profile;
-    public string ProfileTitle => string.IsNullOrWhiteSpace(Profile?.DisplayName)
-        ? Profile is null ? L("DeviceBindingSelectProfile") : L("DeviceBindingUnnamedDevice")
-        : Profile.DisplayName;
+    public string ProfileTitle => SelectedProfile?.DisplayName ?? L("DeviceBindingSelectProfile");
     public string WiredStatus => Profile?.WiredIdentity is null ? L("DeviceBindingBound") : IsWiredConnected ? L("DeviceBindingBoundConnected") : L("DeviceBindingBoundUnavailable");
-    public string WiredDisplayName => Profile?.WiredIdentity?.DeviceName ?? ProfileTitle;
-    public string AirPlayDisplayName => Profile?.AirPlayIdentity?.DeviceName ?? ProfileTitle;
+    public string WiredDisplayName => Profile?.CustomDisplayName ??
+        (HasWiredBinding ? _selectedWiredDevice?.ReportedDisplayName ?? Profile?.WiredIdentity?.DeviceName : null) ?? ProfileTitle;
+    public string AirPlayDisplayName => Profile?.CustomDisplayName ??
+        (HasAirPlayBinding ? _selectedAirPlayDevice?.ReportedDisplayName ?? Profile?.AirPlayIdentity?.DeviceName : null) ?? ProfileTitle;
     public string WiredIdentity => Profile?.WiredIdentity?.Udid ?? "";
     public string AirPlayStatus => Profile?.AirPlayIdentity is null ? L("DeviceBindingBound") : IsAirPlayCurrent ? L("DeviceBindingBoundMirroring") : L("DeviceBindingBoundUnavailable");
     public string AirPlayIdentity => Profile?.AirPlayIdentity?.StableId ?? "";
-    public string BluetoothStatus => Profile?.BluetoothIdentity is null ? L("DeviceBindingBound") : BluetoothClients.Any(client => string.Equals(client.Id, Profile.BluetoothIdentity.StableId, StringComparison.OrdinalIgnoreCase)) ? L("DeviceBindingBoundConnected") : L("DeviceBindingBoundDisconnected");
+    public string BluetoothStatus
+    {
+        get
+        {
+            if (Profile?.BluetoothIdentity is not { } binding) return L("DeviceBindingBound");
+            var client = BluetoothClients.FirstOrDefault(item =>
+                string.Equals(item.Id, binding.StableId, StringComparison.OrdinalIgnoreCase));
+            if (client is null) return L("DeviceBindingBoundDisconnected");
+            return L(client.IsSubscribed ? "DeviceBindingBoundConnected" : "BluetoothClientWaitingReconnect");
+        }
+    }
     public string BluetoothIdentity => Profile?.BluetoothIdentity?.StableId ?? "";
     public bool HasWiredBinding => Profile?.WiredIdentity is not null;
     public bool HasAirPlayBinding => Profile?.AirPlayIdentity is not null;
@@ -107,9 +118,9 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
     public bool CanEditAirPlay => Profile is not null && !HasAirPlayBinding;
     public bool CanBindWired => CanEditWired && SelectedWiredDevice is not null;
     public bool CanBindAirPlay => CanEditAirPlay && SelectedAirPlayDevice is { Ready: true };
-    public bool CanBindBluetooth => Profile is not null && SelectedBluetoothClient is not null;
+    public bool CanBindBluetooth => Profile is not null && SelectedBluetoothClient?.CanBind == true;
     public bool CanConnectBluetooth => Profile?.WiredIdentity is { Udid.Length: > 0 } || Profile?.AirPlayIdentity is { StableId.Length: > 0 };
-    private bool IsWiredConnected => Profile?.WiredIdentity is { } wired && WiredDevices.Any(device => DeviceViewModel.UdidEquals(device.Udid, wired.Udid));
+    private bool IsWiredConnected => Profile?.WiredIdentity is { } wired && WiredDevices.Any(device => AppleDeviceIdentity.Matches(device.Udid, wired.Udid));
     private bool IsAirPlayCurrent => Profile?.AirPlayIdentity is { } airPlay && AirPlayDevices.Any(device => device.Ready && DeviceViewModel.UdidEquals(device.Udid, airPlay.StableId));
 
     internal DeviceBindingWindow(Window owner, ObservableCollection<DeviceViewModel> devices,
@@ -117,7 +128,7 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
     {
         Owner = owner; _sourceDevices = devices; _viewModel = viewModel;
         _previewOnly = previewOnly;
-        _manager = manager ?? DeviceBindingManager.Shared;
+        _manager = manager ?? viewModel.DeviceBindings;
         ReadBluetoothClientsAsync = _viewModel.GetReverseBluetoothClientsAsync;
         StartAirPlayReceiverAsync = EnsureAirPlayReceiverAsync;
         StartBluetoothPeripheralAsync = (target, token) =>
@@ -139,12 +150,14 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
             SynchronizeProfiles();
         }
         _sourceDevices.CollectionChanged += OnDevicesChanged;
+        if (!previewOnly) _manager.ProfilesChanged += ScheduleDeviceUpdate;
         ObserveDevices();
         LocalizationService.LanguageChanged += OnLanguageChanged;
         Closed += (_, _) =>
         {
             _closed = true; _lifetime.Cancel(); _pendingDeviceUpdate?.Abort();
             _sourceDevices.CollectionChanged -= OnDevicesChanged;
+            if (!previewOnly) _manager.ProfilesChanged -= ScheduleDeviceUpdate;
             foreach (var device in _observedDevices) device.PropertyChanged -= OnDevicePropertyChanged;
             _observedDevices.Clear();
             LocalizationService.LanguageChanged -= OnLanguageChanged;
@@ -181,7 +194,7 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
             SynchronizeProfiles(); SelectedProfile = Profiles.FirstOrDefault(p => p.Id == existing.Id);
             ActivityText = L("SetupBindingSaved"); return;
         }
-        var result = _manager.CreateProfileFromIdentity(device.DisplayName,
+        var result = _manager.CreateProfileFromIdentity(device.ReportedDisplayName,
             device.IsWireless ? DeviceIdentityType.AirPlay : DeviceIdentityType.Wired,
             device.Udid, GetFingerprint(device));
         if (!result.Success || result.Profile is null)
@@ -198,7 +211,7 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
         if (_previewOnly || IsWorking || _closed) return;
         SelectProfileFromMenu(sender);
         if (Profile is not { } profile) return;
-        var name = RequestProfileName(profile.DisplayName);
+        var name = RequestProfileName(ProfileTitle);
         if (name is null || _closed) return;
         if (_manager.RenameProfile(profile.Id, name)) { SynchronizeProfiles(); ActivityText = L("DeviceBindingSavedFeedback"); }
         else AppPromptWindow.Inform(L("DeviceBindingTitle"), L("DeviceBindingSaveFailed"), this);
@@ -226,14 +239,14 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
         var available = type == DeviceIdentityType.Wired ? WiredDevices : AirPlayDevices;
         if (!available.Any(d => DeviceViewModel.UdidEquals(d.Udid, device.Udid))) { ActivityText = L("SetupDeviceLost"); return; }
         if (type == DeviceIdentityType.AirPlay && !device.Ready) { ActivityText = L("SetupDeviceLost"); return; }
-        var result = _manager.Bind(profile.Id, type, device.Udid, device.DisplayName, GetFingerprint(device));
+        var result = _manager.Bind(profile.Id, type, device.Udid, device.ReportedDisplayName, GetFingerprint(device));
         if (result.RequiresConfirmation)
         {
             if (!ConfirmOperation(L("DeviceBindingConfirmTitle"), F("DeviceBindingConfirmBodyFormat", result.Error)) || _closed) return;
             var candidates = type == DeviceIdentityType.Wired ? WiredDevices : AirPlayDevices;
             if (!candidates.Any(d => DeviceViewModel.UdidEquals(d.Udid, device.Udid) && (type != DeviceIdentityType.AirPlay || d.Ready)))
             { ActivityText = L("SetupDeviceLost"); return; }
-            result = _manager.Bind(profile.Id, type, device.Udid, device.DisplayName, GetFingerprint(device), true);
+            result = _manager.Bind(profile.Id, type, device.Udid, device.ReportedDisplayName, GetFingerprint(device), true);
         }
         if (result.Success) { SynchronizeProfiles(); ActivityText = L("DeviceBindingSavedFeedback"); }
         else AppPromptWindow.Inform(L("DeviceBindingTitle"), result.Error ?? L("DeviceBindingCreateFailed"), this);
@@ -249,7 +262,7 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
     {
         if (_previewOnly || _closed || IsWorking || Profile is null) return;
         var profileId = Profile.Id;
-        var profileName = Profile.DisplayName;
+        var profileName = ProfileTitle;
         var target = Profile.WiredIdentity?.Udid ?? Profile.AirPlayIdentity?.StableId;
         if (string.IsNullOrWhiteSpace(target)) { ActivityText = L("DeviceBindingUsbOrAirPlayRequired"); return; }
         IsWorking = true; ActivityText = L("SetupToolsBluetoothStarting");
@@ -259,10 +272,17 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
                 throw new InvalidOperationException(L("DeviceBindingBluetoothStartFailed"));
             _lifetime.Token.ThrowIfCancellationRequested();
             var clientId = BluetoothConnectionWindow.Show(this, profileName,
-                ReadBluetoothClientsForWindowAsync, _viewModel.UnbindBluetoothControlBinding);
+                ReadBluetoothClientsForWindowAsync, _viewModel);
             _lifetime.Token.ThrowIfCancellationRequested();
             if (!string.IsNullOrWhiteSpace(clientId))
             {
+                // The picker snapshot may predate a disconnect or a target change.
+                if (!await _viewModel.IsBluetoothClientSubscribedAsync(target, clientId, _lifetime.Token))
+                {
+                    ActivityText = L("BluetoothClientSubscriptionLost");
+                    return;
+                }
+                _lifetime.Token.ThrowIfCancellationRequested();
                 var result = _manager.Bind(profileId, DeviceIdentityType.Bluetooth, clientId,
                     clientId, null, userConfirmed: true);
                 if (!result.Success) throw new InvalidOperationException(result.Error ?? L("DeviceBindingBluetoothSaveFailed"));
@@ -435,7 +455,7 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
             if (!_removedWiredIdentities.Contains(IPhoneFilterDriverService.NormalizeSerial(device.Udid)) &&
                 _manager.FindByIdentity(DeviceIdentityType.Wired, device.Udid) is null)
             {
-                var result = _manager.CreateProfileFromIdentity(device.DisplayName, DeviceIdentityType.Wired, device.Udid, GetFingerprint(device));
+                var result = _manager.CreateProfileFromIdentity(device.ReportedDisplayName, DeviceIdentityType.Wired, device.Udid, GetFingerprint(device));
                 if (!result.Success) ActivityText = result.Error ?? L("DeviceBindingCreateFailed");
             }
         }
@@ -444,15 +464,23 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
     private void SynchronizeProfiles()
     {
         var profiles = _manager.Profiles;
+        string? ReportedName(DeviceBindingProfile profile) =>
+            WiredDevices.FirstOrDefault(device => AppleDeviceIdentity.Matches(device.Udid, profile.WiredIdentity?.Udid))?.ReportedDisplayName ??
+            AirPlayDevices.FirstOrDefault(device => DeviceViewModel.UdidEquals(device.Udid, profile.AirPlayIdentity?.StableId))?.ReportedDisplayName;
         foreach (var item in Profiles.ToArray())
         {
             var profile = profiles.FirstOrDefault(candidate => candidate.Id == item.Id);
-            if (profile is null) Profiles.Remove(item); else item.Update(profile);
+            if (profile is null) Profiles.Remove(item); else item.Update(profile, ReportedName(profile));
         }
-        foreach (var profile in profiles.Where(profile => Profiles.All(item => item.Id != profile.Id))) Profiles.Add(new ProfileListItem(profile));
+        foreach (var profile in profiles.Where(profile => Profiles.All(item => item.Id != profile.Id)))
+        {
+            var item = new ProfileListItem(profile);
+            item.Update(profile, ReportedName(profile));
+            Profiles.Add(item);
+        }
         if (_targetPending)
         {
-            var target = profiles.FirstOrDefault(p => DeviceViewModel.UdidEquals(p.WiredIdentity?.Udid, _targetIdentity) ||
+            var target = profiles.FirstOrDefault(p => AppleDeviceIdentity.Matches(p.WiredIdentity?.Udid, _targetIdentity) ||
                 DeviceViewModel.UdidEquals(p.AirPlayIdentity?.StableId, _targetIdentity));
             if (target is not null) { SelectedProfile = Profiles.First(p => p.Id == target.Id); _targetPending = false; }
         }
@@ -463,7 +491,7 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
     private void SynchronizeSelectedDevices()
     {
         _selectedWiredDevice = Profile?.WiredIdentity is { } wired
-            ? WiredDevices.FirstOrDefault(device => DeviceViewModel.UdidEquals(device.Udid, wired.Udid)) : WiredDevices.FirstOrDefault(device => DeviceViewModel.UdidEquals(device.Udid, _selectedWiredDevice?.Udid));
+            ? WiredDevices.FirstOrDefault(device => AppleDeviceIdentity.Matches(device.Udid, wired.Udid)) : WiredDevices.FirstOrDefault(device => AppleDeviceIdentity.Matches(device.Udid, _selectedWiredDevice?.Udid));
         _selectedAirPlayDevice = Profile?.AirPlayIdentity is { } airPlay
             ? AirPlayDevices.FirstOrDefault(device => DeviceViewModel.UdidEquals(device.Udid, airPlay.StableId)) : AirPlayDevices.FirstOrDefault(device => DeviceViewModel.UdidEquals(device.Udid, _selectedAirPlayDevice?.Udid));
         _selectedBluetoothClient = Profile?.BluetoothIdentity is { } bluetooth

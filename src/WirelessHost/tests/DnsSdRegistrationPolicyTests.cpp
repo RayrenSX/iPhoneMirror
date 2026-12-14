@@ -180,6 +180,15 @@ int main() {
 
     constexpr std::wstring_view device_id = L"02:AA:BB:CC:DD:EE";
     using iPhoneMirror::wireless::airplay_service_port;
+    using iPhoneMirror::wireless::publish_raop;
+    if (!publish_raop(L"mirror", false, false) ||
+        publish_raop(L"mirror", true, false) ||
+        !publish_raop(L"mirror", true, true) ||
+        !publish_raop(L"combined", false, false) ||
+        !publish_raop(L"media", true, false)) {
+        std::cerr << "RAOP discovery must track audio availability in each receiver mode\n";
+        return 1;
+    }
     if (airplay_service_port(L"combined", 7001, 5001) != 5001 ||
         airplay_service_port(L"mirror", 7001, 5001) != 5001 ||
         airplay_service_port(L"media", 7001, 5001) != 7001 ||

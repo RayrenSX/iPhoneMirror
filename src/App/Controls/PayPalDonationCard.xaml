@@ -1,0 +1,64 @@
+<UserControl x:Class="IPhoneMirror.App.Controls.PayPalDonationCard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             UseLayoutRounding="True">
+    <UserControl.Resources>
+        <Style x:Key="PayPalCheckoutButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="#235CB6"/>
+            <Setter Property="BorderBrush" Value="#235CB6"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="MinHeight" Value="38"/>
+            <Setter Property="Padding" Value="16,7"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#1D4F9F"/>
+                    <Setter Property="BorderBrush" Value="#1D4F9F"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#173D7B"/>
+                    <Setter Property="BorderBrush" Value="#173D7B"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource FocusStrokeBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <Border Background="{DynamicResource InfoSurfaceBrush}"
+            BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1"
+            CornerRadius="16" Padding="18,18,22,18">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Background="White" CornerRadius="12" Padding="18" VerticalAlignment="Center">
+                <Image x:Name="PaymentQrCode" Width="144" Height="144" Stretch="Uniform"
+                       SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="HighQuality"
+                       AutomationProperties.AutomationId="PayPalDonationQrCode"
+                       AutomationProperties.Name="{DynamicResource DonationPayPalQrAccessibleName}"/>
+            </Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="26,0,0,0">
+                <TextBlock Text="PayPal" Style="{StaticResource SubWindowSectionTitle}"
+                           FontSize="{DynamicResource FontSize24}" Foreground="{DynamicResource InfoBrush}" Margin="0"/>
+                <TextBlock Text="{DynamicResource DonationPayPalPurpose}"
+                           FontSize="{DynamicResource BodyFontSize}" Foreground="{DynamicResource TextBrush}"
+                           TextWrapping="Wrap" Margin="0,6,0,0"/>
+                <TextBlock Text="{DynamicResource DonationPayPalScanHint}"
+                           Style="{StaticResource SubWindowSubtitle}" Margin="0,4,0,12"/>
+                <Button x:Name="OpenPaymentButton" Click="OnOpenPayPal" Style="{StaticResource PayPalCheckoutButton}"
+                        HorizontalAlignment="Left" AutomationProperties.AutomationId="OpenPayPalDonationButton"
+                        AutomationProperties.Name="{DynamicResource DonationOpenPayPal}">
+                    <DockPanel LastChildFill="True">
+                        <ui:SymbolIcon DockPanel.Dock="Right" Symbol="Open20" FontSize="16" Margin="8,0,0,0"
+                                       Style="{StaticResource ButtonSymbolIcon}"/>
+                        <TextBlock Text="{DynamicResource DonationOpenPayPal}" TextWrapping="Wrap"
+                                   VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

@@ -130,6 +130,9 @@ struct DecodedFrame {
         ~SharedGpuFrame();
     };
     std::shared_ptr<const SharedGpuFrame> gpu_frame;
+    // Timestamp-only output from the overloaded wired 4:4:4 decoder.
+    // Capture still consumes its orientation and receive-time metadata.
+    bool presentation_skipped{};
 };
 
 namespace detail {
@@ -151,9 +154,12 @@ namespace detail {
 [[nodiscard]] bool materialize_gpu_frame(DecodedFrame& frame) noexcept;
 // Reorient decoded pixels, including UV pairs, so every consumer observes the
 // same dimensions. Never resizes or alters the compressed decoder format.
-[[nodiscard]] bool rotate_decoded_frame(DecodedFrame& frame, unsigned clockwise_turns);
+[[nodiscard]] bool rotate_decoded_frame(DecodedFrame& frame, unsigned clockwise_turns,
+    std::vector<std::uint8_t>* scratch = nullptr);
 
 } // namespace detail
+
+class Nv12FrameBufferPool;
 
 class MediaFoundationVideoDecoder {
 public:
@@ -166,6 +172,8 @@ public:
     MediaFoundationVideoDecoder(const MediaFoundationVideoDecoder&) = delete;
     MediaFoundationVideoDecoder& operator=(const MediaFoundationVideoDecoder&) = delete;
 
+    // Optional on a new decoder. Bind media types only after the real format arrives.
+    void prepare_h264();
     void configure(const coremedia::FormatDescription& format,
         std::uint32_t fps_numerator = 60, std::uint32_t fps_denominator = 1);
     [[nodiscard]] std::vector<DecodedFrame> decode(
@@ -173,6 +181,17 @@ public:
         std::int64_t timestamp_100ns, std::int64_t duration_100ns);
     [[nodiscard]] std::vector<DecodedFrame> drain();
     void flush();
+    void set_bundled_h264_frame_buffer_pool(std::shared_ptr<Nv12FrameBufferPool> pool) noexcept;
+    void set_bundled_h264_reduced_deblocking(bool enabled) noexcept;
+    void set_bundled_h264_output_limited(bool enabled) noexcept;
+    void set_bundled_h264_preference(DecoderPreference preference) noexcept;
+    [[nodiscard]] bool can_adjust_bundled_h264_buffer() const noexcept;
+    [[nodiscard]] bool can_recreate_bundled_h264() const noexcept;
+    // At an IDR, drain the old context only after the replacement accepts the
+    // sample. An empty optional leaves the active decoder and sample untouched.
+    [[nodiscard]] std::optional<std::vector<DecodedFrame>> switch_bundled_h264_at_keyframe(
+        std::span<const std::uint8_t> sample, std::int64_t timestamp_100ns,
+        bool reduce_frame_buffer);
 
     [[nodiscard]] DecoderPreference preference() const noexcept;
     [[nodiscard]] std::string_view selected_decoder_name() const noexcept;

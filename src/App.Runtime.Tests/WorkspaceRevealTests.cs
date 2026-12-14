@@ -95,9 +95,14 @@ internal static partial class Program
         // dispatcher turn (no Measure/Arrange has run between these clicks).
         for (var i = 0; i < 40; i++)
         {
-            var width = settings.Width;
+            // Width is the animation request. On narrow windows MaxWidth
+            // constrains the visible viewport independently on every frame.
+            var width = Math.Min(settings.Width, settings.MaxWidth);
+            var requested = settings.Width;
             Settings(i % 2 != 0);
-            Check(Math.Abs(settings.Width - width) < 0.01, "Retarget jumped to a stale/base width.");
+            var current = Math.Min(settings.Width, settings.MaxWidth);
+            Check(Math.Abs(current - width) < 0.01,
+                $"Retarget {i} changed visible width {width:F3} to {current:F3} (requested {requested:F3} to {settings.Width:F3}).");
             if (i % 4 == 0) Left(i % 8 == 0 ? "Mirroring" : "Devices");
             AdvanceDispatcher(TimeSpan.FromMilliseconds(12));
         }

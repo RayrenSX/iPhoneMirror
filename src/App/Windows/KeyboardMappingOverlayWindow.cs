@@ -12,7 +12,7 @@ using IPhoneMirror.App.Services;
 
 namespace IPhoneMirror.App.Windows;
 
-// Like ProtectedContentOverlayWindow, use an owned transparent HWND above
+// Like PreviewStatusOverlayWindow, use an owned transparent HWND above
 // native D3D airspace. Normal markers never activate or intercept the mouse.
 internal sealed partial class KeyboardMappingOverlayWindow : Window
 {
@@ -22,6 +22,7 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
     private (double X, double Y)? _start, _cursor;
     private long _downTime;
     private bool _dragging;
+    private string? _pickHint;
     private bool _closed;
     private int _pixelWidth, _pixelHeight;
     private IReadOnlyList<KeyboardMappingEntry> _entries = [];
@@ -72,21 +73,24 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
         {
             if (!IsPicking || e.Handled) return;
             _start = Normalize(e.GetPosition(this));
-            if (_start is null) return;
+            if (_start is null) { RetryPick("MappingPickInside"); return; }
+            _pickHint = null;
             _cursor = _start; _dragging = true;
             _downTime = Stopwatch.GetTimestamp();
-            CaptureMouse(); e.Handled = true; RefreshDrawing();
+            e.Handled = true;
+            if (!CaptureMouse()) { RetryPick("MappingPickAgain"); return; }
+            RefreshDrawing();
         };
         MouseLeftButtonUp += (_, e) =>
         {
             if (!IsPicking || !_dragging) return;
             _dragging = false; ReleaseMouseCapture(); e.Handled = true;
             var end = Normalize(e.GetPosition(this));
-            if (_start is not { } start || end is null) { _start = null; RefreshDrawing(); return; }
+            if (_start is not { } start || end is null) { RetryPick("MappingPickInside"); return; }
             var entry = _pick!.Entry;
             var endpoint = ConstrainEnd(entry.Action, start, end.Value);
             if (entry.IsSwipe && Math.Abs(endpoint.X - start.X) + Math.Abs(endpoint.Y - start.Y) < .005)
-            { _start = null; RefreshDrawing(); return; }
+            { RetryPick("MappingDragAgain"); return; }
             var deviceStart = Surface.ToDevice(start.X, start.Y);
             var deviceEnd = Surface.ToDevice(endpoint.X, endpoint.Y);
             Complete(entry with { X = deviceStart.X, Y = deviceStart.Y,
@@ -94,8 +98,17 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
                 DurationMs = entry.IsSwipe ? (int)Math.Clamp(Stopwatch.GetElapsedTime(_downTime).TotalMilliseconds, 50, 10000)
                     : entry.DurationMs });
         };
-        LostMouseCapture += (_, _) => { if (_dragging) { _dragging = false; _start = null; RefreshDrawing(); } };
+        LostMouseCapture += (_, _) => { if (_dragging) RetryPick("MappingPickAgain"); };
         MouseLeave += (_, _) => { if (_pickingToolbar is not null) { _pickingToolbar.Opacity = 1; _pickingToolbar.IsHitTestVisible = true; } };
+    }
+
+    private void RetryPick(string? hint)
+    {
+        _dragging = false;
+        _start = null;
+        _pickHint = hint;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        RefreshDrawing();
     }
 
     internal static (double X, double Y) ConstrainEnd(MappedTouchAction action,
@@ -130,7 +143,7 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
     internal void BeginPick(MappingPositionPick pick)
     {
         if (_closed) { pick.Completed(null); return; }
-        _pick = pick; _start = _cursor = null;
+        _pick = pick; _start = _cursor = null; _pickHint = null;
         Cursor = Cursors.Cross;
         ApplyInputMode();
         Show();
@@ -241,6 +254,13 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
         _visual.InvalidateVisual();
     }
 
+    internal static bool HasAppFocus()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out var pid);
+        return pid == Environment.ProcessId;
+    }
+
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);
 
@@ -254,7 +274,9 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
             var background = owner.TryFindResource("PreviewPanelAltBrush") as Brush ?? Brushes.DimGray;
             var foreground = owner.TryFindResource("PreviewTextBrush") as Brush ?? Brushes.White;
             var scale = Math.Clamp(Math.Min(ActualWidth, ActualHeight) / 400, .8, 1.25);
-            foreach (var entry in owner._entries.Where(e => e.Enabled))
+            var entries = owner._pick?.Entry is { PickLabel: not null } center
+                ? owner._entries.Append(center) : owner._entries;
+            foreach (var entry in entries.Where(e => e.Enabled))
             {
                 var point = entry.DeviceCoordinates ? owner.Surface.ToPreview(entry.X, entry.Y) : (entry.X, entry.Y);
                 var start = owner.Project(point.Item1, point.Item2);
@@ -267,7 +289,7 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
                     if (entry.DeviceCoordinates) endpoint = owner.Surface.ToPreview(endpoint.X, endpoint.Y);
                     DrawPath(dc, start, owner.Project(endpoint.X, endpoint.Y), accent, scale);
                 }
-                var label = new FormattedText(KeyboardMappingKeys.Display(entry.Key), CultureInfo.CurrentUICulture,
+                var label = new FormattedText(entry.PickLabel ?? KeyboardMappingKeys.Display(entry.Key), CultureInfo.CurrentUICulture,
                     FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12 * scale, foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
                 var width = Math.Min(ActualWidth, Math.Max(28 * scale, label.Width + 14 * scale));
                 var height = 25 * scale;

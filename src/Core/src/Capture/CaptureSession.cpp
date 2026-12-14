@@ -1,4 +1,6 @@
 #include "Capture/CaptureSession.h"
+#include "Capture/BundledDecoderCadence.h"
+#include "Capture/BundledDecoderLoad.h"
 #include "Capture/UsbOrientationMonitor.h"
 #include "Device/AppleUsbDiscovery.h"
 #include "Capture/UsbConfigurationRestorePolicy.h"
@@ -8,6 +10,7 @@
 
 #include "Media/MediaFoundationDecoder.h"
 #include "Media/BundledH264Decoder.h"
+#include "Media/H264.h"
 #include "Media/ScreenContentGeometry.h"
 #include "Audio/WasapiRenderer.h"
 #include "Logging.h"
@@ -30,7 +33,6 @@
 #include <limits>
 #include <memory>
 #include <semaphore>
-#include <system_error>
 #include <thread>
 #include <optional>
 #include <utility>
@@ -52,6 +54,7 @@ std::atomic<bool> usb_discovery_held{false};
 std::counting_semaphore<1> libusb0_restore_gate{1};
 std::mutex active_usb_backend_mutex;
 std::array<std::uint32_t, 3> active_usb_backend_counts{};
+constexpr char LibUsb0WriteTimeoutDiagnostic[] = "QuickTime bulk write: libusb0 error -116";
 
 std::optional<std::size_t> preferred_active_usb_backend() noexcept {
     try {
@@ -598,26 +601,9 @@ bool frame_is_protected_black_candidate(
         neutral_chroma * 100U >= chroma_samples * 98U;
 }
 
-bool sample_contains_keyframe(const coremedia::SampleBuffer& sample,
-    const std::optional<coremedia::FormatDescription>& format) noexcept {
-    if (!format || !format->is_video()) return false;
-    try {
-        const bool has_per_sample_sizes = sample.sample_count > 1 &&
-            sample.sample_sizes.size() == sample.sample_count;
-        const auto sample_total = has_per_sample_sizes ? sample.sample_count : 1U;
-        std::size_t offset{};
-        for (std::uint32_t index{}; index < sample_total; ++index) {
-            const auto size = has_per_sample_sizes
-                ? static_cast<std::size_t>(sample.sample_sizes[index])
-                : sample.sample_data.size();
-            if (offset > sample.sample_data.size() ||
-                size > sample.sample_data.size() - offset) return false;
-            if (media::detail::is_random_access_sample(*format,
-                    std::span(sample.sample_data).subspan(offset, size))) return true;
-            offset += size;
-        }
-    } catch (...) {}
-    return false;
+std::uint32_t video_sample_count(const coremedia::SampleBuffer& sample) noexcept {
+    return sample.sample_count > 1 && sample.sample_sizes.size() == sample.sample_count
+        ? sample.sample_count : 1U;
 }
 
 } // namespace
@@ -642,6 +628,56 @@ void end_usb_device_discovery() noexcept {
 }
 
 namespace detail {
+
+std::optional<std::uint32_t> first_video_random_access_sample(const coremedia::SampleBuffer& sample,
+    const std::optional<coremedia::FormatDescription>& format) noexcept {
+    if (!format || !format->is_video()) return std::nullopt;
+    const auto count = video_sample_count(sample);
+    std::size_t offset{};
+    for (std::uint32_t index{}; index < count; ++index) {
+        const auto size = count > 1 ? sample.sample_sizes[index] : sample.sample_data.size();
+        if (size > sample.sample_data.size() - offset) return std::nullopt;
+        if (media::detail::is_random_access_sample(*format,
+                std::span(sample.sample_data).subspan(offset, size))) return index;
+        offset += size;
+    }
+    return std::nullopt;
+}
+
+void VideoRecoveryParameters::remember(const coremedia::SampleBuffer& sample,
+    const std::optional<coremedia::FormatDescription>& format,
+    std::span<const std::uint8_t> earlier_parameters) {
+    if (!format || format->video_codec() != coremedia::VideoCodec::H264 || format->chroma_format != 3) {
+        reset();
+        return;
+    }
+    if (format_ && !same_video_decoder_configuration(*format_, *format)) reset();
+    if (!earlier_parameters.empty())
+        h264::append_parameter_sets_avcc(earlier_parameters, format->nalu_length_size, bytes_);
+
+    const auto count = video_sample_count(sample);
+    const auto data = std::span(sample.sample_data);
+    std::size_t offset{};
+    for (std::uint32_t index{}; index < count; ++index) {
+        const auto size = count > 1 ? sample.sample_sizes[index] : data.size();
+        if (size > data.size() - offset) break;
+        h264::append_parameter_sets_avcc(data.subspan(offset, size), format->nalu_length_size, bytes_);
+        offset += size;
+    }
+    if (!bytes_.empty() && !format_) format_ = *format;
+}
+
+std::vector<std::uint8_t> VideoRecoveryParameters::take_for(
+    const std::optional<coremedia::FormatDescription>& format) {
+    if (!format || !format_ || !same_video_decoder_configuration(*format_, *format)) bytes_.clear();
+    format_.reset();
+    return std::exchange(bytes_, {});
+}
+
+void VideoRecoveryParameters::reset() noexcept {
+    format_.reset();
+    bytes_.clear();
+}
 
 void normalize_wired_screen_mirroring_color(
     media::DecodedFrame& frame) noexcept {
@@ -693,7 +729,8 @@ bool VideoQueueBudget::has_capacity(std::size_t pending_samples,
 
 VideoQueueAdmission VideoQueueBudget::admit(std::size_t pending_samples,
     std::size_t pending_bytes, std::size_t incoming_bytes,
-    bool keyframe) noexcept {
+    bool keyframe, std::optional<VideoQueueKeyframe> queued_keyframe, bool drain_on_overflow,
+    std::chrono::steady_clock::duration oldest_age) noexcept {
     if (has_capacity(pending_samples, pending_bytes, incoming_bytes)) {
         return {
             .action = VideoQueueAction::Enqueue,
@@ -713,6 +750,7 @@ VideoQueueAdmission VideoQueueBudget::admit(std::size_t pending_samples,
     if (awaiting_keyframe_) {
         if (recoverable_keyframe) {
             awaiting_keyframe_ = false;
+            add_dropped(pending_samples, pending_bytes);
             return {
                 .action = VideoQueueAction::ReplaceWithKeyframe,
                 .dropped_samples = dropped_samples_,
@@ -727,8 +765,29 @@ VideoQueueAdmission VideoQueueBudget::admit(std::size_t pending_samples,
         };
     }
 
-    add_dropped(pending_samples, pending_bytes);
+    const auto fits_reserve = [&](std::size_t count, std::size_t bytes) {
+        return drain_on_overflow && count < MaxAirplayPendingSamples && oldest_age <= MaxAirplayReserveAge &&
+            incoming_bytes <= MaxPendingBytes && bytes <= MaxPendingBytes - incoming_bytes;
+    };
+    // The newest pending IDR and its suffix form a decodable chain. Keep that
+    // chain when it leaves room for the new sample instead of waiting for a
+    // future IDR. Position zero cannot make room; retries must stay bounded.
+    if (!recoverable_keyframe && queued_keyframe && queued_keyframe->preceding_samples > 0 &&
+        queued_keyframe->preceding_samples < pending_samples && queued_keyframe->preceding_bytes <= pending_bytes &&
+        (has_capacity(pending_samples - queued_keyframe->preceding_samples,
+            pending_bytes - queued_keyframe->preceding_bytes, incoming_bytes) ||
+            fits_reserve(pending_samples - queued_keyframe->preceding_samples,
+                pending_bytes - queued_keyframe->preceding_bytes))) {
+        add_dropped(queued_keyframe->preceding_samples, queued_keyframe->preceding_bytes);
+        return {
+            .action = VideoQueueAction::KeepQueuedKeyframe,
+            .dropped_samples = dropped_samples_,
+            .dropped_bytes = dropped_bytes_,
+        };
+    }
+
     if (recoverable_keyframe) {
+        add_dropped(pending_samples, pending_bytes);
         return {
             .action = VideoQueueAction::ReplaceWithKeyframe,
             .dropped_samples = dropped_samples_,
@@ -736,10 +795,24 @@ VideoQueueAdmission VideoQueueBudget::admit(std::size_t pending_samples,
         };
     }
 
+    // Breaking a reference chain can cost the remainder of the GOP. Allow
+    // a short extension only for a recent, intact AirPlay prefix. The IDR
+    // paths above still move immediately to the more recent picture.
+    if (fits_reserve(pending_samples, pending_bytes)) {
+        return {
+            .action = VideoQueueAction::Enqueue,
+            .dropped_samples = dropped_samples_,
+            .dropped_bytes = dropped_bytes_,
+        };
+    }
     add_dropped(1, incoming_bytes);
     awaiting_keyframe_ = true;
+    // Only the incoming picture and its successors have a missing reference.
+    // Present the complete queued prefix while waiting for an IDR. On arrival
+    // the IDR supersedes any prefix the worker has not yet consumed.
+    if (!drain_on_overflow) add_dropped(pending_samples, pending_bytes);
     return {
-        .action = VideoQueueAction::ClearAndDrop,
+        .action = drain_on_overflow ? VideoQueueAction::DropIncoming : VideoQueueAction::ClearAndDrop,
         .dropped_samples = dropped_samples_,
         .dropped_bytes = dropped_bytes_,
         .entered_recovery = true,
@@ -799,30 +872,44 @@ std::optional<detail::VideoDimensions> detail::read_usb_diagnostic_display_overr
     return result;
 }
 
-detail::FrameOrientationResult detail::apply_video_input_metadata(
+detail::AppliedVideoOrientation detail::apply_video_input_metadata(
     media::DecodedFrame& frame, const std::optional<VideoInputMetadata>& metadata,
-    bool require_rotation, std::chrono::steady_clock::time_point fallback_received_at) {
-    if (metadata && metadata->timestamp != frame.timestamp_100ns)
-        return FrameOrientationResult::MissingRequiredMetadata;
-    if ((require_rotation || (metadata && metadata->native_airplay)) &&
-        (!metadata || !metadata->rotation_turns))
-        return FrameOrientationResult::MissingRequiredMetadata;
+    bool native_airplay, std::chrono::steady_clock::time_point fallback_received_at,
+    std::optional<unsigned> last_native_direction,
+    std::vector<std::uint8_t>* rotation_scratch, std::wstring_view product_type) {
+    const auto* input = metadata && metadata->timestamp == frame.timestamp_100ns
+        ? &*metadata : nullptr;
+    native_airplay = native_airplay || (input && input->native_airplay);
+    const auto rotation = input ? input->rotation_turns : std::nullopt;
+    const bool orientation_unavailable = native_airplay && !rotation;
+    const auto direction = orientation_unavailable ? last_native_direction : rotation;
+    auto pixel_turns = direction;
+    // The iPad14,1 in #109 encodes a fixed landscape canvas with the
+    // portrait Dock on the right. Its canvas needs one clockwise turn
+    // before applying the SpringBoard direction. The iPad15,7 native USB
+    // trace uses a portrait canvas and already matches that reference.
+    // Limit the cellular sibling to the same full-size landscape canvas.
+    // A portrait stream already uses the expected reference orientation.
+    const bool mini_landscape = (product_type == L"iPad14,1" && frame.width > frame.height) ||
+        (product_type == L"iPad14,2" && frame.width == 2266 && frame.height == 1488);
+    if (native_airplay && mini_landscape && direction)
+        pixel_turns = (*direction + 1U) % 4U;
     const bool portrait_input = frame.height > frame.width;
-    if (metadata && metadata->rotation_turns &&
-        !media::detail::rotate_decoded_frame(frame, *metadata->rotation_turns))
-        return FrameOrientationResult::InvalidPixels;
+    if (pixel_turns && !media::detail::rotate_decoded_frame(frame, *pixel_turns, rotation_scratch))
+        return {FrameOrientationResult::InvalidPixels, std::nullopt};
     // Native AirPlay supplies physical SpringBoard orientation. Ordinary
     // QuickTime supplies a canvas transform, which is relative to the portrait
     // artwork only when the input canvas itself is portrait.
-    if (metadata && (metadata->native_airplay || portrait_input))
-        frame.device_orientation_turns = metadata->rotation_turns;
+    if (native_airplay || portrait_input)
+        frame.device_orientation_turns = direction;
     // The compatibility encoder already turns its pixels. Independently
     // observed physical direction only selects the artwork on a matching axis.
-    if (metadata && metadata->physical_turns && frame.width != frame.height &&
-        (*metadata->physical_turns & 1U) == static_cast<unsigned>(frame.width > frame.height))
-        frame.device_orientation_turns = metadata->physical_turns;
-    frame.received_at = metadata ? metadata->received_at : fallback_received_at;
-    return FrameOrientationResult::Applied;
+    if (input && input->physical_turns && frame.width != frame.height &&
+        (*input->physical_turns & 1U) == static_cast<unsigned>(frame.width > frame.height))
+        frame.device_orientation_turns = input->physical_turns;
+    frame.received_at = input ? input->received_at : fallback_received_at;
+    return {orientation_unavailable ? FrameOrientationResult::OrientationUnavailable
+        : FrameOrientationResult::Applied, pixel_turns};
 }
 
 UsbDisplayConfiguration make_usb_display_configuration(UsbProjectionMode mode,
@@ -1175,7 +1262,24 @@ void CaptureSession::stop_audio_renderer() noexcept {
 
 Snapshot CaptureSession::snapshot() const {
     std::scoped_lock lock(mutex_);
-    return snapshot_;
+    auto status = snapshot_;
+    if (status.state == State::Streaming && status.message == L"投屏中") {
+        if (!latest_frame_) {
+            status.message = L"VIDEO_FRAME_PENDING";
+        } else {
+            switch (orientation_warning_.notice(std::chrono::steady_clock::now())) {
+            case detail::UsbOrientationWarningState::Notice::Banner:
+                status.message = L"USB_ORIENTATION_UNAVAILABLE";
+                break;
+            case detail::UsbOrientationWarningState::Notice::RetryExhausted:
+                status.message = L"USB_ORIENTATION_RETRIES_EXHAUSTED";
+                break;
+            case detail::UsbOrientationWarningState::Notice::None:
+                break;
+            }
+        }
+    }
+    return status;
 }
 
 std::int64_t CaptureSession::latest_frame_timestamp() const {
@@ -1337,9 +1441,6 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
         adaptive_display, session_options.native_airplay, session_options.native_airplay));
     quicktime::SessionProtocol protocol(session_options);
     UsbOrientationMonitor orientation_monitor;
-    std::jthread optional_orientation_startup;
-    std::atomic_bool native_airplay_active{};
-    std::atomic_bool native_orientation_failed{};
     bool audio_initialization_disabled{};
     std::vector<std::uint8_t> read_buffer(1024U * 1024U);
     bool shutdown_done{};
@@ -1355,7 +1456,6 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
     const auto shutdown_usb = [&]() noexcept {
         if (!usb || shutdown_done) return;
         shutdown_done = true;
-        optional_orientation_startup.request_stop();
         const bool handshake_started = protocol.state() != quicktime::SessionState::WaitingForPing;
         const auto stop_messages = protocol.stop_messages();
         logging::write(std::format(
@@ -1440,7 +1540,6 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                 sync_stop_count, release_count, decoded_packet_count,
                 final_hpd0_sent));
         } catch (...) {}
-        if (optional_orientation_startup.joinable()) optional_orientation_startup.join();
         orientation_monitor.stop();
         // AppleUsbFilter is unsafe when the stream handle that owns bulk pipes
         // is also used to disconnect its own PnP node. For libusb0, take the
@@ -1511,6 +1610,660 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
     };
 
     try {
+        struct PendingVideoSample {
+            coremedia::SampleBuffer sample;
+            std::optional<coremedia::FormatDescription> format;
+            std::chrono::steady_clock::time_point received_at;
+            std::optional<std::uint32_t> keyframe_sample_index;
+            std::optional<std::uint32_t> recovery_sample_index;
+            std::vector<std::uint8_t> recovery_parameter_sets;
+            bool native_airplay{};
+            std::optional<unsigned> rotation_turns;
+            std::optional<unsigned> physical_turns;
+            std::uint32_t content_session_generation{};
+        };
+        std::mutex video_queue_mutex;
+        std::condition_variable video_queue_cv;
+        std::deque<PendingVideoSample> video_queue;
+        std::size_t video_queue_bytes{};
+        detail::VideoQueueBudget video_queue_budget;
+        detail::VideoRecoveryParameters video_recovery_parameters;
+        const auto read_native_portrait_size = [this]() noexcept {
+            return detail::unpack_video_dimensions(
+                native_portrait_size_.load(std::memory_order_acquire));
+        };
+        std::atomic<std::int64_t> last_audio_activity_ns{};
+        std::atomic_bool fast_stream_reconnect_requested{};
+        // A decoder reset or orientation format change stays in the same
+        // display session. Only a new protocol/display session revokes the
+        // rectangular reference used to validate a later square canvas.
+        std::atomic_uint32_t content_session_generation{};
+        detail::VideoDimensions active_display_request{};
+        // The queue preserves normal H.264 reference order. If it overflows,
+        // the producer keeps the most recent decodable chain and any required
+        // headers, then marks the IDR where the worker should resume.
+        std::jthread video_worker([&](std::stop_token worker_token) noexcept {
+            try {
+            std::unique_ptr<media::MediaFoundationVideoDecoder> video_decoder;
+            std::optional<coremedia::FormatDescription> current_format;
+            std::optional<coremedia::FormatDescription> configured_format;
+            detail::BundledDecoderCadence bundled_cadence;
+            detail::BundledDecoderLoad bundled_load;
+            bool using_reduced_bundled_buffer{};
+            auto next_bundled_buffer_retry = std::chrono::steady_clock::time_point{};
+            const auto initial_decoder_status = decoder_switch_.status();
+            auto active_decoder_preference = initial_decoder_status.applied;
+            if (preferences_.usb_projection_mode == UsbProjectionMode::Demo) {
+                // Prepare the transform on its owning COM thread while USB opens.
+                // The codec, SPS and actual dimensions arrive with the first sample.
+                try {
+                    video_decoder = std::make_unique<media::MediaFoundationVideoDecoder>(active_decoder_preference, true);
+                    video_decoder->prepare_h264();
+                } catch (const std::exception& error) {
+                    video_decoder.reset();
+                    logging::write(std::format("video_worker decoder_preparation deferred reason={}", error.what()));
+                }
+            }
+            auto active_decoder_runtime_mode = initial_decoder_status.runtime_mode;
+            auto applied_decoder_generation =
+                initial_decoder_status.applied_generation;
+            auto retry_decoder_generation = applied_decoder_generation;
+            auto next_decoder_switch_retry = std::chrono::steady_clock::time_point{};
+            std::uint64_t preference_switch_wait_samples{};
+            std::uint64_t video_decode_count{};
+            std::uint64_t video_output_count{};
+            std::uint64_t video_skipped_presentation_count{};
+            detail::ProtectedVideoDetector protected_video_detector;
+            bool native_probe_published{};
+            bool reordered_timing_reported{};
+            detail::VideoInputMetadataQueue input_times;
+            std::optional<unsigned> reported_rotation;
+            std::optional<unsigned> last_native_direction;
+            std::vector<std::uint8_t> rotation_scratch;
+            std::shared_ptr<media::Nv12FrameBufferPool> bundled_frame_buffers;
+            std::optional<unsigned> reported_artwork_rotation;
+            std::optional<std::array<std::uint32_t, 10>> reported_geometry;
+            std::optional<std::array<std::uint32_t, 8>> reported_active_area;
+            media::ScreenContentGeometry screen_content;
+            const bool screen_content_enabled = native.model_known &&
+                preferences_.usb_projection_mode != UsbProjectionMode::Demo;
+            if (screen_content_enabled) screen_content.configure(native.width, native.height);
+            std::uint32_t applied_content_session_generation{};
+            logging::write(std::format(
+                "usb_active_area configured={} panel={}x{} model_known={} demo={}",
+                screen_content_enabled, native.width, native.height, native.model_known,
+                preferences_.usb_projection_mode == UsbProjectionMode::Demo));
+            auto decoder_started = std::chrono::steady_clock::time_point{};
+            while (!worker_token.stop_requested()) {
+                PendingVideoSample pending;
+                bool presenting_backlog{};
+                {
+                    std::unique_lock lock(video_queue_mutex);
+                    video_queue_cv.wait_for(lock, std::chrono::milliseconds(10), [&] {
+                        return worker_token.stop_requested() || !video_queue.empty();
+                    });
+                    if (worker_token.stop_requested()) break;
+                    if (video_queue.empty()) continue;
+                    // Preserve H.264 reference pictures: dropping an arbitrary
+                    // inter frame would make the decoder wait for the next
+                    // IDR and is perceived as a much worse freeze. The queue
+                    // is normally empty (decode is faster than 60 fps); it
+                    // only absorbs the occasional large keyframe spike.
+                    pending = std::move(video_queue.front());
+                    presenting_backlog = video_queue_budget.awaiting_keyframe() ||
+                        video_queue.size() > detail::VideoQueueBudget::MaxPendingSamples;
+                    video_queue.pop_front();
+                    video_queue_bytes -= pending.sample.sample_data.size();
+                }
+                if (decoder_started == std::chrono::steady_clock::time_point{})
+                    decoder_started = pending.received_at;
+                video_queue_cv.notify_all();
+                if (pending.content_session_generation != content_session_generation.load(
+                        std::memory_order_acquire)) continue;
+                // Observe reconnects after taking the pending sample. A reset
+                // may happen while this worker waits; the first new-session
+                // IDR must never enter a decoder retaining the old PTS queue.
+                const bool new_content_session =
+                    pending.content_session_generation != applied_content_session_generation;
+                if (new_content_session) {
+                    video_decoder.reset();
+                    current_format.reset();
+                    configured_format.reset();
+                    input_times.clear();
+                    bundled_cadence.reset();
+                    bundled_load.reset();
+                    next_bundled_buffer_retry = {};
+                    decoder_switch_.set_applied_runtime_mode(
+                        {active_decoder_preference, applied_decoder_generation},
+                        DecoderRuntimeMode::Unknown);
+                    active_decoder_runtime_mode = DecoderRuntimeMode::Unknown;
+                    logging::write("video_worker decoder_reset reason=quicktime_fast_reconnect");
+                    screen_content.reset();
+                    reported_active_area.reset();
+                    reported_geometry.reset();
+                    reported_rotation.reset();
+                    last_native_direction.reset();
+                    reported_artwork_rotation.reset();
+                    applied_content_session_generation = pending.content_session_generation;
+                }
+                if (pending.recovery_sample_index) {
+                    bool reuse_decoder = video_decoder && configured_format && pending.format &&
+                        same_video_decoder_configuration(*configured_format, *pending.format) &&
+                        (preferences_.usb_projection_mode == UsbProjectionMode::Demo ||
+                            (configured_format->video_codec() == coremedia::VideoCodec::H264 &&
+                                configured_format->chroma_format == 3 &&
+                                (!using_reduced_bundled_buffer || !video_decoder->can_recreate_bundled_h264())));
+                    if (reuse_decoder) {
+                        // Discard delayed pictures at the recovery IDR while
+                        // retaining the already negotiated decoder and surfaces.
+                        try {
+                            video_decoder->flush();
+                        } catch (const std::runtime_error& error) {
+                            reuse_decoder = false;
+                            logging::write(std::format("video_worker recovery_flush failed reason={}", error.what()));
+                        }
+                    }
+                    if (!reuse_decoder) {
+                        video_decoder.reset();
+                        current_format.reset();
+                        configured_format.reset();
+                        decoder_switch_.set_applied_runtime_mode(
+                            {active_decoder_preference, applied_decoder_generation},
+                            DecoderRuntimeMode::Unknown);
+                        active_decoder_runtime_mode = DecoderRuntimeMode::Unknown;
+                    }
+                    bundled_cadence.reset();
+                    bundled_load.recover_from_overload();
+                    next_bundled_buffer_retry = {};
+                    input_times.clear();
+                    {
+                        std::scoped_lock lock(mutex_);
+                        preview_audio_sync_.clear();
+                    }
+                    logging::write(std::format("video_worker decoder_reset reason=queue_overflow_keyframe context={}",
+                        reuse_decoder ? "reused" : "rebuilt"));
+                }
+                if (pending.format) current_format = std::move(pending.format);
+                if (!current_format || !current_format->is_video()) continue;
+                const auto& format = *current_format;
+                const bool bundled_h264 = format.video_codec() == coremedia::VideoCodec::H264 && format.chroma_format == 3;
+                const bool bundled_native_stream = pending.native_airplay && bundled_h264;
+                if (!video_decoder || !configured_format ||
+                    !same_video_decoder_configuration(*configured_format, format)) {
+                    if (configured_format) {
+                        std::scoped_lock lock(mutex_);
+                        latest_frame_.reset();
+                        preview_audio_sync_.clear();
+                        logging::write(std::format(
+                            "video_worker preview_frames_cleared format_change={}x{}_to_{}x{}",
+                            configured_format->width, configured_format->height,
+                            format.width, format.height));
+                    }
+                    if (!video_decoder || configured_format)
+                        video_decoder = std::make_unique<media::MediaFoundationVideoDecoder>(
+                            active_decoder_preference, true);
+                    video_decoder->configure(format, 60, 1);
+                    bundled_frame_buffers.reset();
+                    if (bundled_native_stream && media::BundledH264Decoder::has_single_cpu_budget()) {
+                        // Published frames may outlive the decoder during a
+                        // format change. Give the new format its own spare.
+                        bundled_frame_buffers = std::make_shared<media::Nv12FrameBufferPool>();
+                        video_decoder->set_bundled_h264_frame_buffer_pool(bundled_frame_buffers);
+                    }
+                    if (!pending.recovery_sample_index) bundled_load.reset();
+                    using_reduced_bundled_buffer = false;
+                    bundled_cadence.reset();
+                    next_bundled_buffer_retry = {};
+                    active_decoder_runtime_mode = decoder_runtime_mode(
+                        video_decoder->decoder_acceleration());
+                    decoder_switch_.set_applied_runtime_mode(
+                        {active_decoder_preference, applied_decoder_generation},
+                        active_decoder_runtime_mode);
+                    configured_format = format;
+                    input_times.clear();
+                }
+                auto& sample = pending.sample;
+                std::size_t sample_offset{};
+                const auto sample_total = video_sample_count(sample);
+                const auto first_sample_index = pending.recovery_sample_index.value_or(0);
+                auto& recovery_parameter_sets = pending.recovery_parameter_sets;
+                for (std::uint32_t sample_index{}; sample_index < sample_total; ++sample_index) {
+                    const auto sample_size = sample_total > 1
+                        ? sample.sample_sizes[sample_index]
+                        : sample.sample_data.size();
+                    if (sample_offset > sample.sample_data.size() ||
+                        sample_size > sample.sample_data.size() - sample_offset) {
+                        logging::write("video queue sample sizes exceed payload; dropping sample");
+                        break;
+                    }
+                    auto encoded_sample = std::span<const std::uint8_t>(sample.sample_data)
+                        .subspan(sample_offset, sample_size);
+                    sample_offset += sample_size;
+                    // Empty entries are not pictures and must not occupy a
+                    // timestamp slot in the decoder's orientation queue.
+                    if (encoded_sample.empty()) continue;
+                    if (sample_index < first_sample_index) {
+                        if (format.video_codec() == coremedia::VideoCodec::H264)
+                            h264::append_parameter_sets_avcc(encoded_sample, format.nalu_length_size,
+                                recovery_parameter_sets);
+                        continue;
+                    }
+                    if (sample_index == first_sample_index && !recovery_parameter_sets.empty()) {
+                        recovery_parameter_sets.insert(recovery_parameter_sets.end(),
+                            encoded_sample.begin(), encoded_sample.end());
+                        encoded_sample = recovery_parameter_sets;
+                    }
+
+                    const auto decode_started = std::chrono::steady_clock::now();
+                    ++video_decode_count;
+                    std::int64_t timestamp_100ns{};
+                    std::int64_t duration_100ns{166'667};
+                    if (sample_index < sample.timing.size()) {
+                        const auto& timing = sample.timing[sample_index];
+                        if (const auto timestamp = timing.presentation_timestamp.to_100ns())
+                            timestamp_100ns = *timestamp;
+                        if (const auto duration = timing.duration.to_100ns();
+                            duration && *duration > 0) duration_100ns = *duration;
+                        if (!reordered_timing_reported && timing.decode_timestamp.valid() &&
+                            timing.presentation_timestamp.valid() &&
+                            std::abs(timing.decode_timestamp.seconds() -
+                                timing.presentation_timestamp.seconds()) > 0.000001) {
+                            reordered_timing_reported = true;
+                            logging::write(std::format(
+                                "video_timing warning=reordered_pts dts={}/{} pts={}/{}",
+                                timing.decode_timestamp.value, timing.decode_timestamp.timescale,
+                                timing.presentation_timestamp.value, timing.presentation_timestamp.timescale));
+                        }
+                    }
+
+                    if (bundled_native_stream) {
+                        const auto queue_age = decode_started - pending.received_at;
+                        const bool was_reduced = bundled_load.reduced();
+                        const bool was_output_limited = bundled_load.output_limited();
+                        const bool reduced = bundled_load.observe(queue_age, decode_started,
+                            was_reduced && media::detail::is_random_access_sample(format, encoded_sample));
+                        const bool output_limited = bundled_load.output_limited();
+                        const bool recovering = pending.recovery_sample_index &&
+                            sample_index == *pending.recovery_sample_index;
+                        if (reduced != was_reduced || recovering) {
+                            logging::write(std::format("video_worker ffmpeg_deblocking mode={} queue_ms={:.3f}",
+                                reduced ? "keyframes" : "full",
+                                std::chrono::duration<double, std::milli>(queue_age).count()));
+                        }
+                        if (output_limited != was_output_limited || recovering) {
+                            logging::write(std::format(
+                                "video_worker ffmpeg_presentation mode={} queue_ms={:.3f} skipped={}",
+                                output_limited ? "limited" : "full",
+                                std::chrono::duration<double, std::milli>(queue_age).count(),
+                                video_skipped_presentation_count));
+                        }
+                        video_decoder->set_bundled_h264_reduced_deblocking(reduced);
+                        // A recovery IDR can supersede this entire prefix.
+                        // Publish the pictures we finish before that happens.
+                        video_decoder->set_bundled_h264_output_limited(output_limited && !presenting_backlog);
+                        if (reduced) bundled_cadence.reset();
+                    }
+
+                    std::vector<media::DecodedFrame> decoded_frames;
+                    bool decoded_by_replacement{};
+                    const auto requested = decoder_switch_.requested();
+                    const auto requested_generation = requested.generation;
+                    if (requested_generation != applied_decoder_generation) {
+                        const auto requested_preference = requested.preference;
+                        if (requested_generation != retry_decoder_generation) {
+                            retry_decoder_generation = requested_generation;
+                            next_decoder_switch_retry = {};
+                            preference_switch_wait_samples = 0;
+                        }
+                        if (bundled_h264 || requested_preference == active_decoder_preference) {
+                            // Preferences cannot select another decoder for High 4:4:4.
+                            // Keep the active reference pictures and in-band parameter sets.
+                            const bool coalesced = decoder_switch_.commit_if_current(
+                                requested, [&] {
+                                    video_decoder->set_bundled_h264_preference(requested_preference);
+                                    active_decoder_preference = requested_preference;
+                                    applied_decoder_generation = requested_generation;
+                                }, active_decoder_runtime_mode);
+                            if (coalesced) {
+                                next_decoder_switch_retry = {};
+                                preference_switch_wait_samples = 0;
+                                logging::write(std::format(
+                                    "video_worker decoder_switch coalesced generation={} policy={}",
+                                    applied_decoder_generation,
+                                    media::decoder_preference_name(active_decoder_preference)));
+                            }
+                        } else if (!media::detail::is_random_access_sample(
+                                format, encoded_sample)) {
+                            ++preference_switch_wait_samples;
+                            if (preference_switch_wait_samples <= 3 ||
+                                preference_switch_wait_samples % 60 == 0) {
+                                logging::write(std::format(
+                                    "video_worker decoder_switch waiting_for_keyframe "
+                                    "generation={} observed_samples={}",
+                                    requested_generation,
+                                    preference_switch_wait_samples));
+                            }
+                        } else if (std::chrono::steady_clock::now() >=
+                            next_decoder_switch_retry) {
+                            try {
+                                auto replacement =
+                                    std::make_unique<media::MediaFoundationVideoDecoder>(
+                                        requested_preference, true);
+                                replacement->configure(format, 60, 1);
+                                const bool applied = detail::trial_and_commit_decoder(
+                                    decoder_switch_, requested, replacement,
+                                    [&](auto& candidate) {
+                                        return candidate->decode(encoded_sample,
+                                            timestamp_100ns, duration_100ns);
+                                    },
+                                    [&](std::unique_ptr<media::MediaFoundationVideoDecoder>&&
+                                            accepted_decoder,
+                                        std::vector<media::DecodedFrame>&& accepted_frames) noexcept {
+                                        video_decoder.swap(accepted_decoder);
+                                        decoded_frames.swap(accepted_frames);
+                                        active_decoder_preference = requested_preference;
+                                        active_decoder_runtime_mode =
+                                            DecoderRuntimeMode::Unknown;
+                                        applied_decoder_generation = requested_generation;
+                                    });
+                                if (!applied) {
+                                    const auto latest_request = decoder_switch_.requested();
+                                    retry_decoder_generation = latest_request.generation;
+                                    next_decoder_switch_retry = {};
+                                    preference_switch_wait_samples = 0;
+                                    logging::write(std::format(
+                                        "video_worker decoder_switch superseded configured_generation={} "
+                                        "latest_generation={} latest_policy={}",
+                                        requested_generation, latest_request.generation,
+                                        media::decoder_preference_name(
+                                            latest_request.preference)));
+                                } else {
+                                    decoded_by_replacement = true;
+                                    using_reduced_bundled_buffer = false;
+                                    retry_decoder_generation = requested_generation;
+                                    next_decoder_switch_retry = {};
+                                    preference_switch_wait_samples = 0;
+                                    input_times.clear();
+                                    logging::write(std::format(
+                                        "video_worker decoder_switch applied generation={} "
+                                        "policy={} selected={} actual={} trial_output_frames={}",
+                                        applied_decoder_generation,
+                                        media::decoder_preference_name(
+                                            active_decoder_preference),
+                                        video_decoder->selected_decoder_name(),
+                                        active_decoder_runtime_mode ==
+                                                DecoderRuntimeMode::Hardware
+                                            ? "hardware"
+                                            : active_decoder_runtime_mode ==
+                                                    DecoderRuntimeMode::Software
+                                                ? "software"
+                                                : "unknown",
+                                        decoded_frames.size()));
+                                }
+                            } catch (const std::exception& error) {
+                                // Retain the known-good decoder and feed it this
+                                // IDR. A policy request must never terminate the
+                                // transport.
+                                const bool failure_recorded =
+                                    decoder_switch_.mark_failed_if_current(requested);
+                                next_decoder_switch_retry =
+                                    std::chrono::steady_clock::now() +
+                                    std::chrono::seconds(5);
+                                preference_switch_wait_samples = 0;
+                                logging::write(std::format(
+                                    "video_worker decoder_switch rejected generation={} "
+                                    "requested={} retained={} retry_ms=5000 reason={}",
+                                    requested_generation,
+                                    media::decoder_preference_name(requested_preference),
+                                    media::decoder_preference_name(
+                                        active_decoder_preference),
+                                    error.what()));
+                                if (!failure_recorded) {
+                                    logging::write(std::format(
+                                        "video_worker decoder_switch rejection_superseded "
+                                        "generation={}", requested_generation));
+                                }
+                            }
+                        }
+                    }
+
+                    if (bundled_native_stream && video_decoder->can_adjust_bundled_h264_buffer()) {
+                        bundled_cadence.observe(timestamp_100ns, decode_started - pending.received_at);
+                        const auto reduce_buffer = bundled_cadence.reduce_buffer();
+                        if (!decoded_by_replacement && requested_generation == applied_decoder_generation &&
+                            reduce_buffer != using_reduced_bundled_buffer &&
+                            decode_started >= next_bundled_buffer_retry &&
+                            media::detail::is_random_access_sample(format, encoded_sample)) {
+                            try {
+                                if (auto replacement_frames = video_decoder->switch_bundled_h264_at_keyframe(
+                                        encoded_sample, timestamp_100ns, reduce_buffer)) {
+                                    decoded_frames = std::move(*replacement_frames);
+                                    decoded_by_replacement = true;
+                                    using_reduced_bundled_buffer = reduce_buffer;
+                                    logging::write(std::format("video_worker ffmpeg_buffer mode={} reason=source_cadence_or_backlog",
+                                        reduce_buffer ? "one_frame" : "two_frames"));
+                                }
+                            } catch (const std::runtime_error& error) {
+                                next_bundled_buffer_retry = decode_started + std::chrono::seconds(5);
+                                logging::write(std::format("video_worker ffmpeg_buffer switch_failed={}", error.what()));
+                            }
+                        }
+                    }
+
+                    if (!decoded_by_replacement) {
+                        decoded_frames = video_decoder->decode(
+                            encoded_sample, timestamp_100ns, duration_100ns);
+                    }
+                    const auto observed_runtime_mode = decoder_runtime_mode(
+                        video_decoder->decoder_acceleration());
+                    if (observed_runtime_mode != active_decoder_runtime_mode) {
+                        active_decoder_runtime_mode = observed_runtime_mode;
+                        decoder_switch_.set_applied_runtime_mode(
+                            {active_decoder_preference, applied_decoder_generation},
+                            active_decoder_runtime_mode);
+                        logging::write(std::format(
+                            "video_worker decoder_runtime generation={} mode={}",
+                            applied_decoder_generation,
+                            active_decoder_runtime_mode == DecoderRuntimeMode::Hardware
+                                ? "hardware"
+                                : active_decoder_runtime_mode == DecoderRuntimeMode::Software
+                                    ? "software"
+                                    : "unknown"));
+                    }
+                    input_times.push({timestamp_100ns, pending.received_at,
+                        pending.rotation_turns, pending.native_airplay, pending.physical_turns});
+                    const double decode_ms = std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - decode_started).count();
+                    const bool report_decode = video_decode_count % 120 == 0 ||
+                        (decode_ms >= 20.0 && video_decode_count % 30 == 1);
+                    if (report_decode) {
+                        const bool has_picture = std::ranges::any_of(decoded_frames,
+                            [](const auto& frame) { return !frame.presentation_skipped; });
+                        logging::write(std::format(
+                            "video_decode n={} sample_index={} codec={} decoder={} input_bytes={} decode_ms={:.3f} output={} timestamp={} queue_ms={:.3f}",
+                            video_decode_count, sample_index, media::codec_name(format.video_codec()),
+                            video_decoder->selected_decoder_name(), encoded_sample.size(), decode_ms,
+                            has_picture ? "yes" : "no", timestamp_100ns,
+                            std::chrono::duration<double, std::milli>(
+                                decode_started - pending.received_at).count()));
+                    }
+                    std::shared_ptr<const media::DecodedFrame> published;
+                    for (auto& decoded_frame : decoded_frames) {
+                        // A completed decode may belong to the session which
+                        // was released while this worker was processing it.
+                        // Do not let that late frame train the new reference.
+                        if (pending.content_session_generation != content_session_generation.load(
+                                std::memory_order_acquire)) continue;
+                        const auto received = input_times.take(decoded_frame.timestamp_100ns);
+                        if (decoded_frame.presentation_skipped) {
+                            ++video_skipped_presentation_count;
+                            continue;
+                        }
+                        detail::normalize_wired_screen_mirroring_color(decoded_frame);
+                        const auto decoded_width = decoded_frame.width;
+                        const auto decoded_height = decoded_frame.height;
+                        const auto orientation_started = std::chrono::steady_clock::now();
+                        const auto orientation_result = detail::apply_video_input_metadata(
+                            decoded_frame, received, pending.native_airplay, pending.received_at,
+                            last_native_direction, bundled_native_stream ? &rotation_scratch : nullptr, product_type_);
+                        if (report_decode && orientation_result.pixel_turns.value_or(0) != 0) {
+                            logging::write(std::format("video_orientation_timing n={} turns={} transform_ms={:.3f}",
+                                video_decode_count, *orientation_result.pixel_turns,
+                                std::chrono::duration<double, std::milli>(
+                                    std::chrono::steady_clock::now() - orientation_started).count()));
+                        }
+                        if (orientation_result.status == detail::FrameOrientationResult::InvalidPixels)
+                            throw std::runtime_error("cannot apply QuickTime display orientation");
+                        const bool native_frame = received ? received->native_airplay : pending.native_airplay;
+                        const bool orientation_unavailable =
+                            orientation_result.status == detail::FrameOrientationResult::OrientationUnavailable;
+                        if (native_frame && !orientation_unavailable)
+                            last_native_direction = received->rotation_turns;
+                        const auto rotation_turns = orientation_result.pixel_turns.value_or(
+                            std::numeric_limits<std::uint32_t>::max());
+                        const auto rotated_width = decoded_frame.width;
+                        const auto rotated_height = decoded_frame.height;
+                        if (screen_content_enabled) {
+                            std::optional<media::ScreenContentRect> active;
+                            // Preserve zero-copy hardware output. This fallback
+                            // must never materialize driver-owned surfaces just
+                            // to search for black padding during a transition.
+                            // The helper rejects GPU/unavailable pixels itself,
+                            // clearing only transient evidence for continuity.
+                            const bool cpu_available = !decoded_frame.gpu_frame && !decoded_frame.nv12.empty();
+                            active = screen_content.process(decoded_frame);
+                            const media::ScreenContentRect area = active.value_or(
+                                media::ScreenContentRect{0, 0, rotated_width, rotated_height});
+                            const std::array<std::uint32_t, 8> active_area{
+                                rotated_width, rotated_height, area.x, area.y, area.width, area.height,
+                                active ? 1U : 0U, cpu_available ? 1U : 0U};
+                            if (reported_active_area != active_area) {
+                                reported_active_area = active_area;
+                                logging::write(std::format(
+                                    "usb_active_area source={}x{} rect={},{},{}x{} applied={} cpu_pixels={} timestamp={}",
+                                    rotated_width, rotated_height, area.x, area.y, area.width, area.height,
+                                    active.has_value(), cpu_available, decoded_frame.timestamp_100ns));
+                            }
+                        }
+                        const std::array<std::uint32_t, 10> geometry{
+                            format.width, format.height, decoded_width, decoded_height,
+                            rotated_width, rotated_height, decoded_frame.width, decoded_frame.height, rotation_turns,
+                            native_frame ? 1U : 0U};
+                        if (reported_geometry != geometry) {
+                            reported_geometry = geometry;
+                            logging::write(std::format(
+                                "usb_geometry requested={}x{} encoded={}x{} decoded={}x{} rotated={}x{} display={}x{} rotation_turns={} native_airplay={} timestamp={}",
+                                active_display_request.width, active_display_request.height,
+                                format.width, format.height, decoded_width, decoded_height,
+                                rotated_width, rotated_height, decoded_frame.width, decoded_frame.height,
+                                rotation_turns == std::numeric_limits<std::uint32_t>::max()
+                                    ? -1 : static_cast<int>(rotation_turns),
+                                native_frame, decoded_frame.timestamp_100ns));
+                        }
+                        if (orientation_result.pixel_turns && reported_rotation != orientation_result.pixel_turns) {
+                            reported_rotation = orientation_result.pixel_turns;
+                            logging::write(std::format(
+                                "video_orientation clockwise_turns={} width={} height={} timestamp={} device_turns={}",
+                                *reported_rotation, decoded_frame.width, decoded_frame.height,
+                                decoded_frame.timestamp_100ns,
+                                decoded_frame.device_orientation_turns ? static_cast<int>(*decoded_frame.device_orientation_turns) : -1));
+                        }
+                        if (!native_frame && reported_artwork_rotation != decoded_frame.device_orientation_turns) {
+                            reported_artwork_rotation = decoded_frame.device_orientation_turns;
+                            logging::write(std::format("usb_artwork_orientation turns={} width={} height={}",
+                                reported_artwork_rotation ? static_cast<int>(*reported_artwork_rotation) : -1,
+                                decoded_frame.width, decoded_frame.height));
+                        }
+                        auto picture = bundled_native_stream && bundled_frame_buffers
+                            ? std::shared_ptr<media::DecodedFrame>(
+                                new media::DecodedFrame(std::move(decoded_frame)),
+                                [pool = bundled_frame_buffers](media::DecodedFrame* retired) noexcept {
+                                    pool->recycle(std::move(retired->nv12));
+                                    delete retired;
+                                })
+                            : std::make_shared<media::DecodedFrame>(std::move(decoded_frame));
+                        std::scoped_lock lock(mutex_);
+                        // The USB thread can start a new display session while
+                        // this worker is rotating the previous session's frame.
+                        if (pending.content_session_generation != content_session_generation.load(
+                                std::memory_order_relaxed)) continue;
+                        published = std::move(picture);
+                        ++video_output_count;
+                        if (!latest_frame_ || latest_frame_->width != published->width ||
+                            latest_frame_->height != published->height) {
+                            const auto* display = devices::find_apple_display(product_type_);
+                            const bool panel_pixels = display &&
+                                ((display->width == published->width && display->height == published->height) ||
+                                 (display->width == published->height && display->height == published->width));
+                            logging::write(std::format(
+                                "usb_resolution device_fp={} panel={}x{} decoded={}x{} source={}x{} display={}x{} panel_pixels={}",
+                                device_fp, display ? display->width : 0, display ? display->height : 0,
+                                decoded_width, decoded_height, rotated_width, rotated_height,
+                                published->width, published->height, panel_pixels));
+                        }
+                        latest_frame_ = published;
+                        if (native_frame)
+                            orientation_warning_.observe_frame(!orientation_unavailable, std::chrono::steady_clock::now());
+                        preview_audio_sync_.publish(published, sync_audio_preview_.load(std::memory_order_relaxed));
+                        snapshot_.width = published->width;
+                        snapshot_.height = published->height;
+                    }
+                    {
+                        std::scoped_lock lock(mutex_);
+                        // The renderer replaces this with receive-to-display
+                        // latency. Keep decode time for headless diagnostics.
+                        snapshot_.latency_ms = decode_ms;
+                    }
+                    if (published && report_decode) {
+                        logging::write(std::format(
+                            "video_output n={} width={} height={} stride={} nv12_bytes={} timestamp={} receive_to_output_ms={:.3f}",
+                            video_decode_count, published->width, published->height,
+                            published->stride, published->nv12.size(), published->timestamp_100ns,
+                            std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - published->received_at).count()));
+                    }
+                    // Keep shared GPU frames on the GPU path. The protected-content
+                    // and letterbox heuristics accept unavailable CPU pixels, while
+                    // readback during a live format transition can race driver-owned
+                    // NV12 surfaces and destabilize the capture process.
+                    std::shared_ptr<const media::DecodedFrame> analysis_frame = published;
+                    if (published) {
+                        if (!analysis_frame->nv12.empty())
+                            protected_video_detector.observe(
+                                frame_is_protected_black_candidate(*analysis_frame),
+                                std::chrono::steady_clock::now());
+                        protected_video_detected_.store(
+                            protected_video_detector.detected(),
+                            std::memory_order_release);
+                    }
+                    if (published && video_output_count % 15 == 0) {
+                        if (adaptive_display && !native_probe_published &&
+                            preferences_.usb_requested_width == 0 &&
+                            preferences_.usb_requested_height == 0 &&
+                            published->height > published->width) {
+                            native_probe_published = true;
+                            const auto packed = (static_cast<std::uint64_t>(published->width) << 32U) |
+                                published->height;
+                            native_probe_size_.store(packed, std::memory_order_release);
+                            logging::write(std::format(
+                                "display valeria_probe source={}x{} captured=true",
+                                published->width, published->height));
+                        }
+                    }
+                }
+            }
+            const auto elapsed = video_decode_count ? std::chrono::duration<double>(
+                std::chrono::steady_clock::now() - decoder_started).count() : 0.0;
+            logging::write(std::format(
+                "video_worker stopped input={} output={} output_fps={:.3f} skipped_presentation={}",
+                video_decode_count, video_output_count,
+                elapsed > 0 ? static_cast<double>(video_output_count) / elapsed : 0.0,
+                video_skipped_presentation_count));
+            } catch (...) {
+                video_worker_failure.capture_current();
+                video_queue_cv.notify_all();
+            }
+        });
         bool quicktime_open_recovered{};
         bool newly_activated_libusb0{};
         if (preferences_.usb_projection_mode == UsbProjectionMode::AirPlay &&
@@ -1762,538 +2515,42 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
             release_active_usb_backend(active_backend);
         });
         if (preferences_.usb_projection_mode == UsbProjectionMode::AirPlay) {
-            // B is the original-quality path on both iPhone and iPad. Never
-            // silently start ordinary AirPlay when a native prerequisite is
-            // missing: its encoder can select a much smaller source frame.
-            failure_stage = FailureStage::VideoStream;
-            failure_kind = FailureKind::VideoStream;
-            failure_code = -2111;
-            if (!orientation_monitor.start(serial_, stop_token)) {
-                if (stop_token.stop_requested())
-                    throw std::runtime_error("Native AirPlay startup cancelled");
-                throw std::runtime_error("Native AirPlay system orientation is unavailable");
-            }
+            // Keep the original-quality negotiation even if the direction
+            // observer cannot start. The first frames can use the encoded canvas.
+            if (!orientation_monitor.start(serial_, stop_token) && !stop_token.stop_requested())
+                logging::write(logging::Level::Warning, "capture",
+                    std::format("native_airplay_orientation device_fp={} worker_unavailable=true", device_fp));
+            if (stop_token.stop_requested())
+                throw std::runtime_error("Native AirPlay startup cancelled");
             session_options = make_usb_display_configuration(preferences_.usb_projection_mode,
                 native.width, native.height, preferences_.usb_requested_width,
                 preferences_.usb_requested_height, true, tablet, diagnostic_display).session_options;
             session_options.request_audio = true;
             protocol = quicktime::SessionProtocol(session_options);
-            native_airplay_active.store(true, std::memory_order_release);
             logging::write("usb_projection native_airplay=true h264_444=true orientation=springboard");
             logging::write(std::format("usb_projection native_canvas_request={}x{}",
                 session_options.requested_width, session_options.requested_height));
         } else {
             // A can present as soon as QuickTime delivers video. The read-only
             // side channel may become ready later or be missing on this device.
-            try {
-                optional_orientation_startup = std::jthread([&](std::stop_token token) {
-                    if (!orientation_monitor.start(serial_, token, false) && !token.stop_requested())
-                        logging::write("usb_orientation worker_unavailable mode=demo fallback=video");
-                });
-            } catch (const std::system_error&) {
+            if (!orientation_monitor.start(serial_, stop_token, false) && !stop_token.stop_requested())
                 logging::write("usb_orientation worker_unavailable mode=demo fallback=video");
-            }
+        }
+        // Published to the worker by the first queue insertion.
+        active_display_request = {session_options.requested_width, session_options.requested_height};
+        const bool native_airplay = session_options.native_airplay;
+        const auto orientation_started = std::chrono::steady_clock::now();
+        bool native_orientation_available = !native_airplay || orientation_monitor.at(orientation_started).has_value();
+        bool native_orientation_retries_exhausted = false;
+        {
+            std::scoped_lock lock(mutex_);
+            orientation_warning_ = {};
+            orientation_warning_.update_observer(native_orientation_available, false, orientation_started);
         }
         set_state(State::Handshaking, L"已连接 QuickTime 端点，等待 PING");
         failure_stage = FailureStage::QuickTimeHandshake;
         failure_kind = FailureKind::Timeout;
         failure_code = -2104;
-        struct PendingVideoSample {
-            coremedia::SampleBuffer sample;
-            std::optional<coremedia::FormatDescription> format;
-            std::chrono::steady_clock::time_point received_at;
-            bool reset_decoder{};
-            bool native_airplay{};
-            std::optional<unsigned> rotation_turns;
-            std::optional<unsigned> physical_turns;
-            std::uint32_t content_session_generation{};
-        };
-        std::mutex video_queue_mutex;
-        std::condition_variable video_queue_cv;
-        std::deque<PendingVideoSample> video_queue;
-        std::size_t video_queue_bytes{};
-        detail::VideoQueueBudget video_queue_budget;
-        const auto read_native_portrait_size = [this]() noexcept {
-            return detail::unpack_video_dimensions(
-                native_portrait_size_.load(std::memory_order_acquire));
-        };
-        std::atomic<std::int64_t> last_audio_activity_ns{};
-        std::atomic_bool fast_stream_reconnect_requested{};
-        std::atomic_uint32_t decoder_reconnect_generation{};
-        // A decoder reset or orientation format change stays in the same
-        // display session. Only a new protocol/display session revokes the
-        // rectangular reference used to validate a later square canvas.
-        std::atomic_uint32_t content_session_generation{};
-        const detail::VideoDimensions active_display_request{
-            session_options.requested_width, session_options.requested_height};
-        // The queue preserves normal H.264 reference order. Sustained decoder
-        // overload is handled by the producer as a bounded GOP reset: discard
-        // through the next IDR, then rebuild the decoder from that keyframe.
-        std::jthread video_worker([&](std::stop_token worker_token) noexcept {
-            try {
-            std::unique_ptr<media::MediaFoundationVideoDecoder> video_decoder;
-            std::optional<coremedia::FormatDescription> current_format;
-            std::optional<coremedia::FormatDescription> configured_format;
-            const auto initial_decoder_status = decoder_switch_.status();
-            auto active_decoder_preference = initial_decoder_status.applied;
-            auto active_decoder_runtime_mode = initial_decoder_status.runtime_mode;
-            auto applied_decoder_generation =
-                initial_decoder_status.applied_generation;
-            auto retry_decoder_generation = applied_decoder_generation;
-            auto next_decoder_switch_retry = std::chrono::steady_clock::time_point{};
-            std::uint64_t preference_switch_wait_samples{};
-            std::uint64_t video_decode_count{};
-            std::uint64_t video_output_count{};
-            detail::ProtectedVideoDetector protected_video_detector;
-            bool native_probe_published{};
-            bool reordered_timing_reported{};
-            std::uint32_t applied_reconnect_generation{};
-            detail::VideoInputMetadataQueue input_times;
-            std::optional<unsigned> reported_rotation;
-            std::optional<unsigned> reported_artwork_rotation;
-            std::optional<std::array<std::uint32_t, 10>> reported_geometry;
-            std::optional<std::array<std::uint32_t, 8>> reported_active_area;
-            media::ScreenContentGeometry screen_content;
-            const bool screen_content_enabled = native.model_known &&
-                preferences_.usb_projection_mode != UsbProjectionMode::Demo;
-            if (screen_content_enabled) screen_content.configure(native.width, native.height);
-            std::uint32_t applied_content_session_generation{};
-            logging::write(std::format(
-                "usb_active_area configured={} panel={}x{} model_known={} demo={}",
-                screen_content_enabled, native.width, native.height, native.model_known,
-                preferences_.usb_projection_mode == UsbProjectionMode::Demo));
-            const auto decoder_started = std::chrono::steady_clock::now();
-            while (!worker_token.stop_requested()) {
-                PendingVideoSample pending;
-                {
-                    std::unique_lock lock(video_queue_mutex);
-                    video_queue_cv.wait_for(lock, std::chrono::milliseconds(10), [&] {
-                        return worker_token.stop_requested() || !video_queue.empty();
-                    });
-                    if (worker_token.stop_requested()) break;
-                    if (video_queue.empty()) continue;
-                    // Preserve H.264 reference pictures: dropping an arbitrary
-                    // inter frame would make the decoder wait for the next
-                    // IDR and is perceived as a much worse freeze. The queue
-                    // is normally empty (decode is faster than 60 fps); it
-                    // only absorbs the occasional large keyframe spike.
-                    pending = std::move(video_queue.front());
-                    video_queue.pop_front();
-                    video_queue_bytes -= pending.sample.sample_data.size();
-                }
-                video_queue_cv.notify_all();
-                if (pending.content_session_generation != content_session_generation.load(
-                        std::memory_order_acquire)) continue;
-                // Observe reconnects after taking the pending sample. A reset
-                // may happen while this worker waits; the first new-session
-                // IDR must never enter a decoder retaining the old PTS queue.
-                const auto reconnect_generation = decoder_reconnect_generation.load(
-                    std::memory_order_acquire);
-                const bool new_content_session =
-                    pending.content_session_generation != applied_content_session_generation;
-                if (reconnect_generation != applied_reconnect_generation || new_content_session) {
-                    video_decoder.reset();
-                    current_format.reset();
-                    configured_format.reset();
-                    input_times.clear();
-                    applied_reconnect_generation = reconnect_generation;
-                    decoder_switch_.set_applied_runtime_mode(
-                        {active_decoder_preference, applied_decoder_generation},
-                        DecoderRuntimeMode::Unknown);
-                    active_decoder_runtime_mode = DecoderRuntimeMode::Unknown;
-                    logging::write("video_worker decoder_reset reason=quicktime_fast_reconnect");
-                }
-                if (new_content_session) {
-                    screen_content.reset();
-                    reported_active_area.reset();
-                    reported_geometry.reset();
-                    reported_rotation.reset();
-                    reported_artwork_rotation.reset();
-                    applied_content_session_generation = pending.content_session_generation;
-                }
-                if (pending.reset_decoder) {
-                    video_decoder.reset();
-                    current_format.reset();
-                    configured_format.reset();
-                    decoder_switch_.set_applied_runtime_mode(
-                        {active_decoder_preference, applied_decoder_generation},
-                        DecoderRuntimeMode::Unknown);
-                    active_decoder_runtime_mode = DecoderRuntimeMode::Unknown;
-                    input_times.clear();
-                    logging::write("video_worker decoder_reset reason=queue_overflow_keyframe");
-                }
-                if (pending.native_airplay && !pending.rotation_turns) {
-                    native_orientation_failed.store(true, std::memory_order_release);
-                    continue;
-                }
-                if (pending.format) current_format = std::move(pending.format);
-                if (!current_format || !current_format->is_video()) continue;
-                const auto& format = *current_format;
-                if (!video_decoder || !configured_format ||
-                    !same_video_decoder_configuration(*configured_format, format)) {
-                    if (configured_format) {
-                        std::scoped_lock lock(mutex_);
-                        latest_frame_.reset();
-                        preview_audio_sync_.clear();
-                        logging::write(std::format(
-                            "video_worker preview_frames_cleared format_change={}x{}_to_{}x{}",
-                            configured_format->width, configured_format->height,
-                            format.width, format.height));
-                    }
-                    video_decoder = std::make_unique<media::MediaFoundationVideoDecoder>(
-                        active_decoder_preference, true);
-                    video_decoder->configure(format, 60, 1);
-                    active_decoder_runtime_mode = decoder_runtime_mode(
-                        video_decoder->decoder_acceleration());
-                    decoder_switch_.set_applied_runtime_mode(
-                        {active_decoder_preference, applied_decoder_generation},
-                        active_decoder_runtime_mode);
-                    configured_format = format;
-                    input_times.clear();
-                }
-                auto& sample = pending.sample;
-                std::size_t sample_offset{};
-                const bool has_per_sample_sizes = sample.sample_count > 1 &&
-                    sample.sample_sizes.size() == sample.sample_count;
-                const auto sample_total = has_per_sample_sizes ? sample.sample_count : 1U;
-                for (std::uint32_t sample_index{}; sample_index < sample_total; ++sample_index) {
-                    const auto sample_size = has_per_sample_sizes
-                        ? sample.sample_sizes[sample_index]
-                        : sample.sample_data.size();
-                    if (sample_offset > sample.sample_data.size() ||
-                        sample_size > sample.sample_data.size() - sample_offset) {
-                        logging::write("video queue sample sizes exceed payload; dropping sample");
-                        break;
-                    }
-                    const auto encoded_sample = std::span<const std::uint8_t>(sample.sample_data)
-                        .subspan(sample_offset, sample_size);
-                    sample_offset += sample_size;
-
-                    const auto decode_started = std::chrono::steady_clock::now();
-                    ++video_decode_count;
-                    std::int64_t timestamp_100ns{};
-                    std::int64_t duration_100ns{166'667};
-                    if (sample_index < sample.timing.size()) {
-                        const auto& timing = sample.timing[sample_index];
-                        if (const auto timestamp = timing.presentation_timestamp.to_100ns())
-                            timestamp_100ns = *timestamp;
-                        if (const auto duration = timing.duration.to_100ns();
-                            duration && *duration > 0) duration_100ns = *duration;
-                        if (!reordered_timing_reported && timing.decode_timestamp.valid() &&
-                            timing.presentation_timestamp.valid() &&
-                            std::abs(timing.decode_timestamp.seconds() -
-                                timing.presentation_timestamp.seconds()) > 0.000001) {
-                            reordered_timing_reported = true;
-                            logging::write(std::format(
-                                "video_timing warning=reordered_pts dts={}/{} pts={}/{}",
-                                timing.decode_timestamp.value, timing.decode_timestamp.timescale,
-                                timing.presentation_timestamp.value, timing.presentation_timestamp.timescale));
-                        }
-                    }
-
-                    std::vector<media::DecodedFrame> decoded_frames;
-                    bool decoded_by_replacement{};
-                    const auto requested = decoder_switch_.requested();
-                    const auto requested_generation = requested.generation;
-                    if (requested_generation != applied_decoder_generation) {
-                        const auto requested_preference = requested.preference;
-                        if (requested_generation != retry_decoder_generation) {
-                            retry_decoder_generation = requested_generation;
-                            next_decoder_switch_retry = {};
-                            preference_switch_wait_samples = 0;
-                        }
-                        if (requested_preference == active_decoder_preference) {
-                            const bool coalesced = decoder_switch_.commit_if_current(
-                                requested, [&] {
-                                    applied_decoder_generation = requested_generation;
-                                }, active_decoder_runtime_mode);
-                            if (coalesced) {
-                                next_decoder_switch_retry = {};
-                                preference_switch_wait_samples = 0;
-                                logging::write(std::format(
-                                    "video_worker decoder_switch coalesced generation={} policy={}",
-                                    applied_decoder_generation,
-                                    media::decoder_preference_name(active_decoder_preference)));
-                            }
-                        } else if (!media::detail::is_random_access_sample(
-                                format, encoded_sample)) {
-                            ++preference_switch_wait_samples;
-                            if (preference_switch_wait_samples <= 3 ||
-                                preference_switch_wait_samples % 60 == 0) {
-                                logging::write(std::format(
-                                    "video_worker decoder_switch waiting_for_keyframe "
-                                    "generation={} observed_samples={}",
-                                    requested_generation,
-                                    preference_switch_wait_samples));
-                            }
-                        } else if (std::chrono::steady_clock::now() >=
-                            next_decoder_switch_retry) {
-                            try {
-                                auto replacement =
-                                    std::make_unique<media::MediaFoundationVideoDecoder>(
-                                        requested_preference, true);
-                                replacement->configure(format, 60, 1);
-                                const bool applied = detail::trial_and_commit_decoder(
-                                    decoder_switch_, requested, replacement,
-                                    [&](auto& candidate) {
-                                        return candidate->decode(encoded_sample,
-                                            timestamp_100ns, duration_100ns);
-                                    },
-                                    [&](std::unique_ptr<media::MediaFoundationVideoDecoder>&&
-                                            accepted_decoder,
-                                        std::vector<media::DecodedFrame>&& accepted_frames) noexcept {
-                                        video_decoder.swap(accepted_decoder);
-                                        decoded_frames.swap(accepted_frames);
-                                        active_decoder_preference = requested_preference;
-                                        active_decoder_runtime_mode =
-                                            DecoderRuntimeMode::Unknown;
-                                        applied_decoder_generation = requested_generation;
-                                    });
-                                if (!applied) {
-                                    const auto latest_request = decoder_switch_.requested();
-                                    retry_decoder_generation = latest_request.generation;
-                                    next_decoder_switch_retry = {};
-                                    preference_switch_wait_samples = 0;
-                                    logging::write(std::format(
-                                        "video_worker decoder_switch superseded configured_generation={} "
-                                        "latest_generation={} latest_policy={}",
-                                        requested_generation, latest_request.generation,
-                                        media::decoder_preference_name(
-                                            latest_request.preference)));
-                                } else {
-                                    decoded_by_replacement = true;
-                                    retry_decoder_generation = requested_generation;
-                                    next_decoder_switch_retry = {};
-                                    preference_switch_wait_samples = 0;
-                                    input_times.clear();
-                                    logging::write(std::format(
-                                        "video_worker decoder_switch applied generation={} "
-                                        "policy={} selected={} actual={} trial_output_frames={}",
-                                        applied_decoder_generation,
-                                        media::decoder_preference_name(
-                                            active_decoder_preference),
-                                        video_decoder->selected_decoder_name(),
-                                        active_decoder_runtime_mode ==
-                                                DecoderRuntimeMode::Hardware
-                                            ? "hardware"
-                                            : active_decoder_runtime_mode ==
-                                                    DecoderRuntimeMode::Software
-                                                ? "software"
-                                                : "unknown",
-                                        decoded_frames.size()));
-                                }
-                            } catch (const std::exception& error) {
-                                // Retain the known-good decoder and feed it this
-                                // IDR. A policy request must never terminate the
-                                // transport.
-                                const bool failure_recorded =
-                                    decoder_switch_.mark_failed_if_current(requested);
-                                next_decoder_switch_retry =
-                                    std::chrono::steady_clock::now() +
-                                    std::chrono::seconds(5);
-                                preference_switch_wait_samples = 0;
-                                logging::write(std::format(
-                                    "video_worker decoder_switch rejected generation={} "
-                                    "requested={} retained={} retry_ms=5000 reason={}",
-                                    requested_generation,
-                                    media::decoder_preference_name(requested_preference),
-                                    media::decoder_preference_name(
-                                        active_decoder_preference),
-                                    error.what()));
-                                if (!failure_recorded) {
-                                    logging::write(std::format(
-                                        "video_worker decoder_switch rejection_superseded "
-                                        "generation={}", requested_generation));
-                                }
-                            }
-                        }
-                    }
-
-                    if (!decoded_by_replacement) {
-                        decoded_frames = video_decoder->decode(
-                            encoded_sample, timestamp_100ns, duration_100ns);
-                    }
-                    const auto observed_runtime_mode = decoder_runtime_mode(
-                        video_decoder->decoder_acceleration());
-                    if (observed_runtime_mode != active_decoder_runtime_mode) {
-                        active_decoder_runtime_mode = observed_runtime_mode;
-                        decoder_switch_.set_applied_runtime_mode(
-                            {active_decoder_preference, applied_decoder_generation},
-                            active_decoder_runtime_mode);
-                        logging::write(std::format(
-                            "video_worker decoder_runtime generation={} mode={}",
-                            applied_decoder_generation,
-                            active_decoder_runtime_mode == DecoderRuntimeMode::Hardware
-                                ? "hardware"
-                                : active_decoder_runtime_mode == DecoderRuntimeMode::Software
-                                    ? "software"
-                                    : "unknown"));
-                    }
-                    input_times.push({timestamp_100ns, pending.received_at,
-                        pending.rotation_turns, pending.native_airplay, pending.physical_turns});
-                    const double decode_ms = std::chrono::duration<double, std::milli>(
-                        std::chrono::steady_clock::now() - decode_started).count();
-                    const bool report_decode = video_decode_count % 120 == 0 ||
-                        (decode_ms >= 20.0 && video_decode_count % 30 == 1);
-                    if (report_decode) {
-                        logging::write(std::format(
-                            "video_decode n={} sample_index={} codec={} decoder={} input_bytes={} decode_ms={:.3f} output={} timestamp={} queue_ms={:.3f}",
-                            video_decode_count, sample_index, media::codec_name(format.video_codec()),
-                            video_decoder->selected_decoder_name(), encoded_sample.size(), decode_ms,
-                            decoded_frames.empty() ? "no" : "yes", timestamp_100ns,
-                            std::chrono::duration<double, std::milli>(
-                                decode_started - pending.received_at).count()));
-                    }
-                    std::shared_ptr<const media::DecodedFrame> published;
-                    for (auto& decoded_frame : decoded_frames) {
-                        // A completed decode may belong to the session which
-                        // was released while this worker was processing it.
-                        // Do not let that late frame train the new reference.
-                        if (pending.content_session_generation != content_session_generation.load(
-                                std::memory_order_acquire)) continue;
-                        detail::normalize_wired_screen_mirroring_color(decoded_frame);
-                        const auto decoded_width = decoded_frame.width;
-                        const auto decoded_height = decoded_frame.height;
-                        const auto received = input_times.take(decoded_frame.timestamp_100ns);
-                        const auto orientation_result = detail::apply_video_input_metadata(
-                            decoded_frame, received, pending.native_airplay, pending.received_at);
-                        if (orientation_result == detail::FrameOrientationResult::MissingRequiredMetadata) {
-                            native_orientation_failed.store(true, std::memory_order_release);
-                            continue;
-                        }
-                        if (orientation_result == detail::FrameOrientationResult::InvalidPixels)
-                            throw std::runtime_error("cannot apply QuickTime display orientation");
-                        const auto rotation_turns = received && received->rotation_turns
-                            ? static_cast<std::uint32_t>(*received->rotation_turns)
-                            : std::numeric_limits<std::uint32_t>::max();
-                        const bool native_frame = received ? received->native_airplay : pending.native_airplay;
-                        const auto rotated_width = decoded_frame.width;
-                        const auto rotated_height = decoded_frame.height;
-                        if (screen_content_enabled) {
-                            std::optional<media::ScreenContentRect> active;
-                            // Preserve zero-copy hardware output. This fallback
-                            // must never materialize driver-owned surfaces just
-                            // to search for black padding during a transition.
-                            // The helper rejects GPU/unavailable pixels itself,
-                            // clearing only transient evidence for continuity.
-                            const bool cpu_available = !decoded_frame.gpu_frame && !decoded_frame.nv12.empty();
-                            active = screen_content.process(decoded_frame);
-                            const media::ScreenContentRect area = active.value_or(
-                                media::ScreenContentRect{0, 0, rotated_width, rotated_height});
-                            const std::array<std::uint32_t, 8> active_area{
-                                rotated_width, rotated_height, area.x, area.y, area.width, area.height,
-                                active ? 1U : 0U, cpu_available ? 1U : 0U};
-                            if (reported_active_area != active_area) {
-                                reported_active_area = active_area;
-                                logging::write(std::format(
-                                    "usb_active_area source={}x{} rect={},{},{}x{} applied={} cpu_pixels={} timestamp={}",
-                                    rotated_width, rotated_height, area.x, area.y, area.width, area.height,
-                                    active.has_value(), cpu_available, decoded_frame.timestamp_100ns));
-                            }
-                        }
-                        const std::array<std::uint32_t, 10> geometry{
-                            format.width, format.height, decoded_width, decoded_height,
-                            rotated_width, rotated_height, decoded_frame.width, decoded_frame.height, rotation_turns,
-                            native_frame ? 1U : 0U};
-                        if (reported_geometry != geometry) {
-                            reported_geometry = geometry;
-                            logging::write(std::format(
-                                "usb_geometry requested={}x{} encoded={}x{} decoded={}x{} rotated={}x{} display={}x{} rotation_turns={} native_airplay={} timestamp={}",
-                                active_display_request.width, active_display_request.height,
-                                format.width, format.height, decoded_width, decoded_height,
-                                rotated_width, rotated_height, decoded_frame.width, decoded_frame.height,
-                                rotation_turns == std::numeric_limits<std::uint32_t>::max()
-                                    ? -1 : static_cast<int>(rotation_turns),
-                                native_frame, decoded_frame.timestamp_100ns));
-                        }
-                        if (received && received->rotation_turns && reported_rotation != received->rotation_turns) {
-                            reported_rotation = received->rotation_turns;
-                            logging::write(std::format(
-                                "video_orientation clockwise_turns={} width={} height={} timestamp={}",
-                                *reported_rotation, decoded_frame.width, decoded_frame.height,
-                                decoded_frame.timestamp_100ns));
-                        }
-                        if (!native_frame && reported_artwork_rotation != decoded_frame.device_orientation_turns) {
-                            reported_artwork_rotation = decoded_frame.device_orientation_turns;
-                            logging::write(std::format("usb_artwork_orientation turns={} width={} height={}",
-                                reported_artwork_rotation ? static_cast<int>(*reported_artwork_rotation) : -1,
-                                decoded_frame.width, decoded_frame.height));
-                        }
-                        published = std::make_shared<media::DecodedFrame>(std::move(decoded_frame));
-                        ++video_output_count;
-                        std::scoped_lock lock(mutex_);
-                        if (!latest_frame_ || latest_frame_->width != published->width ||
-                            latest_frame_->height != published->height) {
-                            const auto* display = devices::find_apple_display(product_type_);
-                            const bool panel_pixels = display &&
-                                ((display->width == published->width && display->height == published->height) ||
-                                 (display->width == published->height && display->height == published->width));
-                            logging::write(std::format(
-                                "usb_resolution device_fp={} panel={}x{} decoded={}x{} source={}x{} display={}x{} panel_pixels={}",
-                                device_fp, display ? display->width : 0, display ? display->height : 0,
-                                decoded_width, decoded_height, rotated_width, rotated_height,
-                                published->width, published->height, panel_pixels));
-                        }
-                        latest_frame_ = published;
-                        preview_audio_sync_.publish(published, sync_audio_preview_.load(std::memory_order_relaxed));
-                        snapshot_.width = published->width;
-                        snapshot_.height = published->height;
-                    }
-                    {
-                        std::scoped_lock lock(mutex_);
-                        // The renderer replaces this with receive-to-display
-                        // latency. Keep decode time for headless diagnostics.
-                        snapshot_.latency_ms = decode_ms;
-                    }
-                    if (published && report_decode) {
-                        logging::write(std::format(
-                            "video_output n={} width={} height={} stride={} nv12_bytes={} timestamp={} receive_to_output_ms={:.3f}",
-                            video_decode_count, published->width, published->height,
-                            published->stride, published->nv12.size(), published->timestamp_100ns,
-                            std::chrono::duration<double, std::milli>(
-                                std::chrono::steady_clock::now() - published->received_at).count()));
-                    }
-                    // Keep shared GPU frames on the GPU path. The protected-content
-                    // and letterbox heuristics accept unavailable CPU pixels, while
-                    // readback during a live format transition can race driver-owned
-                    // NV12 surfaces and destabilize the capture process.
-                    std::shared_ptr<const media::DecodedFrame> analysis_frame = published;
-                    if (published) {
-                        if (!analysis_frame->nv12.empty())
-                            protected_video_detector.observe(
-                                frame_is_protected_black_candidate(*analysis_frame),
-                                std::chrono::steady_clock::now());
-                        protected_video_detected_.store(
-                            protected_video_detector.detected(),
-                            std::memory_order_release);
-                    }
-                    if (published && video_output_count % 15 == 0) {
-                        if (adaptive_display && !native_probe_published &&
-                            preferences_.usb_requested_width == 0 &&
-                            preferences_.usb_requested_height == 0 &&
-                            published->height > published->width) {
-                            native_probe_published = true;
-                            const auto packed = (static_cast<std::uint64_t>(published->width) << 32U) |
-                                published->height;
-                            native_probe_size_.store(packed, std::memory_order_release);
-                            logging::write(std::format(
-                                "display valeria_probe source={}x{} captured=true",
-                                published->width, published->height));
-                        }
-                    }
-                }
-            }
-            const auto elapsed = std::chrono::duration<double>(
-                std::chrono::steady_clock::now() - decoder_started).count();
-            logging::write(std::format(
-                "video_worker stopped input={} output={} output_fps={:.3f}",
-                video_decode_count, video_output_count,
-                elapsed > 0 ? static_cast<double>(video_output_count) / elapsed : 0.0));
-            } catch (...) {
-                video_worker_failure.capture_current();
-                video_queue_cv.notify_all();
-            }
-        });
         const auto started = std::chrono::steady_clock::now();
         auto fps_sample_at = started;
         auto last_activity_log_at = started;
@@ -2304,8 +2561,11 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
         auto ping_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
         std::optional<std::chrono::steady_clock::time_point>
             first_video_wait_started;
+        bool missing_decoded_frame_recovery_attempted{};
+        auto next_decoded_frame_check = std::chrono::steady_clock::time_point::min();
         auto ping_recovery_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
         bool ping_recovery_attempted{};
+        bool ping_recovery_write_timed_out{};
         detail::FastStreamReconnectGate fast_stream_reconnect_gate;
         detail::StreamingSilenceWatchdog media_silence_watchdog;
         detail::StreamingSilenceWatchdog video_silence_watchdog;
@@ -2318,9 +2578,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                 std::chrono::milliseconds(2500)) return;
             if (!fast_stream_reconnect_gate.request_for_silence(
                     video_silence_watchdog.silence_duration(now),
-                    media_silence_watchdog.silence_duration(now),
-                    native_airplay_active.load(std::memory_order_acquire) &&
-                        orientation_monitor.at(now).has_value())) return;
+                    media_silence_watchdog.silence_duration(now), native_airplay)) return;
             fast_stream_reconnect_requested.store(true, std::memory_order_release);
             {
                 std::scoped_lock lock(mutex_);
@@ -2393,13 +2651,23 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
         };
         while (!stop_token.stop_requested()) {
             video_worker_failure.rethrow_if_set();
-            if (native_orientation_failed.exchange(false, std::memory_order_acq_rel) ||
-                (native_airplay_active.load(std::memory_order_acquire) &&
-                    !orientation_monitor.at(std::chrono::steady_clock::now()))) {
-                failure_stage = FailureStage::VideoStream;
-                failure_kind = FailureKind::VideoStream;
-                failure_code = -2111;
-                throw std::runtime_error("Native AirPlay system orientation was interrupted; original-quality negotiation retained");
+            if (native_airplay) {
+                const auto now = std::chrono::steady_clock::now();
+                const bool available = orientation_monitor.at(now).has_value();
+                const bool retries_exhausted = orientation_monitor.retries_exhausted();
+                if (available != native_orientation_available ||
+                    retries_exhausted != native_orientation_retries_exhausted) {
+                    if (available != native_orientation_available)
+                        logging::write(available ? logging::Level::Info : logging::Level::Warning, "capture",
+                            std::format("native_airplay_orientation device_fp={} available={} session=retained",
+                                device_fp, available));
+                    native_orientation_available = available;
+                    native_orientation_retries_exhausted = retries_exhausted;
+                    {
+                        std::scoped_lock lock(mutex_);
+                        orientation_warning_.update_observer(available, retries_exhausted, now);
+                    }
+                }
             }
             if (display_reconfigure.ready(std::chrono::steady_clock::now())) {
                 for (const auto& request : protocol.complete_display_reconfigure())
@@ -2462,14 +2730,19 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                         video_queue.clear();
                         video_queue_bytes = 0;
                         video_queue_budget.reset();
+                        video_recovery_parameters.reset();
                     }
                     video_queue_cv.notify_all();
-                    decoder_reconnect_generation.fetch_add(1, std::memory_order_acq_rel);
-                    content_session_generation.fetch_add(1, std::memory_order_acq_rel);
+                    {
+                        std::scoped_lock lock(mutex_);
+                        content_session_generation.fetch_add(1, std::memory_order_acq_rel);
+                        preview_audio_sync_.clear();
+                    }
                     stop_audio_renderer();
                     usb->clear_io_cancellation();
                     decoder.reset();
                     protocol.reset();
+                    ping_recovery_write_timed_out = false;
                     // Protocol frame counters restart at zero. Sampling the
                     // new counter against the old unsigned total underflows
                     // and previously reported FPS around 2e19 after reconnect.
@@ -2492,6 +2765,11 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                     logging::write(
                         "quicktime_fast_reconnect sent=true usb_configuration=retained");
                 } catch (const std::exception& error) {
+                    ping_recovery_write_timed_out = std::string_view(error.what()) == LibUsb0WriteTimeoutDiagnostic;
+                    if (ping_recovery_write_timed_out) {
+                        ping_recovery_attempted = true;
+                        ping_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+                    }
                     logging::write(logging::Level::Warning, "usb", std::format(
                         "quicktime_fast_reconnect send_failed={} usb_configuration=retained",
                         error.what()));
@@ -2505,16 +2783,32 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                 std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - usb_read_started).count());
             video_worker_failure.rethrow_if_set();
+            const auto frame_check_at = std::chrono::steady_clock::now();
             if (protocol.state() != quicktime::SessionState::WaitingForPing &&
-                protocol.video_frames() == 0) {
-                const auto now = std::chrono::steady_clock::now();
-                if (!first_video_wait_started) first_video_wait_started = now;
-                if (now - *first_video_wait_started >= std::chrono::seconds(12)) {
-                    failure_stage = FailureStage::VideoStream;
-                    failure_kind = FailureKind::NoVideoFrames;
-                    failure_code = -2105;
-                    throw std::runtime_error(
-                        "QuickTime session established but no video frame arrived within 12 seconds");
+                frame_check_at >= next_decoded_frame_check) {
+                next_decoded_frame_check = frame_check_at + std::chrono::milliseconds(250);
+                const bool received_video = protocol.video_frames() != 0;
+                if (received_video && latest_frame()) {
+                    first_video_wait_started.reset();
+                    missing_decoded_frame_recovery_attempted = false;
+                } else {
+                    if (!first_video_wait_started) first_video_wait_started = frame_check_at;
+                    const auto elapsed = frame_check_at - *first_video_wait_started;
+                    if (elapsed >= std::chrono::seconds(12)) {
+                        failure_stage = received_video ? FailureStage::Decoder : FailureStage::VideoStream;
+                        failure_kind = FailureKind::NoVideoFrames;
+                        failure_code = -2105;
+                        throw std::runtime_error(received_video
+                            ? "QuickTime delivered video but no decoded frame became available within 12 seconds"
+                            : "QuickTime session established but no video frame arrived within 12 seconds");
+                    }
+                    if (received_video && elapsed >= std::chrono::seconds(6) &&
+                        !missing_decoded_frame_recovery_attempted && !display_reconfigure.pending() &&
+                        fast_stream_reconnect_gate.request()) {
+                        missing_decoded_frame_recovery_attempted = true;
+                        fast_stream_reconnect_requested.store(true, std::memory_order_release);
+                        logging::write("quicktime_fast_reconnect requested=no_decoded_frame usb_configuration=retained");
+                    }
                 }
             }
             if (count == 0) {
@@ -2539,6 +2833,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                     } catch (const std::exception& error) {
                         // Some libusb0 filter builds report a cancelled OUT
                         // request while the device still processes the kick.
+                        ping_recovery_write_timed_out = std::string_view(error.what()) == LibUsb0WriteTimeoutDiagnostic;
                         logging::write(logging::Level::Warning, "usb",
                             std::format(
                                 "quicktime_handshake recovery_error={} control_kick={}",
@@ -2547,6 +2842,8 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                 }
                 if (protocol.state() == quicktime::SessionState::WaitingForPing &&
                     std::chrono::steady_clock::now() >= ping_deadline) {
+                    if (ping_recovery_write_timed_out)
+                        throw std::runtime_error(LibUsb0WriteTimeoutDiagnostic);
                     throw std::runtime_error("QuickTime endpoint opened but iPhone sent no PING; keep the device unlocked");
                 }
                 continue;
@@ -2579,7 +2876,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                             std::chrono::steady_clock::now() - reply_started).count());
                 }
 
-                if (event.video_sample) {
+                if (event.video_sample && !event.video_sample->sample_data.empty()) {
                     failure_stage = FailureStage::Decoder;
                     failure_kind = FailureKind::VideoStream;
                     failure_code = -2107;
@@ -2588,7 +2885,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                     pending.content_session_generation = content_session_generation.load(
                         std::memory_order_acquire);
                     pending.sample = std::move(*event.video_sample);
-                    pending.native_airplay = native_airplay_active.load(std::memory_order_acquire);
+                    pending.native_airplay = native_airplay;
                     // Preserve the direction while the sample is received.
                     // Decoder backlog must not force a later lookup in an
                     // already evicted or revoked system-direction history.
@@ -2602,7 +2899,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                     if (pending.sample.format) pending.format = std::move(pending.sample.format);
                     else if (protocol.video_format()) pending.format = *protocol.video_format();
                     const auto incoming_bytes = pending.sample.sample_data.size();
-                    const auto keyframe = sample_contains_keyframe(pending.sample, pending.format);
+                    pending.keyframe_sample_index = detail::first_video_random_access_sample(pending.sample, pending.format);
                     detail::VideoQueueAdmission admission;
                     std::deque<PendingVideoSample> discarded;
                     std::size_t queue_depth{};
@@ -2623,17 +2920,65 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                             video_worker_failure.failed();
                         if (!queue_cancelled) {
                             was_recovering = video_queue_budget.awaiting_keyframe();
+                            std::optional<detail::VideoQueueKeyframe> queued_keyframe;
+                            const bool bundled_airplay = pending.native_airplay && pending.format &&
+                                pending.format->video_codec() == coremedia::VideoCodec::H264 && pending.format->chroma_format == 3;
+                            if (!was_recovering && !pending.keyframe_sample_index && bundled_airplay &&
+                                !video_queue_budget.has_capacity(video_queue.size(), video_queue_bytes, incoming_bytes)) {
+                                detail::VideoQueueKeyframe position;
+                                for (const auto& queued : video_queue) {
+                                    if (!queued.format || !same_video_decoder_configuration(*pending.format, *queued.format) ||
+                                        queued.content_session_generation != pending.content_session_generation) {
+                                        queued_keyframe.reset();
+                                    } else if (queued.keyframe_sample_index) {
+                                        queued_keyframe = position;
+                                    }
+                                    ++position.preceding_samples;
+                                    position.preceding_bytes += queued.sample.sample_data.size();
+                                }
+                            }
                             admission = video_queue_budget.admit(video_queue.size(),
-                                video_queue_bytes, incoming_bytes, keyframe);
+                                video_queue_bytes, incoming_bytes, pending.keyframe_sample_index.has_value(), queued_keyframe,
+                                bundled_airplay, video_queue.empty() ? std::chrono::steady_clock::duration::zero() :
+                                    pending.received_at - video_queue.front().received_at);
                             if (admission.action == detail::VideoQueueAction::ClearAndDrop ||
                                 admission.action == detail::VideoQueueAction::ReplaceWithKeyframe) {
                                 discarded.swap(video_queue);
                                 video_queue_bytes = 0;
+                            } else if (admission.action == detail::VideoQueueAction::KeepQueuedKeyframe) {
+                                for (std::size_t i = 0; i < queued_keyframe->preceding_samples; ++i) {
+                                    discarded.push_back(std::move(video_queue.front()));
+                                    video_queue.pop_front();
+                                }
+                                video_queue_bytes -= queued_keyframe->preceding_bytes;
+                                video_queue.front().recovery_sample_index = video_queue.front().keyframe_sample_index;
+                            }
+                            if (pending.native_airplay) {
+                                // Record the prefix before the missing picture, even if some
+                                // of it is still queued when the recovery IDR arrives. Replaying
+                                // its older SPS/PPS after later updates would change the stream.
+                                if (!was_recovering) {
+                                    const auto& prefix = admission.entered_recovery &&
+                                        admission.action == detail::VideoQueueAction::DropIncoming ? video_queue : discarded;
+                                    for (const auto& queued : prefix)
+                                        video_recovery_parameters.remember(queued.sample, queued.format,
+                                            queued.recovery_parameter_sets);
+                                }
+                                if (admission.action == detail::VideoQueueAction::ClearAndDrop ||
+                                    admission.action == detail::VideoQueueAction::DropIncoming) {
+                                    video_recovery_parameters.remember(pending.sample, pending.format);
+                                } else if (admission.action == detail::VideoQueueAction::ReplaceWithKeyframe) {
+                                    pending.recovery_parameter_sets = video_recovery_parameters.take_for(pending.format);
+                                } else if (admission.action == detail::VideoQueueAction::KeepQueuedKeyframe) {
+                                    auto& recovery = video_queue.front();
+                                    recovery.recovery_parameter_sets = video_recovery_parameters.take_for(recovery.format);
+                                }
                             }
                             if (admission.action == detail::VideoQueueAction::Enqueue ||
-                                admission.action == detail::VideoQueueAction::ReplaceWithKeyframe) {
-                                pending.reset_decoder = admission.action ==
-                                    detail::VideoQueueAction::ReplaceWithKeyframe;
+                                admission.action == detail::VideoQueueAction::ReplaceWithKeyframe ||
+                                admission.action == detail::VideoQueueAction::KeepQueuedKeyframe) {
+                                if (admission.action == detail::VideoQueueAction::ReplaceWithKeyframe)
+                                    pending.recovery_sample_index = pending.keyframe_sample_index;
                                 video_queue_bytes += incoming_bytes;
                                 video_queue.push_back(std::move(pending));
                                 enqueued = true;
@@ -2659,6 +3004,10 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                             was_recovering ? "keyframe" : "overflow_keyframe",
                             queue_depth, queue_bytes, admission.dropped_samples,
                             admission.dropped_bytes));
+                    } else if (admission.action == detail::VideoQueueAction::KeepQueuedKeyframe) {
+                        logging::write(std::format("video_queue recovery=queued_keyframe action=decoder_reset "
+                            "depth={} bytes={} dropped_samples={} dropped_bytes={}",
+                            queue_depth, queue_bytes, admission.dropped_samples, admission.dropped_bytes));
                     } else if (admission.action == detail::VideoQueueAction::DropIncoming &&
                         (admission.dropped_samples <= 3 || admission.dropped_samples % 60 == 0)) {
                         logging::write(std::format(
@@ -2852,7 +3201,12 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
         const bool bulk_transport_failure =
             diagnostic.find("bulk read") != std::string::npos ||
             diagnostic.find("bulk write") != std::string::npos;
-        if (bulk_transport_failure) {
+        if (diagnostic == LibUsb0WriteTimeoutDiagnostic) {
+            failure_code = -116;
+            failure_stage = protocol.state() == quicktime::SessionState::WaitingForPing
+                ? FailureStage::QuickTimeHandshake : FailureStage::VideoStream;
+            failure_kind = FailureKind::Driver;
+        } else if (bulk_transport_failure) {
             failure_stage = FailureStage::VideoStream;
             failure_kind = FailureKind::Driver;
         }

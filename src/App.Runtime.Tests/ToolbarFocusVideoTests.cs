@@ -1,73 +1,182 @@
+using System.Diagnostics;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using IPhoneMirror.App.Controls;
+using IPhoneMirror.App.Interop;
+using IPhoneMirror.App.Services;
+using IPhoneMirror.App.ViewModels;
+using IPhoneMirror.App.Windows;
+using Path = System.Windows.Shapes.Path;
 
 namespace IPhoneMirror.App.Runtime.Tests;
 
 internal static partial class Program
 {
-    private static int RunToolbarFocusVideoTests(string output)
+    private static void VerifyToolbarFocusPreview(MainWindow main, MainViewModel vm, NativePreviewHost host,
+        Action<byte> pushFrame, string? output)
     {
-        Directory.CreateDirectory(output);
-        // Colored source and background make actual pixel coverage measurable,
-        // including the black bars that disappear when a frame is stretched.
-        BitmapSource Solid(int width, int height, double dpiX, double dpiY, Color color)
-        {
-            var pixels = new byte[width * height * 4];
-            for (var i = 0; i < pixels.Length; i += 4)
-            { pixels[i] = color.B; pixels[i + 1] = color.G; pixels[i + 2] = color.R; pixels[i + 3] = 255; }
-            var bitmap = BitmapSource.Create(width, height, dpiX, dpiY, PixelFormats.Pbgra32, null, pixels, width * 4);
-            bitmap.Freeze(); return bitmap;
-        }
-        foreach (var dpi in new[] { 96d, 144d })
-        foreach (var (name, sourceWidth, sourceHeight, host, expectedPicture) in new[]
-        {
-            ("portrait-in-wide-preview", 200, 400, new Rect(40, 40, 600, 400), new Rect(240, 40, 200, 400)),
-            ("landscape-in-wide-preview", 400, 200, new Rect(40, 40, 600, 400), new Rect(40, 90, 600, 300)),
-            ("portrait-in-tall-preview", 200, 400, new Rect(40, 40, 200, 440), new Rect(40, 60, 200, 400)),
-            ("landscape-in-tall-preview", 400, 200, new Rect(40, 40, 200, 440), new Rect(40, 210, 200, 100)),
-            ("matching-aspect", 200, 400, new Rect(40, 40, 200, 400), new Rect(40, 40, 200, 400))
-        })
-        {
-            var scale = dpi / 96;
-            var background = Solid((int)(680 * scale), (int)(520 * scale), dpi, dpi, Colors.Magenta);
-            // Pixel aspect is authoritative for native video, even if image
-            // metadata reports different horizontal and vertical DPI.
-            var video = Solid(sourceWidth, sourceHeight, 192, 96, Colors.White);
-            var composite = MainWindow.CompositeToolbarFocusFrame(background, video, host);
-            InteractionAssert(composite.IsFrozen && composite.PixelWidth == background.PixelWidth &&
-                composite.PixelHeight == background.PixelHeight && composite.DpiX == dpi && composite.DpiY == dpi,
-                "Compositing changed the scene resolution, DPI or snapshot ownership.");
-            var pixels = new byte[composite.PixelWidth * composite.PixelHeight * 4];
-            composite.CopyPixels(pixels, composite.PixelWidth * 4, 0);
-            Color At(double x, double y)
+        if (output is not null) Directory.CreateDirectory(output);
+        KeyboardCall(main, "SetSettingsPanelVisible", true);
+        FinishWorkspaceReveal(main);
+        ((RadioButton)main.FindName("ApplicationSettingsTab")).IsChecked = true;
+        main.UpdateLayout();
+        DrainDispatcher();
+        var customize = FindVisualDescendants<Button>(main).Single(button =>
+            AutomationProperties.GetAutomationId(button) == "CustomizePreviewToolbarButton");
+        customize.BringIntoView();
+        var ownerHandle = new WindowInteropHelper(main).Handle;
+        var hwnd = host.WindowHandle;
+        Action<PreviewToolbarSettingsWindow>? testEditor = null;
+        EventManager.RegisterClassHandler(typeof(PreviewToolbarSettingsWindow), FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((sender, _) =>
             {
-                var index = ((int)Math.Floor(y * scale) * composite.PixelWidth + (int)Math.Floor(x * scale)) * 4;
-                return Color.FromArgb(pixels[index + 3], pixels[index + 2], pixels[index + 1], pixels[index]);
-            }
-            var centerX = host.Left + host.Width / 2; var centerY = host.Top + host.Height / 2;
-            var whiteX = Enumerable.Range((int)(host.Left * scale), (int)(host.Width * scale))
-                .Where(x => At((x + .5) / scale, centerY).R > 240).ToArray();
-            var whiteY = Enumerable.Range((int)(host.Top * scale), (int)(host.Height * scale))
-                .Where(y => At(centerX, (y + .5) / scale).R > 240).ToArray();
-            var actual = new Rect(whiteX.Min() / scale, whiteY.Min() / scale,
-                (whiteX.Max() - whiteX.Min() + 1) / scale, (whiteY.Max() - whiteY.Min() + 1) / scale);
-            InteractionAssert(Math.Abs(actual.Left - expectedPicture.Left) <= 1 && Math.Abs(actual.Top - expectedPicture.Top) <= 1 &&
-                Math.Abs(actual.Width - expectedPicture.Width) <= 1 && Math.Abs(actual.Height - expectedPicture.Height) <= 1,
-                $"{name}/{dpi}: focus video is stretched or off-center: actual={actual}, expected={expectedPicture}.");
-            InteractionAssert(At(20, 20) == Colors.Magenta && At(host.Left + 1, host.Top + 1) == Colors.Magenta,
-                "Compositing overwrote UI outside the host or removed its rounded clip.");
-            if (expectedPicture.Width < host.Width)
-                InteractionAssert(At(host.Left + 20, centerY) == Colors.Black && At(host.Right - 20, centerY) == Colors.Black,
-                    "The original scene shows through the horizontal video bars.");
-            if (expectedPicture.Height < host.Height)
-                InteractionAssert(At(centerX, host.Top + 5) == Colors.Black && At(centerX, host.Bottom - 5) == Colors.Black,
-                    "The original scene shows through the vertical video bars.");
-            using var stream = File.Create(Path.Combine(output, $"{name}-{dpi}.png"));
-            var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(composite)); encoder.Save(stream);
-            Console.WriteLine($"PASS {name} at {dpi} DPI: aspect preserved, centered video, black bars, clipped host and unchanged scene pixels.");
+                var modal = (PreviewToolbarSettingsWindow)sender;
+                modal.FocusAnimationEnabled = modal.AnimateInPreview = true;
+                modal.Dispatcher.BeginInvoke(DispatcherPriority.Send, () => testEditor?.Invoke(modal));
+            }));
+
+        static void WaitFor(Func<bool> condition, string message)
+        {
+            var timer = Stopwatch.StartNew();
+            while (!condition() && timer.Elapsed < TimeSpan.FromSeconds(8))
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
+            InteractionAssert(condition(), message);
         }
-        return 0;
+
+        static Color PixelAt(BitmapSource scene, double x, double y)
+        {
+            var bytes = new byte[4];
+            var pixelX = (int)Math.Round(x * scene.DpiX / 96);
+            var pixelY = (int)Math.Round(y * scene.DpiY / 96);
+            scene.CopyPixels(new Int32Rect(pixelX, pixelY, 1, 1), bytes, 4, 0);
+            return Color.FromArgb(bytes[3], bytes[2], bytes[1], bytes[0]);
+        }
+
+        foreach (var (framed, closeWindow) in new[] { (false, false), (true, false), (true, true) })
+        {
+            vm.MainPreviewPhoneFrame = framed;
+            pushFrame(175);
+            WaitFor(() => NativeCore.GetDeviceWindowPhoneFrameOrientation(vm.CurrentSessionHandle, hwnd) == (framed ? 0 : -1),
+                "The synthetic preview did not present its selected frame setting.");
+            main.UpdateLayout();
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(250));
+            var origin = host.TranslatePoint(new Point(), main);
+            var source = main.ToolbarFocusRegion();
+            var before = ((PreviewToolbarSettings)KeyboardField(main, "_previewToolbarSettings")).Clone();
+            PreviewStyleGetWindowRect(ownerHandle, out var ownerBounds);
+            PreviewStyleGetWindowRect(hwnd, out var hostBounds);
+            var closed = false;
+            var exitOpacitySamples = new List<double>();
+            Window? handoff = null;
+            Image? handoffImage = null;
+            var handoffBoundsMatch = false;
+            ExceptionDispatchInfo? failure = null;
+            testEditor = modal =>
+            {
+                void SampleHandoff(object? sender, EventArgs args)
+                {
+                    if (handoffImage is not null) exitOpacitySamples.Add(handoffImage.Opacity);
+                }
+                modal.Closed += (_, _) =>
+                {
+                    handoff = main.OwnedWindows.Cast<Window>().SingleOrDefault(window =>
+                        window.IsVisible && window.AllowsTransparency && !window.ShowActivated && window.Content is Image);
+                    handoffImage = handoff?.Content as Image;
+                    if (handoff is not null)
+                    {
+                        handoffBoundsMatch = PreviewStyleGetWindowRect(new WindowInteropHelper(handoff).Handle, out var handoffBounds) &&
+                            handoffBounds.Equals(ownerBounds);
+                        SampleHandoff(null, EventArgs.Empty);
+                        CompositionTarget.Rendering += SampleHandoff;
+                        handoff.Closed += (_, _) => CompositionTarget.Rendering -= SampleHandoff;
+                    }
+                    closed = true;
+                };
+                try
+                {
+                    const double zoom = 1.25;
+                    var x = (main.ActualWidth - source.Width * zoom) / 2 - source.Left * zoom;
+                    var y = Math.Max(64, source.Top - 40) - source.Top * zoom;
+                    var expected = new Matrix(zoom, 0, 0, zoom, x, y);
+                    var scale = (ScaleTransform)modal.FindName("SceneScale");
+                    var shift = (TranslateTransform)modal.FindName("SceneShift");
+                    var shade = (Path)modal.FindName("SurroundShade");
+                    InteractionAssert(modal.IsFocusMoving && scale.HasAnimatedProperties && shift.HasAnimatedProperties &&
+                        shade.HasAnimatedProperties && modal.SceneTargetMatrix == expected,
+                        "The editor did not animate the original 1.25× scene zoom toward the toolbar.");
+                    WaitFor(() => !modal.IsFocusMoving, "The entrance animation did not finish.");
+                    InteractionAssert(Math.Abs(scale.ScaleX - zoom) < .001 && Math.Abs(shift.Y - y) < .001 &&
+                        Math.Abs(shade.Opacity - .85) < .001 && modal.SceneCaptureCount == 1,
+                        "The scene did not settle at the original zoom, position and dimming.");
+
+                    var image = (Image)modal.FindName("SceneImage");
+                    InteractionAssert(image.Source is BitmapSource, "The focus scene did not capture the workspace.");
+                    var scene = (BitmapSource)image.Source;
+                    var center = PixelAt(scene, origin.X + host.ActualWidth / 2, origin.Y + host.ActualHeight / 2);
+                    InteractionAssert(center.R > 130 && Math.Abs(center.R - center.G) < 10 && Math.Abs(center.R - center.B) < 10,
+                        $"The focus scene did not contain the synthetic preview ({center}).");
+                    if (framed)
+                    {
+                        var profile = DeviceFrameCatalog.Find("iPhone13,1")!;
+                        var width = (int)Math.Round(host.ActualWidth);
+                        var height = (int)Math.Round(host.ActualHeight);
+                        var outer = PhoneFrameGeometry.ArtworkBounds(profile, 0, width, height);
+                        var screen = PhoneFrameGeometry.ScreenBounds(profile, 0, width, height);
+                        var bezel = Enumerable.Range((int)Math.Ceiling(screen.Right),
+                                (int)Math.Floor(outer.Right) - (int)Math.Ceiling(screen.Right))
+                            .Select(column => PixelAt(scene, origin.X + column, origin.Y + height / 2d))
+                            .Any(pixel => pixel.R > 40 && Math.Abs(pixel.R - pixel.G) < 25 && Math.Abs(pixel.R - center.R) > 25);
+                        InteractionAssert(bezel, "The device bezel was missing from the zoomed preview snapshot.");
+                    }
+
+                    PreviewStyleGetWindowRect(ownerHandle, out var focusedBounds);
+                    PreviewStyleGetWindowRect(hwnd, out var focusedHostBounds);
+                    InteractionAssert(focusedBounds.Equals(ownerBounds) && focusedHostBounds.Equals(hostBounds),
+                        "Zooming the scene moved or resized a real window.");
+                    if (output is not null)
+                        SaveWindowRender(modal, System.IO.Path.Combine(output, framed ? "focus-with-frame.png" : "focus.png"));
+                    pushFrame(72);
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(120));
+                    var showScreenshot = !before.Items.Contains("QuickScreenshotButton");
+                    modal.SetItemVisible("QuickScreenshotButton", showScreenshot);
+                    if (closeWindow)
+                    {
+                        modal.Close();
+                        WaitFor(() => modal.IsFocusMoving, "The window close command skipped the exit animation.");
+                    }
+                    else if (framed) KeyboardCall(modal, "OnDone", modal, new RoutedEventArgs());
+                    else KeyboardCall(modal, "OnCancel", modal, new RoutedEventArgs());
+                    InteractionAssert(modal.IsFocusMoving && scale.HasAnimatedProperties && shift.HasAnimatedProperties &&
+                        shade.HasAnimatedProperties && ReferenceEquals(scene, image.Source),
+                        "Exit did not use the original reverse motion and the same scene snapshot.");
+                }
+                catch (Exception error)
+                {
+                    failure = ExceptionDispatchInfo.Capture(error);
+                    modal.Close();
+                }
+            };
+            customize.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitFor(() => closed, "The toolbar editor did not close.");
+            failure?.Throw();
+            InteractionAssert(handoff is { IsHitTestVisible: false } && handoffImage?.Source is DrawingImage && handoffBoundsMatch,
+                "Closing did not hand the return image to a click-through fade window.");
+            WaitFor(() => handoff?.IsVisible == false, "The exit fade did not release its window.");
+            InteractionAssert(exitOpacitySamples.FirstOrDefault() == 1 &&
+                exitOpacitySamples.Where(opacity => opacity is > 0 and < 1).Distinct().Count() >= 2 &&
+                exitOpacitySamples.Zip(exitOpacitySamples.Skip(1)).All(pair => pair.First >= pair.Second),
+                $"The snapshot did not blend continuously into the live window. Samples {string.Join(',', exitOpacitySamples)}.");
+            var applied = (PreviewToolbarSettings)KeyboardField(main, "_previewToolbarSettings");
+            InteractionAssert(framed && !closeWindow ? !applied.Items.Contains("QuickScreenshotButton") : applied.Items.SequenceEqual(before.Items),
+                "Done, Cancel or closing the window applied the wrong toolbar settings.");
+        }
+        Console.WriteLine("PASS toolbar focus: original zoom, dimming and bezel plus a continuous exit blend on Done, Cancel and window close.");
     }
 }

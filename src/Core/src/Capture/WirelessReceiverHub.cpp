@@ -22,6 +22,9 @@
 namespace {
 
 std::atomic_uint64_t next_wireless_landscape_run{1};
+// Host generations restart when the child process is replaced. Tokens exposed
+// to the UI stay unique so an old button cannot control a new sender.
+std::atomic_uint64_t next_music_revision{1};
 
 HANDLE as_handle(void* value) noexcept { return static_cast<HANDLE>(value); }
 
@@ -838,6 +841,7 @@ void WirelessReceiverHub::start(std::wstring receiver_name, std::wstring host_pa
     {
         std::scoped_lock lock(playback_mutex_);
         playback_update_ = {};
+        music_requests_.clear();
     }
     try {
         logging::write(std::format(
@@ -934,6 +938,84 @@ MediaCastCommand WirelessReceiverHub::take_media_command() {
     return media_commands_.pop();
 }
 
+std::shared_ptr<const WirelessMusicSnapshot> WirelessReceiverHub::music(
+    std::wstring_view device_id) const {
+    std::scoped_lock lock(mutex_);
+    const auto it = music_sessions_.find(device_id);
+    if (it == music_sessions_.end() || !it->second.snapshot) return {};
+    const auto client = clients_.find(device_id);
+    return client != clients_.end() && client->second->connected()
+        ? it->second.snapshot : nullptr;
+}
+
+void WirelessReceiverHub::update_music(const wireless::MessageHeader& header,
+    const std::vector<std::uint8_t>& payload) {
+    using wireless::MessageType;
+    const auto id = header_text(header.device_id);
+    if (id.empty() || header.media_command_id == 0) return;
+    if (header.type == MessageType::MusicMetadata) {
+        if (header.stride[0] > wireless::MaxMusicTextBytes ||
+            header.stride[1] > wireless::MaxMusicTextBytes ||
+            header.stride[0] + header.stride[1] != payload.size()) return;
+    } else if (header.type == MessageType::MusicControlAvailability) {
+        if ((header.reserved & ~wireless::MusicControlFlags) || !payload.empty()) return;
+    } else if (payload.size() > wireless::MaxMusicArtworkBytes) {
+        return;
+    }
+
+    std::scoped_lock lock(mutex_);
+    auto& session = music_sessions_[id];
+    if (header.media_command_id < session.wire_generation ||
+        (header.media_command_id == session.wire_generation && !session.snapshot)) return;
+    if (header.media_command_id == session.wire_generation && header.type == MessageType::MusicArtwork) {
+        const auto& current = session.snapshot->artwork;
+        if ((!current && payload.empty()) || (current && *current == payload)) return;
+    }
+    auto next = std::make_shared<WirelessMusicSnapshot>();
+    if (header.media_command_id == session.wire_generation) {
+        *next = *session.snapshot;
+    } else {
+        next->generation = next_music_revision.fetch_add(1);
+    }
+    next->revision = next_music_revision.fetch_add(1);
+    if (header.type == MessageType::MusicMetadata) {
+        const auto artist = payload.begin() + header.stride[0];
+        next->title.assign(payload.begin(), artist);
+        next->artist.assign(artist, payload.end());
+    } else if (header.type == MessageType::MusicArtwork) {
+        next->artwork_revision = next->revision;
+        next->artwork = payload.empty() ? nullptr :
+            std::make_shared<const std::vector<std::uint8_t>>(payload);
+    } else {
+        next->control_flags = header.reserved;
+    }
+    session = {header.media_command_id, std::move(next)};
+}
+
+bool WirelessReceiverHub::request_music_control(std::wstring_view device_id,
+    std::uint64_t generation, wireless::MusicControlCommand command) {
+    if (!generation || command < wireless::MusicControlCommand::Previous ||
+        command > wireless::MusicControlCommand::Pause) return false;
+    wireless::MessageHeader header{.type = wireless::MessageType::MusicControlRequest};
+    {
+        std::scoped_lock lock(mutex_, playback_mutex_);
+        const auto it = music_sessions_.find(device_id);
+        const auto client = clients_.find(device_id);
+        if (stopping_.load() || !ready_.load() || music_requests_.size() >= 16 ||
+            it == music_sessions_.end() || !it->second.snapshot ||
+            it->second.snapshot->generation != generation || !it->second.snapshot->can_control() ||
+            client == clients_.end() || !client->second->connected()) return false;
+        const auto id = narrow(device_id);
+        if (id.empty() || id.size() >= sizeof(header.device_id)) return false;
+        std::copy(id.begin(), id.end(), header.device_id);
+        header.media_command_id = it->second.wire_generation;
+        header.reserved = static_cast<std::uint32_t>(command);
+        music_requests_.push_back(header);
+    }
+    playback_condition_.notify_one();
+    return true;
+}
+
 bool WirelessReceiverHub::update_media_playback(std::uint64_t command_id,
     double duration, double position, double rate,
     wireless::MediaPlaybackState state) noexcept {
@@ -995,17 +1077,21 @@ void WirelessReceiverHub::run_playback_writer(std::stop_token stop_token) noexce
     while (!stop_token.stop_requested()) {
         PlaybackUpdate update;
         bool send_stop{};
+        std::optional<wireless::MessageHeader> music_request;
         {
             std::unique_lock lock(playback_mutex_);
             if (!playback_condition_.wait(lock, stop_token,
                     [this] { return playback_update_.pending ||
-                        playback_update_.stop_requested ||
+                        playback_update_.stop_requested || !music_requests_.empty() ||
                         pipe_disconnected_.load(std::memory_order_acquire); })) break;
             if (pipe_disconnected_.load(std::memory_order_acquire)) break;
             send_stop = playback_update_.stop_requested;
             if (send_stop) {
                 update.stop_command_id = playback_update_.stop_command_id;
                 playback_update_.stop_requested = false;
+            } else if (!music_requests_.empty()) {
+                music_request = music_requests_.front();
+                music_requests_.pop_front();
             } else {
                 update = playback_update_;
                 playback_update_.pending = false;
@@ -1013,7 +1099,9 @@ void WirelessReceiverHub::run_playback_writer(std::stop_token stop_token) noexce
         }
 
         wireless::MessageHeader header;
-        if (send_stop) {
+        if (music_request) {
+            header = *music_request;
+        } else if (send_stop) {
             header.type = wireless::MessageType::MediaStopRequest;
             header.media_command_id = update.stop_command_id;
         } else {
@@ -1084,6 +1172,15 @@ void WirelessReceiverHub::handle_message(const wireless::MessageHeader& header,
         break;
     }
     case wireless::MessageType::Disconnected: {
+        {
+            std::scoped_lock lock(mutex_);
+            const auto it = music_sessions_.find(header_text(header.device_id));
+            if (it != music_sessions_.end()) {
+                if (header.media_command_id && header.media_command_id < it->second.wire_generation)
+                    break;
+                it->second.snapshot.reset();
+            }
+        }
         const auto stream = get_or_create(header, false);
         if (stream) {
             auto device = stream->device();
@@ -1117,6 +1214,11 @@ void WirelessReceiverHub::handle_message(const wireless::MessageHeader& header,
             if (const auto stream = get_or_create(header, true))
                 stream->publish_audio(header, payload);
         }
+        break;
+    case wireless::MessageType::MusicMetadata:
+    case wireless::MessageType::MusicArtwork:
+    case wireless::MessageType::MusicControlAvailability:
+        update_music(header, payload);
         break;
     case wireless::MessageType::Log:
         logging::write("airplay_host: " + std::string(
@@ -1314,6 +1416,7 @@ void WirelessReceiverHub::mark_all_disconnected() noexcept {
     std::vector<std::shared_ptr<WirelessClientStream>> streams;
     {
         std::scoped_lock lock(mutex_);
+        music_sessions_.clear();
         for (const auto& [_, stream] : clients_) streams.push_back(stream);
     }
     for (const auto& stream : streams) stream->set_identity(stream->device().name, false);

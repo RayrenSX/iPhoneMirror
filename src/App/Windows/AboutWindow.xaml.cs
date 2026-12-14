@@ -49,7 +49,6 @@ public partial class AboutWindow : IPhoneMirror.UI.Controls.RoundedWindow, INoti
     public event PropertyChangedEventHandler? PropertyChanged;
     public string VersionText => VersionManager.DisplayVersion;
     public string DiagnosticPath => DiagnosticLogger.DirectoryPath;
-    public string DonationRecipientName => DonationAssets.RecipientDisplayName;
     public string DonationOfficialAddress => ProjectUrl;
     public object MainViewModel => _mainViewModel;
     public string DisplayedLogText
@@ -143,7 +142,7 @@ public partial class AboutWindow : IPhoneMirror.UI.Controls.RoundedWindow, INoti
         _diagnosticStatus = LocalizationService.Get("DiagnosticsRetentionSummary");
         DataContext = this;
         InitializeComponent();
-        InitializeDonationImages();
+        DonationPayments.LoadCodes(DonationAssets.Load, "about");
         _mainViewModel.PropertyChanged += OnMainViewModelChanged;
         ThemeService.Attach(this);
         LocalizationService.RefreshWhenLanguageChanges(this, () =>
@@ -152,6 +151,7 @@ public partial class AboutWindow : IPhoneMirror.UI.Controls.RoundedWindow, INoti
             OnPropertyChanged(nameof(DiagnosticStatus));
             OnPropertyChanged(nameof(LogPauseActionText));
             OnPropertyChanged(nameof(CheckUpdatesButtonText));
+            DonationPayments.RefreshLanguage();
         });
         Loaded += OnLoaded;
         IsVisibleChanged += OnVisibilityChanged;
@@ -518,36 +518,6 @@ public partial class AboutWindow : IPhoneMirror.UI.Controls.RoundedWindow, INoti
         _copyFeedbackTimer.Stop();
         LogCopyLabel.SetResourceReference(TextBlock.TextProperty, "LogCopy");
         DonationCopyLinkLabel.SetResourceReference(TextBlock.TextProperty, "DonationCopyProjectLink");
-    }
-
-    private void InitializeDonationImages()
-    {
-        try
-        {
-            var wechat = DonationAssets.Load(DonationPaymentMethod.WeChat);
-            var alipay = DonationAssets.Load(DonationPaymentMethod.Alipay);
-            WeChatDonationQrCode.Source = wechat;
-            AlipayDonationQrCode.Source = alipay;
-            DonationPaymentCards.Visibility = Visibility.Visible;
-        }
-        catch (Exception error)
-        {
-            WeChatDonationQrCode.Source = null;
-            AlipayDonationQrCode.Source = null;
-            DonationPaymentCards.Visibility = Visibility.Collapsed;
-            DonationIntegrityError.Visibility = Visibility.Visible;
-            DiagnosticLogger.Exception("about", "donation_integrity_failed", error);
-        }
-    }
-
-    private void OnDonationCardsSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        var stacked = e.NewSize.Width < 640;
-        Grid.SetColumnSpan(WeChatDonationCard, stacked ? 3 : 1);
-        Grid.SetColumn(AlipayDonationCard, stacked ? 0 : 2);
-        Grid.SetColumnSpan(AlipayDonationCard, stacked ? 3 : 1);
-        Grid.SetRow(AlipayDonationCard, stacked ? 2 : 0);
-        DonationCardsRowGap.Height = new GridLength(stacked ? 16 : 0);
     }
 
     private void OnSupportAuthorClick(object sender, RoutedEventArgs e) =>

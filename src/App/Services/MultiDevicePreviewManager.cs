@@ -36,6 +36,7 @@ internal sealed class MultiDevicePreviewManager : IDisposable
     internal event Action<string, PreviewPointerEventArgs>? PointerInput;
     internal event Action<string, PreviewKeyboardEventArgs>? KeyboardInput;
     internal event Action<string, NativePreviewWindow>? SelectScreenTextRequested;
+    internal event Action<string, NativePreviewWindow, ScreenshotAction>? ScreenshotRequested;
     internal event Action<DeviceViewModel, nint, string[]>? FilesDropped;
     internal event Action<string, nint, bool>? KeyboardFocusChanged;
 
@@ -51,6 +52,7 @@ internal sealed class MultiDevicePreviewManager : IDisposable
         viewModel.DeviceSessionHandleChanged += OnDeviceSessionHandleChanged;
         viewModel.DeviceSessionRecoveryStateChanged += OnDeviceSessionRecoveryStateChanged;
         viewModel.DeviceProtectionStateChanged += OnDeviceProtectionStateChanged;
+        viewModel.DeviceUsbOrientationWarningChanged += OnDeviceUsbOrientationWarningChanged;
         viewModel.DeviceInventoryReconciled += RefreshOpenFrameAppearances;
         DeviceBindingManager.Shared.ProfilesChanged += QueueBindingFrameRefresh;
         LocalizationService.LanguageChanged += OnLanguageChanged;
@@ -329,7 +331,7 @@ internal sealed class MultiDevicePreviewManager : IDisposable
         _windows.TryGetValue(udid, out var window) && window.IsFullScreen;
 
     internal Task<(bool Success, string Message)> ShowAsync(DeviceViewModel device,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, ulong existingHandle = 0)
     {
         cancellation.ThrowIfCancellationRequested();
         viewModel.AddDiagnosticLog(AppLog.Event("independent_preview_show_requested",
@@ -360,7 +362,7 @@ internal sealed class MultiDevicePreviewManager : IDisposable
         // caller's window/session creation and must not cancel it.
         if (_opening.TryGetValue(device.Udid, out var pending)) return pending.WaitAsync(cancellation);
 
-        var opening = ShowCoreAsync(device, cancellation);
+        var opening = ShowCoreAsync(device, cancellation, existingHandle);
         _opening[device.Udid] = opening;
         return CompleteOpeningAsync(device.Udid, opening);
     }
@@ -380,10 +382,15 @@ internal sealed class MultiDevicePreviewManager : IDisposable
     }
 
     private async Task<(bool Success, string Message)> ShowCoreAsync(DeviceViewModel device,
-        CancellationToken cancellation)
+        CancellationToken cancellation, ulong existingHandle)
     {
         var startupMonitor = NativePreviewWindow.CaptureStartupMonitor();
-        var started = await viewModel.StartBackgroundSessionAsync(device, cancellation);
+        // An automatic preview can only attach to the exact session that supplied its frame.
+        if (existingHandle != 0 && viewModel.GetDeviceSessionHandle(device.Udid) != existingHandle)
+            return (false, LocalizationService.Get("CaptureStopped"));
+        var started = existingHandle != 0
+            ? (Success: true, Handle: existingHandle, Created: false, Message: string.Empty)
+            : await viewModel.StartBackgroundSessionAsync(device, cancellation);
         if (cancellation.IsCancellationRequested)
         {
             if (started.Created)
@@ -424,7 +431,7 @@ internal sealed class MultiDevicePreviewManager : IDisposable
         _ = Interop.NativeCore.SetDeviceCornerProfile(started.Handle,
             cornerRadius, profile.CurveExponent);
         if (!NativePreviewWindow.TryCreateAndShowForSession(started.Handle, width, height,
-                $"iPhoneMirror — {device.DisplayName}", cornerRadius, profile.CurveExponent,
+                $"Mirract — {device.DisplayName}", cornerRadius, profile.CurveExponent,
                 () => viewModel.IsDeviceAudioEnabled(device.Udid),
                  () => viewModel.ActiveDeviceSessionCount,
                  enabled => LogAudioResult(viewModel.SetDeviceAudioEnabled(device.Udid, enabled)),
@@ -445,12 +452,14 @@ internal sealed class MultiDevicePreviewManager : IDisposable
                  beforeShow: preview =>
                  {
                      preview.SetPreviewTools(() => SelectScreenTextRequested?.Invoke(device.Udid, preview),
-                         paths => FilesDropped?.Invoke(device, preview.Handle, paths));
+                         paths => FilesDropped?.Invoke(device, preview.Handle, paths),
+                         action => ScreenshotRequested?.Invoke(device.Udid, preview, action));
                      preview.WindowsHotkeysFor = _windowsHotkeysFor;
                      _ = preview.UpdateDeviceAppearance(device.ProductType, FrameAppearance(device));
                      ApplySavedPhoneFramePreference(preview);
                  }, layout: GetStartupLayout(device.Udid), startupMonitor: startupMonitor,
-                 sourceDimensionsKnown: haveSourceGeometry) || window is null)
+                 sourceDimensionsKnown: haveSourceGeometry,
+                 resizeRestoredLayout: GetLayoutMode() == IndependentWindowLayoutMode.Last) || window is null)
         {
             if (started.Created)
                 await viewModel.StopDeviceSessionAsync(
@@ -461,7 +470,7 @@ internal sealed class MultiDevicePreviewManager : IDisposable
         window.PhoneFramePreferenceRequested = SavePhoneFramePreference;
         window.PhoneFramePreference = () => SavedPhoneFrameEnabled;
         window.PhoneFrameChanged += () => { if (!_updatingPhoneFrame) PhoneFrameChanged?.Invoke(); };
-        window.BluetoothWindowMouseEnabled = viewModel.BluetoothWindowMouseEnabled;
+        window.BluetoothWindowMouseEnabled = viewModel.ShowDesktopPointer;
         _windows[device.Udid] = window;
         PreviewCreated?.Invoke(window);
         window.ActivationChanged += active =>
@@ -470,6 +479,8 @@ internal sealed class MultiDevicePreviewManager : IDisposable
         if (_protectionStates.TryGetValue(device.Udid, out var protection))
             window.SetProtectedContent(protection.IsProtected,
                 protection.AudioDisplay);
+        OnDeviceUsbOrientationWarningChanged(device.Udid,
+            viewModel.HasDeviceUsbOrientationWarning(device.Udid));
         viewModel.AddDiagnosticLog(AppLog.Event("independent_preview_opened",
             ("device", AppLog.Device(device.Udid)),
             ("handle", AppLog.Handle(started.Handle)),
@@ -487,14 +498,14 @@ internal sealed class MultiDevicePreviewManager : IDisposable
                 ("handle", AppLog.Handle(closingHandle)),
                 ("created_session", started.Created),
                 ("disposing", _disposing)));
-            if (_disposing || (!started.Created && !viewModel.IsTrayApplicationMode)) return;
+            if (_disposing || (!started.Created && !viewModel.IsInteractiveTrayMode)) return;
             try
             {
                 // The selected-main check is performed under the same core
                 // gate that revokes the handle, closing the selection race.
                 await viewModel.StopDeviceSessionAsync(
                     device.Udid, closingHandle, preserveIfSelected: true,
-                    pauseWireless: viewModel.IsTrayApplicationMode);
+                    pauseWireless: viewModel.IsInteractiveTrayMode);
             }
             catch (Exception error)
             {
@@ -515,6 +526,7 @@ internal sealed class MultiDevicePreviewManager : IDisposable
         _protectionStates.Remove(udid);
         if (!_windows.TryGetValue(udid, out var window))
             return;
+        OnDeviceUsbOrientationWarningChanged(udid, false);
 
         if (handle == 0 && _sessionRecoveries.Contains(udid))
         {
@@ -627,6 +639,17 @@ internal sealed class MultiDevicePreviewManager : IDisposable
             }
     }
 
+    private void OnDeviceUsbOrientationWarningChanged(string udid, bool warning)
+    {
+        if (!_windows.TryGetValue(udid, out var window)) return;
+        try { window.SetUsbOrientationWarning(warning); }
+        catch (Exception error)
+        {
+            DiagnosticLogger.Exception("window", "independent_preview_orientation_warning_failed",
+                error, ("device", AppLog.Device(udid)));
+        }
+    }
+
     internal void UpdateDevice(string udid, uint width, uint height)
     {
         if (_windows.TryGetValue(udid, out var window) && width != 0 && height != 0)
@@ -685,6 +708,7 @@ internal sealed class MultiDevicePreviewManager : IDisposable
         viewModel.DeviceSessionHandleChanged -= OnDeviceSessionHandleChanged;
         viewModel.DeviceSessionRecoveryStateChanged -= OnDeviceSessionRecoveryStateChanged;
         viewModel.DeviceProtectionStateChanged -= OnDeviceProtectionStateChanged;
+        viewModel.DeviceUsbOrientationWarningChanged -= OnDeviceUsbOrientationWarningChanged;
         viewModel.DeviceInventoryReconciled -= RefreshOpenFrameAppearances;
         DeviceBindingManager.Shared.ProfilesChanged -= QueueBindingFrameRefresh;
         LocalizationService.LanguageChanged -= OnLanguageChanged;

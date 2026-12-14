@@ -892,6 +892,62 @@ std::int32_t IM_CALL im_media_cast_receiver_start(const wchar_t* receiver_name,
     return static_cast<std::int32_t>(iPhoneMirror::Result::Ok);
 }
 
+std::int32_t IM_CALL im_wireless_music_read(const wchar_t* device_id,
+    std::uint64_t known_revision, std::uint64_t known_artwork_revision,
+    iPhoneMirror::WirelessMusicInfo* info, std::uint8_t* text, std::uint32_t text_capacity,
+    std::uint8_t* artwork, std::uint32_t artwork_capacity) {
+    using iPhoneMirror::Result;
+    if (!device_id || !*device_id || !info) return static_cast<int>(Result::InvalidArgument);
+    *info = {};
+    try {
+        std::shared_ptr<iPhoneMirror::capture::WirelessReceiverHub> receiver;
+        {
+            std::scoped_lock lock(state_mutex);
+            receiver = wireless_receiver;
+        }
+        const auto state = receiver ? receiver->music(wireless_device_id(device_id)) : nullptr;
+        if (!state) return static_cast<int>(Result::Ok);
+        *info = {state->generation, state->revision, state->artwork_revision,
+            static_cast<std::uint32_t>(state->title.size()),
+            static_cast<std::uint32_t>(state->artist.size()),
+            state->artwork ? static_cast<std::uint32_t>(state->artwork->size()) : 0,
+            state->control_flags};
+        if (known_revision == state->revision) return static_cast<int>(Result::Ok);
+        const auto text_size = info->title_bytes + info->artist_bytes;
+        const bool copy_artwork = state->artwork && known_artwork_revision != state->artwork_revision;
+        if ((text_size && (!text || text_capacity < text_size)) ||
+            (copy_artwork && (!artwork || artwork_capacity < info->artwork_bytes)))
+            return static_cast<int>(Result::BufferTooSmall);
+        if (text_size) {
+            std::copy(state->title.begin(), state->title.end(), text);
+            std::copy(state->artist.begin(), state->artist.end(), text + info->title_bytes);
+        }
+        if (copy_artwork)
+            std::copy(state->artwork->begin(), state->artwork->end(), artwork);
+        return static_cast<int>(Result::Ok);
+    } catch (...) {
+        return static_cast<int>(Result::InternalError);
+    }
+}
+
+std::int32_t IM_CALL im_wireless_music_control(const wchar_t* device_id,
+    std::uint64_t generation, std::uint32_t command) {
+    using iPhoneMirror::Result;
+    if (!device_id || !*device_id) return static_cast<int>(Result::InvalidArgument);
+    try {
+        std::shared_ptr<iPhoneMirror::capture::WirelessReceiverHub> receiver;
+        {
+            std::scoped_lock lock(state_mutex);
+            receiver = wireless_receiver;
+        }
+        return static_cast<int>(receiver && receiver->request_music_control(wireless_device_id(device_id),
+            generation, static_cast<iPhoneMirror::wireless::MusicControlCommand>(command))
+            ? Result::Ok : Result::TransportUnavailable);
+    } catch (...) {
+        return static_cast<int>(Result::InternalError);
+    }
+}
+
 void IM_CALL im_media_cast_receiver_stop() {
     std::shared_ptr<iPhoneMirror::capture::WirelessReceiverHub> receiver;
     {
@@ -2091,9 +2147,23 @@ std::int32_t IM_CALL im_session_get_latest_video_timestamp(iPhoneMirror::Session
     return static_cast<std::int32_t>(iPhoneMirror::Result::Ok);
 }
 
-std::int32_t IM_CALL im_session_copy_latest_video_frame(iPhoneMirror::SessionHandle handle,
+std::int32_t IM_CALL im_session_try_get_latest_video_size(iPhoneMirror::SessionHandle handle,
+    std::uint32_t* width, std::uint32_t* height) {
+    if (!width || !height) return static_cast<std::int32_t>(iPhoneMirror::Result::InvalidArgument);
+    const auto context = find_multi_session(handle);
+    if (!context) return static_cast<std::int32_t>(iPhoneMirror::Result::InvalidArgument);
+    std::shared_lock lock(context->lifecycle_mutex, std::try_to_lock);
+    if (!lock.owns_lock() || !context->capture || context->stopped)
+        return static_cast<std::int32_t>(iPhoneMirror::Result::CaptureBackendUnavailable);
+    const auto frame = context->capture->latest_frame();
+    *width = frame ? frame->width : 0;
+    *height = frame ? frame->height : 0;
+    return static_cast<std::int32_t>(iPhoneMirror::Result::Ok);
+}
+
+static std::int32_t copy_session_video_frame(iPhoneMirror::SessionHandle handle,
     iPhoneMirror::VideoFrameInfo* info, std::uint8_t* buffer, std::uint32_t* buffer_size,
-    std::uint32_t max_width, std::uint32_t max_height) {
+    std::uint32_t max_width, std::uint32_t max_height, std::int32_t* orientation_turns) {
     if (!info || info->struct_size != sizeof(iPhoneMirror::VideoFrameInfo) || !buffer_size ||
         ((max_width == 0) != (max_height == 0)))
         return fail(iPhoneMirror::Result::InvalidArgument, L"Invalid video frame request");
@@ -2127,6 +2197,9 @@ std::int32_t IM_CALL im_session_copy_latest_video_frame(iPhoneMirror::SessionHan
     info->stride = width * 4U;
     info->pixel_format = 1;
     info->timestamp_100ns = frame->timestamp_100ns;
+    if (orientation_turns)
+        *orientation_turns = frame->device_orientation_turns
+            ? static_cast<std::int32_t>(*frame->device_orientation_turns % 4U) : -1;
     const auto capacity = *buffer_size;
     *buffer_size = required;
     if (!buffer || capacity < required)
@@ -2135,6 +2208,19 @@ std::int32_t IM_CALL im_session_copy_latest_video_frame(iPhoneMirror::SessionHan
         : nv12_to_bgra_scaled(*frame, buffer, width, height);
     return converted ? static_cast<std::int32_t>(iPhoneMirror::Result::Ok)
         : fail(iPhoneMirror::Result::ProtocolError, L"Invalid decoded NV12 frame");
+}
+
+std::int32_t IM_CALL im_session_copy_latest_video_frame(iPhoneMirror::SessionHandle handle,
+    iPhoneMirror::VideoFrameInfo* info, std::uint8_t* buffer, std::uint32_t* buffer_size,
+    std::uint32_t max_width, std::uint32_t max_height) {
+    return copy_session_video_frame(handle, info, buffer, buffer_size, max_width, max_height, nullptr);
+}
+
+std::int32_t IM_CALL im_session_copy_latest_video_frame_with_orientation(
+    iPhoneMirror::SessionHandle handle, iPhoneMirror::VideoFrameInfo* info,
+    std::uint8_t* buffer, std::uint32_t* buffer_size,
+    std::uint32_t max_width, std::uint32_t max_height, std::int32_t* orientation_turns) {
+    return copy_session_video_frame(handle, info, buffer, buffer_size, max_width, max_height, orientation_turns);
 }
 
 std::int32_t IM_CALL im_session_copy_latest_video_frame_nv12(

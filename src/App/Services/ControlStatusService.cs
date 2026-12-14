@@ -122,7 +122,10 @@ internal sealed record ControlPrompt(
     string? SecondaryButtonText = null,
     bool IsBlocking = true,
     string? TechnicalDetails = null,
-    IReadOnlyList<ControlPromptOption>? Options = null);
+    IReadOnlyList<ControlPromptOption>? Options = null)
+{
+    internal Func<CancellationToken, Task<IReadOnlyList<ControlPromptOption>>>? RefreshOptions { get; init; }
+}
 
 internal sealed record ControlPromptResult(
     ControlPromptAction Action,

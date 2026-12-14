@@ -19,11 +19,14 @@ internal enum ProjectionAudioBuffer : uint { Default, Low, Normal, High }
 
 internal sealed class DeviceCaptureState
 {
+    internal bool MirrorPaused;
+    internal ulong? PausedHandle;
     internal required string Udid { get; init; }
     internal NativeSessionHandle? Handle { get; set; }
     internal IAsyncDisposable? ExternalCapture { get; set; }
     internal bool IsStarting { get; set; }
     internal bool IsStopping { get; set; }
+    internal NativeSessionHandle? AutoCameraAttemptedSession { get; set; }
     internal bool AutoControlAttempted { get; set; }
     internal bool AutoControlStreaming { get; set; }
     internal bool HasMirroringVideo { get; set; }
@@ -56,8 +59,10 @@ internal sealed class DeviceCaptureState
     internal bool HasAppliedVideoSettings { get; private set; }
     internal bool HasSession => Handle is not null && !Handle.IsClosed && !Handle.IsInvalid;
     internal bool ErrorShown { get; set; }
+    internal bool IsUsbWriteTimeoutRetry { get; set; }
     internal (uint Width, uint Height) SourceGeometry { get; set; }
     internal bool VideoProtected { get; private set; }
+    internal bool HasUsbOrientationWarning { get; set; }
     internal bool ProtectedAudioActive { get; private set; }
     internal uint ProtectedAudioSampleRate { get; private set; }
     internal uint ProtectedAudioChannels { get; private set; }
@@ -81,12 +86,14 @@ internal sealed class DeviceCaptureState
 
     internal void ResetRuntimeObservations()
     {
+        IsUsbWriteTimeoutRetry = false;
         AutoControlAttempted = false;
         AutoControlStreaming = false;
         HasMirroringVideo = false;
         IsMirroring = false;
         SourceGeometry = default;
         VideoProtected = false;
+        HasUsbOrientationWarning = false;
         ProtectedAudioActive = false;
         ProtectedAudioSampleRate = 0;
         ProtectedAudioChannels = 0;

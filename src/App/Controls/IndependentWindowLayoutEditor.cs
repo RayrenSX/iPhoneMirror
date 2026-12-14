@@ -150,7 +150,8 @@ internal sealed class IndependentWindowLayoutEditor
             _ => null,
         };
         if (help is not null) IndependentLayoutModeHelp.SetResourceReference(TextBlock.TextProperty, help);
-        IndependentLayoutModeHelp.Visibility = help is null ? Visibility.Collapsed : Visibility.Visible;
+        if (help is null) IndependentLayoutModeHelp.Visibility = Visibility.Collapsed;
+        else IndependentLayoutModeHelp.SetResourceReference(UIElement.VisibilityProperty, "InterfaceDescriptionsVisibility");
         var hint = udid is not null && layout is null ? mode switch
         {
             IndependentWindowLayoutMode.Preset => "IndependentWindowLayoutPresetEmpty",

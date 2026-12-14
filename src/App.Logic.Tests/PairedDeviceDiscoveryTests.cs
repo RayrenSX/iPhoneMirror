@@ -8,10 +8,14 @@ internal static class PairedDeviceDiscoveryTests
     {
         const string udid = "00008150-0006650A0144C01C";
         var network = DeviceViewModel.FromPairedNetwork(new(udid, "My phone", "iPhone17,1", "18.0"), null);
-        Require(network.IsPairedNetwork && !network.IsWireless && !network.Ready &&
+        Require(network.AutomationConnection == "network" && network.IsPairedNetwork && !network.IsWireless && !network.Ready &&
             !network.HasPendingWiredReadiness && network.CardTransport == "Wi-Fi",
             "LAN presence must not masquerade as a USB-ready or active AirPlay source");
         Require(!DeviceActionService.CanExecute(network), "LAN discovery must not enable USB power actions");
+        var airplay = DeviceViewModel.FromNative(new NativeDeviceInfo {
+            Udid = DeviceViewModel.WirelessUdidPrefix + udid, ConnectionType = "AirPlay"
+        }, DeviceAppearance.Unknown);
+        Require(airplay.AutomationConnection == "airplay", "AirPlay sources must retain their API connection type");
         var usb = DeviceViewModel.FromNative(new NativeDeviceInfo {
             Udid = udid, Name = "My phone", ProductType = "iPhone17,1", OsVersion = "18.0",
             ConnectionType = "USB", State = ConnectionState.Ready
@@ -19,7 +23,7 @@ internal static class PairedDeviceDiscoveryTests
         var changes = new HashSet<string>();
         network.PropertyChanged += (_, args) => changes.Add(args.PropertyName!);
         network.UpdateFrom(usb);
-        Require(!network.IsPairedNetwork && network.Ready && network.CardTransport == "USB" &&
+        Require(network.AutomationConnection == "usb" && !network.IsPairedNetwork && network.Ready && network.CardTransport == "USB" &&
             changes.Contains(nameof(DeviceViewModel.IsPairedNetwork)) &&
             changes.Contains(nameof(DeviceViewModel.CardStatusDisplay)),
             "plugging in must update the same card and its dependent bindings");

@@ -11,7 +11,7 @@ public partial class CaptureStatusNoticeWindow : IPhoneMirror.UI.Controls.Rounde
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private static CaptureStatusNoticeWindow? _activeError;
-    private enum NoticeKind { Error, UsbConfiguration, Stopped }
+    private enum NoticeKind { Error, UsbConfiguration, Stopped, UsbOrientation }
 
     private readonly string _titleText;
     public string TitleText => LocalizationService.RefreshText(_titleText);
@@ -23,6 +23,7 @@ public partial class CaptureStatusNoticeWindow : IPhoneMirror.UI.Controls.Rounde
     public bool HasFailure => _failure.HasValue;
     public bool HasDiagnostics => HasFailure || HasTechnicalDetails;
     private readonly string? _recoveryActionKey;
+    private readonly Func<bool>? _tryRecovery;
     public bool HasRecoveryAction => _recoveryActionKey is not null;
     public string RecoveryActionText => _recoveryActionKey is null ? string.Empty : LocalizationService.Get(_recoveryActionKey);
     private bool _recoveryRequested;
@@ -34,19 +35,21 @@ public partial class CaptureStatusNoticeWindow : IPhoneMirror.UI.Controls.Rounde
     public bool IsStopped { get; }
     public bool IsUsbConfiguration { get; }
     public bool IsReverseControl { get; }
-    public bool IsWarning => IsStopped || IsUsbConfiguration;
+    public bool IsWarning { get; }
 
     private CaptureStatusNoticeWindow(string title, string body, NoticeKind kind,
         bool reverseControl = false, string? technicalDetails = null,
-        CaptureFailureNotice? failure = null, string? recoveryActionKey = null)
+        CaptureFailureNotice? failure = null, string? recoveryActionKey = null, Func<bool>? tryRecovery = null)
     {
         _titleText = title;
         _bodyText = body;
         _failure = failure;
         _recoveryActionKey = recoveryActionKey;
+        _tryRecovery = tryRecovery;
         TechnicalDetails = technicalDetails;
         IsStopped = kind == NoticeKind.Stopped;
         IsUsbConfiguration = kind == NoticeKind.UsbConfiguration;
+        IsWarning = IsStopped || IsUsbConfiguration || kind == NoticeKind.UsbOrientation;
         IsReverseControl = reverseControl;
         DataContext = this;
         InitializeComponent();
@@ -56,6 +59,18 @@ public partial class CaptureStatusNoticeWindow : IPhoneMirror.UI.Controls.Rounde
 
     internal static void ShowError(string title, string body) =>
         ShowError(title, body, usbConfiguration: false);
+
+    internal static CaptureStatusNoticeWindow CreateUsbOrientationWarning(string deviceName, Func<bool> switchMode)
+    {
+        var owner = Application.Current?.MainWindow;
+        var notice = new CaptureStatusNoticeWindow(
+            LocalizationService.Format("UsbOrientationRetryTitle", deviceName),
+            LocalizationService.Get("UsbOrientationRetryBody"), NoticeKind.UsbOrientation,
+            recoveryActionKey: "UsbOrientationSwitchToDemo", tryRecovery: switchMode);
+        if (owner is { IsVisible: true, WindowState: not WindowState.Minimized }) notice.Owner = owner;
+        else notice.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        return notice;
+    }
 
     internal static void ShowError(string title, string body,
         bool usbConfiguration, bool reverseControl = false, string? technicalDetails = null) =>
@@ -181,8 +196,13 @@ public partial class CaptureStatusNoticeWindow : IPhoneMirror.UI.Controls.Rounde
 
     private void OnRecoveryClick(object sender, RoutedEventArgs e)
     {
+        if (_tryRecovery?.Invoke() == false)
+        {
+            CopyFeedback.Text = LocalizationService.Get("UsbOrientationSwitchFailed");
+            return;
+        }
         _recoveryRequested = true;
-        Close();
+        if (IsVisible) Close();
     }
 
     private void OnCopyDiagnosticsClick(object sender, RoutedEventArgs e)

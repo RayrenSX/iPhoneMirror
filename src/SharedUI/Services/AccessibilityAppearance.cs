@@ -32,7 +32,9 @@ internal static class AccessibilityAppearance
         _overrides["SetupPageMaxWidth"] = 680 + 260 * spacing;
         _overrides["SetupAssessmentMaxWidth"] = 720 + 260 * spacing;
         _overrides["SetupWelcomeMaxWidth"] = 440 + 200 * spacing;
-        if (highContrast ?? SystemParameters.HighContrast) AddContrastPalette(_overrides);
+        if (highContrast ?? SystemParameters.HighContrast)
+            AddContrastPalette(_overrides, SystemColors.WindowBrush, SystemColors.WindowTextBrush,
+                SystemColors.HighlightBrush, SystemColors.HighlightTextBrush, SystemColors.GrayTextBrush);
         dictionaries.Add(_overrides);
     }
 
@@ -59,16 +61,17 @@ internal static class AccessibilityAppearance
         { return 1; }
     }
 
-    private static void AddContrastPalette(ResourceDictionary resources)
+    internal static void AddContrastPalette(ResourceDictionary resources, Brush window, Brush text,
+        Brush highlight, Brush highlightText, Brush disabled)
     {
         // Every semantic brush has an explicit contrast role; selected list items
         // retain WindowText on Window with a Highlight border, while filled action
         // buttons use the paired Highlight/HighlightText system colors.
-        Add(resources, SystemColors.WindowBrush, WindowBrushKeys);
-        Add(resources, SystemColors.WindowTextBrush, TextBrushKeys);
-        Add(resources, SystemColors.HighlightBrush, HighlightBrushKeys);
-        Add(resources, SystemColors.HighlightTextBrush, HighlightTextBrushKeys);
-        Add(resources, SystemColors.GrayTextBrush, DisabledBrushKeys);
+        Add(resources, window, WindowBrushKeys);
+        Add(resources, text, TextBrushKeys);
+        Add(resources, highlight, HighlightBrushKeys);
+        Add(resources, highlightText, HighlightTextBrushKeys);
+        Add(resources, disabled, DisabledBrushKeys);
         resources["CardShadowColor"] = Colors.Transparent;
     }
 
@@ -85,7 +88,7 @@ internal static class AccessibilityAppearance
         "SuccessSurfaceBrush InfoSurfaceBrush OverlayBrush MediaOverlayBrush MediaPlayerScrimBrush MediaPlayerControlFillBrush " +
         "MediaPlayerControlHoverBrush MediaPlayerControlPressedBrush PreviewChromeBrush PreviewPanelAltBrush ComboBackgroundBrush " +
         "ComboHoverBrush ComboOpenBrush ComboPopupBrush ComboItemHoverBrush ComboItemSelectedBrush ComboItemSelectedHoverBrush " +
-        "ScrollTrackBrush ScrollTrackHoverBrush";
+        "ScrollTrackBrush ScrollTrackHoverBrush SecondaryActionDisabledBrush";
     private const string TextBrushKeys =
         "BorderBrush BorderSoftBrush TextBrush MutedTextBrush MutedBrush ControlDividerBrush SliderTrackBrush " +
         "ShortcutClearIconBrush SuccessBrush WarningBrush ErrorBrush InfoBrush StatusAppliedBrush StatusPendingBrush StatusFailedBrush " +
@@ -97,9 +100,11 @@ internal static class AccessibilityAppearance
         "TextSelectionBrush SliderThumbFillBrush SliderThumbHoverBrush SliderThumbBorderBrush DangerBrush DangerHoverBrush " +
         "DangerPressedBrush DangerBorderBrush DangerHoverBorderBrush DangerPressedBorderBrush MediaPlayerPrimaryBrush MediaPlayerPrimaryHoverBrush " +
         "MediaPlayerPrimaryPressedBrush MediaPlayerPrimaryBorderBrush MediaPlayerProgressBrush MediaPlayerThumbBrush MediaPlayerFocusBrush " +
-        "CaptureStartBrush CaptureStartHoverBrush CaptureStartBorderBrush CaptureStopBrush CaptureStopHoverBrush CaptureStopBorderBrush " +
+        "CaptureStartBrush CaptureStartHoverBrush CaptureStartPressedBrush CaptureStartBorderBrush " +
+        "CaptureStopBrush CaptureStopHoverBrush CaptureStopPressedBrush CaptureStopBorderBrush " +
         "ComboBorderHoverBrush ScrollThumbHoverBrush ScrollThumbPressedBrush";
     private const string HighlightTextBrushKeys =
         "OnAccentBrush PrimaryActionTextBrush AboutCheckUpdatesTextBrush DangerButtonTextBrush MediaPlayerPrimaryIconBrush CaptureActionTextBrush SelectedTextBrush";
-    private const string DisabledBrushKeys = "DisabledTextBrush PrimaryActionDisabledTextBrush";
+    private const string DisabledBrushKeys =
+        "DisabledTextBrush PrimaryActionDisabledTextBrush ButtonDisabledTextBrush SecondaryActionDisabledBorderBrush";
 }

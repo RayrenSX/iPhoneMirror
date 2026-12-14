@@ -82,6 +82,58 @@ class PasteboardEndpointTests(unittest.IsolatedAsyncioTestCase):
             '__new__': lambda cls, *args, **kwargs: constructor(*args, **kwargs)})
         return connection, constructor
 
+    async def test_repeated_handshake_eof_repairs_helper_before_one_foreground_set(self):
+        session = self.session()
+        old_rsd = session.rsd
+        failed = SimpleNamespace(__aenter__=AsyncMock(side_effect=asyncio.IncompleteReadError(b'', 9)),
+                                 __aexit__=AsyncMock(), set_text=AsyncMock())
+        live = SimpleNamespace(__aenter__=AsyncMock(), __aexit__=AsyncMock(),
+                               set_text=AsyncMock(return_value={'command': 'SET_REPLY'}))
+        session._refresh_pasteboard_endpoint = AsyncMock()
+        session._restart_failed_pasteboard = AsyncMock(return_value=True)
+        with patch.object(bridge, 'PasteboardService', side_effect=[failed, failed, live]), \
+             patch.object(bridge, 'PASTEBOARD_RETRY_DELAY_SECONDS', 0):
+            await session._retry_pasteboard_handshake(
+                lambda: session._write_device_pasteboard('text'), for_write=True)
+        session._restart_failed_pasteboard.assert_awaited_once_with(for_write=True)
+        failed.set_text.assert_not_awaited()
+        live.set_text.assert_awaited_once_with('text')
+        self.assertIs(session.rsd, old_rsd)
+        await session._close_device_pasteboard()
+
+    async def test_set_reply_eof_does_not_replay_a_foreground_set(self):
+        session = self.session()
+        peer = SimpleNamespace(__aenter__=AsyncMock(), __aexit__=AsyncMock(),
+                              set_text=AsyncMock(side_effect=asyncio.IncompleteReadError(b'', 9)))
+        session._restart_failed_pasteboard = AsyncMock(return_value=True)
+        with patch.object(bridge, 'PasteboardService', return_value=peer):
+            with self.assertRaises(asyncio.IncompleteReadError):
+                await session._retry_pasteboard_handshake(
+                    lambda: session._write_device_pasteboard('text'), for_write=True)
+        session._restart_failed_pasteboard.assert_not_awaited()
+        peer.set_text.assert_awaited_once_with('text')
+
+    async def test_connection_reset_during_handshake_has_the_setup_error(self):
+        session = self.session()
+        peer = SimpleNamespace(__aenter__=AsyncMock(side_effect=ConnectionResetError()),
+                               __aexit__=AsyncMock(), set_text=AsyncMock())
+        session._refresh_pasteboard_endpoint = AsyncMock()
+        with patch.object(bridge, 'PasteboardService', return_value=peer), \
+             patch.object(bridge, 'PASTEBOARD_RETRY_DELAY_SECONDS', 0):
+            with self.assertRaises(bridge.PasteboardHandshakeError):
+                await session._write_device_pasteboard('text')
+        peer.set_text.assert_not_awaited()
+
+    async def test_restart_waiting_for_lock_does_not_touch_replacement_session(self):
+        session = self.session()
+        async with session._pasteboard_lock:
+            with patch.object(bridge, 'PasteboardRecoveryHub') as hub:
+                restart = asyncio.create_task(session._restart_failed_pasteboard(for_write=True))
+                await asyncio.sleep(0)
+                session._generation += 1
+        self.assertFalse(await restart)
+        hub.assert_not_called()
+
     async def test_connection_failure_rediscovery_then_one_set_and_one_paste(self):
         session = self.session()
         old_rsd = session.rsd

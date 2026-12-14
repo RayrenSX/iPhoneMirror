@@ -78,6 +78,10 @@ internal static partial class Program
             var hid = new BluetoothHidMouseService();
             try
             {
+                try { ToolsComplete(hid.DiscoverClientsAsync(cancelled.Token)); throw new InvalidOperationException("Cancelled discovery queried Windows."); }
+                catch (OperationCanceledException) { }
+                InteractionAssert(!hid.IsClientSubscribedAsync("offline", "peripheral", CancellationToken.None).GetAwaiter().GetResult(),
+                    "A stale client could be saved after the configuration session ended.");
                 try { ToolsComplete(hid.GetSubscribedClientInfosAsync(cancelled.Token)); throw new InvalidOperationException("Pre-cancelled discovery accessed the adapter."); }
                 catch (OperationCanceledException) { }
             }
@@ -138,7 +142,14 @@ internal static partial class Program
                             "Failed binding configuration showed the Bluetooth release shortcut.");
                         if (firstRun && !acknowledged) ToolsCapture(error, Path.Combine(output, "bluetooth-start-failure.png"));
                         // Retrying a failed attempt keeps one owned error surface.
-                        Connect(binder); ToolsComplete((Task)KeyboardField(binder, "_bluetoothTask")); ToolsPump();
+                        Connect(binder); ToolsPump();
+                        if (!acknowledged)
+                        {
+                            InteractionAssert(vm.ControlStatus.Current?.Prompt?.Type == ControlPromptType.UserActionRequired,
+                                "A failed Bluetooth startup suppressed the repair prompt on retry.");
+                            vm.ControlStatus.ResolvePrompt(new(ControlPromptAction.Primary));
+                        }
+                        ToolsComplete((Task)KeyboardField(binder, "_bluetoothTask")); ToolsPump();
                         InteractionAssert(app.Windows.OfType<ReverseControlStatusWindow>().Count(w => w.IsVisible) == 1,
                             "Retry duplicated the configuration status window.");
                     }

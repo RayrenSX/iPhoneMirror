@@ -201,7 +201,7 @@ internal static class UpdaterHandoffTests
         bool elevatedInstaller = false)
     {
         Directory.CreateDirectory(DiagnosticLogger.DirectoryPath);
-        var package = Path.Combine(fixture, "iPhoneMirror-Setup-v9.9.0-updater-e2e-x64.exe");
+        var package = Path.Combine(fixture, "Mirract-Setup-v9.9.0-updater-e2e-x64.exe");
         // Inno's x86 loader must reopen its package in the elevated staging
         // directory. An x64-only fixture would miss WOW64 System32 redirection.
         using (var stream = File.OpenRead(package))

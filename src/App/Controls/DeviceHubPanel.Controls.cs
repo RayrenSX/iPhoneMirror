@@ -29,7 +29,7 @@ internal sealed partial class DeviceHubPanel
             ("VolumeUp", "volume_up"), ("VolumeDown", "volume_down") }) ActionButton(buttons, key, "button:" + action);
 
         ControlGroups.Children.Add(Label("PhoneSettings", "HubHeading"));
-        ControlGroups.Children.Add(Label("SettingsHint"));
+        ControlGroups.Children.Add(Label("SettingsHint", description: true));
         var settings = new WrapPanel { Margin = new(0, 8, 0, 4) }; ControlGroups.Children.Add(settings);
         ActionButton(settings, "ReadSettings", "settings-read");
         foreach (var key in new[] { "appearance", "textSize", "showBorders", "increaseContrast", "reduceMotion", "reduceTransparency",

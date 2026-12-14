@@ -1,6 +1,7 @@
 #include "Media/MediaFoundationDecoder.h"
 #include "Media/DecoderFallback.h"
 #include "Media/BundledH264Decoder.h"
+#include "Media/H264.h"
 
 #include "../Logging.h"
 
@@ -23,7 +24,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <emmintrin.h>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <mutex>
 #include <stdexcept>
@@ -484,7 +487,120 @@ std::string_view color_range_name(coremedia::ColorRange value) noexcept {
 
 namespace detail {
 
-bool rotate_decoded_frame(DecodedFrame& frame, unsigned clockwise_turns) {
+template <std::size_t SampleBytes>
+void transpose_video_tile(const std::uint8_t* source, std::ptrdiff_t source_stride,
+    std::uint8_t* target, std::ptrdiff_t target_stride) noexcept {
+    constexpr int side = 8;
+    if constexpr (SampleBytes == 1) {
+        // Keep luma in byte lanes. Each register holds two transposed rows.
+        __m128i pairs[4];
+        for (int i = 0; i < 4; ++i) {
+            const auto* row = source + (2 * i) * source_stride;
+            pairs[i] = _mm_unpacklo_epi8(
+                _mm_loadl_epi64(reinterpret_cast<const __m128i*>(row)),
+                _mm_loadl_epi64(reinterpret_cast<const __m128i*>(row + source_stride)));
+        }
+        const __m128i top[] = {_mm_unpacklo_epi16(pairs[0], pairs[1]), _mm_unpackhi_epi16(pairs[0], pairs[1])};
+        const __m128i bottom[] = {_mm_unpacklo_epi16(pairs[2], pairs[3]), _mm_unpackhi_epi16(pairs[2], pairs[3])};
+        for (int i = 0; i < 2; ++i) {
+            const auto first = _mm_unpacklo_epi32(top[i], bottom[i]);
+            const auto second = _mm_unpackhi_epi32(top[i], bottom[i]);
+            auto* row = target + (4 * i) * target_stride;
+            _mm_storel_epi64(reinterpret_cast<__m128i*>(row), first);
+            _mm_storel_epi64(reinterpret_cast<__m128i*>(row + target_stride), _mm_srli_si128(first, 8));
+            _mm_storel_epi64(reinterpret_cast<__m128i*>(row + 2 * target_stride), second);
+            _mm_storel_epi64(reinterpret_cast<__m128i*>(row + 3 * target_stride), _mm_srli_si128(second, 8));
+        }
+    } else {
+        __m128i rows[side];
+        for (int row = 0; row < side; ++row)
+            rows[row] = _mm_loadu_si128(reinterpret_cast<const __m128i*>(source + row * source_stride));
+
+        __m128i pairs[side];
+        __m128i groups[side];
+        for (int row = 0; row < side; row += 2) {
+            pairs[row] = _mm_unpacklo_epi16(rows[row], rows[row + 1]);
+            pairs[row + 1] = _mm_unpackhi_epi16(rows[row], rows[row + 1]);
+        }
+        for (int row = 0; row < side; row += 4) {
+            groups[row] = _mm_unpacklo_epi32(pairs[row], pairs[row + 2]);
+            groups[row + 1] = _mm_unpackhi_epi32(pairs[row], pairs[row + 2]);
+            groups[row + 2] = _mm_unpacklo_epi32(pairs[row + 1], pairs[row + 3]);
+            groups[row + 3] = _mm_unpackhi_epi32(pairs[row + 1], pairs[row + 3]);
+        }
+        for (int column = 0; column < side / 2; ++column) {
+            const auto first = _mm_unpacklo_epi64(groups[column], groups[column + 4]);
+            const auto second = _mm_unpackhi_epi64(groups[column], groups[column + 4]);
+            auto* first_row = reinterpret_cast<__m128i*>(target + 2 * column * target_stride);
+            auto* second_row = reinterpret_cast<__m128i*>(target + (2 * column + 1) * target_stride);
+            _mm_storeu_si128(first_row, first);
+            _mm_storeu_si128(second_row, second);
+        }
+    }
+}
+
+template <std::size_t SampleBytes>
+void rotate_plane(const std::uint8_t* source, std::uint8_t* target,
+    std::uint32_t columns, std::uint32_t rows, std::size_t source_stride,
+    std::size_t target_stride, unsigned turns) {
+    if (turns == 2) {
+        for (std::uint32_t y = 0; y < rows; ++y) {
+            const auto* source_row = source + (rows - 1 - y) * source_stride;
+            auto* target_row = target + y * target_stride;
+            for (std::uint32_t x = 0; x < columns; ++x)
+                std::memcpy(target_row + x * SampleBytes,
+                    source_row + (columns - 1 - x) * SampleBytes, SampleBytes);
+        }
+        return;
+    }
+
+    // Each 8x8 transpose reads and writes contiguous rows. Blocking the
+    // transpose above that size keeps nearby source and target rows cached.
+    constexpr std::uint32_t tile_size = 32;
+    constexpr std::uint32_t vector_side = 8;
+    const auto source_step = turns == 1 ? -static_cast<std::ptrdiff_t>(source_stride)
+                                        : static_cast<std::ptrdiff_t>(source_stride);
+    const auto target_step = turns == 1 ? static_cast<std::ptrdiff_t>(target_stride)
+                                        : -static_cast<std::ptrdiff_t>(target_stride);
+    for (std::uint32_t top = 0; top < columns; top += tile_size) {
+        for (std::uint32_t left = 0; left < rows; left += tile_size) {
+            const auto bottom = std::min(top + tile_size, columns);
+            const auto right = std::min(left + tile_size, rows);
+            auto vector_bottom = top;
+            auto vector_right = left;
+            if constexpr (SampleBytes <= 2) {
+                vector_bottom = top + (bottom - top) / vector_side * vector_side;
+                vector_right = left + (right - left) / vector_side * vector_side;
+                for (auto y = top; y < vector_bottom; y += vector_side) {
+                    const auto source_x = turns == 1 ? y : columns - y - vector_side;
+                    const auto target_y = turns == 1 ? y : y + vector_side - 1;
+                    for (auto x = left; x < vector_right; x += vector_side) {
+                        const auto source_y = turns == 1 ? rows - 1 - x : x;
+                        transpose_video_tile<SampleBytes>(
+                            source + source_y * source_stride + source_x * SampleBytes, source_step,
+                            target + target_y * target_stride + x * SampleBytes, target_step);
+                    }
+                }
+            }
+            const auto rotate_tail = [=](std::uint32_t start_y, std::uint32_t end_y, std::uint32_t start_x) {
+                for (auto y = start_y; y < end_y; ++y) {
+                    const auto source_x = turns == 1 ? y : columns - 1 - y;
+                    const auto source_y = turns == 1 ? rows - 1 - start_x : start_x;
+                    const auto* source_start = source + source_y * source_stride + source_x * SampleBytes;
+                    auto* target_start = target + y * target_stride + start_x * SampleBytes;
+                    for (std::uint32_t offset = 0; offset < right - start_x; ++offset)
+                        std::memcpy(target_start + offset * SampleBytes,
+                            source_start + offset * source_step, SampleBytes);
+                }
+            };
+            if (vector_right != right) rotate_tail(top, vector_bottom, vector_right);
+            rotate_tail(vector_bottom, bottom, left);
+        }
+    }
+}
+
+bool rotate_decoded_frame(DecodedFrame& frame, unsigned clockwise_turns,
+    std::vector<std::uint8_t>* scratch) {
     const auto turns = clockwise_turns % 4U;
     if (!turns) return true;
     if (frame.nv12.empty() && frame.gpu_frame && !materialize_gpu_frame(frame)) return false;
@@ -501,27 +617,28 @@ bool rotate_decoded_frame(DecodedFrame& frame, unsigned clockwise_turns) {
     const auto bytes = checked_video_buffer_size(width, height, frame.pixel_format);
     if (!bytes) return false;
     const auto output_stride = ((static_cast<std::size_t>(width) + 1U) & ~1ULL) * component;
-    std::vector<std::uint8_t> pixels(*bytes);
-    const auto rotate_plane = [turns](const std::uint8_t* source, std::uint8_t* target,
-        std::uint32_t columns, std::uint32_t rows, std::size_t source_stride,
-        std::size_t target_stride, std::size_t sample_bytes) {
-        for (std::uint32_t y = 0; y < rows; ++y) {
-            for (std::uint32_t x = 0; x < columns; ++x) {
-                const auto dx = turns == 1 ? rows - 1 - y : turns == 2 ? columns - 1 - x : y;
-                const auto dy = turns == 1 ? x : turns == 2 ? rows - 1 - y : columns - 1 - x;
-                std::memcpy(target + dy * target_stride + dx * sample_bytes,
-                    source + y * source_stride + x * sample_bytes, sample_bytes);
-            }
-        }
+    // The previous frame's source storage can become this frame's destination.
+    // No published frame shares its pixel buffer with the worker.
+    std::vector<std::uint8_t> local_pixels;
+    auto& pixels = scratch && scratch != &frame.nv12 ? *scratch : local_pixels;
+    pixels.resize(*bytes);
+    const auto rotate = [&]<std::size_t ComponentBytes>() {
+        rotate_plane<ComponentBytes>(frame.nv12.data(), pixels.data(), frame.width,
+            frame.height, stride, output_stride, turns);
+        rotate_plane<ComponentBytes * 2>(frame.nv12.data() + y_bytes,
+            pixels.data() + output_stride * height, (frame.width + 1U) / 2U,
+            (frame.height + 1U) / 2U, stride, output_stride, turns);
     };
-    rotate_plane(frame.nv12.data(), pixels.data(), frame.width, frame.height, stride,
-        output_stride, component);
-    rotate_plane(frame.nv12.data() + y_bytes, pixels.data() + output_stride * height,
-        (frame.width + 1U) / 2U, (frame.height + 1U) / 2U, stride, output_stride, component * 2U);
+    if (component == 1) rotate.operator()<1>();
+    else rotate.operator()<2>();
+    if ((width & 1U) && scratch) {
+        for (std::size_t y = 0; y < height; ++y)
+            std::memset(pixels.data() + (y + 1) * output_stride - component, 0, component);
+    }
     frame.width = width;
     frame.height = height;
     frame.stride = static_cast<std::int32_t>(output_stride);
-    frame.nv12 = std::move(pixels);
+    frame.nv12.swap(pixels);
     frame.gpu_frame.reset();
     return true;
 }
@@ -1136,6 +1253,9 @@ DecodedFrame::SharedGpuFrame::~SharedGpuFrame() {
 struct MediaFoundationVideoDecoder::Impl {
     DecoderPreference preference{DecoderPreference::Auto};
     std::unique_ptr<BundledH264Decoder> software_444;
+    std::shared_ptr<Nv12FrameBufferPool> bundled_frame_buffers;
+    bool reduced_bundled_deblocking{};
+    bool limited_bundled_output{};
     ComPtr<IMFTransform> transform;
     ComPtr<IMFMediaType> output_type;
     ComPtr<IMFMediaEventGenerator> event_generator;
@@ -1164,6 +1284,7 @@ struct MediaFoundationVideoDecoder::Impl {
     coremedia::FormatDescription format;
     std::vector<DecoderCandidate> candidates;
     std::size_t candidate_index{std::numeric_limits<std::size_t>::max()};
+    bool h264_candidate_prepared{};
     std::uint32_t fps_numerator{60};
     std::uint32_t fps_denominator{1};
     std::uint32_t minimum_output_bytes{};
@@ -1385,7 +1506,7 @@ struct MediaFoundationVideoDecoder::Impl {
         throw std::runtime_error("decoder exposes neither NV12 nor P010 output");
     }
 
-    void configure_candidate(std::size_t index) {
+    void activate_candidate(std::size_t index) {
         reset_transform();
         auto& candidate = candidates.at(index);
         if (candidate.use_clsid) {
@@ -1397,6 +1518,11 @@ struct MediaFoundationVideoDecoder::Impl {
             active_activation = candidate.activation;
         }
         enable_common_attributes(candidate.request_dxva);
+    }
+
+    void configure_candidate(std::size_t index) {
+        if (!std::exchange(h264_candidate_prepared, false)) activate_candidate(index);
+        const auto& candidate = candidates.at(index);
         enforce_software_decoding(candidate);
 
         ComPtr<IMFMediaType> input;
@@ -1488,9 +1614,14 @@ struct MediaFoundationVideoDecoder::Impl {
         fps_numerator = numerator;
         fps_denominator = denominator;
         software_444.reset();
+        reduced_bundled_deblocking = false;
+        limited_bundled_output = false;
         if (format.video_codec() == coremedia::VideoCodec::H264 && format.chroma_format == 3) {
+            h264_candidate_prepared = false;
+            candidates.clear();
             reset_transform();
             software_444 = std::make_unique<BundledH264Decoder>(format);
+            software_444->set_frame_buffer_pool(bundled_frame_buffers);
             selected_name = "FFmpeg H264 High 4:4:4 decoder";
             actual_acceleration = detail::DecoderAcceleration::Software;
             selected_hardware = false;
@@ -1501,7 +1632,10 @@ struct MediaFoundationVideoDecoder::Impl {
                 format.width, format.height));
             return;
         }
-        candidates = decoder_candidates(format.video_codec(), preference);
+        if (!h264_candidate_prepared || format.video_codec() != coremedia::VideoCodec::H264) {
+            h264_candidate_prepared = false;
+            candidates = decoder_candidates(format.video_codec(), preference);
+        }
         if (candidates.empty()) throw std::runtime_error("no Media Foundation video decoder is installed");
         waiting_for_random_access = false;
         select_first_working_candidate();
@@ -2050,7 +2184,7 @@ struct MediaFoundationVideoDecoder::Impl {
             return;
         }
         if (!transform) return;
-        (void)transform->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+        check(transform->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0), "flush decoder");
         pending_input_requests = 0;
         if (asynchronous && event_generator) {
             for (;;) {
@@ -2059,7 +2193,7 @@ struct MediaFoundationVideoDecoder::Impl {
                     MF_E_NO_EVENTS_AVAILABLE) break;
                 if (!event) break;
             }
-            (void)transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+            check(transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0), "restart flushed decoder");
         }
         sent_parameter_sets = false;
         waiting_for_random_access = true;
@@ -2116,6 +2250,15 @@ MediaFoundationVideoDecoder::~MediaFoundationVideoDecoder() {
     if (com_initialized_) CoUninitialize();
 }
 
+void MediaFoundationVideoDecoder::prepare_h264() {
+    if (impl_->configured || impl_->h264_candidate_prepared) return;
+    impl_->candidates = decoder_candidates(coremedia::VideoCodec::H264, impl_->preference);
+    if (!impl_->candidates.empty()) {
+        impl_->activate_candidate(0);
+        impl_->h264_candidate_prepared = true;
+    }
+}
+
 void MediaFoundationVideoDecoder::configure(const coremedia::FormatDescription& format,
     std::uint32_t fps_numerator, std::uint32_t fps_denominator) {
     impl_->configure(format, fps_numerator, fps_denominator);
@@ -2133,6 +2276,67 @@ std::vector<DecodedFrame> MediaFoundationVideoDecoder::drain() {
 
 void MediaFoundationVideoDecoder::flush() {
     impl_->flush();
+}
+
+void MediaFoundationVideoDecoder::set_bundled_h264_frame_buffer_pool(
+    std::shared_ptr<Nv12FrameBufferPool> pool) noexcept {
+    impl_->bundled_frame_buffers = std::move(pool);
+    if (impl_->software_444) impl_->software_444->set_frame_buffer_pool(impl_->bundled_frame_buffers);
+}
+
+void MediaFoundationVideoDecoder::set_bundled_h264_reduced_deblocking(bool enabled) noexcept {
+    if (impl_->software_444 && impl_->reduced_bundled_deblocking != enabled) {
+        impl_->software_444->set_reduced_deblocking(enabled);
+        impl_->reduced_bundled_deblocking = enabled;
+    }
+}
+
+void MediaFoundationVideoDecoder::set_bundled_h264_output_limited(bool enabled) noexcept {
+    if (impl_->software_444 && impl_->limited_bundled_output != enabled) {
+        impl_->software_444->set_output_limited(enabled);
+        impl_->limited_bundled_output = enabled;
+    }
+}
+
+void MediaFoundationVideoDecoder::set_bundled_h264_preference(DecoderPreference preference) noexcept {
+    if (impl_->software_444) impl_->preference = preference;
+}
+
+bool MediaFoundationVideoDecoder::can_adjust_bundled_h264_buffer() const noexcept {
+    return impl_->software_444 && impl_->software_444->has_adjustable_frame_buffer() &&
+        impl_->software_444->can_recreate_from_format();
+}
+
+bool MediaFoundationVideoDecoder::can_recreate_bundled_h264() const noexcept {
+    return impl_->software_444 && impl_->software_444->can_recreate_from_format();
+}
+
+std::optional<std::vector<DecodedFrame>> MediaFoundationVideoDecoder::switch_bundled_h264_at_keyframe(
+    std::span<const std::uint8_t> sample, std::int64_t timestamp_100ns,
+    bool reduce_frame_buffer) {
+    const auto& format = impl_->format;
+    if (!can_recreate_bundled_h264() || !detail::is_random_access_sample(format, sample) ||
+        h264::has_unlisted_parameter_sets(sample, format.nalu_length_size,
+            format.sequence_parameter_sets, format.picture_parameter_sets))
+        return std::nullopt;
+    auto replacement = std::make_unique<BundledH264Decoder>(format, reduce_frame_buffer);
+    replacement->set_frame_buffer_pool(impl_->bundled_frame_buffers);
+    if (impl_->reduced_bundled_deblocking) replacement->set_reduced_deblocking(true);
+    if (impl_->limited_bundled_output) replacement->set_output_limited(true);
+    auto new_frames = replacement->decode(sample, timestamp_100ns);
+    std::vector<DecodedFrame> frames;
+    try {
+        frames = impl_->software_444->drain();
+    } catch (const std::runtime_error& error) {
+        // The new context has accepted the IDR and can continue even if a
+        // damaged picture was still buffered in the old context.
+        logging::write(std::format("ffmpeg_h264_444 old_context_drain_failed error={}", error.what()));
+    }
+    frames.insert(frames.end(), std::make_move_iterator(new_frames.begin()),
+        std::make_move_iterator(new_frames.end()));
+    impl_->software_444 = std::move(replacement);
+    impl_->waiting_for_random_access = false;
+    return frames;
 }
 
 DecoderPreference MediaFoundationVideoDecoder::preference() const noexcept {

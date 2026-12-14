@@ -18,8 +18,7 @@ public partial class MainWindow
         var window = MainPreviewHost.WindowHandle;
         var device = _viewModel.SelectedDevice;
         var model = device?.ProductType;
-        var width = _viewModel.SourceVideoWidth;
-        var height = _viewModel.SourceVideoHeight;
+        var (width, height) = MainPreviewDimensions;
         DeviceFrameProfile? wanted = null;
         if (_viewModel.MainPreviewPhoneFrame && visible && !_isFullScreen && device is not null)
             wanted = DeviceFrameCatalog.Resolve(model, _secondaryMirrors.FrameAppearance(device), width, height).Profile;
@@ -73,7 +72,8 @@ public partial class MainWindow
     {
         if (_mainPreviewFrame is not { } frame || frame.Session != _viewModel.CurrentSessionHandle ||
             frame.Window != MainPreviewHost.WindowHandle || _isFullScreen) return (null, 0);
-        var expected = _viewModel.SourceVideoWidth > _viewModel.SourceVideoHeight ? 1 : 0;
+        var (width, height) = MainPreviewDimensions;
+        var expected = width > height ? 1 : 0;
         var rotation = NativeCore.GetDeviceWindowPhoneFrameOrientation(frame.Session, frame.Window);
         return (frame.Artwork, rotation >= 0 && (rotation & 1) == expected ? rotation : expected);
     }
@@ -86,8 +86,9 @@ public partial class MainWindow
         if (frame is null || !HasLightweightContentDimensions) return input;
         if (input.Kind is PreviewPointerKind.ButtonDown or PreviewPointerKind.TouchDown or PreviewPointerKind.Wheel &&
             !state.Mask.Contains(rotation, input)) return null;
+        var (width, height) = MainPreviewDimensions;
         var sourceInput = new PreviewPointerEventArgs(input.Kind, input.X, input.Y, input.Button, input.Wheel,
-            input.SurfaceWidth, input.SurfaceHeight, _viewModel.SourceVideoWidth, _viewModel.SourceVideoHeight,
+            input.SurfaceWidth, input.SurfaceHeight, width, height,
             input.Rotation, input.TouchId, input.SourceWindow) { WindowsButtons = input.WindowsButtons };
         return PhoneFrameGeometry.MapPointer(frame, rotation, sourceInput);
     }

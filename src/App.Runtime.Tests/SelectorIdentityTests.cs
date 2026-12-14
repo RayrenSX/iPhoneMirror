@@ -78,12 +78,97 @@ internal static partial class Program
                 }
                 finally { window.Close(); }
             }
+            TestBluetoothDiscovery();
             TestBluetoothBindingSelector();
             TestControlPromptSelector();
             Console.WriteLine("PASS selector identities: all notifying records inventoried; real ListBox/ComboBox two-way selection, subscription/hash stability, five languages and value equality.");
             return 0;
         }
         finally { app.Shutdown(); }
+    }
+
+    private static void TestBluetoothDiscovery()
+    {
+        var timestamp = DateTimeOffset.UtcNow;
+        var phone = new BluetoothClientInfo("PHONE", "", "AA", timestamp);
+        var connected = new (string Id, string Name)[]
+        {
+            ("phone", "iPhone"), ("mouse", "Mouse"), ("MOUSE", "Duplicate"),
+            ("second", "iPhone"), (" ", "Ignored"),
+        };
+        var pending = BluetoothClientInfo.MergeDiscovery([], connected);
+        InteractionAssert(pending.Count == 3 && pending.All(c => !c.CanBind && !c.IsSubscribed),
+            "A connected BLE device was treated as a local HID subscriber.");
+        var merged = BluetoothClientInfo.MergeDiscovery([phone, phone], connected);
+        var subscribed = merged.Single(c => c.CanBind);
+        InteractionAssert(merged.Count == 3 && subscribed.Id == phone.Id && subscribed.Name == "iPhone" &&
+            subscribed.Address == phone.Address && subscribed.SubscribedAt == timestamp &&
+            merged.Count(c => c.Name == "iPhone") == 2 && merged[0] == subscribed,
+            "Discovery failed to deduplicate by stable ID, preserve subscription data or keep same-name peers distinct.");
+        InteractionAssert(BluetoothClientInfo.MergeDiscovery([phone], []).Single().CanBind,
+            "A local subscription disappeared when Windows returned no connected devices.");
+        var reconnecting = pending[0] with { BoundDeviceName = "Saved phone" };
+        InteractionAssert(reconnecting.IsBound && !reconnecting.CanBind &&
+            !(reconnecting with { BoundDeviceName = null }).CanBind &&
+            !(subscribed with { BoundDeviceName = "Another phone" }).CanBind,
+            "A pending client or a client belonging to another profile was available for binding.");
+        var routes = new BluetoothClientRouteTable();
+        routes.BeginTarget("target", []);
+        InteractionAssert(!routes.SetBinding("target", "phone", []) &&
+            routes.SetBinding("target", "phone", ["PHONE"]) &&
+            !routes.SetBinding("other", "phone", ["phone"]) &&
+            routes.Refresh(["other"]) is null && routes.Refresh(["phone", "other"]) == "phone",
+            "Subscription loss, reconnect or cross-profile isolation failed.");
+
+        var owner = new Wpf.Ui.Controls.FluentWindow { Width = 200, Height = 150, ShowInTaskbar = false };
+        owner.Show();
+        var next = new TaskCompletionSource<IReadOnlyList<BluetoothClientInfo>>();
+        int reads = 0;
+        Task<IReadOnlyList<BluetoothClientInfo>> Refresh() =>
+            ++reads == 1 ? next.Task : Task.FromResult(merged);
+        var picker = (Windows.BluetoothClientBindingWindow)typeof(Windows.BluetoothClientBindingWindow)
+            .GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single().Invoke(
+                [owner, "Discovery", new[] { pending[1] }, null,
+                 (Func<Task<IReadOnlyList<BluetoothClientInfo>>>)Refresh, (Func<string, bool>)(_ => true)]);
+        try
+        {
+            picker.Show(); DrainDispatcher();
+            var list = FindVisualDescendants<ListBox>(picker).Single(c => ReferenceEquals(c.ItemsSource, picker.Clients));
+            InteractionAssert(picker.SelectedClient == null && !picker.CanConfirm &&
+                list.ItemContainerGenerator.ContainerFromIndex(0) is ListBoxItem { IsEnabled: false },
+                "A lone BLE accessory was selected or enabled.");
+            foreach (var culture in new[] { "zh-CN", "zh-TW", "zh-HK", "ja-JP", "en-US", "es-ES" })
+            {
+                SetAuditCulture(culture); DrainDispatcher();
+                InteractionAssert(pending[0].ConnectionTimeText == (string)picker.FindResource("BluetoothClientConnectedOnly") &&
+                    reconnecting.ConnectionTimeText == (string)picker.FindResource("BluetoothClientWaitingReconnect"),
+                    "Incorrect waiting state in " + culture);
+            }
+            void Change() => KeyboardCall(picker, "OnBluetoothStatusChanged", picker,
+                new PropertyChangedEventArgs(nameof(MainViewModel.BluetoothControlStatus)));
+            Change(); Change(); Change();
+            InteractionAssert(reads == 1 && !picker.CanRefresh, "Concurrent status changes duplicated discovery.");
+            next.SetResult(pending);
+            DrainDispatcher();
+            InteractionAssert(reads == 2 && picker.SelectedClient?.Id == phone.Id && picker.CanConfirm,
+                "The delayed HID subscription did not become selectable after the pending query.");
+            var other = phone with { Id = "second", Address = "BB" };
+            for (var refresh = 0; refresh < 2; refresh++)
+            {
+                KeyboardCall(picker, "ReplaceClients", (object)new[] { other });
+                InteractionAssert(picker.SelectedClient is null && !picker.CanConfirm,
+                    "A disconnected selection silently moved to a different phone.");
+            }
+            KeyboardCall(picker, "ReplaceClients", (object)new[] { other, subscribed });
+            InteractionAssert(picker.SelectedClient?.Id == phone.Id && picker.CanConfirm,
+                "A reconnect did not restore the selected phone.");
+            picker.SelectedClient = other;
+            KeyboardCall(picker, "ReplaceClients", (object)new[] { subscribed, other });
+            InteractionAssert(picker.SelectedClient?.Id == other.Id && picker.CanConfirm,
+                "An explicit change of phone was lost when the list reordered.");
+        }
+        finally { picker.Close(); owner.Close(); }
+        Console.WriteLine("PASS Bluetooth discovery, delayed subscription, UI availability, same-name phones, six languages and route isolation.");
     }
 
     private static void TestBluetoothBindingSelector()
@@ -152,6 +237,32 @@ internal static partial class Program
             vm.ResolvePrompt(ControlPromptAction.Primary);
             InteractionAssert(result.IsCompletedSuccessfully && result.Result.Value == "b",
                 "Control prompt confirmed a different choice than the visible selection.");
+            var candidates = new[] { options[2], options[0], options[1] };
+            var first = service.RequestPromptAsync(new ControlPrompt(ControlPromptType.Selection, "Device", "Pick",
+                "Bind", Options: [options[2]])
+            {
+                RefreshOptions = _ => Task.FromResult<IReadOnlyList<ControlPromptOption>>(candidates)
+            });
+            DrainDispatcher();
+            InteractionAssert(vm.SelectedPromptOption == null && !vm.IsPromptPrimaryEnabled, "Auto-selected a different device");
+            vm.ResolvePrompt(ControlPromptAction.Primary);
+            InteractionAssert(!first.IsCompleted, "Confirmed without choosing a phone");
+            vm.RefreshPromptOptionsAsync().GetAwaiter().GetResult();
+            list.SelectedItem = options[1];
+            DrainDispatcher();
+            candidates = [options[1], options[2]];
+            vm.RefreshPromptOptionsAsync().GetAwaiter().GetResult();
+            InteractionAssert(vm.SelectedPromptOption?.Id == "b" && vm.IsPromptPrimaryEnabled,
+                "Refresh must retain the explicit selection by device ID");
+            candidates = [options[0]];
+            vm.RefreshPromptOptionsAsync().GetAwaiter().GetResult();
+            InteractionAssert(vm.SelectedPromptOption == null && !vm.IsPromptPrimaryEnabled,
+                "Disconnected device was silently replaced");
+            list.SelectedItem = options[0];
+            DrainDispatcher();
+            vm.ResolvePrompt(ControlPromptAction.Primary);
+            InteractionAssert(first.IsCompletedSuccessfully && first.Result.Value == "a", "New device not confirmed");
+            Console.WriteLine("PASS client binding: explicit choice, refresh, reorder, disconnect and no stale confirmation.");
         }
         finally { service.ResolvePrompt(new(ControlPromptAction.Cancel)); vm.Dispose(); window.Close(); }
         Console.WriteLine("PASS control prompt: real selection binding, five languages, enabled state and exact confirmed choice.");

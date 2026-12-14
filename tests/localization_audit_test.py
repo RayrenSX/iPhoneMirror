@@ -68,6 +68,7 @@ class InstallerLocalizationTests(unittest.TestCase):
             ('chinesetrad', 'compiler:Languages/ChineseTraditional.isl', '$0C04'),
             ('chinesetaiwan', 'Languages/ChineseTraditionalTaiwan.isl', '$0404'),
             ('japanese', 'compiler:Languages/Japanese.isl', '$0411'),
+            ('spanish', 'compiler:Languages/Spanish.isl', '$0C0A'),
             ('english', 'compiler:Default.isl', '$0409'),
         ]:
             path = (self.compiler / relative.removeprefix('compiler:') if relative.startswith('compiler:')

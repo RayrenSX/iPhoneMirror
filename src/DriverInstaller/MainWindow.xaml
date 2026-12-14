@@ -6,7 +6,7 @@
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         Title="{DynamicResource AppTitle}"
-        Icon="pack://application:,,,/iPhoneMirror.Driver;component/Assets/iPhoneMirror.ico"
+        Icon="pack://application:,,,/iPhoneMirror.Driver;component/Assets/mirract.ico"
         Width="1180" Height="760" MinWidth="980" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None" ResizeMode="CanResize"
@@ -64,12 +64,14 @@
                 <Border Width="42" Height="42" CornerRadius="11"
                         Background="{DynamicResource CardBrush}"
                         BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
-                    <Image Source="pack://application:,,,/iPhoneMirror.Driver;component/Assets/iPhoneMirror.ico"
-                           Width="32" Height="32"/>
+                    <Image Source="pack://application:,,,/iPhoneMirror.Driver;component/Assets/mirract.png"
+                           Width="36" Height="36" IsHitTestVisible="False"
+                           SnapsToDevicePixels="True" RenderOptions.BitmapScalingMode="HighQuality"/>
                 </Border>
                 <StackPanel Grid.Column="1" Margin="12,0,144,0" VerticalAlignment="Center">
                     <TextBlock Text="{DynamicResource AppTitle}" TextWrapping="Wrap" FontSize="{DynamicResource FontSize22}" FontWeight="SemiBold"/>
-                    <TextBlock Text="{DynamicResource AppSubtitle}" TextWrapping="Wrap"
+                    <TextBlock x:Name="DriverSubtitle" Text="{DynamicResource AppSubtitle}" TextWrapping="Wrap"
+                               Visibility="{DynamicResource InterfaceDescriptionsVisibility}"
                                Foreground="{DynamicResource MutedBrush}" FontSize="{DynamicResource CaptionFontSize}" Margin="0,3,0,0"/>
                 </StackPanel>
             </Grid>
@@ -138,7 +140,9 @@
                         <ui:SymbolIcon Symbol="UsbPlug20" FontSize="26" Foreground="{DynamicResource AccentBrush}"/>
                     </Border>
                     <TextBlock Text="{DynamicResource PrepareTitle}" TextWrapping="Wrap" FontSize="{DynamicResource FontSize28}" FontWeight="SemiBold" TextAlignment="Center"/>
-                    <TextBlock Text="{DynamicResource PrepareDescription}" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,12" LineHeight="{DynamicResource BodyLineHeight}"/>
+                    <TextBlock x:Name="DriverPrepareDescription" Text="{DynamicResource PrepareDescription}"
+                               Visibility="{DynamicResource InterfaceDescriptionsVisibility}"
+                               Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,12" LineHeight="{DynamicResource BodyLineHeight}"/>
                     <Grid Margin="0,0,0,10" animations:SurfaceMotion.Enabled="True" animations:SurfaceMotion.Delay="50">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <Border Background="{DynamicResource ControlFillBrush}" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1" CornerRadius="14" Padding="12">
@@ -186,6 +190,9 @@
                              SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
                              ItemContainerStyle="{StaticResource DeviceItem}"
                              Background="Transparent" BorderThickness="0"
+                             VirtualizingPanel.ScrollUnit="Pixel"
+                             ScrollViewer.CanContentScroll="True"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
@@ -287,7 +294,9 @@
 
         <Grid x:Name="DriverFooter" Grid.Row="6">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock Text="{DynamicResource DriverChangeNotice}" TextWrapping="Wrap" VerticalAlignment="Center"
+            <TextBlock x:Name="DriverChangeDescription" Text="{DynamicResource DriverChangeNotice}"
+                       Visibility="{DynamicResource InterfaceDescriptionsVisibility}"
+                       TextWrapping="Wrap" VerticalAlignment="Center"
                        Foreground="{DynamicResource MutedBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
             <Button Grid.Column="1" Content="{Binding AdvancedButtonText}" Click="OnAdvancedClick"
                     VerticalAlignment="Center" Margin="12,0,0,0"

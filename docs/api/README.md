@@ -1,13 +1,13 @@
 # Local Automation API
 
-This reference describes the API shipped with the local v1.8.5-pre7 build. Check the OpenAPI document on your running app for the endpoints it exposes. [pre7 release notes](../en/RELEASE_NOTES.md)
+This reference describes the API shipped with the local v1.8.5 build. Check the OpenAPI document on your running app for the endpoints it exposes. [1.8.5 release notes](../en/RELEASE_NOTES.md)
 [English documentation](../en/README.md) · [简体中文 API 说明](../zh-CN/AUTOMATION.md)
 
-Click the version label on the About page **five times** to open **Developer tools**. In its **Automation API** section, enable the local API, choose a port (default 17890), click **Apply**, and copy the key. Closing Developer tools keeps the API running; exiting iPhoneMirror stops it. The API is disabled by default and listens only on `127.0.0.1`. The controls are no longer in the ordinary mirroring settings panel.
+Click the version label on the About page **five times** to open **Developer tools**. In its **Automation API** section, enable the local API, choose a port (default 17890), click **Apply**, and copy the key. Closing Developer tools keeps the API running; exiting Mirract stops it. The API is disabled by default and listens only on `127.0.0.1`. The controls are no longer in the ordinary mirroring settings panel.
 
 A port/key error leaves mirroring usable and appears in the API status. If saving settings fails, the listener stops and the UI reports the save failure.
 
-Connect, trust and bind the device in iPhoneMirror first. Start mirroring and reverse control in the UI,
+Connect, trust and bind the device in Mirract first. Start mirroring and reverse control in the UI,
 or use the explicit preparation endpoints below for an already configured device. Acquiring a control
 lease only reserves an available input route; it does not install drivers, prepare DDI, change the
 selected device, or start another transport. Use **Reclaim device control** to cancel API input and
@@ -32,7 +32,7 @@ Ordinary settings are saved in the existing `%LOCALAPPDATA%/iPhoneMirror/setting
 
 `GET /api/v1/devices` returns `{ "devices": [...] }`. Use the opaque `id` exactly as returned. It encodes the existing source identity; it is not the display name. USB and AirPlay sources of the same bound phone can have separate captures but share exclusive control through the existing binding profile. No new device manager or binding is created.
 
-`GET /devices/{id}` returns details; `GET /devices/{id}/status` exposes `online`, `connection`, `capturing`, `control`, `capabilities`, and `geometry`. Paths in this document that start with `/devices` are relative to `/api/v1`.
+`GET /devices/{id}` returns details; `GET /devices/{id}/status` exposes `online`, `connection`, `capturing`, `control`, `capabilities`, and `geometry`. The `connection` field identifies the device source as `usb`, `network` (paired Wi-Fi), or `airplay`. Paths in this document that start with `/devices` are relative to `/api/v1`.
 
 USB/wireless direct control requires iOS/iPadOS 17.4 or later, Developer Mode, a matching DDI and successful service validation. It can provide absolute touch, keys and clipboard/text when those services are ready. BLE provides the existing keyboard route through this API; the experimental absolute Bluetooth mouse in the preview UI does not extend the API touch capability. BLE does **not** promise absolute coordinate taps or arbitrary Unicode text/clipboard. A capture without reverse control can still provide screenshots. Missing metadata stays unknown. Aggregate video-app playback is not represented as a controllable phone.
 
@@ -92,7 +92,7 @@ Manual held input/in-flight writes prevent acquisition. During an API lease, con
 | GET | `/devices/{id}/status` | Status, capabilities, geometry, lease summary |
 | POST | `/devices/{id}/prepare` | `{enableControl:false}` → capture/control readiness and action required |
 | POST | `/devices/{id}/window/open` | No body → independent window status |
-| POST | `/devices/{id}/control/acquire` | `{durationSeconds:30}` → session token |
+| POST | `/devices/{id}/control/acquire` | `{durationSeconds:30}` → session token, expiry, and leased geometry |
 | POST | `/devices/{id}/control/release` | No body → 204 |
 | POST | `/devices/{id}/input/tap` | `{x:500,y:800}` |
 | POST | `/devices/{id}/input/long-press` | `{x:500,y:800,duration:1.5}` |
@@ -104,6 +104,7 @@ Manual held input/in-flight writes prevent acquisition. During an API lease, con
 | POST | `/devices/{id}/input/text` | `{text:"Hello"}`; uses existing paste operation |
 | GET | `/devices/{id}/clipboard` | `{text:"..."}` directly from phone |
 | PUT | `/devices/{id}/clipboard` | `{text:"..."}`; pure write, no Command+V → 204 |
+| POST | `/devices/{id}/ocr` | `{"text":"Verify"}` (1–100 characters). Requires `screen.capture`. Returns `matched`, `geometryVersion` and normalized center `x`, `y` for a unique match in one frame. Sends no input. |
 | GET | `/devices/{id}/screenshot` | `image/png` from existing native capture |
 
 Table bodies use abbreviated notation; transmitted JSON needs quoted keys. Keys include A–Z, 0–9, ENTER, ESCAPE, TAB, SPACE, BACKSPACE, DELETE, INSERT, arrows, HOME, END, PAGEUP, PAGEDOWN, SHIFT, CTRL, ALT and the existing F3–F12 mapping. This API is independent of Windows keyboard layout; Unicode text uses the existing pasteboard path.
@@ -112,13 +113,15 @@ On a real iPhone, `input/text` may open an iOS **Allow Paste** prompt (the sourc
 
 Screenshots require an already active capture and a decoded frame. Concurrent callers for the same source share pending work, including target resolution, GPU readback and PNG encoding. Two encoder slots process a queue of at most 32 sources; a source waits at most two seconds for a slot before returning 429 with `Retry-After`. An individual request can be cancelled without cancelling its peers. When all callers leave, queued work is cancelled; work already executing retains its encoder slot until it finishes. Screenshot operations have a ten-second deadline and return 503 if readback/encoding cannot finish in time. Capture restarts invalidate the old result. No completed-frame cache, WPF window or desktop screenshot is used. Device clipboard reads do not synthesize Command+C or overwrite the Windows clipboard. Empty text is a valid clipboard value.
 
-If an existing capture temporarily has no decoded frame, the same coalesced task waits up to 500 ms for a new frame and refreshes its dimensions. Persistent missing frames or a stopped capture return 503. This does not start or restart capture, and never serves a cached PNG.
+If an existing capture temporarily has no decoded frame, the same coalesced task waits up to 500 ms for a new frame and refreshes its dimensions. Encoder slots become available to other devices between attempts. Persistent missing frames or a stopped capture return 503. This does not start or restart capture, and never serves a cached PNG.
 
 The API uses fast lossless PNG compression at the original capture resolution. This reduces encoding work and avoids intermediate full-size bitmap copies; PNG files can be larger than screenshots saved through the UI. The HTTP content type and decoded pixels are unchanged.
 
+The PNG response includes `X-Screenshot-Geometry-Version`. Read the width and height from the PNG IHDR and send the header value as `geometryVersion` for input based on that image. This avoids extra status requests between screenshot and input. The server rejects stale geometry before dispatching input. Use the same source ID for acquisition, renewal and input, including when a physical device has both wired and AirPlay sources.
+
 ## Limits and errors
 
-Defaults: 60 authenticated requests/s (burst 120), 30 screenshot requests/s, two simultaneous encoders, 64 KiB UTF-8 text, 128 KiB JSON, and 64 HTTP connections. The screenshot limit can be set from 1 to 30 per second in **Developer tools → Automation API**, next to the port; click **Apply** to save it and restart the listener. Existing saved limits are retained until changed there. This is a request budget, not a guarantee of 30 distinct PNG frames per second; frame availability and encoding time still apply. Request rates are per credential; applications sharing a key share its budget. Request rate, burst and screenshot rate are configurable under `AutomationApi`; the encoder, payload and connection bounds are implementation limits. The input queue is fail-fast. Release has a separate limited allowance. Path expansion remains bounded by points/duration and the existing transport pacing.
+Defaults are 60 authenticated general requests/s (burst 120), 30 screenshot requests/s (burst 30), two simultaneous encoders, 64 KiB UTF-8 text, 128 KiB JSON, and 64 HTTP connections. At most 32 screenshot requests can await or transmit a response simultaneously, including requests sharing the same encode. Screenshots have their own budget, leaving the general budget available for input and status. Release has a separate limited allowance. Change the screenshot rate from 1 to 30 per second in **Developer tools → Automation API** and click **Apply**. Applications sharing a key share these budgets. Actual screenshot throughput also depends on frame availability and encoding time. The input queue is fail-fast and path expansion follows the existing point, duration and transport limits.
 
 Errors use `{ "error": { "code": "...", "message": "..." }, "requestId": "..." }`:
 
@@ -136,7 +139,7 @@ Errors use `{ "error": { "code": "...", "message": "..." }, "requestId": "..." }
 
 Future event/frame WebSockets will reuse device identity, ownership, authentication and frame services. No WebSocket stream or script execution endpoint is exposed in v1.
 
-The v1.8.5-pre7 API includes `/devices/{id}/apps`, `/devices/{id}/apps/launch`, and the shared device-management actions. App launch and other mutations require the existing exclusive control lease. Experimental CoreDevice mirroring uses the desktop app’s local bridge and is not a public API capture-start endpoint. See [Device Hub](../en/USER_GUIDE.md#device-management) and the [Python SDK / stdio MCP](../../sdk/python/README.md).
+The v1.8.5 API includes `/devices/{id}/apps`, `/devices/{id}/apps/launch`, and the shared device-management actions. App launch and other mutations require the existing exclusive control lease. Experimental CoreDevice mirroring uses the desktop app’s local bridge and is not a public API capture-start endpoint. See [Device Hub](../en/USER_GUIDE.md#device-management) and the [Python SDK / stdio MCP](../../sdk/python/README.md).
 
 ## Validation and publishing
 

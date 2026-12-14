@@ -82,6 +82,7 @@ internal static partial class Program
             KeyboardCall(main, "RefreshKeyboardHook");
             key(0x53, false); key(0xA2, false); finish();
             physicalKeys.Clear();
+            AwaitMapping(Task.WhenAll((HashSet<Task>)KeyboardField(main, "_keyboardSends")));
             MappingAssert(MappingFrames(packets).Count == 2 &&
                 MappingFrames(packets).All(f => f.TryGetProperty("state", out _)),
                 "Recovered/renewed hook duplicated a shortcut or leaked its modifiers into typing: " + string.Join("; ", MappingFrames(packets)));
@@ -102,6 +103,7 @@ internal static partial class Program
                 MappingAssert(MappingFrames(packets).Count == 2, "Lost modifier recovery blocked fresh typing.");
                 packets.SetLength(0);
                 key(0xA2, true); key(0x53, true); key(0x53, false); key(0xA2, false); finish();
+                AwaitMapping(Task.WhenAll((HashSet<Task>)KeyboardField(main, "_keyboardSends")));
                 MappingAssert(MappingFrames(packets).Count == 2 &&
                     MappingFrames(packets).All(f => f.TryGetProperty("state", out _)),
                     $"Lost modifier {modifier:X} blocked or duplicated the next shortcut.");
@@ -121,6 +123,8 @@ internal static partial class Program
                     $"Healthy hook retained lost modifier {modifier:X}, retired={retire}.");
                 packets.SetLength(0);
                 key(0xA2, true); key(0x53, true); key(0x53, false); key(0xA2, false); finish();
+                // Wait for the paired key-up before reading the test transport on busy machines.
+                AwaitMapping(Task.WhenAll((HashSet<Task>)KeyboardField(main, "_keyboardSends")));
                 MappingAssert(MappingFrames(packets).Count == 2 &&
                     MappingFrames(packets).All(f => f.TryGetProperty("state", out _)),
                     $"Shortcut did not recover with a healthy native hook: modifier={modifier:X} retired={retire} mode={router.Mode} frames={string.Join("; ", MappingFrames(packets))}");

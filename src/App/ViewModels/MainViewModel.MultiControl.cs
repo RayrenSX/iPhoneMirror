@@ -72,7 +72,7 @@ internal sealed partial class MainViewModel
             AppleDeviceIdentity.Matches(c.AppleUdid, appleUdid));
     }
 
-    private Task StartDeviceControlAsync(string? udid, bool wireless)
+    private Task StartDeviceControlAsync(string? udid, bool wireless, bool allowScreenStream = false)
     {
         var target = udid ?? SelectedDevice?.Udid;
         if (_disposed || _nativeKeyboardChanging || target is null) return Task.CompletedTask;
@@ -95,14 +95,15 @@ internal sealed partial class MainViewModel
             return Task.CompletedTask;
         }
         var operation = wireless ? control.WirelessOperation : control.WiredOperation;
-        return operation.RunAsync(token => StartDeviceControlCoreAsync(control, device!, wireless, token),
+        return operation.RunAsync(token => StartDeviceControlCoreAsync(control, device!, wireless, token,
+                allowScreenStream: allowScreenStream),
             _shutdownCancellation.Token);
     }
 
     // Manual Retry and the final automatic attempt share startup and cleanup.
     // The latter already owns WiredOperation, so it must not re-enter RunAsync.
     private async Task StartDeviceControlCoreAsync(DeviceControlSession control, DeviceViewModel device,
-        bool wireless, CancellationToken token, bool automaticRecovery = false)
+        bool wireless, CancellationToken token, bool automaticRecovery = false, bool allowScreenStream = false)
     {
         var target = control.DeviceUdid;
         var mode = wireless ? ControlStatusMode.Wireless : ControlStatusMode.Usb;
@@ -160,8 +161,8 @@ internal sealed partial class MainViewModel
                 wireless ? ReverseControlMode.Wireless : ReverseControlMode.Usb);
             if (!ValidateControlBinding(control, device, mode)) return;
             control.AppleUdid = control.Binding!.TargetStableId;
-            if (wireless) await EnableWirelessControlCoreAsync(control, token);
-            else await EnableUsbControlCoreAsync(control, token);
+            if (wireless) await EnableWirelessControlCoreAsync(control, token, allowScreenStream);
+            else await EnableUsbControlCoreAsync(control, token, allowScreenStream);
         }
         finally
         {

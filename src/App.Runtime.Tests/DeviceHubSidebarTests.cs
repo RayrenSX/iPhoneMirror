@@ -725,6 +725,22 @@ internal static partial class Program
             ClickAction("log-stop");
             Verify(Find<TextBox>("LogText").Text.Contains("SpringBoard") && Find<Button>("LogStart").IsVisible && Find<Button>("LogSave").IsEnabled,
                 "Stopping the console must retain captured logs for searching and saving.");
+            var logFile = Path.Combine(output, "console.txt");
+            File.WriteAllText(logFile, "previous export");
+            var logSnapshot = Find<TextBox>("LogText").Text;
+            try
+            {
+                WaitReviewTask(DeviceHubPanel.SaveLogSnapshotAsync(logFile, logSnapshot,
+                    () => throw new OperationCanceledException(), CancellationToken.None));
+                throw new InvalidOperationException("An export from an obsolete device completed.");
+            }
+            catch (OperationCanceledException) { }
+            Verify(File.ReadAllText(logFile) == "previous export" &&
+                !Directory.EnumerateFiles(output, ".syslog-*.tmp").Any(),
+                "Cancelled export must preserve the old file and clean up the temporary snapshot.");
+            WaitReviewTask(DeviceHubPanel.SaveLogSnapshotAsync(logFile, logSnapshot,
+                () => { }, CancellationToken.None));
+            Verify(File.ReadAllText(logFile) == logSnapshot, "Log export lost visible text.");
             ClickAction("log-start");
             Select(1); AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
             Console.WriteLine("Console passed.");

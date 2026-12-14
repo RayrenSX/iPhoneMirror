@@ -17,6 +17,7 @@ public partial class MainWindow
     private readonly Func<nint> _keyboardFocusedWindow = GetFocus;
     private string? _keyboardStateUdid;
     private bool _keyboardFocusSuspended;
+    private nint _independentAltMoveWindow;
     private string? ActiveInputDeviceUdid => _activeControlWindow != 0
         ? _activeControlUdid : _viewModel.SelectedDevice?.Udid;
 
@@ -92,7 +93,23 @@ public partial class MainWindow
             (sourceWindow != _windowSource?.Handle || !IsMainKeyboardEditorFocused());
 
     private bool CanForwardControlPointer(string? udid, nint sourceWindow)
-        => !_keyboardFocusSuspended && IsControlWindowForeground(udid, sourceWindow);
+        => !_keyboardFocusSuspended && sourceWindow != Volatile.Read(ref _independentAltMoveWindow) &&
+            IsControlWindowForeground(udid, sourceWindow);
+
+    private void ConfigureIndependentAltWindowMove(Windows.NativePreviewWindow preview)
+    {
+        preview.ReadAltKeyFromHook = () => _keyboardHook == 0 ? null :
+            (_keyboardRouter.PressedModifiers & Services.KeyboardShortcut.Alt) != 0;
+        preview.AltPointerModeChanged += active =>
+        {
+            var hwnd = preview.Handle;
+            if (!active && Volatile.Read(ref _independentAltMoveWindow) != hwnd) return;
+            lock (_cursorClipSync)
+                Volatile.Write(ref _independentAltMoveWindow, active ? hwnd : 0);
+            if (hwnd == _activeControlWindow && IsBluetoothControlActive && !_bluetoothWindowMouseEnabled)
+                ApplyBluetoothControlInputState(activateIndependentWindow: false);
+        };
+    }
 
     private bool IsControlWindowForeground(string? udid, nint sourceWindow)
     {
@@ -183,7 +200,11 @@ public partial class MainWindow
             _ = HandleUsbPointerInputAsync(new PreviewPointerEventArgs(
                 PreviewPointerKind.Reset, 0, 0, 0, 0), udid);
         }
-        else FocusControlDevice(udid, hwnd);
+        else
+        {
+            _secondaryMirrors.FindWindow(hwnd)?.RefreshAltWindowMove();
+            FocusControlDevice(udid, hwnd);
+        }
     }
 
     private static bool IsGlobalControlShortcut(Services.BluetoothShortcutAction action) =>

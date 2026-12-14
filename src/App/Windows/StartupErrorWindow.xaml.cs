@@ -16,6 +16,7 @@ public partial class StartupErrorWindow : IPhoneMirror.UI.Controls.RoundedWindow
         _logPath = logPath;
         _error = error;
         InitializeComponent();
+        Title = AppIdentity.DisplayName;
         try { ThemeService.Attach(this); }
         catch (Exception themeError)
         {

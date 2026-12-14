@@ -1,0 +1,54 @@
+    <section class="wrap hero" aria-labelledby="headline">
+      <div class="hero-copy">
+        <p class="platform">{{windowsIcon}} {{platform}} <span aria-hidden="true">·</span> {{openSource}}</p>
+        <h1 id="headline">{{heroFirst}} <span>{{heroSecond}}</span></h1>
+        <p class="hero-description">{{heroBody}}</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="{{repository}}/releases">{{downloadIcon}} {{heroDownload}}</a>
+          <a class="button button-outline" href="{{guideUrl}}">{{bookIcon}} {{guide}}</a>
+        </div>
+      </div>
+      <a class="product-shot" href="{{base}}assets/mirract-usb-live.png">
+        <img src="{{base}}assets/mirract-usb-live.png" width="1728" height="1222" alt="{{preview}}" fetchpriority="high">
+      </a>
+    </section>
+
+    <section class="features section" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="section-heading">
+          <h2 id="features-title">{{featureTitle}}</h2>
+          <p>{{featureIntro}}</p>
+        </div>
+        <div class="feature-grid">{{cards}}</div>
+      </div>
+    </section>
+
+    <section class="setup section wrap" id="setup" aria-labelledby="setup-title">
+      <div class="section-heading">
+        <h2 id="setup-title">{{setupTitle}}</h2>
+        <p>{{setupIntro}}</p>
+        <a class="text-link" href="{{guideUrl}}#control">{{requirements}} {{arrowIcon}}</a>
+      </div>
+      <div class="connection-list">
+        <article class="connection">
+          <span class="feature-icon">{{usbIcon}}</span>
+          <div><h3><a href="{{guideUrl}}#usb">{{usb}} {{arrowIcon}}</a></h3><p>{{usbBody}}</p></div>
+        </article>
+        <article class="connection">
+          <span class="feature-icon">{{wifiIcon}}</span>
+          <div><h3><a href="{{guideUrl}}#airplay">{{airplay}} {{arrowIcon}}</a></h3><p>{{airplayBody}}</p></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="download wrap" id="download" aria-labelledby="download-title">
+      <div class="download-panel">
+        <img src="{{base}}assets/mirract.png" alt="" width="80" height="80" loading="lazy">
+        <div class="download-copy">
+          <h2 id="download-title">{{downloadTitle}}</h2>
+          <p class="download-platform">{{platform}}</p>
+          <p>{{downloadBody}}</p>
+        </div>
+        <a class="button button-white" href="{{repository}}/releases">{{releases}} {{externalIcon}}</a>
+      </div>
+    </section>

@@ -71,7 +71,7 @@ internal sealed class DriverManagerLauncher
         ArgumentException.ThrowIfNullOrWhiteSpace(baseDirectory);
         var basePath = Path.GetFullPath(baseDirectory);
         var workingPath = Path.GetFullPath(workingDirectory ?? Environment.CurrentDirectory);
-        var parentPath = Directory.GetParent(basePath)?.FullName;
+        var parentPath = Directory.GetParent(Path.TrimEndingDirectorySeparator(basePath))?.FullName;
         var candidates = new List<string?>
         {
             ResolveCandidate(overridePath, workingPath),

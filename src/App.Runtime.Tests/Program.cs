@@ -31,7 +31,13 @@ internal static partial class Program
             if (args is ["--windows-hotkey-capture", var hotkeyCaptureOutput]) return RunWindowsHotkeyCaptureTests(hotkeyCaptureOutput);
             if (args is ["--workspace-fullscreen"]) return RunWorkspaceFullScreenTests();
             if (args is ["--main-preview-composition"]) return RunMainPreviewCompositionTests();
+            if (args is ["--main-preview-rotation"]) return RunMainPreviewCompositionTests(rotationOnly: true);
             if (args is ["--main-preview-composition-high-dpi"]) return RunMainPreviewCompositionTests(highDpi: true);
+            if (args is ["--workflow-review", var reviewOutput]) return ReviewWorkflows(reviewOutput);
+            if (args is ["--interaction-features", var traces]) return RunInteractionChecks(traces);
+            if (args is ["--ocr-live-label", var shotPath]) return RunLiveOcrCheck(shotPath);
+            if (args is ["--lan-transfer"]) return RunLanTransferTests();
+            if (args is ["--visual-pointer"]) { BluetoothVisualPointerTests.RunAsync().GetAwaiter().GetResult(); return 0; }
             if (args is ["--main-preview-composition-live-12-mini"]) return RunMainPreviewCompositionTests(highDpi: true, livePhone: true);
             if (args is ["--setup-notice-countdown", var noticeCountdownOutput]) return RunSetupNoticeCountdownTests(noticeCountdownOutput);
             if (args is ["--unified-device-cards", var unifiedCardsOutput])
@@ -70,6 +76,11 @@ internal static partial class Program
             if (args is ["--toolbar-customization", var customizeToolbarOutput]) return RunPreviewToolbarCustomizationTests(customizeToolbarOutput);
             if (args is ["--toolbar-drag", var toolbarDragOutput]) return RunToolbarDragTests(toolbarDragOutput);
             if (args is ["--preview-tools"]) return RunPreviewToolsTests();
+            if (args is ["--automatic-usb-mirroring"]) return RunAutomaticUsbMirroringTests();
+            if (args is ["--automatic-usb-mirroring-live"]) return RunAutomaticUsbMirroringLive();
+            if (args is ["--automatic-usb-mirroring-live", var cameraProbe])
+                return RunAutomaticUsbMirroringLive(cameraProbe);
+            if (args is ["--airplay-music-card"]) return RunAirPlayMusicCardTests();
             if (args is ["--preview-files-control", var previewFilesOutput]) return RunPreviewFilesControlTests(previewFilesOutput);
             if (args is ["--preview-ipa-install", var previewIpaOutput]) return RunPreviewIpaInstallTests(previewIpaOutput);
             if (args is ["--preview-ipa-worker", var previewIpaWorkerOutput]) return RunPreviewIpaWorkerTests(previewIpaWorkerOutput);
@@ -81,7 +92,8 @@ internal static partial class Program
             if (args is ["--toolbar-hidden-motion", var hiddenToolbarOutput]) return RunHiddenToolbarMotionTests(hiddenToolbarOutput);
             if (args is ["--toolbar-hidden-motion-default", var hiddenToolbarDefaultOutput]) return RunHiddenToolbarMotionTests(hiddenToolbarDefaultOutput, softwareOnly: false);
             if (args is ["--toolbar-focus-geometry", var toolbarGeometryOutput]) return RunToolbarFocusGeometryTests(toolbarGeometryOutput);
-            if (args is ["--toolbar-focus-video", var toolbarVideoOutput]) return RunToolbarFocusVideoTests(toolbarVideoOutput);
+            if (args is ["--toolbar-focus-video"] or ["--toolbar-focus-video", _])
+                return RunMainPreviewCompositionTests(toolbarVideoOnly: true, toolbarVideoOutput: args.ElementAtOrDefault(1));
             if (args is ["--application-mode-visibility", var modeVisibilityOutput]) return RunApplicationModeVisibilityTests(modeVisibilityOutput);
             if (args is ["--complete-window-resize", var completeResizeOutput]) return RunCompleteWindowResizeTests(completeResizeOutput);
             if (args is ["--window-drag-regions"]) return RunWindowDragRegionTests();
@@ -147,6 +159,9 @@ internal static partial class Program
                 return RunMirroringAutoControlTests(autoControlOutput);
             if (args is ["--repair-streaming"])
                 return RunRepairStreamingTests();
+            if (args is ["--usb-orientation-warning-preview"]) return RunUsbOrientationWarningPreview();
+            if (args is ["--usb-orientation-switch-live"]) return RunUsbOrientationSwitchLive();
+            if (args is ["--usb-projection-settings-switch-live"]) return RunUsbOrientationSwitchLive(fromSettings: true);
             if (args is ["--failure-repairs"])
                 return RunFailureRepairTests();
             if (args is ["--setup-driver-roundtrip", var roundtripDriver, var roundtripOutput])
@@ -188,6 +203,8 @@ internal static partial class Program
                 return RunScreenshotBenchmark(screenshotFixture);
             if (args is ["--coredevice-replay", var mediaRecording])
                 return RunCoreDeviceReplayTest(mediaRecording);
+            if (args is ["--coredevice-recovery"])
+                return RunCoreDeviceRecoveryTest();
             if (args is ["--coredevice-pipe"])
             {
                 TestCoreDevicePipe();
@@ -374,6 +391,10 @@ internal static partial class Program
                 return RunMediaCastDiscontinuityTests(selectedMediaDiscontinuityOutput, mediaScenario);
             if (args is ["--virtual-camera-regression"])
                 return RunVirtualCameraRegressionTests();
+            if (args is ["--virtual-camera-placeholder-system", var placeholderProbe])
+                return RunVirtualCameraPlaceholderSystemTestAsync(placeholderProbe).GetAwaiter().GetResult();
+            if (args is ["--virtual-camera-placeholder-observer", var consumerReadyFile])
+                return RunVirtualCameraPlaceholderSystemTestAsync(null, consumerReadyFile).GetAwaiter().GetResult();
             if (args is ["--virtual-camera-live", var cameraOutput,
                     var cameraWidth, var cameraHeight, var cameraSeconds])
                 return RunVirtualCameraLiveValidation(cameraOutput,
@@ -638,9 +659,9 @@ internal static partial class Program
         // the matching V-up arrives.
         usages.Add(0x04);
         var unrelatedDown = InvokeUsbPasteIntercept(intercept, isKeyDown: true,
-            usage: 0x04, modifiers: 0, usages, pastePending: true);
+            usage: 0x04, modifiers: 0, usages, pastePending: true, virtualKey: 0x41);
         var unrelatedUp = InvokeUsbPasteIntercept(intercept, isKeyDown: false,
-            usage: 0x04, modifiers: 0, usages, unrelatedDown.PastePending);
+            usage: 0x04, modifiers: 0, usages, unrelatedDown.PastePending, virtualKey: 0x41);
         if (unrelatedDown.Intercepted || unrelatedUp.Intercepted ||
             !unrelatedDown.PastePending || !unrelatedUp.PastePending)
             throw new InvalidOperationException(
@@ -653,16 +674,31 @@ internal static partial class Program
             regularDown.PastePending || !usages.Contains(vUsage))
             throw new InvalidOperationException(
                 "A regular V down must remain available to normal USB and Bluetooth keyboard routing.");
+
+        var physicalV = InvokeUsbPasteIntercept(intercept, isKeyDown: true,
+            vUsage, modifiers: 0x01, usages, pastePending: false, virtualKey: 0x4B);
+        if (physicalV.Intercepted || !usages.Contains(vUsage))
+            throw new InvalidOperationException("Dvorak Ctrl+K on the physical V key was intercepted as paste.");
+
+        const byte dvorakVUsage = 0x37;
+        usages.Add(dvorakVUsage);
+        var dvorakPaste = InvokeUsbPasteIntercept(intercept, isKeyDown: true,
+            dvorakVUsage, modifiers: 0x01, usages, pastePending: false);
+        var dvorakRelease = InvokeUsbPasteIntercept(intercept, isKeyDown: false,
+            dvorakVUsage, modifiers: 0, usages, dvorakPaste.PastePending);
+        if (!dvorakPaste.PasteRequested || !dvorakPaste.PastePending || usages.Contains(dvorakVUsage) ||
+            !dvorakRelease.Intercepted || dvorakRelease.PastePending || !usages.Contains(vUsage))
+            throw new InvalidOperationException("Dvorak Ctrl+V must intercept its own physical usage and release cleanly.");
     }
 
     private static (bool Intercepted, bool PastePending, bool PasteRequested)
         InvokeUsbPasteIntercept(MethodInfo intercept, bool isKeyDown, byte usage,
-            byte modifiers, HashSet<byte> usages, bool pastePending)
+            byte modifiers, HashSet<byte> usages, bool pastePending, int virtualKey = 0x56)
     {
         object?[] arguments =
-            [isKeyDown, usage, modifiers, usages, pastePending, false];
+            [isKeyDown, virtualKey, usage, modifiers, usages, pastePending, false];
         var intercepted = (bool)intercept.Invoke(null, arguments)!;
-        return (intercepted, (bool)arguments[4]!, (bool)arguments[5]!);
+        return (intercepted, (bool)arguments[5]!, (bool)arguments[6]!);
     }
 
     private static void TestReverseControlWorkflowStages()
@@ -948,267 +984,14 @@ internal static partial class Program
         return 0;
     }
 
-    private static async Task<int> RunLiveRecordingAsync(string[] args)
-    {
-        if (args.Length != 6 ||
-            !uint.TryParse(args[1], out var width) ||
-            !uint.TryParse(args[2], out var height) ||
-            !int.TryParse(args[3], out var frameRate) ||
-            !int.TryParse(args[4], out var bitrateKbps) ||
-            !int.TryParse(args[5], out var durationSeconds) ||
-            width == 0 || height == 0 || frameRate <= 0 || bitrateKbps <= 0 ||
-            durationSeconds <= 0)
-        {
-            Console.Error.WriteLine(
-                "Usage: --live-record <output.mp4> <width> <height> <fps> <kbps> <seconds>");
-            return 2;
-        }
-
-        var destination = Path.GetFullPath(args[0]);
-        if (File.Exists(destination))
-            throw new IOException($"Live-test output already exists: {destination}");
-        Directory.CreateDirectory(Path.GetDirectoryName(destination) ??
-            throw new InvalidOperationException("The output path has no directory."));
-
-        var assembly = typeof(App).Assembly;
-        var nativeType = RequireType(assembly, "IPhoneMirror.App.Interop.NativeCore");
-        var serviceType = RequireType(assembly,
-            "IPhoneMirror.App.Services.MediaOutputService");
-        object? core = null;
-        object? service = null;
-        ulong sessionHandle = 0;
-        try
-        {
-            core = Activator.CreateInstance(nativeType, BindingFlags.Instance |
-                BindingFlags.Public | BindingFlags.NonPublic, null, null, null) ??
-                throw new InvalidOperationException("NativeCore could not be created.");
-            var getDevices = RequireMethod(nativeType, "GetDevices",
-                BindingFlags.Instance | BindingFlags.Public);
-            var devices = (IEnumerable)(getDevices.Invoke(core, [false]) ??
-                throw new InvalidOperationException("Device enumeration returned no result."));
-            var device = devices.Cast<object>().FirstOrDefault(candidate =>
-                !string.IsNullOrWhiteSpace(ReadField<string>(candidate, "Udid")) &&
-                !string.Equals(ReadField<string>(candidate, "ConnectionType"),
-                    "AirPlay", StringComparison.OrdinalIgnoreCase)) ??
-                throw new InvalidOperationException("No wired Apple device is available.");
-            var udid = ReadField<string>(device, "Udid");
-            Console.WriteLine($"Device: {ReadField<string>(device, "Name")} " +
-                $"{ReadField<string>(device, "ProductType")} " +
-                $"({ReadField<string>(device, "ConnectionType")})");
-
-            var createSession = RequireMethod(nativeType, "CreateDeviceSession",
-                BindingFlags.Instance | BindingFlags.Public);
-            var sessionResult = createSession.Invoke(core,
-                [udid, 0U, 0U, 60U, true, 1.0, 0U, 0U, 0U, 0U, 0U]) ??
-                throw new InvalidOperationException("Capture session returned no result.");
-            if (!ReadProperty<bool>(sessionResult, "Success"))
-                throw new InvalidOperationException(
-                    $"Capture start failed: {ReadProperty<string>(sessionResult, "Message")}");
-            sessionHandle = ReadProperty<ulong>(sessionResult, "Handle");
-            Console.WriteLine($"Session: {sessionHandle}");
-
-            var getStatus = RequireMethod(nativeType, "GetDeviceSessionStatus",
-                BindingFlags.Instance | BindingFlags.Public);
-            var readyDeadline = Stopwatch.StartNew();
-            ulong lastFrames = 0;
-            while (readyDeadline.Elapsed < TimeSpan.FromSeconds(45))
-            {
-                var status = getStatus.Invoke(core, [sessionHandle]) ??
-                    throw new InvalidOperationException("Capture status returned no result.");
-                var state = ReadField<object>(status, "State").ToString();
-                var frames = ReadField<ulong>(status, "VideoFrames");
-                if (state == "Error")
-                    throw new InvalidOperationException(
-                        $"Capture failed: {ReadField<string>(status, "Message")}");
-                if (state == "Streaming" && frames > lastFrames)
-                {
-                    Console.WriteLine($"Streaming: {ReadField<uint>(status, "Width")}x" +
-                        $"{ReadField<uint>(status, "Height")} " +
-                        $"{ReadField<double>(status, "Fps"):F2} fps");
-                    break;
-                }
-                lastFrames = frames;
-                await Task.Delay(250);
-            }
-            if (readyDeadline.Elapsed >= TimeSpan.FromSeconds(45))
-                throw new TimeoutException("The wired capture session did not start within 45 seconds.");
-
-            var constructor = serviceType.GetConstructors(BindingFlags.Instance |
-                BindingFlags.Public | BindingFlags.NonPublic).Single();
-            var parameters = constructor.GetParameters();
-            var frameProvider = RequireMethod(nativeType,
-                "GetDeviceOutputNv12Frame", BindingFlags.Instance |
-                BindingFlags.NonPublic).CreateDelegate(parameters[0].ParameterType, core);
-            var audioProvider = RequireMethod(nativeType,
-                "GetDeviceOutputAudioPacket", BindingFlags.Instance |
-                BindingFlags.NonPublic).CreateDelegate(parameters[1].ParameterType, core);
-            service = constructor.Invoke([frameProvider, audioProvider]);
-
-            string outputStatus = string.Empty;
-            bool outputFailed = false;
-            var statusHandler = new Action<string, bool>((message, failed) =>
-            {
-                outputStatus = message;
-                outputFailed = failed;
-                Console.WriteLine($"Output status: {message} (failed={failed})");
-            });
-            serviceType.GetEvent("StatusChanged", BindingFlags.Instance |
-                BindingFlags.NonPublic)?.GetAddMethod(true)?.Invoke(service,
-                    [statusHandler]);
-
-            var capabilities = await InvokeAsyncResult(RequireMethod(serviceType,
-                "ProbeAsync", BindingFlags.Static | BindingFlags.NonPublic).Invoke(
-                    null, [CancellationToken.None]) ??
-                throw new InvalidOperationException("FFmpeg probe returned no task.")) ??
-                throw new InvalidOperationException("FFmpeg probe returned no capabilities.");
-            Console.WriteLine($"Encoder: {ReadProperty<string>(capabilities,
-                "PreferredH264Encoder")}");
-            var request = CreateLiveRecordingRequest(assembly, destination,
-                width, height, frameRate, bitrateKbps);
-            await InvokeAsyncResult(RequireMethod(serviceType, "StartAsync",
-                BindingFlags.Instance | BindingFlags.NonPublic).Invoke(service,
-                    [sessionHandle, request, capabilities, CancellationToken.None]) ??
-                throw new InvalidOperationException("Recording start returned no task."));
-
-            Process? encoder = null;
-            var encoderCpuStart = TimeSpan.Zero;
-            var recordingClock = Stopwatch.StartNew();
-            var isRunning = serviceType.GetProperty("IsRunning",
-                BindingFlags.Instance | BindingFlags.NonPublic) ??
-                throw new MissingMemberException(serviceType.FullName, "IsRunning");
-            while (recordingClock.Elapsed < TimeSpan.FromSeconds(durationSeconds))
-            {
-                await Task.Delay(1000);
-                encoder ??= Process.GetProcessesByName("ffmpeg")
-                    .OrderByDescending(candidate => candidate.StartTime).FirstOrDefault();
-                if (encoder is not null && encoderCpuStart == TimeSpan.Zero)
-                    encoderCpuStart = encoder.TotalProcessorTime;
-                var status = getStatus.Invoke(core, [sessionHandle]) ??
-                    throw new InvalidOperationException("Capture status returned no result.");
-                var encoderMemory = TryGetWorkingSetMb(encoder);
-                Console.WriteLine($"t={recordingClock.Elapsed.TotalSeconds,5:F1}s " +
-                    $"capture={ReadField<double>(status, "Fps"),6:F2}fps " +
-                    $"frames={ReadField<ulong>(status, "VideoFrames")} " +
-                    $"encoder_mb={encoderMemory,6:F1}");
-                if (!(bool)isRunning.GetValue(service)!)
-                    throw new InvalidOperationException(outputFailed
-                        ? $"Recording stopped early: {outputStatus}"
-                        : "Recording stopped before the requested duration.");
-            }
-
-            await InvokeAsyncResult(RequireMethod(serviceType, "StopAsync",
-                BindingFlags.Instance | BindingFlags.NonPublic).Invoke(service, null) ??
-                throw new InvalidOperationException("Recording stop returned no task."));
-            if (!File.Exists(destination))
-                throw new FileNotFoundException("The finalized recording is missing.",
-                    destination);
-            var file = new FileInfo(destination);
-            Console.WriteLine($"Recording: {file.FullName} ({file.Length / 1048576.0:F2} MiB)");
-            if (encoder is not null && encoderCpuStart != TimeSpan.Zero &&
-                TryGetTotalProcessorTime(encoder, out var encoderCpuEnd))
-            {
-                var encoderCpu = encoderCpuEnd - encoderCpuStart;
-                var totalPercent = encoderCpu.TotalSeconds /
-                    recordingClock.Elapsed.TotalSeconds * 100.0;
-                Console.WriteLine($"Encoder CPU: {totalPercent:F1}% total, " +
-                    $"{totalPercent / Environment.ProcessorCount:F1}% machine");
-            }
-            return 0;
-        }
-        finally
-        {
-            if (service is not null)
-            {
-                var dispose = serviceType.GetMethod("DisposeAsync",
-                    BindingFlags.Instance | BindingFlags.Public);
-                if (dispose?.Invoke(service, null) is ValueTask pendingDispose)
-                    await pendingDispose;
-            }
-            if (core is not null && sessionHandle != 0)
-            {
-                try
-                {
-                    RequireMethod(nativeType, "StopDeviceSession",
-                        BindingFlags.Instance | BindingFlags.Public).Invoke(core,
-                            [sessionHandle]);
-                }
-                catch (TargetInvocationException error)
-                {
-                    Console.Error.WriteLine($"Session stop warning: " +
-                        $"{error.InnerException?.Message ?? error.Message}");
-                }
-                RequireMethod(nativeType, "DestroyDeviceSession",
-                    BindingFlags.Instance | BindingFlags.Public).Invoke(core,
-                        [sessionHandle]);
-            }
-            (core as IDisposable)?.Dispose();
-        }
-    }
-
-    private static Type RequireType(Assembly assembly, string name) =>
-        assembly.GetType(name, throwOnError: true) ??
-        throw new TypeLoadException(name);
-
     private static MethodInfo RequireMethod(Type type, string name,
         BindingFlags flags) => type.GetMethod(name, flags) ??
         throw new MissingMethodException(type.FullName, name);
-
-    private static T ReadField<T>(object instance, string name) =>
-        (T)(instance.GetType().GetField(name, BindingFlags.Instance |
-            BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(instance) ??
-            throw new MissingFieldException(instance.GetType().FullName, name));
 
     private static T ReadProperty<T>(object instance, string name) =>
         (T)(instance.GetType().GetProperty(name, BindingFlags.Instance |
             BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(instance) ??
             throw new MissingMemberException(instance.GetType().FullName, name));
-
-    private static double TryGetWorkingSetMb(Process? process)
-    {
-        try
-        {
-            return process is { HasExited: false }
-                ? process.WorkingSet64 / 1048576.0 : 0;
-        }
-        catch (InvalidOperationException)
-        {
-            return 0;
-        }
-    }
-
-    private static bool TryGetTotalProcessorTime(Process process,
-        out TimeSpan value)
-    {
-        try
-        {
-            value = process.TotalProcessorTime;
-            return true;
-        }
-        catch (InvalidOperationException)
-        {
-            value = TimeSpan.Zero;
-            return false;
-        }
-    }
-
-    private static object CreateLiveRecordingRequest(Assembly assembly,
-        string destination, uint width, uint height, int frameRate, int bitrateKbps)
-    {
-        var requestType = RequireType(assembly, "IPhoneMirror.App.Services.MediaOutputRequest");
-        var kindType = RequireType(assembly, "IPhoneMirror.App.Services.MediaOutputKind");
-        return Activator.CreateInstance(requestType, KeyboardTestMembers, null,
-            [Enum.Parse(kindType, "Recording"), destination, width, height,
-                frameRate, bitrateKbps, string.Empty, null], null) ??
-            throw new InvalidOperationException("Recording request could not be created.");
-    }
-
-    private static async Task<object?> InvokeAsyncResult(object awaitable)
-    {
-        if (awaitable is not Task task)
-            throw new InvalidOperationException("The reflected operation is not a Task.");
-        await task;
-        return task.GetType().GetProperty("Result")?.GetValue(task);
-    }
 
     private static void TestHongKongLocalizationSwitch(Application application,
         Assembly assembly)
@@ -1341,7 +1124,7 @@ internal static partial class Program
         Assembly assembly)
     {
         var overlayType = assembly.GetType(
-            "IPhoneMirror.App.Windows.ProtectedContentOverlayWindow",
+            "IPhoneMirror.App.Windows.PreviewStatusOverlayWindow",
             throwOnError: true)!;
         var showFor = overlayType.GetMethod("ShowFor",
             BindingFlags.Static | BindingFlags.NonPublic) ??
@@ -1614,14 +1397,13 @@ internal static partial class Program
     }
 
     internal static MainWindow CreateWorkspaceTestWindow(Application application,
-        bool includeNativePreview = true, bool initializeHiddenHandle = false)
+        bool includeNativePreview = true, bool initializeHiddenHandle = false,
+        DeviceBindingManager? deviceBindings = null, Action<MainWindow>? prepareToShow = null)
     {
-        var window = new MainWindow
-        {
-            Width = 1800,
-            Height = 820,
-            ShowInTaskbar = false,
-        };
+        var window = deviceBindings is null ? new MainWindow() : new MainWindow(deviceBindings);
+        window.Width = 1800;
+        window.Height = 820;
+        window.ShowInTaskbar = false;
         // Keep device enumeration from changing the selected workspace while
         // a deterministic animation sample is running.
         var loaded = typeof(MainWindow).GetMethod("OnLoaded",
@@ -1641,6 +1423,7 @@ internal static partial class Program
             parent.Children.Remove(host);
         }
         application.MainWindow = window;
+        prepareToShow?.Invoke(window);
         if (initializeHiddenHandle)
             new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
         window.Show();
@@ -1801,16 +1584,10 @@ internal static partial class Program
     private static void AdvanceDispatcher(TimeSpan duration)
     {
         var frame = new DispatcherFrame();
-        var timer = new DispatcherTimer(DispatcherPriority.Background)
-        {
-            Interval = duration,
-        };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            frame.Continue = false;
-        };
-        timer.Start();
+        // A background-priority dispatcher tick can be starved by pending desktop input.
+        // DispatcherFrame.Continue wakes the dispatcher even when set from a worker.
+        using var timer = new System.Threading.Timer(
+            _ => frame.Continue = false, null, duration, Timeout.InfiniteTimeSpan);
         Dispatcher.PushFrame(frame);
     }
 

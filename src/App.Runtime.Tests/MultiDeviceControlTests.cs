@@ -22,7 +22,7 @@ internal static partial class Program
             Enum.Parse(constructor.GetParameters()[6].ParameterType, "Ready")]);
         ((IList)vm.GetType().GetProperty("Devices")!.GetValue(vm)!).Add(second);
         KeyboardCall(bindings, "CreateProfileFromIdentity", "Second iPhone",
-            Enum.Parse(assembly.GetType("IPhoneMirror.App.Services.DeviceIdentityType")!, "Wired"), second.Udid, null);
+            Enum.Parse(assembly.GetType("IPhoneMirror.App.Services.DeviceIdentityType")!, "Wired"), second.Udid, null, null);
         var secondHost = Activator.CreateInstance(firstHost.GetType(), nonPublic: true)!;
         var bridge = (DirectUsbInputBridge)KeyboardField(secondHost, "_bridge");
         using var secondPackets = new MemoryStream();

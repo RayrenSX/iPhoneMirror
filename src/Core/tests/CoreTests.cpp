@@ -14,12 +14,15 @@
 #include "Transport/LibUsb0Readiness.h"
 #include "Transport/QtUsbTransport.h"
 #include "Capture/CaptureSession.h"
+#include "Capture/BundledDecoderCadence.h"
+#include "Capture/BundledDecoderLoad.h"
 #include "Capture/PreviewAudioSync.h"
 #include "Capture/UsbDisplaySize.h"
 #include "Capture/UsbOrientationMonitor.h"
 #include "Capture/WirelessCaptureSession.h"
 #include "Device/AppleUsbDiscovery.h"
 #include "Device/DeviceManager.h"
+#include "Renderer/D3D11PreviewRenderer.h"
 #include "Logging.h"
 #include "IpcProtocol.h"
 #include "iPhoneMirror/CoreApi.h"
@@ -53,8 +56,8 @@ namespace iPhoneMirror::capture {
 
 struct WirelessReceiverHubTestAccess {
     static void handle(WirelessReceiverHub& hub,
-        const wireless::MessageHeader& header) {
-        hub.handle_message(header, {});
+        const wireless::MessageHeader& header, const std::vector<std::uint8_t>& payload = {}) {
+        hub.handle_message(header, payload);
     }
 
     static bool connected(const WirelessReceiverHub& hub, std::wstring_view id) {
@@ -355,6 +358,11 @@ void test_h264() {
         0, 0, 0, 1, 0x41, 0xcc,
     };
     check(annex_b == expected, "AVCC converted to Annex-B");
+    check(iPhoneMirror::h264::slice_count_avcc(avcc, 4) == 2, "count only coded slices for decoder threading");
+    const std::array<std::uint8_t, 6> single_slice{1, 0x67, 1, 0x68, 1, 0x65};
+    check(iPhoneMirror::h264::slice_count_avcc(single_slice, 1) == 1, "SPS and PPS do not count as slices");
+    check_throws([&] { (void)iPhoneMirror::h264::slice_count_avcc(std::span(single_slice).first(5), 1); },
+        "incomplete slice header rejected");
     check(iPhoneMirror::h264::is_keyframe_avcc(avcc), "IDR detected as keyframe");
     check_throws([] {
         const std::vector<std::uint8_t> truncated{0, 0, 0, 8, 0x65};
@@ -427,9 +435,16 @@ void test_decoded_frame_rotation() {
         for (unsigned n = 0; n < 12; ++n)
             odd.nv12[20 * component + n * component] = static_cast<std::uint8_t>(50 + n);
         const auto original = odd.nv12;
-        check(detail::rotate_decoded_frame(odd, 1) && odd.width == 5 && odd.height == 3 &&
+        std::vector<std::uint8_t> scratch(*detail::checked_video_buffer_size(5, 3, pixel_format), 0xff);
+        const auto* reusable = scratch.data();
+        check(detail::rotate_decoded_frame(odd, 1, &scratch) && odd.width == 5 && odd.height == 3 &&
             odd.stride == 6 * component, "odd physical panel axes use padded chroma without rounding luma dimensions");
-        check(detail::rotate_decoded_frame(odd, 3), "inverse odd-size rotation succeeds");
+        check(odd.nv12.data() == reusable && scratch == original, "rotation reuses independent storage");
+        for (unsigned y = 0; y < odd.height; ++y)
+            for (std::size_t byte = 0; byte < component; ++byte)
+                check(odd.nv12[y * odd.stride + 5 * component + byte] == 0,
+                    "reused odd-width luma padding is cleared");
+        check(detail::rotate_decoded_frame(odd, 3, &scratch), "inverse odd-size rotation succeeds");
         for (unsigned y = 0; y < 5; ++y)
             for (unsigned x = 0; x < 3; ++x)
                 check(odd.nv12[y * odd.stride + x * component] == original[y * 4 * component + x * component],
@@ -437,6 +452,39 @@ void test_decoded_frame_rotation() {
         for (unsigned n = 0; n < 12; ++n)
             check(odd.nv12[20 * component + n * component] == 50 + n,
                 "odd-size inverse rotation preserves all interleaved UV pairs");
+
+        DecodedFrame tiled;
+        tiled.width = 39;
+        tiled.height = 35;
+        tiled.stride = static_cast<std::int32_t>(48 * component);
+        tiled.pixel_format = pixel_format;
+        tiled.nv12.resize(tiled.stride * (tiled.height + (tiled.height + 1) / 2));
+        for (std::size_t i = 0; i < tiled.nv12.size(); ++i)
+            tiled.nv12[i] = static_cast<std::uint8_t>(i * 29 + i / 7);
+        for (const auto turns : {1U, 3U}) {
+            auto rotated = tiled;
+            const bool success = detail::rotate_decoded_frame(rotated, turns);
+            check(success && rotated.width == tiled.height && rotated.height == tiled.width,
+                "quarter-turn rotation handles full tiles and partial edges");
+            if (!success) continue;
+            for (const bool chroma : {false, true}) {
+                const auto columns = chroma ? (tiled.width + 1) / 2 : tiled.width;
+                const auto rows = chroma ? (tiled.height + 1) / 2 : tiled.height;
+                const auto bytes = chroma ? component * 2 : component;
+                const auto original_plane = tiled.nv12.data() + (chroma ? tiled.stride * tiled.height : 0);
+                const auto rotated_plane = rotated.nv12.data() + (chroma ? rotated.stride * rotated.height : 0);
+                bool exact = true;
+                for (unsigned y = 0; y < rows; ++y) {
+                    for (unsigned x = 0; x < columns; ++x) {
+                        const auto dx = turns == 1 ? rows - 1 - y : y;
+                        const auto dy = turns == 1 ? x : columns - 1 - x;
+                        exact &= std::memcmp(original_plane + y * tiled.stride + x * bytes,
+                            rotated_plane + dy * rotated.stride + dx * bytes, bytes) == 0;
+                    }
+                }
+                check(exact, "quarter-turn rotation preserves every luma sample and UV pair");
+            }
+        }
     }
 }
 
@@ -452,23 +500,68 @@ void test_system_orientation_timeline() {
     check(timeline.at(start + 50ms) == 2U, "queued portrait frame retains the direction at receipt");
     check(timeline.at(start + 150ms) == 1U, "left landscape frame does not use a future system direction");
     check(timeline.at(start + 250ms) == 3U, "opposite landscape uses the verified SpringBoard transform");
-    check(!timeline.at(start - 1ms) && !timeline.at(start + 1201ms),
-        "future-only and stale direction observations cannot authorize native output");
+    check(!timeline.at(start - 1ms) && !timeline.at(start + 4201ms),
+        "future-only and genuinely stale direction observations cannot authorize native output");
+    check(timeline.at(start + 1500ms) == 3U,
+        "a brief SpringBoard interruption retains the last verified direction");
     timeline.observe(99, start + 300ms);
     timeline.observe(1, start + 50ms);
     check(timeline.at(start + 300ms) == 3U, "unknown or reordered system observations do not replace valid direction");
     check(springboard_rotation_turns(1) == 0U && !springboard_rotation_turns(0),
         "upright system portrait and unknown orientation are distinct");
+    timeline.observe(4, start + 2300ms);
+    check(timeline.at(start + 2200ms) == 3U && timeline.at(start + 2300ms) == 1U,
+        "a reading after reconnect updates direction without rewriting previously received frames");
+    timeline.record_failure();
+    for (unsigned retry = 0; retry < 5; ++retry) {
+        check(!timeline.retries_exhausted(), "the initial failure and fewer than five retries stay silent");
+        timeline.record_failure();
+    }
+    check(timeline.retries_exhausted() && timeline.at(start + 3s) == 1U,
+        "the fifth failed retry is reportable while the last good rotation remains usable");
+    timeline.observe(1, start + 5s);
+    timeline.record_failure();
+    check(!timeline.retries_exhausted(), "a successful read resets the retry count");
     timeline.clear();
-    check(!timeline.at(start + 300ms), "direction helper failure immediately revokes cached rotation");
+    check(!timeline.at(start + 2300ms), "stopping the device session revokes cached rotation");
     FastStreamReconnectGate native_idle;
     check(!native_idle.request_for_silence(60s, 10ms, true),
-        "native static screen keeps its stream while audio and system direction remain live");
+        "native static screen keeps its stream with live audio even after direction loss");
     check(native_idle.request_for_silence(60s, 3s, true),
         "native static-screen exemption never hides a simultaneous media outage");
     FastStreamReconnectGate ordinary;
     check(ordinary.request_for_silence(6s, 10ms),
         "ordinary B retains video-stall recovery even when its audio remains live");
+}
+
+void test_usb_orientation_warning() {
+    using Warning = iPhoneMirror::capture::detail::UsbOrientationWarningState;
+    using Notice = Warning::Notice;
+    using namespace std::chrono_literals;
+    const auto start = Warning::Clock::now();
+    Warning warning;
+    warning.update_observer(false, true, start);
+    check(warning.notice(start + 8s) == Notice::None, "the warning waits for video");
+    warning.observe_frame(false, start + 8s);
+    check(warning.notice(start + 10s) == Notice::None, "slow startup with video gets a recovery grace period");
+    check(warning.notice(start + 11s) == Notice::Banner, "persistent startup failure shows a banner");
+    check(warning.notice(start + 19s) == Notice::None, "a persistent startup failure stops covering the preview");
+    warning.update_observer(true, false, start + 20s);
+    warning.update_observer(false, false, start + 21s);
+    check(warning.notice(start + 23s) == Notice::None, "a new outage gets its own grace period");
+    check(warning.notice(start + 24s) == Notice::Banner, "a later outage can show one banner again");
+    warning.update_observer(true, false, start + 25s);
+    check(warning.notice(start + 25s) == Notice::None,
+        "the banner clears on a fresh system reading while the last video frame is static");
+
+    warning.observe_frame(true, start + 26s);
+    warning.update_observer(true, true, start + 28s);
+    check(warning.notice(start + 28s) == Notice::None, "failed retries stay silent while direction is still fresh");
+    warning.update_observer(false, true, start + 30s);
+    check(warning.notice(start + 32s) == Notice::None, "exhausted retries still respect the outage grace period");
+    check(warning.notice(start + 33s) == Notice::RetryExhausted, "a sustained outage can offer the mode switch");
+    warning.update_observer(true, false, start + 34s);
+    check(warning.notice(start + 34s) == Notice::None, "reading recovery closes the retry notice without a new frame");
 }
 
 void test_native_display_reconfigure_with_busy_audio() {
@@ -528,13 +621,13 @@ void test_queued_frame_orientation_metadata() {
         return frame;
     };
     auto later = make_frame(200);
-    check(apply_video_input_metadata(later, inputs.take(200), true, received_at + 13s) ==
+    check(apply_video_input_metadata(later, inputs.take(200), true, received_at + 13s).status ==
         FrameOrientationResult::Applied && later.width == 2 && later.height == 4 &&
         later.nv12.front() == 5 && later.timestamp_100ns == 200 && later.received_at == received_at + 20ms &&
         later.device_orientation_turns == 1U,
         "reordered output uses its own saved clockwise direction and receipt time");
     auto earlier = make_frame(100);
-    check(apply_video_input_metadata(earlier, inputs.take(100), true, received_at + 13s) ==
+    check(apply_video_input_metadata(earlier, inputs.take(100), true, received_at + 13s).status ==
         FrameOrientationResult::Applied && earlier.width == 4 && earlier.height == 2 &&
         earlier.nv12.front() == 8 && earlier.received_at == received_at && earlier.device_orientation_turns == 2U,
         "queued portrait frame retains its original direction after history eviction");
@@ -543,13 +636,13 @@ void test_queued_frame_orientation_metadata() {
         std::swap(ordinary.width, ordinary.height);
         ordinary.stride = 2;
         check(apply_video_input_metadata(ordinary, VideoInputMetadata{250, received_at, turns, false},
-                  false, received_at) == FrameOrientationResult::Applied &&
+                  false, received_at).status == FrameOrientationResult::Applied &&
               ordinary.width == 4 && ordinary.height == 2 && ordinary.device_orientation_turns == turns,
             "ordinary USB portrait canvas supplies the matching landscape artwork rotation");
     }
     auto pre_oriented = make_frame(251);
     check(apply_video_input_metadata(pre_oriented, VideoInputMetadata{251, received_at, 0U, false},
-              false, received_at) == FrameOrientationResult::Applied && !pre_oriented.device_orientation_turns,
+              false, received_at).status == FrameOrientationResult::Applied && !pre_oriented.device_orientation_turns,
         "ordinary USB with pre-oriented landscape pixels cannot report a physical side from rotation zero");
     for (unsigned direction : {3U, 4U}) {
         const auto turns = springboard_rotation_turns(direction);
@@ -557,7 +650,7 @@ void test_queued_frame_orientation_metadata() {
         inputs.push({pts, received_at, std::nullopt, false, turns});
         auto compatibility = make_frame(pts);
         const auto original_pixels = compatibility.nv12;
-        check(apply_video_input_metadata(compatibility, inputs.take(pts), false, received_at + 2s) ==
+        check(apply_video_input_metadata(compatibility, inputs.take(pts), false, received_at + 2s).status ==
                 FrameOrientationResult::Applied && compatibility.device_orientation_turns == turns &&
             compatibility.width == 4 && compatibility.height == 2 && compatibility.nv12 == original_pixels &&
             compatibility.received_at == received_at,
@@ -565,31 +658,131 @@ void test_queued_frame_orientation_metadata() {
     }
     auto mismatched = make_frame(270);
     check(apply_video_input_metadata(mismatched, VideoInputMetadata{270, received_at, std::nullopt, false, 0U},
-              false, received_at) == FrameOrientationResult::Applied && !mismatched.device_orientation_turns,
+              false, received_at).status == FrameOrientationResult::Applied && !mismatched.device_orientation_turns,
         "a portrait system sample cannot place the sensor on an already-oriented landscape frame");
     auto unmatched = make_frame(999);
     const auto original_pixels = unmatched.nv12;
-    check(apply_video_input_metadata(unmatched, inputs.take(999), true, received_at) ==
-        FrameOrientationResult::MissingRequiredMetadata && unmatched.nv12 == original_pixels,
-        "native decoder output with no matching PTS is rejected instead of publishing raw rotated pixels");
-    inputs.push({300, received_at, std::nullopt, true});
+    check(apply_video_input_metadata(unmatched, inputs.take(999), true, received_at).status ==
+        FrameOrientationResult::OrientationUnavailable && unmatched.nv12 == original_pixels &&
+        !unmatched.device_orientation_turns && unmatched.received_at == received_at,
+        "native decoder output without a known direction can present its encoded pixels");
+    const auto stale_at = received_at + 18s;
+    inputs.push({300, stale_at, timeline.at(stale_at), true});
+    const auto resumed_at = stale_at + 100ms;
+    timeline.observe(1, resumed_at);
+    inputs.push({400, resumed_at, timeline.at(resumed_at), true});
     unmatched.timestamp_100ns = 300;
-    check(apply_video_input_metadata(unmatched, inputs.take(300), true, received_at) ==
-        FrameOrientationResult::MissingRequiredMetadata,
-        "a native sample without observed system direction cannot authorize publication");
-    inputs.push({400, received_at, 0U, true});
-    unmatched.timestamp_100ns = 400;
-    check(apply_video_input_metadata(unmatched, inputs.take(400), true, received_at) ==
-        FrameOrientationResult::Applied && unmatched.nv12 == original_pixels,
-        "verified zero-degree orientation is valid metadata, not an absent direction");
-    check(apply_video_input_metadata(unmatched, VideoInputMetadata{401, received_at, 2U, true}, true, received_at) ==
-        FrameOrientationResult::MissingRequiredMetadata && unmatched.nv12 == original_pixels,
+    check(apply_video_input_metadata(unmatched, inputs.take(300), true, resumed_at, 3U).status ==
+        FrameOrientationResult::OrientationUnavailable && unmatched.width == 2 && unmatched.height == 4 &&
+        unmatched.nv12.front() == 4 && unmatched.device_orientation_turns == 3U &&
+        unmatched.received_at == stale_at,
+        "a new frame continues through direction loss with the last known rotation and a warning");
+    unmatched = make_frame(400);
+    check(apply_video_input_metadata(unmatched, inputs.take(400), true, resumed_at, 3U).status ==
+        FrameOrientationResult::Applied && unmatched.nv12 == original_pixels &&
+        unmatched.device_orientation_turns == 0U && unmatched.received_at == resumed_at,
+        "the existing native decoder queue can present frames as soon as direction recovers");
+    check(apply_video_input_metadata(unmatched, VideoInputMetadata{401, received_at, 2U, true}, true, received_at).status ==
+        FrameOrientationResult::OrientationUnavailable && unmatched.nv12 == original_pixels,
         "direction belonging to a different PTS can never be applied to this frame");
     for (std::int64_t pts = 0; pts < 513; ++pts) inputs.push({pts, received_at, 2U, true});
     check(!inputs.take(0) && inputs.take(512).has_value(),
         "bounded metadata queue expires only old entries and never invents a timestamp match");
     inputs.clear();
     check(!inputs.take(511), "decoder reset revokes metadata from the previous decoder lifetime");
+}
+
+void test_ipad_mini_native_usb_orientation() {
+    using namespace iPhoneMirror::capture::detail;
+    using Corners = std::array<std::uint8_t, 4>; // TL, TR, BL, BR
+    const auto now = OrientationTimeline::Clock::now();
+    const Corners upright{1, 2, 3, 4};
+    const auto make_frame = [](unsigned width, unsigned height, Corners corners) {
+        iPhoneMirror::media::DecodedFrame frame;
+        frame.width = width;
+        frame.height = height;
+        frame.stride = (width + 31U) & ~31U;
+        frame.nv12.resize(static_cast<std::size_t>(frame.stride) * height * 3 / 2);
+        const auto bottom = static_cast<std::size_t>(height - 1) * frame.stride;
+        frame.nv12[0] = corners[0];
+        frame.nv12[width - 1] = corners[1];
+        frame.nv12[bottom] = corners[2];
+        frame.nv12[bottom + width - 1] = corners[3];
+        return frame;
+    };
+    const auto corners_of = [](const iPhoneMirror::media::DecodedFrame& frame) {
+        const auto right = frame.width - 1;
+        const auto bottom = static_cast<std::size_t>(frame.height - 1) * frame.stride;
+        return Corners{frame.nv12[0], frame.nv12[right], frame.nv12[bottom], frame.nv12[bottom + right]};
+    };
+
+    // Encoded corner labels indexed by the clockwise transform required.
+    // In the issue recording the portrait bottom edge (3,4) runs down the right side.
+    const std::array<Corners, 4> encoded{{upright, {2,4,1,3}, {4,3,2,1}, {3,1,4,2}}};
+    const std::array<unsigned, 4> springboard{1, 4, 2, 3};
+    const auto verify_native_canvas = [&](std::wstring_view model, unsigned width,
+            unsigned height, unsigned canvas_turns, const char* message) {
+        const auto short_edge = std::min(width, height);
+        const auto long_edge = std::max(width, height);
+        for (unsigned initial : {0U, 1U, 2U, 3U}) {
+            const std::array directions{initial, 3U, 0U, 1U, 0U, 2U, 3U};
+            OrientationTimeline timeline;
+            VideoInputMetadataQueue inputs;
+            std::int64_t pts = 0;
+            for (unsigned direction : directions) {
+                const auto received_at = now + std::chrono::seconds(pts);
+                timeline.observe(springboard[direction], received_at);
+                inputs.push({pts, received_at, timeline.at(received_at), true});
+                ++pts;
+            }
+            pts = 0;
+            for (unsigned direction : directions) {
+                const auto pixel_turns = (direction + canvas_turns) % 4U;
+                auto frame = make_frame(width, height, encoded[pixel_turns]);
+                frame.timestamp_100ns = pts;
+                const auto result = apply_video_input_metadata(frame, inputs.take(pts), true, now,
+                    std::nullopt, nullptr, model);
+                const bool landscape = direction % 2 != 0;
+                check(result.status == FrameOrientationResult::Applied && result.pixel_turns == pixel_turns &&
+                        frame.width == (landscape ? long_edge : short_edge) &&
+                        frame.height == (landscape ? short_edge : long_edge) &&
+                        corners_of(frame) == upright && frame.device_orientation_turns == direction, message);
+                ++pts;
+            }
+        }
+    };
+    verify_native_canvas(L"iPad14,1", 2266, 1488, 1,
+        "iPad mini native USB restores upright content and dimensions from a fixed landscape canvas");
+    verify_native_canvas(L"iPad14,2", 2266, 1488, 1,
+        "iPad mini cellular with the same native landscape canvas uses the same pixel transform");
+    verify_native_canvas(L"iPad15,7", 1640, 2360, 0,
+        "iPad A16 native USB still turns its fixed portrait canvas to the saved physical direction");
+
+    auto stale = make_frame(2266, 1488, encoded[1]);
+    const auto fallback = apply_video_input_metadata(stale, std::nullopt, true, now, 0U, nullptr, L"iPad14,1");
+    check(fallback.status == FrameOrientationResult::OrientationUnavailable && fallback.pixel_turns == 1U &&
+            stale.device_orientation_turns == 0U && corners_of(stale) == upright,
+        "temporary SpringBoard loss reuses the physical direction and composes the canvas offset once");
+    auto unknown = make_frame(2266, 1488, encoded[1]);
+    const auto missing = apply_video_input_metadata(unknown, std::nullopt, true, now, std::nullopt, nullptr, L"iPad14,1");
+    check(missing.status == FrameOrientationResult::OrientationUnavailable && !missing.pixel_turns &&
+            !unknown.device_orientation_turns && corners_of(unknown) == encoded[1],
+        "a session with no physical observation preserves its encoded canvas");
+
+    const auto check_identity = [&](std::wstring_view model, bool native, unsigned width, unsigned height) {
+        auto frame = make_frame(width, height, upright);
+        const auto result = apply_video_input_metadata(frame, VideoInputMetadata{0, now, 0U, native},
+            native, now, std::nullopt, nullptr, model);
+        check(result.pixel_turns == 0U && frame.width == width && frame.height == height && corners_of(frame) == upright,
+            "canvas correction is limited to the verified native USB model and landscape input");
+    };
+    check_identity(L"iPad14,1", false, 2266, 1488);
+    check_identity(L"iPad14,1", true, 1488, 2266);
+    check_identity(L"iPad14,1", true, 512, 512);
+    check_identity(L"iPad14,2", false, 2266, 1488);
+    check_identity(L"iPad14,2", true, 1488, 2266);
+    check_identity(L"iPad14,2", true, 1920, 1080);
+    check_identity(L"iPad15,7", true, 2266, 1488);
 }
 
 void test_bundled_h264_444_decoder() {
@@ -608,18 +801,40 @@ void test_bundled_h264_444_decoder() {
         sample.push_back(static_cast<std::uint8_t>(avc444_fixture::idr.size() >> shift));
     sample.insert(sample.end(), avc444_fixture::idr.begin(), avc444_fixture::idr.end());
     media::MediaFoundationVideoDecoder decoder;
+    decoder.prepare_h264();
     decoder.configure(format);
     check(decoder.decoder_acceleration() == media::DecoderAcceleration::Software,
         "High 4:4:4 reports software rather than falsely claiming hardware decoding");
+    check(decoder.drain().empty(), "draining before the first access unit produces no frame");
+    decoder.flush();
     auto frames = decoder.decode(sample, 1'000'000, 333'333);
     check(frames.size() == 1 && frames[0].width == 64 && frames[0].height == 48 &&
         frames[0].timestamp_100ns == 1'000'000 && !frames[0].nv12.empty(),
         "real High 4:4:4 bitstream produces an unscaled NV12 frame with its original timestamp");
+    check(!decoder.can_adjust_bundled_h264_buffer(), "slice threading has no frame buffer to retune");
     if (!frames.empty()) {
         const auto [minimum, maximum] = std::minmax_element(frames[0].nv12.begin(),
             frames[0].nv12.begin() + frames[0].stride * frames[0].height);
         check(*maximum - *minimum > 100, "decoded test pattern retains image contrast");
     }
+    if (!frames.empty()) {
+        const auto ordinary_pixels = frames.front().nv12;
+        auto pool = std::make_shared<media::Nv12FrameBufferPool>();
+        std::vector<std::uint8_t> retired(ordinary_pixels.size(), 0xee);
+        const auto* storage = retired.data();
+        pool->recycle(std::move(retired));
+        decoder.set_bundled_h264_frame_buffer_pool(std::move(pool));
+        auto reused = decoder.decode(sample, 1'166'667, 166'667);
+        check(reused.size() == 1 && reused.front().nv12.data() == storage &&
+            reused.front().nv12 == ordinary_pixels,
+            "the captured picture reuses retired pixel storage and overwrites the previous contents");
+        decoder.set_bundled_h264_frame_buffer_pool(nullptr);
+    }
+    check(decoder.decode({}, 1'333'333, 333'333).empty(),
+        "an empty High 4:4:4 sample does not enter FFmpeg or stop playback");
+    frames = decoder.decode(sample, 1'666'666, 333'333);
+    check(frames.size() == 1 && frames[0].timestamp_100ns == 1'666'666,
+        "decoding continues after an empty High 4:4:4 sample");
     decoder.flush();
     frames = decoder.decode(sample, 2'000'000, 333'333);
     check(frames.size() == 1 && frames[0].timestamp_100ns == 2'000'000,
@@ -643,6 +858,184 @@ void test_bundled_h264_444_decoder() {
     frames = decoder.decode(sample, 4'000'000, 333'333);
     check(frames.size() == 1 && frames[0].width == 64 && frames[0].height == 48,
         "decoder reconfiguration returns from portrait to landscape without stale frames");
+    auto switched = decoder.switch_bundled_h264_at_keyframe(sample, 4'333'333, true);
+    check(switched && switched->size() == 1 && switched->front().timestamp_100ns == 4'333'333,
+        "threading change consumes an IDR exactly once");
+    frames = decoder.decode(sample, 4'666'666, 333'333);
+    check(frames.size() == 1 && frames[0].timestamp_100ns == 4'666'666,
+        "the new context continues decoding after the change");
+
+    // x264 64x48 red YUV444P, sps-id=0, cabac=0. These parameter sets
+    // replace the same IDs from the initial format, with a different PPS.
+    constexpr std::array<std::uint8_t, 22> changed_sps{
+        0x67, 0xf4, 0x00, 0x0a, 0x91, 0x96, 0x84, 0x7b, 0x01, 0x10, 0x00,
+        0x00, 0x03, 0x00, 0x10, 0x00, 0x00, 0x07, 0x88, 0xf1, 0x22, 0x6a};
+    constexpr std::array<std::uint8_t, 6> changed_pps{0x68, 0xcf, 0x0f, 0x19, 0x21, 0x90};
+    constexpr std::array<std::uint8_t, 33> changed_idr{
+        0x65, 0x88, 0x84, 0x04, 0xbe, 0xff, 0xff, 0x17, 0x14, 0x00, 0x04,
+        0x4b, 0x7c, 0x50, 0x00, 0x10, 0x65, 0xf1, 0x40, 0x00, 0x45, 0xb3,
+        0xc9, 0xe4, 0xf2, 0x7a, 0xf5, 0xeb, 0xd7, 0xaf, 0x5e, 0xbd, 0x7c};
+    std::vector<std::uint8_t> updated_sample;
+    for (const auto nalu : {std::span<const std::uint8_t>(changed_sps), std::span<const std::uint8_t>(changed_pps),
+                           std::span<const std::uint8_t>(changed_idr)}) {
+        updated_sample.insert(updated_sample.end(), {0, 0, 0, static_cast<std::uint8_t>(nalu.size())});
+        updated_sample.insert(updated_sample.end(), nalu.begin(), nalu.end());
+    }
+    check(!decoder.switch_bundled_h264_at_keyframe(updated_sample, 5'000'000, false),
+        "a candidate leaves an IDR with new in-band parameters for the current decoder");
+    frames = decoder.decode(updated_sample, 5'000'000, 333'333);
+    check(frames.size() == 1 && frames.front().timestamp_100ns == 5'000'000 &&
+        !decoder.can_recreate_bundled_h264(), "the active context retains the new in-band parameters");
+    if (frames.size() != 1) return;
+    const auto expected_pixels = std::move(frames.front().nv12);
+    const auto idr_only = std::span(updated_sample).last(changed_idr.size() + 4);
+    const auto parameter_sets = std::span(updated_sample).first(updated_sample.size() - idr_only.size());
+    std::vector<std::uint8_t> skipped_sample{0, 0, 0, 1, 0x41};
+    skipped_sample.insert(skipped_sample.end(), parameter_sets.begin(), parameter_sets.end());
+    std::vector<std::uint8_t> recovered_sample;
+    iPhoneMirror::h264::append_parameter_sets_avcc(skipped_sample, 4, recovered_sample);
+    skipped_sample.push_back(0); // A malformed earlier picture contributes no partial headers.
+    iPhoneMirror::h264::append_parameter_sets_avcc(skipped_sample, 4, recovered_sample);
+    recovered_sample.insert(recovered_sample.end(), idr_only.begin(), idr_only.end());
+    check(recovered_sample == updated_sample,
+        "a batched recovery IDR retains in-band parameters from skipped pictures without their slices");
+
+    capture::detail::VideoRecoveryParameters overflow_headers;
+    const std::optional<coremedia::FormatDescription> queued_format = format;
+    const auto sps_bytes = changed_sps.size() + 4;
+    coremedia::SampleBuffer discarded;
+    discarded.sample_data.assign(parameter_sets.begin(), parameter_sets.begin() + sps_bytes);
+    overflow_headers.remember(discarded, queued_format);
+    auto earlier_headers = overflow_headers.take_for(queued_format);
+    discarded.sample_data.assign(parameter_sets.begin() + sps_bytes, parameter_sets.end());
+    overflow_headers.remember(discarded, queued_format, earlier_headers);
+    recovered_sample = overflow_headers.take_for(queued_format);
+    recovered_sample.insert(recovered_sample.end(), idr_only.begin(), idr_only.end());
+    check(recovered_sample == updated_sample && overflow_headers.take_for(queued_format).empty(),
+        "overflow preserves ordered headers across discarded buffers and repeat overflow before decode");
+    media::MediaFoundationVideoDecoder recovered_decoder;
+    recovered_decoder.configure(format);
+    const auto recovered_frames = recovered_decoder.decode(recovered_sample, 5'000'000, 333'333);
+    check(recovered_frames.size() == 1 && recovered_frames.front().nv12 == expected_pixels,
+        "an IDR without headers decodes correctly after restoring parameters from the discarded queue");
+
+    overflow_headers.remember(discarded, queued_format);
+    auto resized_format = queued_format;
+    resized_format->width += 2;
+    check(overflow_headers.take_for(resized_format).empty() && overflow_headers.take_for(queued_format).empty(),
+        "recovery headers from another decoder format are dropped");
+    std::vector<std::uint8_t> repeated_updates;
+    for (int index = 0; index < 9'000; ++index)
+        repeated_updates.insert(repeated_updates.end(), parameter_sets.begin(), parameter_sets.end());
+    std::vector<std::uint8_t> bounded_headers;
+    h264::append_parameter_sets_avcc(repeated_updates, 4, bounded_headers);
+    check(bounded_headers.size() >= parameter_sets.size() && bounded_headers.size() <= 256U * 1024U &&
+        std::ranges::equal(std::span(bounded_headers).last(parameter_sets.size()), parameter_sets) &&
+        !h264::avcc_to_annex_b(bounded_headers).empty(),
+        "a prolonged overflow bounds memory while preserving complete recent header records");
+
+    decoder.set_bundled_h264_preference(media::DecoderPreference::HardwarePreferred);
+    check(decoder.preference() == media::DecoderPreference::HardwarePreferred &&
+        decoder.decoder_acceleration() == media::DecoderAcceleration::Software && !decoder.can_recreate_bundled_h264(),
+        "a preference change keeps the software decoder and its learned in-band parameters");
+    check(!decoder.switch_bundled_h264_at_keyframe(idr_only, 5'333'333, false),
+        "later IDRs cannot replace a decoder that relies on earlier in-band parameters");
+    decoder.flush();
+    frames = decoder.decode(idr_only, 5'333'333, 333'333);
+    check(frames.size() == 1 && frames.front().timestamp_100ns == 5'333'333 &&
+        frames.front().nv12 == expected_pixels, "queue recovery preserves in-band parameters across flush");
+
+    decoder.set_bundled_h264_reduced_deblocking(true);
+    frames = decoder.decode(idr_only, 5'666'666, 333'333);
+    check(frames.size() == 1 && frames.front().nv12 == expected_pixels,
+        "reducing deblocking leaves an independently decoded IDR unchanged");
+    decoder.set_bundled_h264_reduced_deblocking(false);
+    frames = decoder.decode(idr_only, 6'000'000, 333'333);
+    check(frames.size() == 1 && frames.front().nv12 == expected_pixels,
+        "full deblocking resumes with intact parameter sets");
+
+    decoder.set_bundled_h264_output_limited(true);
+    frames = decoder.decode(idr_only, 6'166'667, 166'667);
+    check(frames.size() == 1 && frames.front().presentation_skipped && frames.front().nv12.empty() &&
+        frames.front().timestamp_100ns == 6'166'667,
+        "overload skips pixel conversion while returning the skipped timestamp");
+    frames = decoder.decode(idr_only, 6'333'334, 166'667);
+    check(frames.size() == 1 && !frames.front().presentation_skipped && frames.front().nv12 == expected_pixels,
+        "overload presents the next frame with unchanged pixels");
+    frames = decoder.decode(idr_only, 6'666'667, 333'333);
+    check(frames.size() == 1 && !frames.front().presentation_skipped,
+        "30 fps pictures continue at source cadence while output is limited");
+    decoder.flush();
+    frames = decoder.decode(idr_only, 6'716'667, 166'667);
+    check(frames.size() == 1 && !frames.front().presentation_skipped,
+        "flush allows the first new picture through immediately");
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    frames = decoder.decode(idr_only, 6'775'000, 166'667);
+    check(frames.size() == 1 && !frames.front().presentation_skipped,
+        "closely spaced source timestamps still present after a real output gap");
+    decoder.set_bundled_h264_output_limited(false);
+    frames = decoder.decode(idr_only, 6'883'334, 166'667);
+    check(frames.size() == 1 && !frames.front().presentation_skipped,
+        "ending overload restores output for every picture immediately");
+}
+
+void test_bundled_decoder_cadence() {
+    using iPhoneMirror::capture::detail::BundledDecoderCadence;
+    using namespace std::chrono_literals;
+    BundledDecoderCadence cadence;
+    std::int64_t pts{1};
+    cadence.observe(pts, 0ms);
+    for (int i = 0; i < 44; ++i) cadence.observe(pts += 333'333, 0ms);
+    check(!cadence.reduce_buffer(), "short slow source bursts retain throughput");
+    cadence.observe(pts += 333'333, 0ms);
+    check(cadence.reduce_buffer(), "sustained 30 fps source pacing reduces buffering");
+    cadence.observe(pts += 900'000, 0ms);
+    check(cadence.reduce_buffer(), "an isolated source gap does not change threading");
+    for (int i = 0; i < 3; ++i) cadence.observe(pts += 166'667, 0ms);
+    check(cadence.reduce_buffer(), "a short burst does not immediately change threading");
+    cadence.observe(pts += 166'667, 0ms);
+    check(cadence.reduce_buffer(), "a healthy 60 Hz source keeps the lower latency buffer");
+    for (int i = 0; i < 45; ++i) cadence.observe(pts += 333'333, 0ms);
+    check(cadence.reduce_buffer(), "reduced buffering can be selected again");
+    cadence.observe(pts += 333'333, 40ms);
+    check(!cadence.reduce_buffer(), "decoder backlog restores throughput immediately");
+    for (int i = 0; i < 45; ++i) cadence.observe(pts += 166'667, 0ms);
+    check(cadence.reduce_buffer(), "a healthy 60 Hz source can leave throughput mode");
+
+    using iPhoneMirror::capture::detail::BundledDecoderLoad;
+    BundledDecoderLoad load;
+    const auto time = BundledDecoderLoad::Clock::time_point{};
+    check(!load.observe(5ms, time, false), "healthy decode keeps full deblocking");
+    check(load.observe(30ms, time + 100ms, false) && !load.output_limited(),
+        "ordinary backlog reduces filtering without limiting the preview cadence");
+    check(load.observe(0ms, time + 200ms, true), "first quiet IDR does not reset overload mode");
+    check(load.observe(0ms, time + 3200ms, false), "quiet inter frame cannot restore full filtering");
+    check(!load.observe(0ms, time + 3500ms, true), "quiet IDR restores full filtering after hysteresis");
+    load.recover_from_overload();
+    check(load.observe(0ms, time + 4s, true) && load.output_limited(),
+        "queue reset retains overload relief for the following pictures");
+    check(load.observe(0ms, time + 4900ms, false) && load.output_limited(),
+        "short recovery retains the slower preview cadence");
+    check(load.observe(16ms, time + 5s, false) && !load.output_limited(),
+        "one second without a backlog restores full output before full filtering");
+    check(load.observe(100ms, time + 5100ms, false) && load.output_limited(),
+        "a large queue enables presentation relief before discarding reference pictures");
+    check(load.observe(17ms, time + 7100ms, true) && load.output_limited(),
+        "new delay postpones restoration of full filtering and presentation cadence");
+    for (int index = 1; index <= 100; ++index)
+        (void)load.observe(index % 2 == 0 ? 0ms : 35ms, time + 7100ms + 20ms * index, false);
+    check(load.output_limited(), "repeated backlog keeps presentation limited");
+    load.recover_from_overload();
+    for (int index = 0; index <= 50; ++index)
+        (void)load.observe(index % 10 == 5 ? 42ms : 3ms, time + 10s + 20ms * index, false);
+    check(!load.output_limited(), "occasional keyframe spikes still allow full cadence to recover");
+    load.recover_from_overload();
+    for (int i = 0; i < 5; ++i) (void)load.observe(2ms, time + 12s + 16ms * i, false);
+    check(load.output_limited(), "a few on-time pictures alone do not end overload relief");
+    (void)load.observe(2ms, time + 12s + 80ms, false);
+    check(!load.output_limited(), "a cleared queue restores full output within the same GOP");
+    load.reset();
+    check(!load.reduced() && !load.output_limited(), "new content session starts in full quality");
 }
 
 void test_coremedia() {
@@ -875,6 +1268,7 @@ void test_session_protocol() {
     event = session.process(cvrp);
     check(event.outbound.size() == 2 && decode_framed(event.outbound[0]).subtype == fourcc('n', 'e', 'e', 'd') &&
         decode_framed(event.outbound[1]).kind == PacketKind::Reply, "CVRP produces NEED and clock reply");
+    const auto need = event.outbound.front();
 
     event = session.process(decode_framed(read_fixture("fixtures/quicktime_video_hack/clok-request")));
     check(event.outbound.size() == 1 && decode_framed(event.outbound[0]).kind == PacketKind::Reply,
@@ -893,6 +1287,26 @@ void test_session_protocol() {
     event = session.process(parse_payload(eat_bytes));
     check(event.audio_sample && session.audio_packets() == 1, "EAT emits PCM sample");
 
+    // With Windows audio, iOS may stop a clock on either microphone transition.
+    // The sender drains its outstanding FEEDs (eight in #108) without new NEEDs.
+    const auto clock_stop = decode_framed(read_fixture("fixtures/quicktime_video_hack/stop-request"));
+    const auto feed = decode_framed(read_fixture("fixtures/quicktime_video_hack/asyn-feed"));
+    const auto eat = parse_payload(eat_bytes);
+    for (int transition = 0; transition < 2; ++transition) {
+        event = session.process(clock_stop);
+        check(event.state == SessionState::Streaming && event.outbound.size() == 1 &&
+            decode_framed(event.outbound.front()).kind == PacketKind::Reply,
+            "a clock STOP during PC audio playback is acknowledged in the live session");
+        for (int frame = 0; frame < 9; ++frame) {
+            event = session.process(feed);
+            check(event.video_sample && event.outbound.size() == 1 && event.outbound.front() == need,
+                "video continues to replenish the negotiated display clock across a microphone change");
+            event = session.process(eat);
+            check(event.audio_sample && event.audio_sample->sample_data.size() == 4096 &&
+                event.outbound.empty(), "PCM remains available on the Windows route");
+        }
+    }
+
     const auto stop = session.stop_messages();
     check(stop.size() == 2 && decode_framed(stop[0]).subtype == fourcc('h', 'p', 'a', '0') &&
         decode_framed(stop[1]).subtype == fourcc('h', 'p', 'd', '0'), "session emits HPA0 and HPD0");
@@ -900,6 +1314,12 @@ void test_session_protocol() {
         "fixtures/quicktime_video_hack/asyn-feed")));
     check(event.state == SessionState::Stopping && event.outbound.empty(),
         "late video packets cannot roll teardown back to streaming or request more frames");
+    event = session.process(clock_stop);
+    check(event.state == SessionState::Stopped && event.outbound.size() == 1,
+        "clock STOP is acknowledged during explicit session teardown");
+    event = session.process(feed);
+    check(event.state == SessionState::Stopped && event.outbound.empty(),
+        "queued video after teardown STOP cannot replenish NEED");
     const auto stop_complete = session.complete_stop_messages();
     check(stop_complete.size() == 1 &&
         decode_framed(stop_complete.front()).subtype == fourcc('h', 'p', 'd', '0') &&
@@ -930,6 +1350,26 @@ void test_session_protocol() {
         "an independent STOP still ends the session");
     check(phone_audio.stop_messages().size() == 2,
         "a phone-only route preserves the original USB shutdown controls");
+}
+
+void test_preview_frame_identity() {
+    using iPhoneMirror::media::DecodedFrame;
+    iPhoneMirror::renderer::detail::PresentedPreviewFrame presented;
+    auto first = std::make_shared<DecodedFrame>();
+    auto replacement = std::make_shared<DecodedFrame>();
+    check(!presented.matches(first), "a new picture with a zero timestamp is eligible for presentation");
+    presented.set(first);
+    check(presented.matches(first) && !presented.matches(replacement),
+        "a new picture with the same timestamp is distinct from the picture already on screen");
+    const std::weak_ptr<DecodedFrame> first_reference = first;
+    first.reset();
+    check(first_reference.expired(), "remembering presentation does not retain an extra decoded surface");
+    presented.set(replacement);
+    ++replacement->timestamp_100ns;
+    check(!presented.matches(replacement), "a provider can reuse storage for a different timestamp");
+    presented.set(replacement);
+    presented.clear();
+    check(!presented.matches(replacement), "clearing the preview invalidates presentation history");
 }
 
 void test_preview_audio_sync() {
@@ -1706,6 +2146,7 @@ void test_media_foundation_decoder() {
     oversized.width = iPhoneMirror::media::detail::MaxDecodedVideoDimension + 1;
     check_throws([&] { decoder.configure(oversized, 60, 1); },
         "Media Foundation rejects oversized H264 dimensions before allocation");
+    decoder.prepare_h264();
     decoder.configure(*sample.format, 60, 1);
     check(!decoder.selected_decoder_name().empty() &&
         decoder.output_pixel_format() == iPhoneMirror::media::PixelFormat::Nv12,
@@ -2499,6 +2940,75 @@ void test_capture_media_safety_helpers() {
     check(!budget.has_capacity(0, 0, VideoQueueBudget::MaxPendingBytes + 1),
         "single compressed samples cannot exceed the queue byte budget");
 
+    using iPhoneMirror::capture::detail::VideoQueueKeyframe;
+    budget.reset();
+    const auto pending_idr = budget.admit(VideoQueueBudget::MaxPendingSamples, 12'000, 1'000, false,
+        VideoQueueKeyframe{8, 8'000});
+    check(pending_idr.action == VideoQueueAction::KeepQueuedKeyframe &&
+        pending_idr.dropped_samples == 8 && pending_idr.dropped_bytes == 8'000 && !budget.awaiting_keyframe(),
+        "overflow retains the newest pending IDR and its reference chain");
+    const auto too_old_idr = budget.admit(VideoQueueBudget::MaxPendingSamples, 12'000, 1'000, false,
+        VideoQueueKeyframe{});
+    check(too_old_idr.action == VideoQueueAction::ClearAndDrop && budget.awaiting_keyframe(),
+        "an IDR at the front cannot defeat the queue budget");
+    budget.reset();
+    const auto newest_idr = budget.admit(VideoQueueBudget::MaxPendingSamples, 12'000, 1'000, true,
+        VideoQueueKeyframe{8, 8'000});
+    check(newest_idr.action == VideoQueueAction::ReplaceWithKeyframe && newest_idr.dropped_samples == 12,
+        "a new IDR supersedes any queued recovery candidate");
+    budget.reset();
+    const auto over_byte_cap = budget.admit(2, VideoQueueBudget::MaxPendingBytes, 2'000, false,
+        VideoQueueKeyframe{1, 1'000});
+    check(over_byte_cap.action == VideoQueueAction::ClearAndDrop && budget.awaiting_keyframe(),
+        "a retained chain must also fit the compressed-byte budget");
+    budget.reset();
+    const auto reserve = budget.admit(VideoQueueBudget::MaxPendingSamples, 12'000,
+        1'000, false, std::nullopt, true, std::chrono::milliseconds(200));
+    check(reserve.action == VideoQueueAction::Enqueue && !budget.awaiting_keyframe(),
+        "a recent intact AirPlay chain can absorb a transient decode delay");
+    const auto shorter_chain = budget.admit(VideoQueueBudget::MaxAirplayPendingSamples, 18'000,
+        1'000, false, VideoQueueKeyframe{3, 3'000}, true, std::chrono::milliseconds(250));
+    check(shorter_chain.action == VideoQueueAction::KeepQueuedKeyframe && shorter_chain.dropped_samples == 3,
+        "prefer a more recent IDR even when its suffix needs part of the reserve");
+    check(budget.admit(VideoQueueBudget::MaxPendingSamples + 1, 13'000, 800, true,
+        std::nullopt, true, std::chrono::milliseconds(220)).action == VideoQueueAction::ReplaceWithKeyframe,
+        "a new IDR supersedes the reserve immediately");
+    budget.reset();
+    check(budget.admit(VideoQueueBudget::MaxPendingSamples, 12'000, 1'000, false, std::nullopt,
+        true, VideoQueueBudget::MaxAirplayReserveAge + std::chrono::milliseconds(1)).entered_recovery,
+        "an old queue cannot grow into the AirPlay reserve");
+    budget.reset();
+    check(budget.admit(VideoQueueBudget::MaxPendingSamples, VideoQueueBudget::MaxPendingBytes, 1, false,
+        std::nullopt, true, std::chrono::milliseconds(100)).entered_recovery,
+        "the AirPlay reserve cannot exceed the compressed-byte cap");
+    budget.reset();
+    const auto drain = budget.admit(VideoQueueBudget::MaxAirplayPendingSamples, 12'000,
+        1'000, false, std::nullopt, true, std::chrono::milliseconds(200));
+    check(drain.action == VideoQueueAction::DropIncoming && drain.entered_recovery &&
+        drain.dropped_samples == 1 && drain.dropped_bytes == 1'000,
+        "AirPlay overflow leaves queued reference pictures available for playback");
+    const auto missing_reference = budget.admit(4, 4'000, 800, false, std::nullopt, true);
+    check(missing_reference.action == VideoQueueAction::DropIncoming && !missing_reference.entered_recovery,
+        "space released by the worker cannot admit a picture with a missing reference");
+    const auto resume = budget.admit(2, 2'000, 900, true, std::nullopt, true);
+    check(resume.action == VideoQueueAction::ReplaceWithKeyframe && !budget.awaiting_keyframe() &&
+        resume.dropped_samples == 4 && resume.dropped_bytes == 3'800,
+        "recovery counts only the undrained tail and both rejected arrivals");
+
+    iPhoneMirror::coremedia::FormatDescription avc;
+    avc.media_type = iPhoneMirror::quicktime::fourcc('v', 'i', 'd', 'e');
+    avc.codec = iPhoneMirror::quicktime::fourcc('a', 'v', 'c', '1');
+    iPhoneMirror::coremedia::SampleBuffer batch;
+    batch.sample_count = 3;
+    batch.sample_sizes = {5, 0, 5};
+    batch.sample_data = {0, 0, 0, 1, 0x41, 0, 0, 0, 1, 0x65};
+    using iPhoneMirror::capture::detail::first_video_random_access_sample;
+    check(first_video_random_access_sample(batch, avc) == 2U,
+        "queue recovery locates the IDR after inter and empty pictures within the same buffer");
+    batch.sample_data.pop_back();
+    check(!first_video_random_access_sample(batch, avc),
+        "truncated batched IDR cannot release queue recovery");
+
     iPhoneMirror::capture::detail::VideoWorkerFailure standard_failure;
     try {
         throw std::runtime_error("decoder fault");
@@ -3035,6 +3545,60 @@ void test_wireless_partial_readiness() {
         "DLNA recovery clears only the degraded service state");
 }
 
+void test_wireless_music_session() {
+    using namespace iPhoneMirror;
+    using capture::WirelessReceiverHubTestAccess;
+    using wireless::MessageType;
+    constexpr char id[] = "music-sender";
+    capture::WirelessReceiverHub hub;
+    wireless::MessageHeader event{.type = MessageType::MusicMetadata};
+    std::copy(std::begin(id), std::end(id), event.device_id);
+    event.media_command_id = 12;
+    event.stride[0] = 5;
+    event.stride[1] = 2;
+    WirelessReceiverHubTestAccess::handle(hub, event, {'H','e','l','l','o','D','J'});
+    check(!hub.music(L"music-sender"), "music metadata can precede connection without advertising a source");
+    wireless::MessageHeader connected{.type = MessageType::Connected};
+    std::copy(std::begin(id), std::end(id), connected.device_id);
+    WirelessReceiverHubTestAccess::handle(hub, connected);
+    const auto initial = hub.music(L"music-sender");
+    check(initial && initial->title == "Hello" && initial->artist == "DJ" &&
+        !initial->can_control() && !initial->artwork, "music subject follows its sender");
+
+    event.type = MessageType::MusicArtwork;
+    const std::vector<std::uint8_t> cover{0xff,0xd8,0xff,0xd9};
+    WirelessReceiverHubTestAccess::handle(hub, event, cover);
+    const auto with_cover = hub.music(L"music-sender");
+    event.type = MessageType::MusicControlAvailability;
+    event.reserved = 1;
+    WirelessReceiverHubTestAccess::handle(hub, event);
+    const auto with_control = hub.music(L"music-sender");
+    WirelessReceiverHubTestAccess::handle(hub, {.type = MessageType::Ready});
+    check(with_cover && with_cover->artwork && *with_cover->artwork == cover &&
+        with_control && with_control->artwork == with_cover->artwork &&
+        with_control->revision != with_cover->revision && with_control->generation == initial->generation,
+        "artwork is independent from capability and unchanged artwork is shared");
+    check(hub.request_music_control(L"music-sender", initial->generation,
+        wireless::MusicControlCommand::PlayPause) &&
+        !hub.request_music_control(L"another sender", initial->generation, wireless::MusicControlCommand::PlayPause),
+        "controls are routed only to the device with the matching music session");
+    connected.type = MessageType::Disconnected;
+    WirelessReceiverHubTestAccess::handle(hub, connected);
+    WirelessReceiverHubTestAccess::handle(hub, event);
+    connected.type = MessageType::Connected;
+    WirelessReceiverHubTestAccess::handle(hub, connected);
+    check(!hub.music(L"music-sender") &&
+        !hub.request_music_control(L"music-sender", initial->generation, wireless::MusicControlCommand::Next),
+        "disconnect retires artwork and controls, including late capability updates");
+    event.media_command_id++;
+    WirelessReceiverHubTestAccess::handle(hub, event);
+    const auto replacement = hub.music(L"music-sender");
+    check(replacement && replacement->generation != initial->generation &&
+        !replacement->artwork && replacement->title.empty() && replacement->can_control() &&
+        !hub.request_music_control(L"music-sender", initial->generation, wireless::MusicControlCommand::Next),
+        "a new music session never inherits prior track, cover or control token");
+}
+
 void test_media_command_queue() {
     using iPhoneMirror::capture::MediaCastCommand;
     using iPhoneMirror::capture::MediaCastCommandType;
@@ -3215,7 +3779,8 @@ int run_preview_opacity_smoke();
 void test_sdr_bgra_converter(bool benchmark = false);
 int run_wasapi_underrun_smoke();
 int run_preview_static_frame_smoke(bool retry_only = false);
-int run_preview_cadence_smoke(bool request_timer_resolution = false, bool independent_source = false);
+int run_preview_cadence_smoke(bool request_timer_resolution = false, bool independent_source = false,
+    bool slow_upload = false);
 int run_preview_handoff_smoke();
 int run_preview_ownership_smoke();
 
@@ -3226,6 +3791,7 @@ int main(int argc, char** argv) {
             test_usb_diagnostic_display_override();
             test_decoded_frame_rotation();
             test_queued_frame_orientation_metadata();
+            test_ipad_mini_native_usb_orientation();
             if (failures != 0) return 1;
             std::cout << "USB geometry tests passed\n";
             return 0;
@@ -3366,6 +3932,8 @@ int main(int argc, char** argv) {
         return run_preview_cadence_smoke(false, true);
     if (argc == 2 && std::string_view(argv[1]) == "--preview-cadence-producer-timer-only")
         return run_preview_cadence_smoke(true, true);
+    if (argc == 2 && std::string_view(argv[1]) == "--preview-cadence-slow-upload-only")
+        return run_preview_cadence_smoke(true, true, true);
     if (argc == 2 && std::string_view(argv[1]) == "--preview-static-frame-retry-only")
         return run_preview_static_frame_smoke(true);
     if (argc == 2 && std::string_view(argv[1]) == "--preview-handoff-only")
@@ -3406,12 +3974,16 @@ int main(int argc, char** argv) {
         test_h264();
         test_decoded_frame_rotation();
         test_system_orientation_timeline();
+        test_usb_orientation_warning();
     test_native_display_reconfigure_with_busy_audio();
         test_queued_frame_orientation_metadata();
+        test_ipad_mini_native_usb_orientation();
         test_bundled_h264_444_decoder();
+        test_bundled_decoder_cadence();
         test_coremedia();
         test_upstream_capture_fixtures();
         test_session_protocol();
+        test_preview_frame_identity();
         test_preview_audio_sync();
         test_usb_projection_modes();
         test_usb_diagnostic_display_override();
@@ -3431,6 +4003,7 @@ int main(int argc, char** argv) {
         test_wireless_screen_content_geometry();
         test_wireless_audio_only_stream();
         test_wireless_volume_before_connection();
+        test_wireless_music_session();
         test_wireless_partial_readiness();
         test_media_command_queue();
         test_logging_shutdown_boundary();

@@ -1,22 +1,35 @@
-# iPhoneMirror user guide
+# Mirract user guide
 
 [Documentation](README.md) · [简体中文使用指南](../USER_GUIDE.md)
 
-The menu labels below refer to v1.8.5-pre7. Features vary by version. [Pre7 release notes](RELEASE_NOTES.md)
+This guide covers the Mirract 1.8.5 stable release. [Release notes](RELEASE_NOTES.md)
+
+[USB setup](#usb-mirroring) · [AirPlay](#wireless-airplay) · [Control](#reverse-control) · [Workflows](#create-your-first-workflow) · [Screenshots](#screenshots-and-screen-text) · [File transfer](#choose-a-file-transfer-method) · [Troubleshooting](#troubleshooting)
 
 ## Install, update, and uninstall
 
-Download Setup or the portable ZIP for Windows 10 or 11 x64. Run Setup, or extract the entire ZIP and run `iPhoneMirror.exe`. Official packages include the .NET runtime and Driver Manager. Windows may show SmartScreen. The release's `SHA256SUMS.txt` lists the expected hashes. [Download](../../README.md#download)
+Download Setup or the portable ZIP for Windows 10 or 11 x64. Run Setup, or extract the entire ZIP and run `iPhoneMirror.exe`. Official packages include the .NET runtime and Driver Manager. Windows may show SmartScreen. The release's `SHA256SUMS.txt` lists the expected hashes. [Download](../../README.en.md#download)
+
+The Setup wizard, Start menu shortcut, and Windows installed-app listing display **Mirract**. The app itself displays **Mirract**. Upgrades reuse the existing install location. Settings and logs remain under `%LOCALAPPDATA%\iPhoneMirror`.
 
 Check for updates under **About**. Update notes follow the app language. Older releases without a translation show the available original notes. **Update settings** controls the update channel, startup checks, automatic downloading, and download route. To uninstall Setup, use **Windows Settings → Apps**. The uninstaller asks whether to remove settings and cached downloads. Use Driver Manager to remove capture drivers.
 
+Updating from iPhoneMirror to Mirract requires a higher release version. Installed copies use Setup and portable copies use ZIP. After updating a portable copy, launch Mirract as a regular user. If the old updater left obsolete bridge files, Mirract verifies the new files before moving the leftovers into `tools/bridge-upgrade-backup-*`. Settings and device profiles carry over. If the installation folder is read-only, extract the full ZIP to a new writable folder and launch it there.
+
 ## First launch and setup
 
-The first launch opens the setup wizard. Choose a language and read the free-software notice. The continue button becomes available after three seconds. The author-support page is optional. Choose the application mode, appearance, and connection methods you use.
+On first launch, choose **USB mirroring**, **AirPlay mirroring**, or **Mirror + control** to go straight from the free-software notice to connection setup. Choose **Full setup** to select a language, application mode, and appearance. The notice enables Continue after three seconds. The author-support page in full setup is optional.
 
-Follow the driver and device-binding prompts. Connect and unlock the phone and accept **Trust This Computer** when prompted. Bind the USB, AirPlay, and Bluetooth identities you intend to use to one profile for that device. Configure reverse control if needed, then save display preferences. Start mirroring or control after the wizard finishes.
+Choose **Español** in the setup wizard or under **Settings → App** to use Spanish in Mirract and Driver Manager.
+**Hide interface descriptions** under **Settings → App** hides explanatory text in mirroring settings and Output. Driver Manager reads the same preference when you open or return to it. Controls, connection status, and errors stay visible.
 
-To finish a skipped step, reopen initial setup from **Settings → Application**. The wizard saves progress and reuses device profiles. Stop any active mirroring or control session before reconfiguring the full wizard.
+Follow the driver and device-binding prompts. Connect and unlock the phone and accept **Trust This Computer** when prompted. Bind the USB, AirPlay, and Bluetooth identities you intend to use to one profile for that device. Configure reverse control if needed, then save display preferences.
+
+After saving your settings, you can install NekoDrop from the official downloads page and select **Detect installation**. Select the checkbox and choose **Next** to use NekoDrop for files dropped on previews. Detection alone and **Skip** preserve your existing preference.
+
+Start mirroring or control after the wizard finishes.
+
+To finish a skipped step, reopen initial setup from **Settings → App**. The wizard saves progress and reuses device profiles. Stop any active mirroring or control session before reconfiguring the full wizard.
 
 ## Install and manage USB drivers
 
@@ -37,17 +50,33 @@ Open **Drivers** in the sidebar and select the connected phone in Driver Manager
 
 A previously saved fixed-size C mode migrates to AirPlay mode. This setting still uses the USB cable. The encoded resolution depends on the device and may differ from the requested size.
 
+### USB automatic actions and device status
+
+Enable **Mirror when connected** under **Settings → Projection → USB automatic actions** to start mirroring the selected device when its USB connection is ready and retry after an interruption. If you stop mirroring manually, reconnect the device or turn this setting off and on to rearm it.
+
+When you connect another iPhone or iPad during mirroring, the device list updates automatically. Unlock and trust the new device if prompted. The current session stays active.
+
+Under **Settings → Projection → USB automatic actions**, turn on **Open a separate window when mirroring starts** for OBS Window Capture. It opens on the next USB video session. Closing it keeps it closed for that session. Active Bluetooth control takes priority.
+
+To send the video to conferencing apps, [install the virtual camera](#recording-streaming-and-obs) and enable **Start the virtual camera when mirroring starts** before your next USB session.
+
+**Monitor USB battery level and temperature** is on by default. Select a trusted USB device to see its readings in the status bar or under **Settings → App → Device status**. Use **Refresh** to read again. Turning monitoring off stops the one-minute checks. Alerts appear at 20% and 10% while the device is not charging and at 40 °C and 45 °C if the device reports its battery temperature.
+
 ## Wireless AirPlay
 
 1. Connect the PC and phone to the same local network.
 2. Under **Settings → Projection → Wireless AirPlay**, set the receiver name and quality, then click **Apply**. The original receiver supports screen mirroring, music, and supported video-app casting. UxPlay is an optional mirroring receiver.
-3. Open **Control Center → Screen Mirroring** and select the receiver. To disconnect, stop mirroring in Control Center or end the session in iPhoneMirror.
+3. Open **Control Center → Screen Mirroring** and select the configured receiver. Its default name is `Mirract AirPlay`. To disconnect, stop mirroring in Control Center or end the session in Mirract.
 
 Setup run as administrator configures a local-subnet firewall rule. The portable build may need a firewall rule for `iPhoneMirror.WirelessHost.exe`. The receiver uses negotiated TCP and UDP media ports.
 
 ### Paired wireless devices
 
-A device can appear as **Paired · Wireless online** before mirroring starts. iPhoneMirror matches verified identities and shows wired and wireless availability on one device card. For eligible devices, selecting the card and clicking **Start mirroring** starts experimental CoreDevice video. It requires iOS or iPadOS 27 or later, existing pairing, Developer Mode, and a matching developer image. This path provides video only.
+A device can appear as **Paired · Wireless online** before mirroring starts. Select the device card and click **Start mirroring** to start experimental CoreDevice mirroring. It requires iOS or iPadOS 27 or later, existing pairing, Developer Mode, and a matching developer image. When the picture appears, Mirract requests the device’s system audio. Play something on the device to hear it in Windows. Preview volume and mute affect local listening. Recording and streaming can use the source audio even while the preview is muted. If the device declines audio, the picture continues.
+
+### AirPlay music
+
+Select the original wireless receiver from the music app’s AirPlay audio picker on the iPhone. The music card shows the title, artist and artwork supplied by the sender. When the sender offers remote control, use Previous, Play/Pause or Next on the card to control playback on the phone.
 
 ## Reverse control
 
@@ -59,32 +88,107 @@ A device can appear as **Paired · Wireless online** before mirroring starts. iP
 
 ### USB and Wi-Fi touch control
 
-Select the device and start **Wired control** or **Wireless control**. Follow the status-window prompts and wait for the ready state. The first DDI preparation can take minutes. Use the mouse, keyboard, or touchscreen in the focused preview. These control modes support key mapping and up to five concurrent contacts. Reverse-control settings can also show or hide the phone's keyboard.
+Select the device and start **Wired control** or **Wireless control**. Follow the status-window prompts and wait for the ready state. The first DDI preparation can take minutes. Universal HID supports the mouse, keyboard, key mapping, and up to five concurrent touch contacts. On supported devices, reverse-control settings can show or hide the phone's keyboard.
+
+In **Settings → Control**, the keyboard section shows which inputs the selected connection supports. Camera-compatible control supports single-finger touch, physical keys and reading the phone clipboard. Cross-device Ctrl+C and Ctrl+V shortcuts require Universal HID.
+
+On iOS or iPadOS 27 and later, AirPlay, USB mirroring, and standalone wired or wireless control use Indigo for single-touch gestures, edge gestures, and system buttons. The updated bridge also sends physical keys over Indigo. Set the hardware keyboard layout on the phone to match your keyboard. Multi-touch, simulated paste and on-screen keyboard visibility controls still require Universal HID. The app can open a CoreDevice screen stream for HID authorization only when you start CoreDevice mirroring. Earlier systems use direct Universal HID.
+
+Right-click a device in the main list and choose **Rename device** to set its display name. Renaming it in the device binder updates the same name. Devices without a custom name display the name they report.
 
 ### Bluetooth control
 
-On the phone, enable **Settings → Accessibility → Touch → AssistiveTouch**. Start Bluetooth control and follow the binding prompts. In relative mouse mode, pause with the configured release shortcut, usually `F9`. Absolute mouse positioning is experimental. Bluetooth provides pointer and keyboard input. Touch key mapping and real multi-touch require USB or Wi-Fi control.
+On the phone, enable **Settings → Accessibility → Touch → AssistiveTouch**. Select the device profile in Device Binder, start Bluetooth pairing and choose the PC on the phone. If no Windows prompt appears, press Win+N and open the Add a device notification. Compare the codes on both screens, confirm the pairing, then bind the matching client in Mirract. Start mirroring and Bluetooth control. In relative mouse mode, pause with the configured release shortcut, usually `F9`. Absolute mouse positioning is experimental. Bluetooth provides pointer and keyboard input. Touch key mapping and real multi-touch require USB or Wi-Fi control.
+
+If the phone appears in the list but you cannot select it, keep the pairing window open. The list updates when the phone subscribes to the PC’s HID service. You can also select **Refresh devices**. Check the device ID and connection time before confirming. Other Bluetooth accessories connected only to Windows stay unavailable. If a bound phone disconnects, Mirract waits for the same device to reconnect.
 
 ### Key mapping
 
 1. Select a device with a ready USB or Wi-Fi touch session.
-2. Under **Settings → Reverse control → Key mapping**, add a mapping and press and release the desired physical key.
+2. Under **Settings → Control → Key mapping**, add a mapping and press and release the desired physical key.
 3. Choose tap, long press, hold until release, double tap, or swipe. Set the target or record the gesture in the existing preview, then click **Finish**.
 4. Enable key mapping and focus the preview to use the binding. Use the list to edit, disable, or remove individual bindings.
 
 Mappings pause while editing, entering text, or switching devices. Mappings, the mouse, and the touchscreen share five touch contacts. Suppressing a mapped key's normal Windows action is optional.
 
+### Gestures and workflows
+
+Select a device and start mirroring. These options are off by default or start on demand.
+
+| Settings | How to use |
+|---|---|
+| Projection → Wireless AirPlay → Click to wake | Connect reverse control. When the phone sleeps and AirPlay explicitly pauses, click once to send a side-button press. A lit phone may lock. Ordinary video stalls do not trigger wake. |
+| Control → Mouse and wheel → Ctrl + wheel | Point at a photo, map or page that supports zoom and hold Ctrl while scrolling. Requires Universal HID. On iOS 27, start CoreDevice mirroring first. |
+| Control → Clipboard | Check the device and connection above the buttons, copy text on the source and choose a direction. The buttons update the destination clipboard without pasting, even with automatic sync off. When image transfer is enabled, PNG and JPEG take priority. In shortcut settings, bind separate shortcuts for automatic text sync and two-way image copying. Each toggles a preference for all devices. Universal HID also supports Ctrl+C and Ctrl+V. Large images may be compressed. |
+| Control → Keyboard mapping | Turning off key mapping pauses all bindings and keeps your configuration. Review which keys will resume before enabling it again. Choose Leave WASD off to resume ordinary keys while retaining joystick and camera settings. Enable WASD and mouse look. Pick both centers directly in the preview. Adjust radius, sensitivity and vertical inversion. Focus the preview, use WASD to move, F2 to toggle mouse look and Esc to release. Moving and looking together requires multitouch. |
+| Control → Bluetooth mouse mode | Choose Hide PC cursor, Visual positioning or Absolute positioning. Stop Bluetooth control before switching to or from absolute mode. You may need to pair again. When binding for the first time, select the device explicitly. Refresh if it is missing. Devices bound to other profiles are unavailable. For visual positioning, keep the AssistiveTouch pointer visible in the video. The pointer moves briefly during initial calibration. If the mouse and video axes differ by 90° in landscape, two consecutive movements let the app correct the direction without changing the device profile. Wait for it to settle before clicking. If the pointer cannot reach the target or tracking is lost, the pending tap is cancelled. Follow the preview prompt and move the mouse to retry. If the pointer moves sideways, adjust and apply the landscape direction. Some iPads need Up. This feature is experimental. |
+| Control → Simple automation | Create workflows from screen text, gestures, delays, and saved workflows. You can edit, import, and export JSON offline. |
+
+### Create your first workflow
+
+Start with a step that waits for a label to appear. You can test recognition before sending any input to the phone.
+
+1. Mirror the device and open a screen with a distinctive label. Go to **Settings → Control → Simple automation → Open workflows**. Select the device and refresh the preview.
+2. Choose **Add action → Wait for text**. Type a word visible on the screen, such as “Next”. Use the magnifier to test the step. Exactly one label must contain the keyword.
+3. If more than one label matches, drag a smaller area in the preview or enter a longer phrase. Double-click to clear the area. If nothing matches, check the Windows OCR language and refresh the preview.
+4. Select **Run workflow**. The wait step completes without tapping. Select **Stop** to interrupt a run. To tap a button, connect control, add **Find text and tap**, enter the entire label, and confirm the highlighted match.
+5. Select **Save**, give the workflow a name, and choose the current device or specific devices. A shortcut runs the saved version, so save again after editing.
+
+### Swipes and multiple devices
+
+Choose Add action and select Swipe under touch and keyboard controls. The default swipe moves up in 300 ms. Select the direction in the step to change it. Choose Edit path and duration to draw a custom path from the dot to the arrow tip, even offline. Click Apply to update the step and Save to keep the workflow.
+
+Use the pointer beside a touch step to pick a point or drag a swipe path. Coordinates are percentages of each device’s screen. Picking a new position preserves the duration. Press `Esc` to cancel. Lock, restart, and shutdown require confirmation. Place restart or shutdown last.
+
+Select targets from the device menu. The preview, OCR test and position picker use the first device you select. Each device starts its own run and reports its progress independently. A saved workflow call uses the caller’s target devices and the called workflow’s steps, recognition timeout, region and tap preference. Its shortcut and saved target selection apply when it is launched directly. A workflow cannot call itself directly or indirectly.
+
+A device needs a compatible reverse-control connection for each action. Launching or closing an app needs Device Hub. Use the magnifier to select an installed app, or enter its bundle ID directly. Restart and shutdown require a ready USB device. Legacy text-only JSON still imports. A JSON file can reference saved workflows, so those workflows must also exist in the local library.
+
 ## Picture, sound, and preview tools
 
-Settings are grouped under **Application**, **Projection**, and **Reverse control**. Projection resolution, frame rate, and decoder preferences save when changed. Color adjustments and receiver settings use their own save or apply buttons.
+Settings are grouped under **App**, **Projection**, and **Control**. Projection resolution, frame rate, and decoder preferences save when changed. Color adjustments and receiver settings use their own save or apply buttons.
 
 **Projection → Projection audio output** offers **Windows** for PC playback. Eligible USB sessions can select **Phone only**. Stop recording or streaming first when it uses the phone's audio. For wireless AirPlay, choose the audio destination on the phone.
 
-Add preview tools through **Settings → Application → Customize top toolbar** or the toolbar context menu. **Screenshot** saves the decoded frame. **Copy screen text** freezes it and lets you select text. OCR runs on the PC and uses installed Windows OCR languages. Press `Esc` to return to live video.
+### Screenshots and screen text
+
+Add missing buttons through **Settings → App → Customize top toolbar** or the toolbar context menu.
+
+- Click **Screenshot** or press `Ctrl+S` to save the current frame as PNG or JPEG. The frame excludes window borders and controls.
+- Right-click **Screenshot** for **Copy screenshot** or **Quick save to last folder**. Quick save uses PNG and defaults to Windows Pictures. If the previous folder is missing, pick a new one.
+- Click **Copy screen text** or press `Alt+C`, drag over the frozen frame, and press `Ctrl+C` to copy. Press `Esc` to resume video. Recognition runs on the PC using installed Windows OCR languages.
+
+### Choose a file transfer method
+
+Select **Settings → App → File transfer**. This setting controls drops on the main and independent previews. Dropping onto a specific device card always uses that device’s shared documents or IPA installer.
+
+| To do this | Select | Requirements |
+|---|---|---|
+| Exchange text, photos, or files in a browser | [Two-way Safari transfer](#transfer-with-safari) | A shared trusted network. Works without mirroring or control. |
+| Write to a specific app or install an IPA | [App documents / IPA installation](#send-files-and-install-an-ipa) | Wired or wireless control and an app that supports file sharing or an eligible IPA. |
+| Use AirDrop | [AirDrop with NekoDrop](#use-airdrop) | Install NekoDrop separately and check the recipient. |
+
+### Transfer with Safari
+
+1. Select **Two-way Safari transfer → Transfer text and files**. Choose the PC address on the phone’s network and click **Start transfer**.
+2. Open the displayed link in Safari and enter the six-digit pairing code shown on the PC.
+3. To send files to the phone, choose files or drop them on the preview. Review the queue. Press `Delete` to remove selected entries. Click **Share all**, then refresh the Safari page and download the files. Text has a separate share button.
+4. To send files to Windows, upload them in Safari. Select **Open received files folder** on the PC. You can copy received text manually or enable automatic copying.
+5. Click **Stop transfer** or close the window when done. Sessions expire after 30 minutes. Reconnecting invalidates the old link and shared items. Files already received stay on the PC.
+
+Each file can be up to 512 MiB. A session allows up to 100 files and 2 GiB across both directions. HTTP is unencrypted. Use a trusted network. If the page fails to load, check for guest Wi-Fi isolation. After changing networks, stop the session and click **Refresh networks** to choose a new address.
 
 ### Send files and install an IPA
 
-Use **Send files** or drop files into the preview to select an app that supports file sharing. File operations require the target device's ready USB or Wi-Fi control connection. When you drop an IPA, choose **Transfer** or **Install**. For installation, check the target device and package, select an existing valid signature or a supported signing method, and confirm. Signing options include an Apple account, a P12/PFX file, or a certificate and private key with provisioning profiles.
+Use **Send files** or drop files into the preview to select an app that supports file sharing. Shared documents require the target device's ready USB or Wi-Fi control connection. When you drop an IPA, choose **Transfer** or **Install**. For installation, check the target device and package, select an existing valid signature or a supported signing method, and confirm. Signing options include an Apple account, a P12/PFX file, or a certificate and private key with provisioning profiles.
+
+### Use AirDrop
+
+Install NekoDrop 2.8.0 or later on Windows, then choose **AirDrop with NekoDrop** under **Settings → App → File transfer**. The app finds installed copies automatically. Use **Choose executable** to select nekodrop.exe manually. [Official NekoDrop releases](https://github.com/zheznanohana/nekodrop/releases)
+
+Right-click a device in the source list and open **AirDrop** to send files, receive files, or view transfer history. Check the recipient in NekoDrop. If you configured a default recipient there, NekoDrop may send directly to it. On iPhone, use the built-in AirDrop feature.
+
+When control is ready, you can still choose to install dropped IPA files with NekoDrop enabled. Mirract cannot specify a NekoDrop recipient. Verify the default device before handing over files. Switching back to app documents hides AirDrop in the device menu and preserves the executable path.
 
 ## Independent windows and full screen
 
@@ -94,18 +198,33 @@ Open an independent window for the selected device. The context menu includes ro
 
 At opacity below 80%, click-through is available under **Window → Style**. Restore interaction with `Ctrl+Alt+Shift+P` or the tray menu. Use **Reverse control → Shortcut settings** to configure window actions and choose which Windows hotkeys to pass through or block.
 
+### Go back with the right mouse button
+
+1. Open **Settings → Control**. Under **Keyboard and shortcuts**, select **Configure shortcuts** and find **System navigation**.
+2. Right-click is assigned to **Go to Home Screen** by default. Click its shortcut field and press `Delete` to clear it, or assign it another shortcut.
+3. Right-click the shortcut field for **Go back (USB or Wi-Fi)**, then select **Save**.
+
+With wired or wireless control active, right-click inside the focused main or independent preview. When Mirract recognizes a Back chevron near the top left, it taps the button. This also checks the detail pane in iPad split views. When the button cannot be identified, Mirract swipes right from the screen’s left edge. Apps that support swipe-back can use this gesture to return to the previous page.
+
 ## Recording, streaming, and OBS
 
-- **MP4 recording.** Select **Stop output** to finalize and save the recording. If you cancel the save dialog, the app retains the completed recording for later.
-- **Streaming.** Choose RTMP, SRT, or WebRTC/WHIP and enter the destination. An optional microphone can be mixed into eligible device audio on the streaming tab.
-- **OBS.** Add **Window Capture** and select the independent window whose title contains iPhoneMirror and the device name. Prefer Windows Graphics Capture. On a multi-GPU PC, run iPhoneMirror and OBS on the same GPU. Add application audio capture for `iPhoneMirror.exe` if needed.
-- **Virtual camera.** Requires Windows 11 and administrator permission for the first installation. Select **iPhoneMirror Virtual Camera** in the receiving app. Capture audio separately.
+If USB video keeps updating but audio packets stop for about four seconds, Projection settings show a warning until audio resumes. When a game uses the phone microphone, try the experimental Bluetooth audio input for OBS. The app leaves the audio route unchanged unless you switch it.
 
-Recording and streaming can run together for one source. The virtual camera is mutually exclusive with those built-in outputs. **Phone only** prevents recording or streaming the source audio on the PC.
+- **MP4 recording.** Stop recording to finalize and save the file. If you cancel the save dialog, the app retains the completed recording for later. When saving to another drive, a player may keep the temporary copy open. If Mirract shows both paths, check the saved video, close the player and remove the temporary copy when you no longer need it.
+- **Streaming.** Choose RTMP, SRT, or WebRTC/WHIP and enter the destination. An optional microphone can be mixed into eligible device audio on the streaming tab.
+- **OBS.** Add **Window Capture** and select the independent window named `Mirract — <device name>`. Older published builds use the `iPhoneMirror` prefix. Prefer Windows Graphics Capture. On a multi-GPU PC, run Mirract and OBS on the same GPU. Add application audio capture for `iPhoneMirror.exe` if needed.
+- **Virtual camera.** Requires Windows 11 and administrator permission for the first installation. Select **Mirract Virtual Camera** in the receiving app. Capture audio separately.
+- Enable **Start the virtual camera when mirroring starts** under **Settings → Projection → USB automatic actions** to start an already installed camera at the source aspect ratio and 30 fps on the next USB session. This is off by default. A manual stop lasts for the session. Recording and streaming take precedence.
+- To customize the waiting screen, save a PNG as `%LOCALAPPDATA%\iPhoneMirror\virtual-camera.png` and restart the camera. Use at most 16 MiB, 8192 pixels per side and 16777216 pixels total. The image fits without stretching. Missing or unreadable files use the built-in screen.
+- If an active mirror loses its video for about 1.5 seconds, the virtual camera shows a waiting screen. Live video resumes when the same source recovers. Stopping mirroring or the virtual camera ends the output.
+
+Mirror each device, then use **Mirroring device** in the output window to start one recording and one stream per device. Use a separate destination or stream key for each stream. **Stop this device’s output** stops both outputs on the selected device. Other devices continue. Suggested MP4 filenames include the device name and start time. Use **Save recovered recording…** for finished recordings after disconnecting or restarting. The virtual camera is mutually exclusive with those built-in outputs. **Phone only** prevents recording or streaming the source audio on the PC.
 
 ## Device management
 
-Open **Device Management** in the sidebar. **Apps** lists apps and supports permitted actions such as opening or uninstalling. **Files** can browse, import, save, rename, and delete files where permitted.
+Open **Device Management** in the sidebar. **Apps** lists apps and supports permitted actions such as opening or uninstalling. In **Files**, press `F5` to refresh the folder and the list of apps sharing documents. Media and crash reports remain available if app discovery fails. If an app stops sharing documents, a refresh returns you to the media root and displays a notice.
+
+Use the file's **…** menu to save a copy to your PC. You can follow progress or cancel the download. An existing file is replaced only after you confirm and the transfer finishes. You can download individual videos larger than 1 GiB. The 1 GiB total limit still applies to bulk crash report exports. You can import files into writable folders and delete writable files after confirming. Read-only files and folders cannot be deleted from this menu.
 
 **Map to Explorer** exposes an optional Windows drive with accessible media, crash logs, and app data or shared Documents. The drive can appear before all folders have been discovered. Read-only permissions carry over from the phone. Windows WebClient settings limit transfer sizes. Device or control disconnect and application exit remove the mapping.
 
@@ -120,7 +239,7 @@ Enable **Developer tools → Automation API**, apply the selected port, and copy
 | Symptom | Checks |
 | --- | --- |
 | USB device is listed but video stays black | Unlock and trust the phone, check Driver Manager and the cable, and try the other USB mode after stopping capture. Protected video may remain black while the Home Screen works. |
-| AirPlay receiver is missing | Use the same local network, avoid isolated guest Wi-Fi, apply receiver changes, and check the firewall. |
+| AirPlay receiver is missing | Look for the configured name, which defaults to `Mirract AirPlay`. Use the same local network, avoid isolated guest Wi-Fi, apply receiver changes, and check the firewall. |
 | AirPlay connects and then stalls | Check the firewall for negotiated media ports, lower the receiver resolution to 720p or 540p, or try UxPlay. |
 | Wireless component reports Bad Image or 0xc0e90002 | Verify hashes. For ZIP, unblock the archive and extract it fully. On managed PCs, check execution policy with the administrator. |
 | Sound is missing or breaking up | Check the Windows mixer and default device, then the USB output setting or AirPlay audio route. Increase buffering if needed. |

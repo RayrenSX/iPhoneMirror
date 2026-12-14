@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="src/App/Assets/iPhoneMirror.png" width="96" alt="iPhoneMirror アイコン">
+  <img src="src/App/Assets/mirract.png" width="96" alt="Mirract アイコン">
 </p>
 
-<h1 align="center">iPhoneMirror</h1>
+<h1 align="center">Mirract</h1>
 
 <p align="center">
   <strong>Windows で iPhone・iPad の画面を映し、操作する。</strong><br>
@@ -10,8 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/RayrenSX/iPhoneMirror/releases/latest"><img src="https://img.shields.io/github/v/release/RayrenSX/iPhoneMirror?label=stable" alt="最新の正式版"></a>
-  <a href="https://github.com/RayrenSX/iPhoneMirror/releases"><img src="https://img.shields.io/github/v/release/RayrenSX/iPhoneMirror?include_prereleases&sort=semver&label=preview" alt="最新のプレビュー版"></a>
+  <a href="docs/releases/README.md"><img src="https://img.shields.io/badge/version-1.8.5-2763CA" alt="1.8.5"></a>
   <a href="https://github.com/RayrenSX/iPhoneMirror/actions/workflows/windows-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/RayrenSX/iPhoneMirror/windows-build.yml?branch=main&label=build" alt="Windows ビルド"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-3DA639.svg" alt="GPL-3.0-only"></a>
   <a href="https://qm.qq.com/q/3mQLkBm7gs"><img src="https://img.shields.io/badge/QQ-1050045279-12B7F5?logo=qq&amp;logoColor=white" alt="QQ グループ 1050045279"></a>
@@ -21,12 +20,11 @@
   <a href="#ダウンロード">ダウンロード</a> · <a href="#クイックスタート">クイックスタート</a> · <a href="#操作方法と利用条件">操作の条件</a> · <a href="#ソースからビルド">ビルド</a> · <a href="docs/USER_GUIDE.md">ユーザーガイド</a> · <a href="docs/DONATE.md">開発を支援</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>日本語</strong></p>
+<p align="center"><a href="README.en.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>日本語</strong></p>
 
-![iPhoneMirror の USB・AirPlay ミラーリング、デバイス管理、独立プレビュー](docs/images/user-guide/mirroring-demo-20261125.png)
-<p align="center"><sub>iPhoneMirror の USB・AirPlay ミラーリング、デバイス管理、独立プレビューの例。</sub></p>
+![Mirract のメイン画面](docs/images/user-guide/mirract-main.jpg)
 
-iPhoneMirror は、Windows 向けのオープンソースの iPhone / iPad ミラーリングツールです。USB またはローカルネットワークの AirPlay で画面とシステム音声を PC に取り込み、必要に応じてマウス・キーボード操作、独立ウィンドウ、録画、配信を利用できます。ミラーリングのメディアはローカルで処理し、クラウドを経由しません。
+Mirract は、Windows 向けのオープンソースの iPhone / iPad ミラーリングツールです。USB またはローカルネットワークの AirPlay で画面とシステム音声を PC に取り込み、必要に応じてマウス・キーボード操作、独立ウィンドウ、録画、配信を利用できます。ミラーリングのメディアはローカルで処理し、クラウドを経由しません。
 
 ## コミュニティ
 
@@ -38,22 +36,17 @@ QQ グループで使用体験の共有、質問、機能の提案について�
 
 **Windows 10 / 11 x64** · Windows ARM64 は現在未対応 · .NET ランタイムとドライバー管理ツールを同梱
 
-プレビュー版には最近の機能と修正が含まれますが、不具合がある可能性があります。正式版は機能が古い場合があるため、各バージョンのリリースノートをご確認ください。
+**Mirract 1.8.5** は Windows x64 向けの正式版です。**Setup** でインストールするか、ポータブル版の **ZIP** をすべて展開して `iPhoneMirror.exe` を実行します。
 
-| 公開区分 | 最新の公開バージョン | ダウンロード |
-|---|---|---|
-| プレビュー | [v1.8.5-pre6](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5-pre6) | [Setup](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5-pre6/iPhoneMirror-Setup-v1.8.5-pre6-x64.exe) · [ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5-pre6/iPhoneMirror-v1.8.5-pre6-win-x64.zip) |
-| 正式版 | [v1.8.3](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.3) | [Setup](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.3/iPhoneMirror-Setup-v1.8.3-x64.exe) · [ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.3/iPhoneMirror-v1.8.3-win-x64.zip) |
+[1.8.5 リリースノート](docs/releases/v1.8.5.ja-JP.md) · [GitHub ダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) · [リリース履歴](docs/releases/README.md)
 
-公開バージョンの確認日は **2026-11-26** です。**Setup（推奨）** はウィザードに従ってインストールします。**ZIP（ポータブル版）** はすべて展開し、`iPhoneMirror.exe` を実行してください。[全リリースと公開時の説明](https://github.com/RayrenSX/iPhoneMirror/releases) · [変更履歴](CHANGELOG.md)
-
-ローカルの main は iPhoneMirror 1.8.5 正式版に向けた最後のプレビューです。[v1.8.5-pre7 リリースノート](docs/releases/v1.8.5-pre7.ja-JP.md)
+更新時は現在お使いの形式に合わせて Setup または ZIP を選んでください。設定と端末プロファイルを引き継げます。
 
 > 公開パッケージには商用コード署名がないため、Windows が SmartScreen や「不明な発行元」の警告を表示する場合があります。iOS 更新により、非公開の USB プロトコルや AirPlay の互換性が変わる可能性があります。利用できる機能は、ダウンロードしたバージョンのリリースノートをご確認ください。
 
 ## クイックスタート
 
-以下の手順と機能説明は、ローカルの [v1.8.5-pre7 プレビュー版](docs/releases/v1.8.5-pre7.ja-JP.md) を対象としています。以前のバージョンでは一部の機能を利用できない場合があります。以前の正式版 **v1.8.3** にはセットアップウィザード、キー割り当て、統合デバイス管理がないため、USB または AirPlay の接続手順から始めてください。これらの新機能が必要な場合はプレビュー版を選んでください。
+以下の手順は [Mirract 1.8.5](docs/releases/v1.8.5.ja-JP.md) を対象としています。
 
 ### 初回起動：セットアップウィザードを完了する
 
@@ -63,7 +56,7 @@ QQ グループで使用体験の共有、質問、機能の提案について�
 
 ### USB で接続
 
-1. iPhoneMirror を起動して iPhone / iPad を USB で接続し、ロックを解除して「このコンピュータを信頼」を選びます。
+1. Mirract を起動して iPhone / iPad を USB で接続し、ロックを解除して「このコンピュータを信頼」を選びます。
 2. ウィザードでドライバーの準備が済んでいない場合は、左側の「ドライバー」を開き、案内に従って必要なドライバーと Apple USB サポートをインストールします。
 3. 「ソース」でデバイスを選び、「ミラーリングを開始」をクリックします。
 
@@ -71,8 +64,8 @@ QQ グループで使用体験の共有、質問、機能の提案について�
 
 ### AirPlay で接続
 
-1. PC と iPhone / iPad を同じローカルネットワークに接続し、iPhoneMirror を起動したままにします。
-2. iPhone / iPad のコントロールセンターで「画面ミラーリング」を開き、iPhoneMirror の受信先を選びます。
+1. PC と iPhone / iPad を同じローカルネットワークに接続し、Mirract を起動したままにします。
+2. iPhone / iPad のコントロールセンターで「画面ミラーリング」を開き、設定した受信先を選びます。既定の名前は `Mirract AirPlay` です。
 
 受信名と画質は「設定 → 投影 → 無線AirPlay」で変更できます。受信先が見つからない場合や画面が黒い場合は、[無線接続とファイアウォールの説明](docs/USER_GUIDE.md#airplay-无线投屏)をご確認ください。
 
@@ -107,6 +100,7 @@ QQ グループで使用体験の共有、質問、機能の提案について�
 
 | 目的 | 入口 |
 |---|---|
+| ファイル転送、文字認識、操作の自動化 | [転送方式](docs/en/USER_GUIDE.md#choose-a-file-transfer-method) · [スクリーンショットと OCR](docs/en/USER_GUIDE.md#screenshots-and-screen-text) · [ワークフロー](docs/en/USER_GUIDE.md#create-your-first-workflow)（英語） |
 | 操作、利用条件、よくある問題を確認する | [ユーザーガイド](docs/USER_GUIDE.md) |
 | キー、録画、配信、OBS を設定する | [キー割り当て](docs/KEYBOARD_MAPPING.md) · [メディア出力](docs/OBS_OUTPUT.md) |
 | ローカル API や技術資料を調べる | [HTTP API](docs/api/README.md) · [ドキュメント一覧](docs/README.md) |
@@ -174,15 +168,15 @@ flowchart LR
 
 ## 開発を支援
 
-iPhoneMirror は無料・オープンソースです。開発と保守へのご支援は任意で、すべての機能は無料で利用できます。
+Mirract は無料・オープンソースです。開発と保守へのご支援は任意で、すべての機能は無料で利用できます。
 
-[WeChat Pay](docs/DONATE.md#wechat-pay--微信支付) · [Alipay](docs/DONATE.md#alipay--支付宝) · **PayPal：現在利用不可。アカウントの審査待ちです。**
+[PayPal](docs/DONATE.md#paypal) · [WeChat Pay と Alipay](docs/DONATE.md#wechat-pay-and-alipay--微信支付和支付宝)
 
 Star、フィードバック、貢献にも感謝します。
 
 ## コミュニティ移植版
 
-iPhoneMirror を他のプラットフォームへ移植してくださる開発者に感謝します。各移植版は独立して維持されています。機能、ダウンロード、互換性は各プロジェクトをご確認ください。
+Mirract を他のプラットフォームへ移植してくださる開発者に感謝します。各移植版は独立して維持されています。機能、ダウンロード、互換性は各プロジェクトをご確認ください。
 
 | プラットフォーム | メンテナー | プロジェクト |
 |---|---|---|
@@ -191,7 +185,7 @@ iPhoneMirror を他のプラットフォームへ移植してくださる開発�
 
 ## ライセンスと謝辞
 
-iPhoneMirror のオリジナルコードは [GPL-3.0-only](LICENSE) です。改変版の配布では、GPLv3 のソース提供、著作権表示、同一ライセンスでの配布要件に従ってください。サードパーティのコンポーネントには各ライセンスが適用されます。[サードパーティ通知](THIRD_PARTY_NOTICES.md)を参照してください。
+Mirract のオリジナルコードは [GPL-3.0-only](LICENSE) です。改変版の配布では、GPLv3 のソース提供、著作権表示、同一ライセンスでの配布要件に従ってください。サードパーティのコンポーネントには各ライセンスが適用されます。[サードパーティ通知](THIRD_PARTY_NOTICES.md)を参照してください。
 
 プロトコル調査の参考を提供してくださった [danielpaulus/quicktime_video_hack](https://github.com/danielpaulus/quicktime_video_hack) と [chotgpt/quicktime_video_hack_windows](https://github.com/chotgpt/quicktime_video_hack_windows) に感謝します。
 

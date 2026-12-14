@@ -1,0 +1,246 @@
+<chrome:RoundedWindow x:Class="IPhoneMirror.App.Windows.IpaSigningProfilesWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:chrome="clr-namespace:IPhoneMirror.UI.Controls"
+    xmlns:animations="clr-namespace:IPhoneMirror.UI.Animations"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="{DynamicResource IpaProfilesTitle}" Width="778" SizeToContent="Height" MaxHeight="780"
+    WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
+    Foreground="{DynamicResource TextBrush}" WindowStyle="None" AllowsTransparency="True" Background="Transparent">
+    <chrome:RoundedWindow.Resources>
+        <Style x:Key="IpaFieldLabel" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,9,0,4"/>
+        </Style>
+        <Style x:Key="IpaFieldHeading" TargetType="TextBlock" BasedOn="{StaticResource IpaFieldLabel}">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,0,0,5"/>
+        </Style>
+        <Style x:Key="IpaHelpText" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
+            <Setter Property="FontSize" Value="{DynamicResource CaptionFontSize}"/>
+        </Style>
+        <Style x:Key="IpaTextInput" TargetType="TextBox" BasedOn="{StaticResource RoundedTextBox}">
+            <Setter Property="BorderBrush" Value="{DynamicResource ComboBorderHoverBrush}"/>
+            <Setter Property="Padding" Value="10,4"/>
+        </Style>
+        <Style x:Key="IpaPasswordInput" TargetType="PasswordBox" BasedOn="{StaticResource {x:Type PasswordBox}}">
+            <Setter Property="Background" Value="{DynamicResource ComboBackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ComboBorderHoverBrush}"/>
+            <Setter Property="MinHeight" Value="{StaticResource ControlMinHeight}"/>
+        </Style>
+        <Style x:Key="IpaPicker" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="Background" Value="{DynamicResource ComboBackgroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ComboBorderHoverBrush}"/>
+        </Style>
+    </chrome:RoundedWindow.Resources>
+    <Grid Style="{StaticResource SubWindowPageRoot}" animations:PageTransition.IsEnabled="True">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid Style="{StaticResource SubWindowHeader}" animations:WindowDragBehavior.IsEnabled="True">
+            <TextBlock Text="{DynamicResource IpaProfilesTitle}" Style="{StaticResource SubWindowTitle}" Margin="0,0,48,0"/>
+            <Button x:Name="HeaderClose" Style="{StaticResource SubWindowCloseButton}" Click="CloseClick" ToolTip="{DynamicResource Close}"
+                    AutomationProperties.Name="{DynamicResource Close}">
+                <ui:SymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Dismiss20" FontSize="18"/>
+            </Button>
+        </Grid>
+        <ScrollViewer x:Name="FormScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Margin="0,10,0,0">
+            <StackPanel x:Name="OptionsPanel" Margin="0,0,8,0">
+                <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource IpaProfilesIntro}" Style="{StaticResource IpaHelpText}"
+                           FontSize="{DynamicResource BodyFontSize}" Margin="0,0,0,14"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="3*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Bottom">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Visibility, ElementName=SavedProfilesPanel}" Value="Collapsed">
+                                        <Setter Property="Grid.ColumnSpan" Value="3"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <TextBlock Text="{DynamicResource IpaProfileDevice}" Style="{StaticResource IpaFieldHeading}"/>
+                        <ComboBox x:Name="DevicePicker" Style="{StaticResource IpaPicker}" DisplayMemberPath="Label" SelectionChanged="DeviceChanged"
+                                  AutomationProperties.Name="{DynamicResource IpaProfileDevice}"/>
+                    </StackPanel>
+                    <StackPanel x:Name="SavedProfilesPanel" Grid.Column="2" VerticalAlignment="Bottom" Visibility="Collapsed">
+                        <TextBlock Text="{DynamicResource IpaSavedProfiles}" Style="{StaticResource IpaFieldHeading}"/>
+                        <Grid>
+                            <ComboBox x:Name="ProfilePicker" Style="{StaticResource IpaPicker}" DisplayMemberPath="Name" SelectionChanged="ProfileChanged"
+                                      AutomationProperties.Name="{DynamicResource IpaSavedProfiles}"/>
+                            <TextBlock Text="{DynamicResource IpaSelectSavedProfile}" IsHitTestVisible="False" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MutedTextBrush}" Margin="11,0,32,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedIndex, ElementName=ProfilePicker}" Value="-1">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </StackPanel>
+                    <Button x:Name="AddProfileButton" Grid.Column="3" VerticalAlignment="Bottom" Visibility="Collapsed"
+                            Content="{DynamicResource IpaNewProfile}" Click="AddProfileClick" Margin="12,0,0,0"/>
+                </Grid>
+                <Border x:Name="EmptyProfilesPanel" Visibility="Collapsed" Margin="0,16,0,0" Padding="14,12" CornerRadius="8"
+                        Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                    <TextBlock Text="{DynamicResource IpaProfilesEmptyState}" Style="{StaticResource IpaHelpText}"
+                               FontSize="{DynamicResource BodyFontSize}"/>
+                </Border>
+                <StackPanel x:Name="EditorPanel" Visibility="Collapsed" Margin="0,16,0,0">
+                    <TextBlock x:Name="EditorHeading" Style="{StaticResource IpaFieldHeading}"
+                               FontSize="{DynamicResource FontSize16}" Margin="0,0,0,8"
+                               AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite"/>
+                    <Border Padding="14,12" CornerRadius="8" Background="{DynamicResource CardBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="3*"/>
+                                <ColumnDefinition Width="29"/>
+                                <ColumnDefinition Width="2*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="1" Width="1" Background="{DynamicResource BorderBrush}"/>
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource IpaSigningDetails}" Style="{StaticResource IpaFieldHeading}"/>
+                                <TextBlock Text="{DynamicResource IpaSigningMode}" Style="{StaticResource IpaFieldLabel}" Margin="0,4,0,4"/>
+                                <ComboBox x:Name="SigningMode" Style="{StaticResource IpaPicker}" SelectedIndex="0" SelectionChanged="ModeChanged"
+                                          AutomationProperties.Name="{DynamicResource IpaSigningMode}">
+                                    <ComboBoxItem Content="{DynamicResource IpaModeAppleId}" Tag="apple_id"/>
+                                    <ComboBoxItem Content="{DynamicResource IpaModeP12}" Tag="p12"/>
+                                    <ComboBoxItem Content="{DynamicResource IpaModePem}" Tag="pem"/>
+                                </ComboBox>
+                                <TextBlock x:Name="ModeHint" Visibility="{DynamicResource InterfaceDescriptionsVisibility}"
+                                           Style="{StaticResource IpaHelpText}" Margin="0,6,0,0"/>
+                                <StackPanel x:Name="ApplePanel" Visibility="Collapsed">
+                                    <TextBlock Text="{DynamicResource IpaAppleId}" Style="{StaticResource IpaFieldLabel}"/>
+                                    <TextBox x:Name="AppleId" Style="{StaticResource IpaTextInput}"
+                                             AutomationProperties.Name="{DynamicResource IpaAppleId}" InputScope="EmailSmtpAddress"/>
+                                    <TextBlock Text="{DynamicResource IpaApplePassword}" Style="{StaticResource IpaFieldLabel}"/>
+                                    <PasswordBox x:Name="ApplePassword" Style="{StaticResource IpaPasswordInput}"
+                                                 AutomationProperties.Name="{DynamicResource IpaApplePassword}"/>
+                                    <TextBlock Text="{DynamicResource IpaAnisetteServer}" Style="{StaticResource IpaFieldLabel}"/>
+                                    <TextBox x:Name="AnisetteServer" Style="{StaticResource IpaTextInput}"
+                                             AutomationProperties.Name="{DynamicResource IpaAnisetteServer}" InputScope="Url"/>
+                                    <Button x:Name="LoginButton" Content="{DynamicResource IpaLogin}" HorizontalAlignment="Left"
+                                            Margin="0,10,0,0" Click="LoginClick"/>
+                                    <TextBlock x:Name="AccountStatus" AutomationProperties.LiveSetting="Polite">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource IpaHelpText}">
+                                                <Setter Property="Margin" Value="0,6,0,0"/>
+                                                <Style.Triggers>
+                                                    <Trigger Property="Text" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <StackPanel x:Name="CodePanel" Visibility="Collapsed">
+                                        <TextBlock Text="{DynamicResource IpaVerificationCode}" Style="{StaticResource IpaFieldLabel}"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="VerificationCode" Style="{StaticResource IpaTextInput}" MaxLength="6" InputScope="Digits"
+                                                     AutomationProperties.Name="{DynamicResource IpaVerificationCode}"/>
+                                            <Button x:Name="VerifyButton" Grid.Column="1" Content="{DynamicResource IpaVerify}"
+                                                    Margin="8,0,0,0" Click="VerifyClick"/>
+                                        </Grid>
+                                    </StackPanel>
+                                    <TextBlock Text="{DynamicResource IpaApplePrivacy}" Style="{StaticResource IpaHelpText}" Margin="0,10,0,0"/>
+                                </StackPanel>
+                                <StackPanel x:Name="CertificatePanel" Visibility="Collapsed">
+                                    <TextBlock x:Name="CertificateLabel" Style="{StaticResource IpaFieldLabel}"/>
+                                    <DockPanel>
+                                        <Button Content="{DynamicResource DeviceHubBrowse}" DockPanel.Dock="Right" Margin="8,0,0,0" Click="PickCertificateClick"
+                                                AutomationProperties.LabeledBy="{Binding ElementName=CertificateLabel}"/>
+                                        <TextBox x:Name="CertificatePath" Style="{StaticResource IpaTextInput}" IsReadOnly="True"
+                                                 AutomationProperties.LabeledBy="{Binding ElementName=CertificateLabel}"/>
+                                    </DockPanel>
+                                    <StackPanel x:Name="PrivateKeyPanel" Visibility="Collapsed">
+                                        <TextBlock x:Name="PrivateKeyLabel" Text="{DynamicResource IpaPrivateKey}" Style="{StaticResource IpaFieldLabel}"/>
+                                        <DockPanel>
+                                            <Button Content="{DynamicResource DeviceHubBrowse}" DockPanel.Dock="Right" Margin="8,0,0,0" Click="PickPrivateKeyClick"
+                                                    AutomationProperties.LabeledBy="{Binding ElementName=PrivateKeyLabel}"/>
+                                            <TextBox x:Name="PrivateKeyPath" Style="{StaticResource IpaTextInput}" IsReadOnly="True"
+                                                     AutomationProperties.LabeledBy="{Binding ElementName=PrivateKeyLabel}"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                    <TextBlock x:Name="ProfilesLabel" Text="{DynamicResource IpaProfiles}" Style="{StaticResource IpaFieldLabel}"/>
+                                    <DockPanel>
+                                        <Button Content="{DynamicResource DeviceHubBrowse}" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Top"
+                                                Click="PickProfilesClick" AutomationProperties.LabeledBy="{Binding ElementName=ProfilesLabel}"/>
+                                        <TextBox x:Name="ProfilePaths" Style="{StaticResource IpaTextInput}" IsReadOnly="True"
+                                                 TextWrapping="Wrap" MaxHeight="110" VerticalScrollBarVisibility="Auto"
+                                                 AutomationProperties.LabeledBy="{Binding ElementName=ProfilesLabel}"/>
+                                    </DockPanel>
+                                    <TextBlock Text="{DynamicResource IpaCertificatePassword}" Style="{StaticResource IpaFieldLabel}"/>
+                                    <PasswordBox x:Name="CertificatePassword" Style="{StaticResource IpaPasswordInput}"
+                                                 AutomationProperties.Name="{DynamicResource IpaCertificatePassword}"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel x:Name="SigningOptions" Grid.Column="2">
+                                <TextBlock Text="{DynamicResource IpaPlanSettings}" Style="{StaticResource IpaFieldHeading}"/>
+                                <TextBlock Text="{DynamicResource IpaProfileName}" Style="{StaticResource IpaFieldLabel}" Margin="0,4,0,4"/>
+                                <TextBox x:Name="ProfileName" Style="{StaticResource IpaTextInput}" MaxLength="80"
+                                         AutomationProperties.Name="{DynamicResource IpaProfileName}"/>
+                                <CheckBox x:Name="DefaultProfile" Margin="0,10,0,0" AutomationProperties.Name="{DynamicResource IpaDefaultProfile}">
+                                    <TextBlock Text="{DynamicResource IpaDefaultProfile}" TextWrapping="Wrap"/>
+                                </CheckBox>
+                                <Border Height="1" Background="{DynamicResource BorderBrush}" Margin="0,12,0,0"/>
+                                <TextBlock Text="{DynamicResource IpaBundleId}" Style="{StaticResource IpaFieldLabel}"/>
+                                <TextBox x:Name="BundleId" Style="{StaticResource IpaTextInput}" AutomationProperties.Name="{DynamicResource IpaBundleId}"/>
+                                <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource IpaBundleIdDefaultHint}" Style="{StaticResource IpaHelpText}" Margin="0,5,0,0"/>
+                                <CheckBox x:Name="RemoveExtensions" Margin="0,10,0,0" AutomationProperties.Name="{DynamicResource IpaRemoveExtensions}">
+                                    <TextBlock Text="{DynamicResource IpaRemoveExtensions}" TextWrapping="Wrap"/>
+                                </CheckBox>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="2">
+            <TextBlock x:Name="StatusText" AutomationProperties.LiveSetting="Polite">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="TextWrapping" Value="Wrap"/>
+                        <Setter Property="Margin" Value="0,12,0,0"/>
+                        <Style.Triggers>
+                            <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <ProgressBar x:Name="Progress" Height="5" Visibility="Collapsed" IsIndeterminate="True" Margin="0,6,0,0"/>
+        </StackPanel>
+        <Grid Grid.Row="3" Margin="0,14,0,0">
+            <Button x:Name="DeleteButton" Content="{DynamicResource IpaRemoveProfile}" Click="DeleteClick"
+                    HorizontalAlignment="Left" Visibility="Collapsed"/>
+            <WrapPanel Style="{StaticResource DialogActions}">
+                <Button x:Name="CancelDraftButton" Content="{DynamicResource IpaCancelNewProfile}" Click="CancelDraftClick"
+                        Margin="{StaticResource DialogActionMargin}" Visibility="Collapsed"/>
+                <Button x:Name="CloseButton" Content="{DynamicResource Close}" Click="CloseClick" Margin="{StaticResource DialogActionMargin}"/>
+                <Button x:Name="SaveButton" Content="{DynamicResource IpaSaveProfile}" Click="SaveClick" Margin="{StaticResource DialogActionMargin}"
+                        Style="{StaticResource PrimaryButton}" Visibility="Collapsed"/>
+            </WrapPanel>
+        </Grid>
+    </Grid>
+</chrome:RoundedWindow>

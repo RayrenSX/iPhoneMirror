@@ -17,7 +17,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
-constexpr wchar_t CameraName[] = L"iPhoneMirror Virtual Camera";
+constexpr wchar_t CameraName[] = L"Mirract Virtual Camera";
 
 struct FrameMetrics {
     bool analyzed{};

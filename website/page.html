@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{title}}</title>
+  <meta name="description" content="{{description}}">
+  <meta name="theme-color" content="#f9f9f6">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Mirract">
+  <meta property="og:title" content="{{title}}">
+  <meta property="og:description" content="{{description}}">
+  {{metadata}}
+  <link rel="icon" href="{{base}}assets/mirract.png" type="image/png">
+  <link rel="stylesheet" href="{{base}}site.css?v={{cssVersion}}">
+  <script src="{{base}}site.js?v={{jsVersion}}" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">{{skip}}</a>
+  <header class="header">
+    <div class="wrap header-inner">
+      <a class="brand" href="{{homeUrl}}"><img src="{{base}}assets/mirract.png" alt="" width="40" height="40">Mirract</a>
+      <nav class="primary-nav" aria-label="{{navigation}}">
+        <a href="{{homeUrl}}#features">{{features}}</a>
+        <a href="{{guideUrl}}"{{docsCurrent}}>{{guide}}</a>
+        <a href="{{supportUrl}}"{{supportCurrent}}>{{support}}</a>
+      </nav>
+      <div class="header-actions">
+        <details class="language">
+          <summary aria-label="{{language}} · {{name}}">{{globeIcon}} <span>{{name}}</span> {{chevronIcon}}</summary>
+          <ul>{{menu}}</ul>
+        </details>
+        <a class="button button-outline header-download" href="{{homeUrl}}#download">{{download}} {{downloadIcon}}</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+{{body}}
+  </main>
+
+  <footer class="footer wrap">
+    <a class="brand" href="{{homeUrl}}"><img src="{{base}}assets/mirract.png" alt="" width="32" height="32" loading="lazy">Mirract</a>
+    <nav aria-label="{{footerNav}}">
+      <a href="{{repository}}">GitHub</a>
+      <a href="{{guideUrl}}">{{guide}}</a>
+      <a href="{{supportUrl}}">{{support}}</a>
+      <a href="{{repository}}/blob/main/LICENSE">{{license}}</a>
+    </nav>
+  </footer>
+</body>
+</html>

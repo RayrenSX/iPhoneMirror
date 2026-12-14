@@ -248,7 +248,7 @@ internal static partial class Program
     {
         DisplayLanguage("zh-CN");
         var caption = DisplayF("CaptureVideoProtectedAudioActiveFormat", 48, 2);
-        var overlay = (Window)Activator.CreateInstance(DisplayType("Windows.ProtectedContentOverlayWindow"),
+        var overlay = (Window)Activator.CreateInstance(DisplayType("Windows.PreviewStatusOverlayWindow"),
             DisplayInstance, null, [(nint)0, caption], null)!;
         try
         {

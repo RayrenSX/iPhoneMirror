@@ -1,7 +1,7 @@
-# iPhoneMirror Stream Lab
+# Mirract stream validation lab
 
 This folder provides a loopback media server and an operational browser page
-for verifying iPhoneMirror recording, RTMP, SRT, WHIP/WebRTC, WHEP playback,
+for verifying Mirract recording, RTMP, SRT, WHIP/WebRTC, WHEP playback,
 and the Windows virtual camera.
 
 The dashboard follows the browser language (English, Simplified Chinese, or
@@ -24,11 +24,11 @@ Start the lab from PowerShell:
 .\tools\srs-lab\Start-SrsLab.ps1
 ```
 
-Open `http://127.0.0.1:8090`. Configure iPhoneMirror's media output with one
+Open the **iPhoneMirror Stream Lab** page at `http://127.0.0.1:8090`. Configure Mirract's media output with one
 of the publish endpoints displayed by the page. The addresses are selected for
 the active backend: SRS uses its `live/iphone-mirror` route, while MediaMTX uses
 the `iphone-mirror` path. The WHEP monitor checks browser playback and the
-camera picker checks `iPhoneMirror Virtual Camera` after it has been started in
+camera picker checks `Mirract Virtual Camera` after it has been started in
 the app.
 
 For a protocol check before connecting a device:

@@ -356,9 +356,15 @@ internal static partial class Program
         Set("keyboardInput", (Action<Controls.PreviewKeyboardEventArgs>)(e =>
             KeyboardCall(window, "OnIndependentKeyboardInput", device.Udid, e)));
         using var preview = (Windows.NativePreviewWindow)constructor.Invoke(args);
+        preview.TrySwipeBackRightClick = (hwnd, input) =>
+            (bool)KeyboardCall(window, "TryHandleIndependentSwipeBack", hwnd, input)!;
         // Wired/wireless touch input is admitted only in fixed or full-screen previews.
         SetKeyboardField(preview, "_isFixed", true);
         var handle = preview.Handle;
+        InteractionAssert(PreviewPointerGetClientRect(handle, out var bounds) && bounds.Right > 10 && bounds.Bottom > 10,
+            $"{context}: independent regression window has no usable client area.");
+        var centerX = bounds.Right / 2;
+        var centerY = bounds.Bottom / 2;
         var foreground = KeyboardField(window, "_keyboardForegroundWindow");
         SetKeyboardField(preview, "_inputForegroundWindow", (Func<nint>)(() => handle));
         SetKeyboardField(window, "_keyboardForegroundWindow", (Func<nint>)(() => handle));
@@ -366,11 +372,11 @@ internal static partial class Program
         SetKeyboardField(window, "_activeControlUdid", device.Udid);
         try
         {
-            TestNativeMouseShortcuts(window, packets, handle, 100, 200, context + "/independent");
+            TestNativeMouseShortcuts(window, packets, handle, centerX, centerY, context + "/independent");
             // Exercise Bluetooth's native right-button forwarding with the same
             // in-memory action transport; no real Bluetooth device is needed.
             touchEnabled = false;
-            TestNativeMouseShortcuts(window, packets, handle, 100, 200, context + "/independent-bluetooth");
+            TestNativeMouseShortcuts(window, packets, handle, centerX, centerY, context + "/independent-bluetooth");
             touchEnabled = true;
             var bindings = (Dictionary<Services.BluetoothShortcutAction, Services.KeyboardShortcut>)
                 KeyboardField(window, "_bluetoothShortcuts");
@@ -382,12 +388,27 @@ internal static partial class Program
                 bindings[Services.BluetoothShortcutAction.Home] = Services.KeyboardShortcut.HomeDefault;
                 KeyboardCall(window, "ConfigureKeyboardShortcuts", bindings);
                 packets.SetLength(0);
-                var position = (nint)((200 << 16) | 100);
+                var position = (nint)((centerY << 16) | centerX);
                 PreviewStyleSendMessage(handle, 0x0204, 0, position);
                 PreviewStyleSendMessage(handle, 0x0205, 0, position);
                 var menu = (System.Windows.Controls.ContextMenu)KeyboardField(preview, "_contextMenu");
                 InteractionAssert(menu.IsOpen && ReadShortcutPackets(packets).Length == 0,
                     $"{context}: independent right-click must prefer the menu even with Home bound.");
+                menu.IsOpen = false;
+
+                bindings[Services.BluetoothShortcutAction.Home] = Services.KeyboardShortcut.Unbound;
+                bindings[Services.BluetoothShortcutAction.SwipeBack] = Services.KeyboardShortcut.HomeDefault;
+                KeyboardCall(window, "ConfigureKeyboardShortcuts", bindings);
+                preview.UpdateDeviceAppearance(device.ProductType, Services.DeviceAppearance.Unknown);
+                var frame = Services.DeviceFrameCatalog.Find(device.ProductType)!;
+                SetKeyboardField(preview, "_phoneFrameHitTest", new Services.DeviceFrameHitTest(frame));
+                SetKeyboardField(preview, "_phoneFrameEnabled", true);
+                packets.SetLength(0);
+                PreviewStyleSendMessage(handle, 0x0204, 0, 0); // housing at the upper-left corner
+                PreviewStyleSendMessage(handle, 0x0205, 0, 0);
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(300));
+                InteractionAssert(menu.IsOpen && ReadShortcutPackets(packets).Length == 0,
+                    $"{context}: right-clicking the phone housing must open the window menu without a swipe.");
                 menu.IsOpen = false;
             }
             finally
@@ -428,6 +449,55 @@ internal static partial class Program
         try
         {
             foreach (var action in bindings.Keys.ToArray()) bindings[action] = Services.KeyboardShortcut.Unbound;
+            if (!context.EndsWith("/independent-bluetooth"))
+            {
+                KeyboardCall(window, "FocusControlDevice", KeyboardField(window, "ActiveInputDeviceUdid"),
+                    context.EndsWith("/independent") ? hwnd : (nint)0);
+                bindings[Services.BluetoothShortcutAction.SwipeBack] = Services.KeyboardShortcut.HomeDefault;
+                KeyboardCall(window, "ConfigureKeyboardShortcuts", bindings);
+                AwaitMapping((Task)KeyboardField(window, "_keyboardHandoff"));
+                packets.SetLength(0);
+                var position = (nint)((y << 16) | (x & 0xffff));
+                PreviewStyleSendMessage(hwnd, 0x0204, 0, position);
+                PreviewStyleSendMessage(hwnd, 0x0205, 0, position);
+                WaitForShortcutCompletion();
+                var touches = ReadPreviewTouchPackets(packets);
+                InteractionAssert(touches.Length >= 3 && touches[0].Action == "down" && touches[^1].Action == "up" &&
+                    touches[1..^1].All(p => p.Action == "move") &&
+                    touches.All(p => p.Id == touches[0].Id && Math.Abs(p.Y - .5) < .001) &&
+                    touches[0].X is >= 0 and <= .003 && touches[^1].X >= .5 &&
+                    touches.Zip(touches.Skip(1)).All(pair => pair.Second.X >= pair.First.X) &&
+                    ReadShortcutPackets(packets).All(frame => frame.TryGetProperty("points", out var points) &&
+                        points.GetArrayLength() == 1 && points[0].GetProperty("edgeSwipe").GetBoolean()),
+                    $"{context}: one right click must produce one complete left-edge swipe without a Home press. " +
+                    $"Touch packets: {touches.Length}. Click: ({x}, {y}).");
+
+                var vm = (ViewModels.MainViewModel)KeyboardField(window, "_viewModel");
+                var target = (string)KeyboardField(window, "ActiveInputDeviceUdid");
+                var swipeRoute = vm.CaptureSwipeBackRoute(target, () => true);
+                var tapRoute = vm.CaptureSwipeBackRoute(target, () => true, edgeSwipe: false);
+                var frame = BackButtonFrame(420, 900, 22, 76);
+                var readFrame = (Func<Interop.VideoFrame?>)(() => frame);
+                packets.SetLength(0);
+                AwaitMapping((Task)KeyboardCall(window, "SendSwipeBackAsync", swipeRoute, tapRoute, readFrame, false)!);
+                touches = ReadPreviewTouchPackets(packets);
+                InteractionAssert(touches.Length == 2 && touches[0].Action == "down" && touches[1].Action == "up" &&
+                    touches.All(touch => Math.Abs(touch.X * 420 - 26.5) < 2 &&
+                                         Math.Abs(touch.Y * 900 - 76) < 2) &&
+                    ReadShortcutPackets(packets).All(packet => !packet.GetProperty("points")[0].TryGetProperty("edgeSwipe", out _)),
+                    $"{context}: a recognized back button must send one tap with no edge swipe.");
+
+                var landscape = BackButtonFrame(960, 720, 297, 56, sidebar: 279) with { DeviceOrientationTurns = 1 };
+                readFrame = () => landscape;
+                packets.SetLength(0);
+                AwaitMapping((Task)KeyboardCall(window, "SendSwipeBackAsync", swipeRoute, tapRoute, readFrame, true)!);
+                touches = ReadPreviewTouchPackets(packets);
+                InteractionAssert(touches.Length == 2 &&
+                    touches.All(touch => Math.Abs(touch.X * 720 - 56) < 2 &&
+                                         Math.Abs((1 - touch.Y) * 960 - 301.5) < 2),
+                    $"{context}: a landscape iPad back button must be tapped in the touch service's portrait coordinates.");
+                bindings[Services.BluetoothShortcutAction.SwipeBack] = Services.KeyboardShortcut.Unbound;
+            }
             foreach (var (button, down, up) in new[]
             {
                 (Services.KeyboardShortcut.MouseRight, 0x0204, 0x0205),

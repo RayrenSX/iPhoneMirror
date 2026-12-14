@@ -1,8 +1,10 @@
+using System.Diagnostics;
+
 namespace IPhoneMirror.App.Services.Automation;
 
 // Coalesce before resolving the WPF/native target. Both active encoders and
 // waiting sources are bounded, including when clients abandon their requests.
-internal sealed class AutomationScreenshotQueue(CancellationToken stopping)
+internal sealed class AutomationScreenshotQueue<TResult>(CancellationToken stopping) where TResult : class
 {
     private readonly object _gate = new();
     private readonly SemaphoreSlim _encoders = new(2, 2);
@@ -14,8 +16,8 @@ internal sealed class AutomationScreenshotQueue(CancellationToken stopping)
     private sealed class Work(CancellationToken stopping)
     {
         internal readonly CancellationTokenSource Cancellation = CancellationTokenSource.CreateLinkedTokenSource(stopping);
-        internal readonly long Started = System.Diagnostics.Stopwatch.GetTimestamp();
-        internal Task<byte[]> Task = null!;
+        internal readonly long Started = Stopwatch.GetTimestamp();
+        internal Task<TResult> Task = null!;
         internal int Waiters;
         internal bool Completed;
         internal bool Abandoned;
@@ -23,8 +25,8 @@ internal sealed class AutomationScreenshotQueue(CancellationToken stopping)
         internal bool Disposed;
     }
 
-    internal async Task<byte[]> CaptureAsync(string source,
-        Func<CancellationToken, Task<byte[]>> capture, CancellationToken cancellation)
+    internal async Task<TResult> CaptureAsync(string source,
+        Func<CancellationToken, Task<TResult?>> capture, CancellationToken cancellation, TimeSpan frameWait = default)
     {
         cancellation.ThrowIfCancellationRequested();
         stopping.ThrowIfCancellationRequested();
@@ -38,7 +40,7 @@ internal sealed class AutomationScreenshotQueue(CancellationToken stopping)
                     throw new AutomationException("RATE_LIMITED", "The screenshot queue is full.", 429);
                 work = new Work(stopping);
                 _pending.Add(source, work);
-                work.Task = Task.Run(() => RunAsync(source, work, capture));
+                work.Task = Task.Run(() => RunAsync(source, work, capture, frameWait));
                 _ = work.Task.ContinueWith(t => _ = t.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default);
@@ -51,7 +53,7 @@ internal sealed class AutomationScreenshotQueue(CancellationToken stopping)
         {
             // Bound the waiter independently of native cancellation callbacks:
             // CancelAfter can block while running one of those callbacks.
-            var remaining = OperationTimeout - System.Diagnostics.Stopwatch.GetElapsedTime(work.Started);
+            var remaining = OperationTimeout - Stopwatch.GetElapsedTime(work.Started);
             if (remaining <= TimeSpan.Zero) throw new TimeoutException();
             using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellation, stopping);
             return await work.Task.WaitAsync(remaining, wait.Token).ConfigureAwait(false);
@@ -99,26 +101,40 @@ internal sealed class AutomationScreenshotQueue(CancellationToken stopping)
         }
     }
 
-    private async Task<byte[]> RunAsync(string source, Work work,
-        Func<CancellationToken, Task<byte[]>> capture)
+    private async Task<TResult> RunAsync(string source, Work work,
+        Func<CancellationToken, Task<TResult?>> capture, TimeSpan frameWait)
     {
-        var acquired = false;
         try
         {
             var token = work.Cancellation.Token;
-            if (!await _encoders.WaitAsync(QueueTimeout, token).ConfigureAwait(false))
-                throw new AutomationException("RATE_LIMITED", "Screenshot encoders are busy. Retry after a short delay.", 429);
-            acquired = true;
-            token.ThrowIfCancellationRequested();
-            var result = await capture(token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            return result;
+            long? waitingSince = null;
+            while (true)
+            {
+                var wait = waitingSince is { } since ? frameWait - Stopwatch.GetElapsedTime(since) : QueueTimeout;
+                if (wait <= TimeSpan.Zero || !await _encoders.WaitAsync(wait, token).ConfigureAwait(false))
+                {
+                    if (waitingSince is null)
+                        throw new AutomationException("RATE_LIMITED", "Screenshot encoders are busy. Retry after a short delay.", 429);
+                    throw NoFrame();
+                }
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    var result = await capture(token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    if (result is not null) return result;
+                }
+                // Keep the permit through native readback and encoding, even if
+                // every HTTP waiter has timed out or disconnected.
+                finally { _encoders.Release(); }
+
+                if (frameWait <= TimeSpan.Zero) throw NoFrame();
+                waitingSince ??= Stopwatch.GetTimestamp();
+                await Task.Delay(50, token).ConfigureAwait(false);
+            }
         }
         finally
         {
-            // Retain the encoder slot until native readback/PNG work actually
-            // finishes: timing out a waiter must not start extra encoders.
-            if (acquired) _encoders.Release();
             lock (_gate)
             {
                 work.Completed = true;
@@ -126,6 +142,9 @@ internal sealed class AutomationScreenshotQueue(CancellationToken stopping)
             }
         }
     }
+
+    internal static AutomationException NoFrame() =>
+        new("SCREENSHOT_UNAVAILABLE", "Start capture and wait for a device frame.", 503);
 
     private void ReleaseCompleted(string source, Work work)
     {

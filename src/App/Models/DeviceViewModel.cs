@@ -14,6 +14,7 @@ public sealed class DeviceViewModel : INotifyPropertyChanged
     internal const string MediaCastUdid = "media-cast://active";
 
     private string _name;
+    private string? _customDisplayName;
     private string _productType;
     private string _osVersion;
     private string _connectionType;
@@ -45,15 +46,20 @@ public sealed class DeviceViewModel : INotifyPropertyChanged
     internal ConnectionState State => _state;
     public bool IsWireless => IsWirelessUdid(Udid);
     public bool IsPairedNetwork => string.Equals(ConnectionType, "Network", StringComparison.OrdinalIgnoreCase);
+    internal string AutomationConnection => IsWireless ? "airplay" : IsPairedNetwork ? "network" : "usb";
     public bool IsMediaCast => IsMediaCastUdid(Udid);
     public bool IsTablet => ProductType.StartsWith("iPad", StringComparison.OrdinalIgnoreCase);
     public string AutomationId => IsMediaCast ? "MediaCastDeviceCard" : "DeviceCard";
 
-    public string DisplayName => IsMediaCast
+    public string DisplayName => _customDisplayName ?? ReportedDisplayName;
+    internal string ReportedDisplayName => IsMediaCast
         ? LocalizationService.Get("MediaCastDeviceName")
         : IsWindowsUsbName(Name)
         ? string.IsNullOrWhiteSpace(ProductType) ? LocalizationService.Get("WiredAppleDeviceName") : ModelDisplay
         : string.IsNullOrWhiteSpace(Name) ? "iPhone" : Name;
+
+    internal void SetCustomDisplayName(string? name) =>
+        Set(ref _customDisplayName, string.IsNullOrWhiteSpace(name) ? null : name, nameof(DisplayName));
     public string ModelDisplay => IsMediaCast
         ? LocalizationService.Get("MediaCastDeviceModel")
         : string.IsNullOrWhiteSpace(ProductType)
@@ -202,7 +208,7 @@ public sealed class DeviceViewModel : INotifyPropertyChanged
         var metadata = DeviceAppearanceCache.Shared.GetMetadata(info.Udid);
         var fingerprint = profile?.WiredIdentity?.Fingerprint ?? profile?.DeviceFingerprint;
         var device = new DeviceViewModel(AppleDeviceIdentity.Format(info.Udid),
-            info.Name ?? metadata?.Name ?? profile?.DisplayName ?? "iPhone",
+            info.Name ?? metadata?.Name ?? profile?.WiredIdentity?.DeviceName ?? "iPhone",
             info.ProductType ?? metadata?.ProductType ?? fingerprint?.ProductType ?? "",
             info.OsVersion ?? metadata?.OsVersion ?? fingerprint?.SystemVersion ?? "",
             "Network", "", ConnectionState.Connected);

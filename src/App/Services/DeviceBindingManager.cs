@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.IO;
 using IPhoneMirror.App.Localization;
 
@@ -18,7 +19,18 @@ internal sealed record BluetoothDeviceIdentity(string StableId, string? DeviceNa
 internal sealed record DeviceBindingProfile(Guid Id, string DisplayName,
     DeviceFingerprint? DeviceFingerprint, WiredDeviceIdentity? WiredIdentity,
     AirPlayDeviceIdentity? AirPlayIdentity, BluetoothDeviceIdentity? BluetoothIdentity,
-    DateTime CreatedAt, DateTime UpdatedAt);
+    DateTime CreatedAt, DateTime UpdatedAt)
+{
+    public bool? HasCustomDisplayName { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CreatedBySourceRename { get; init; }
+
+    [JsonIgnore]
+    internal string? CustomDisplayName => (HasCustomDisplayName ??
+        (DisplayName != WiredIdentity?.DeviceName?.Trim() &&
+         DisplayName != AirPlayIdentity?.DeviceName?.Trim() &&
+         DisplayName != BluetoothIdentity?.DeviceName?.Trim())) ? DisplayName : null;
+}
 internal sealed record BindIdentityResult(bool Success, DeviceBindingCompatibility Compatibility,
     string? Error = null, bool RequiresConfirmation = false);
 internal sealed record CreateProfileResult(bool Success, DeviceBindingProfile? Profile,
@@ -47,12 +59,16 @@ internal sealed class DeviceBindingManager
 
     internal void RefreshFromDisk()
     {
-        var snapshot = new DeviceBindingManager(_path, readOnly: true);
-        if (snapshot.LoadError is not null) throw new IOException("Device profiles could not be read.", snapshot.LoadError);
         lock (_gate)
         {
+            var snapshot = new DeviceBindingManager(_path, readOnly: true);
+            if (snapshot.LoadError is not null) throw new IOException("Device profiles could not be read.", snapshot.LoadError);
+            LoadError = null;
+            if (_profiles.Count == snapshot._profiles.Count &&
+                _profiles.All(entry => snapshot._profiles.TryGetValue(entry.Key, out var current) && entry.Value == current))
+                return;
             _profiles.Clear();
-            foreach (var profile in snapshot.Profiles) _profiles[profile.Id] = profile;
+            foreach (var entry in snapshot._profiles) _profiles.Add(entry.Key, entry.Value);
         }
         ProfilesChanged?.Invoke();
     }
@@ -60,7 +76,7 @@ internal sealed class DeviceBindingManager
     /// <summary>Creates a usable profile from its first observed identity.
     /// Empty profiles are invalid because they cannot represent a real device.</summary>
     internal CreateProfileResult CreateProfileFromIdentity(string displayName,
-        DeviceIdentityType type, string stableId, DeviceFingerprint? fingerprint)
+        DeviceIdentityType type, string stableId, DeviceFingerprint? fingerprint, string? customName = null)
     {
         if (string.IsNullOrWhiteSpace(stableId))
             return new(false, null, LocalizationService.GetOrDefault(
@@ -86,6 +102,12 @@ internal sealed class DeviceBindingManager
                     null, null, null,
                     new BluetoothDeviceIdentity(stableId, displayName, now), now, now),
             };
+            profile = profile with
+            {
+                DisplayName = string.IsNullOrWhiteSpace(customName) ? profile.DisplayName : customName.Trim(),
+                HasCustomDisplayName = !string.IsNullOrWhiteSpace(customName),
+                CreatedBySourceRename = !string.IsNullOrWhiteSpace(customName),
+            };
             return TryCommitProfile(profile) ? new(true, profile) : new(false, null, SaveFailedMessage);
         }
     }
@@ -98,7 +120,10 @@ internal sealed class DeviceBindingManager
         lock (_gate)
         {
             if (!_profiles.TryGetValue(id, out var profile) || string.IsNullOrWhiteSpace(displayName)) return false;
-            return TryCommitProfile(profile with { DisplayName = displayName.Trim(), UpdatedAt = DateTime.UtcNow });
+            var name = displayName.Trim();
+            if (profile.CustomDisplayName == name) return true;
+            return TryCommitProfile(profile with { DisplayName = name, HasCustomDisplayName = true,
+                UpdatedAt = DateTime.UtcNow });
         }
     }
 
@@ -139,7 +164,12 @@ internal sealed class DeviceBindingManager
                 DeviceBindingCompatibility.Unknown, LocalizationService.GetOrDefault(
                     "DeviceBindingProfileNotFound", "The device profile was not found."));
             var owner = _profiles.Values.FirstOrDefault(candidate => candidate.Id != profileId && Matches(candidate, type, stableId));
-            if (owner is not null) return new(false, DeviceBindingCompatibility.Unknown,
+            // A name-only profile can join an existing profile when the
+            // user explicitly binds its sole identity.
+            var moveRename = owner is { CreatedBySourceRename: true, BluetoothIdentity: null } &&
+                (type == DeviceIdentityType.AirPlay && owner.WiredIdentity is null && profile.AirPlayIdentity is null ||
+                 type == DeviceIdentityType.Wired && owner.AirPlayIdentity is null && profile.WiredIdentity is null);
+            if (owner is not null && !moveRename) return new(false, DeviceBindingCompatibility.Unknown,
                 LocalizationService.GetOrDefault("DeviceBindingIdentityBoundElsewhere",
                     "This device identity is already bound to another device profile."));
             if (Matches(profile, type, stableId))
@@ -162,7 +192,14 @@ internal sealed class DeviceBindingManager
                 DeviceIdentityType.AirPlay => profile with { AirPlayIdentity = new(stableId, deviceName, fingerprint, now), DeviceFingerprint = profile.DeviceFingerprint ?? fingerprint, UpdatedAt = now },
                 _ => profile with { BluetoothIdentity = new(stableId, deviceName, now), UpdatedAt = now }
             };
-            return TryCommitProfile(updated) ? new(true, compatibility) : new(false, compatibility, SaveFailedMessage);
+            updated = updated with { CreatedBySourceRename = false };
+            if (!moveRename || owner is null)
+                return TryCommitProfile(updated) ? new(true, compatibility) : new(false, compatibility, SaveFailedMessage);
+            if (updated.CustomDisplayName is null && owner.CustomDisplayName is { } customName)
+                updated = updated with { DisplayName = customName, HasCustomDisplayName = true };
+            var merged = new Dictionary<Guid, DeviceBindingProfile>(_profiles) { [profileId] = updated };
+            merged.Remove(owner.Id);
+            return TryCommit(merged) ? new(true, compatibility) : new(false, compatibility, SaveFailedMessage);
         }
     }
 
@@ -263,7 +300,11 @@ internal sealed class DeviceBindingManager
                     removedEmptyProfiles = true;
                     continue;
                 }
-                _profiles[profile.Id] = profile;
+                // Legacy profiles stored both their default name and any rename
+                // in DisplayName. Classify them before any identity is replaced.
+                _profiles[profile.Id] = profile.HasCustomDisplayName is null
+                    ? profile with { HasCustomDisplayName = profile.CustomDisplayName is not null }
+                    : profile;
             }
             if (removedEmptyProfiles && !_readOnly && !TryPersist(_profiles.Values))
                 LoadError = new IOException(SaveFailedMessage);
@@ -283,7 +324,7 @@ internal sealed class DeviceBindingManager
 
     private bool TryCommit(Dictionary<Guid, DeviceBindingProfile> updated)
     {
-        if (_readOnly || !TryPersist(updated.Values)) return false;
+        if (_readOnly || LoadError is not null || !TryPersist(updated.Values)) return false;
         _profiles.Clear();
         foreach (var profile in updated.Values) _profiles.Add(profile.Id, profile);
         ProfilesChanged?.Invoke();

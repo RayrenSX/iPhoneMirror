@@ -3,6 +3,7 @@ using System.IO;
 using System.Reflection;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -191,37 +192,40 @@ internal static partial class Program
                 if (vm.WirelessStatus == LocalizationService.Get("WirelessNotStarted"))
                 {
                     var waitingStatus = (TextBlock)window.FindName("WaitingWirelessStatus");
-                    InteractionAssert(string.IsNullOrEmpty(vm.ActiveWirelessReceiverName) && waitingStatus.Visibility == Visibility.Collapsed,
-                        "The waiting screen must hide routine status for an inactive AirPlay receiver.");
-                    var starting = vm.GetType().GetProperty(nameof(vm.IsWirelessReceiverStarting))!;
-                    starting.SetValue(vm, true);
-                    window.UpdateLayout();
-                    InteractionAssert(waitingStatus.Visibility == Visibility.Visible, "Receiver startup progress must be visible.");
-                    starting.SetValue(vm, false);
+                    var airPlaySelect = (TextBlock)window.FindName("WaitingAirPlaySelect");
+                    InteractionAssert(string.IsNullOrEmpty(vm.ActiveWirelessReceiverName) && waitingStatus.IsVisible && !airPlaySelect.IsVisible,
+                        "An inactive AirPlay receiver must show its status and hide the receiver selection step.");
+                    var status = vm.GetType().GetProperty(nameof(vm.WirelessStatus))!;
+                    var originalWirelessStatus = vm.WirelessStatus;
+                    status.SetValue(vm, LocalizationService.Get("WirelessStarting"));
+                    InteractionAssert(waitingStatus.IsVisible && waitingStatus.Text == vm.WirelessStatus,
+                        "Receiver startup progress must be visible.");
 
                     var tone = vm.GetType().GetProperty(nameof(vm.WirelessStatusTone))!;
                     var originalTone = vm.WirelessStatusTone;
+                    status.SetValue(vm, LocalizationService.Get("WirelessStartupTimedOut"));
                     tone.SetValue(vm, IPhoneMirror.UI.Controls.StatusTone.Error);
-                    window.UpdateLayout();
-                    InteractionAssert(waitingStatus.Visibility == Visibility.Visible, "Receiver startup errors must be visible.");
+                    InteractionAssert(waitingStatus.IsVisible && waitingStatus.Text == vm.WirelessStatus && !airPlaySelect.IsVisible,
+                        "Receiver startup errors must be visible without instructions for a receiver that cannot be selected.");
+                    status.SetValue(vm, originalWirelessStatus);
                     tone.SetValue(vm, originalTone);
 
                     var activeName = vm.GetType().GetProperty(nameof(vm.ActiveWirelessReceiverName))!;
-                    activeName.SetValue(vm, "iPhoneMirror AirPlay");
+                    activeName.SetValue(vm, "Mirract AirPlay");
                     window.UpdateLayout();
                     var usbCard = (FrameworkElement)window.FindName("WaitingUsbCard");
                     var guide = (FrameworkElement)window.FindName("WaitingAirPlayCard");
-                    foreach (var name in new[] { "WaitingUsbInstructions", "WaitingUsbTrust", "WaitingAirPlayInstructions", "WaitingAirPlaySelect" })
+                    foreach (var name in new[] { "WaitingUsbInstructions", "WaitingUsbTrust", "WaitingAirPlayInstructions" })
                     {
                         var instructions = (TextBlock)window.FindName(name);
                         InteractionAssert(instructions.IsVisible && instructions.TextAlignment == TextAlignment.Center &&
                             !string.IsNullOrWhiteSpace(instructions.Text) && !instructions.Text.Any(c => char.IsPunctuation(c) || c == '→'),
                             "Each connection step must be centered and punctuation-free.");
                     }
-                    var waiting = (FrameworkElement)window.FindName("WaitingForDeviceState");
-                    InteractionAssert(!FindVisualDescendants<TextBlock>(waiting).Any(text => text.IsVisible && text.Text == vm.ActiveWirelessReceiverName) &&
+                    InteractionAssert(airPlaySelect.IsVisible && airPlaySelect.TextAlignment == TextAlignment.Center &&
+                        airPlaySelect.Text == LocalizationService.Format("ConnectHomeAirPlaySelectName", vm.ActiveWirelessReceiverName) &&
                         waitingStatus.Visibility == Visibility.Collapsed,
-                        "A ready receiver must keep the waiting screen clear of receiver names and status messages.");
+                        "A ready receiver must display its broadcast name without redundant status messages.");
                     InteractionAssert(Math.Abs(usbCard.ActualWidth - guide.ActualWidth) <= 1 &&
                         (Grid.GetRow(guide) != 0 || Math.Abs(usbCard.ActualHeight - guide.ActualHeight) <= 1),
                         "Side-by-side connection cards must align at equal widths and heights.");
@@ -238,6 +242,27 @@ internal static partial class Program
                     }
                     finally { window.Width = originalWidth; }
                     activeName.SetValue(vm, string.Empty);
+                    InteractionAssert(!airPlaySelect.IsVisible && airPlaySelect.Text.Length == 0 && waitingStatus.IsVisible,
+                        "The AirPlay card kept a stale broadcast name after the receiver stopped.");
+                    InteractionAssert(window.FindName("WaitingUsbDriverButton") is Button { IsVisible: true, IsEnabled: true } usbButton &&
+                        ReferenceEquals(usbButton.Command, vm.OpenDriverManagerCommand),
+                        "The USB guide must provide a direct route to the driver manager.");
+                    var wirelessSettings = (Button)window.FindName("WaitingWirelessSettingsButton");
+                    var projectionTab = (RadioButton)window.FindName("ProjectionSettingsTab");
+                    var applicationTab = (RadioButton)window.FindName("ApplicationSettingsTab");
+                    var projection = (ScrollViewer)window.FindName("ProjectionSettingsScrollViewer");
+                    applicationTab.IsChecked = true;
+                    wirelessSettings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(300));
+                    window.UpdateLayout();
+                    InteractionAssert(projectionTab.IsChecked == true && projection.IsVisible && projection.VerticalOffset == 0 &&
+                        Visuals(projection).OfType<TextBox>().Any(input => input.IsVisible &&
+                            AutomationProperties.GetAutomationId(input) == "WirelessReceiverNameTextBox"),
+                        "The AirPlay guide must open the projection tab at the wireless settings.");
+                    var closeSettings = typeof(MainWindow).GetMethod("SetSettingsPanelVisible", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    closeSettings.Invoke(window, [false]);
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(450));
+                    window.UpdateLayout();
                 }
                 break;
             case "projection-settings":

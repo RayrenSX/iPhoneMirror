@@ -12,7 +12,7 @@ def create_server(client=None):
     from mcp.types import TextContent
 
     client = client or Client()
-    server = FastMCP("iPhoneMirror")
+    server = FastMCP("Mirract")
     devices = {}
     lock = threading.RLock()
 
@@ -31,13 +31,18 @@ def create_server(client=None):
     def acquire_control(device_id: str, seconds: int = 30) -> dict:
         """Reserve an already enabled device. Renewed on input; release when finished."""
         d = selected(device_id).acquire(seconds)
-        return {"deviceId": d.id, "status": "acquired", "geometry": d.status()["geometry"]}
+        return {"deviceId": d.id, "status": "acquired", "geometry": d.control_geometry}
 
     @server.tool()
     def release_control(device_id: str) -> dict:
         """Release this client's lease and held contacts."""
         selected(device_id).release()
         return {"status": "released"}
+
+    @server.tool()
+    def wait_for_text(device_id: str, text: str, timeout: float = 10) -> dict:
+        """Find one unique OCR phrase on a mirrored device. Returns normalized x/y and geometryVersion without tapping."""
+        return selected(device_id).wait_for_text(text, timeout)
 
     @server.tool()
     def screenshot(device_id: str) -> list:
@@ -47,9 +52,9 @@ def create_server(client=None):
                 TextContent(type="text", text=__import__("json").dumps(shot.geometry))]
 
     @server.tool()
-    def tap(device_id: str, x: float, y: float) -> dict:
-        """Tap using 0..1 screenshot fractions. Requires acquire_control."""
-        return selected(device_id).tap_fraction(x, y)
+    def tap(device_id: str, x: float, y: float, geometry_version: str | None = None) -> dict:
+        """Tap using 0..1 screenshot fractions. Pass the screenshot's version to reject a stale frame."""
+        return selected(device_id).tap_fraction(x, y, geometry_version=geometry_version)
 
     @server.tool()
     def swipe(device_id: str, x1: float, y1: float, x2: float, y2: float, duration: float = .3) -> dict:

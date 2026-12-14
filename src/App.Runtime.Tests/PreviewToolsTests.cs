@@ -28,10 +28,18 @@ internal static partial class Program
 {
     private static int RunPreviewToolsTests()
     {
+        VerifyFrozenScreenshot();
         const string firstFile = @"C:\Pictures\中文照片.png";
         const string secondFile = @"C:\Videos\test clip.mp4";
         InteractionAssert(NativeFileDrop.Read(CreateShellDrop(firstFile, secondFile)).SequenceEqual([firstFile, secondFile]),
             "Native drop lost a file or altered a Unicode path.");
+
+        const string nekoDrop = @"C:\Program Files\nekodrop\nekodrop.exe";
+        var airDrop = NekoDropClient.CreateStartInfo(nekoDrop, [firstFile, secondFile]);
+        InteractionAssert(!airDrop.UseShellExecute && airDrop.FileName == nekoDrop &&
+            airDrop.ArgumentList.SequenceEqual(["--send", firstFile, secondFile]) &&
+            NekoDropClient.CreateStartInfo(nekoDrop, []).ArgumentList.Count == 0,
+            "AirDrop must preserve the selected paths and open the client without send arguments from navigation.");
 
         var unicodeText = "北京e\u0301";
         var unicode = new ScreenTextPage([(unicodeText,
@@ -39,12 +47,79 @@ internal static partial class Program
         InteractionAssert(unicode.Boundaries.SequenceEqual([0, 1, 2, 4]) &&
             unicode.Highlight(2, 4).Width == 30,
             "OCR selection must keep combining characters together while selecting CJK text by character.");
+        var spaced = new ScreenTextPage([("无 线 局 域 网 设 置 Wi Fi", new[]
+        {
+            ("无", new Rect(0, 0, 15, 15)), ("线", new Rect(16, 0, 15, 15)),
+            ("局", new Rect(32, 0, 15, 15)), ("域", new Rect(48, 0, 15, 15)),
+            ("网", new Rect(64, 0, 15, 15)), ("设", new Rect(105, 0, 15, 15)),
+            ("置", new Rect(121, 0, 15, 15)), ("Wi", new Rect(143, 0, 16, 15)),
+            ("Fi", new Rect(163, 0, 16, 15)),
+        })]);
+        InteractionAssert(spaced.Text == "无线局域网 设置 Wi Fi" &&
+            spaced.Words.Select(word => word.Start).SequenceEqual([0, 1, 2, 3, 4, 6, 7, 9, 12]),
+            "OCR selection must remove artificial CJK spacing and preserve word geometry and real gaps.");
         var page = ReadScreenText("GOOD DAY", "HELLO WORLD");
         InteractionAssert(page.Text.Split(Environment.NewLine).Length == 2 && page.Words.Count >= 4 &&
             page.Words.All(word => new Rect(0, 0, 800, 312).Contains(word.Bounds)),
             "Windows OCR must preserve text lines and word geometry for a padded preview frame.");
-        Console.WriteLine("PASS preview tools: Unicode shell drop, Windows OCR, selectable text geometry.");
+        Console.WriteLine("PASS preview tools: Unicode shell drop, AirDrop launch arguments, Windows OCR, selectable text geometry.");
         return 0;
+    }
+
+    private static void VerifyFrozenScreenshot()
+    {
+        var pixels = new byte[] { 12, 34, 56, 255 };
+        var reads = 0;
+        var bitmap = ScreenshotService.CaptureBitmap(() =>
+        {
+            reads++;
+            return new VideoFrame(1, 1, 4, 1, pixels);
+        });
+        pixels[0] = 99;
+        var directory = Directory.CreateTempSubdirectory("mirract-screenshot-");
+        var path = ScreenshotService.CreateDefaultPath(directory.FullName);
+        try
+        {
+            var settings = new UpdateSettings { LastScreenshotDirectory = directory.FullName };
+            InteractionAssert(settings.Clone().LastScreenshotDirectory == directory.FullName,
+                "Rolling back unrelated settings must preserve the quick screenshot directory.");
+            ScreenshotService.SavePng(bitmap, path, overwrite: false);
+            try
+            {
+                ScreenshotService.SavePng(ScreenshotService.CreateBitmap(new VideoFrame(1, 1, 4, 2, pixels)), path, overwrite: false);
+                throw new InvalidOperationException("Quick save replaced an existing screenshot.");
+            }
+            catch (IOException) { }
+            using var input = File.OpenRead(path);
+            var decoder = new PngBitmapDecoder(input, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var decoded = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
+            var saved = new byte[4];
+            decoded.CopyPixels(saved, 4, 0);
+            InteractionAssert(reads == 1 && bitmap.IsFrozen && saved.SequenceEqual(new byte[] { 12, 34, 56, 255 }) &&
+                directory.EnumerateFiles().Count() == 1,
+                "Selection or encoding changed the original frame, or left an incomplete quick save behind.");
+            foreach (var extension in new[] { ".jpg", ".JPEG", ".png" })
+            {
+                var destination = Path.Combine(directory.FullName, "export" + extension);
+                ScreenshotService.SaveScreenshot(bitmap, destination, overwrite: false);
+                using var stream = File.OpenRead(destination);
+                var image = BitmapDecoder.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                InteractionAssert(extension == ".png" ? image is PngBitmapDecoder : image is JpegBitmapDecoder,
+                    "Save As encoded the wrong image format.");
+            }
+            try
+            {
+                ScreenshotService.SaveScreenshot(bitmap, path + ".bmp", overwrite: false);
+                throw new InvalidOperationException("Unknown screenshot format accepted.");
+            }
+            catch (InvalidDataException) { }
+            InteractionAssert(VirtualCameraService.ReadWaitingImage(path) is { IsFrozen: true, PixelWidth: 1 },
+                "The camera must load and release the custom PNG.");
+            File.WriteAllText(path + ".invalid", "invalid PNG");
+            InteractionAssert(VirtualCameraService.ReadWaitingImage(path + ".invalid") is null,
+                "A corrupt custom image must fall back to the built-in waiting screen.");
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     private static ScreenTextPage ReadScreenText(params string[] lines)
@@ -111,6 +186,13 @@ internal static partial class Program
             SavePreviewBitmap(new CroppedBitmap(mainRender, cropArea), mainPath);
 
             var mainHandle = new WindowInteropHelper(main).Handle;
+            foreach (var name in new[] { "QuickScreenshotButton", "SidebarQuickScreenshotButton" })
+            {
+                var menu = ((Button)main.FindName(name)).ContextMenu;
+                InteractionAssert(menu.Items.OfType<MenuItem>().Select(item => item.Header).Take(3)
+                        .SequenceEqual(new[] { "ScreenshotSaveTitle", "ScreenshotCopy", "ScreenshotQuickSave" }.Select(LocalizationService.Get)),
+                    "A main screenshot entry does not expose all three screenshot actions.");
+            }
             foreach (var name in new[] { "QuickCopyScreenTextButton", "SidebarCopyScreenTextButton" })
             {
                 var button = (Button)main.FindName(name);
@@ -134,13 +216,14 @@ internal static partial class Program
             feedback.Close();
 
             var copyRequests = 0;
+            var screenshotActions = new List<ScreenshotAction>();
             string[]? dropped = null;
             InteractionAssert(NativePreviewWindow.TryCreateAndShowForContent(
                 new Border { Background = Brushes.LightGray }, 390, 844, "iPhoneMirror · iPhone 13",
                 () => true, _ => { }, () => 1, () => { }, () => { }, out var preview), "Cannot create preview HWND.");
             using (preview!)
             {
-                preview!.SetPreviewTools(() => copyRequests++, files => dropped = files);
+                preview!.SetPreviewTools(() => copyRequests++, files => dropped = files, screenshotActions.Add);
                 _ = SendPreviewDrop(preview.Handle, NativeFileDrop.Message, CreateShellDrop(@"C:\Demo\演示文稿.pdf"), 0);
                 InteractionAssert(dropped?.SequenceEqual([@"C:\Demo\演示文稿.pdf"]) == true,
                     "The independent HWND did not deliver its shell file drop.");
@@ -149,6 +232,11 @@ internal static partial class Program
                 var menu = (ContextMenu)KeyboardField(preview, "_contextMenu");
                 SavePreviewVisual(menu, Path.Combine(output, "02-independent-menu.png"));
                 var commands = menu.Items.OfType<MenuItem>().ToArray();
+                var screenshot = commands.Single(item => Equals(item.Header, LocalizationService.Get("Screenshot")));
+                foreach (var item in screenshot.Items.OfType<MenuItem>())
+                    item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                InteractionAssert(screenshotActions.SequenceEqual([ScreenshotAction.SaveAs, ScreenshotAction.Copy, ScreenshotAction.QuickSave]),
+                    "The independent preview did not route each screenshot action to its source.");
                 InteractionAssert(commands.Count(item => Equals(item.Header, "复制画面文字 (Alt+C)")) == 1 &&
                     !commands.Any(item => item.Header is string label &&
                         (label.Contains("Alt+Shift+C", StringComparison.Ordinal) || label.Contains("Alt+R", StringComparison.Ordinal))),
@@ -196,6 +284,30 @@ internal static partial class Program
 
     private static void VerifyPreviewFilesRequireControl(MainWindow main, string output)
     {
+        void CheckDropWindow<T>(Action drop) where T : Window
+        {
+            var found = false;
+            var timeout = System.Diagnostics.Stopwatch.StartNew();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+            timer.Tick += (_, _) =>
+            {
+                var modal = main.OwnedWindows.Cast<Window>().FirstOrDefault(w => w.IsVisible &&
+                    w is AppPromptWindow or PreviewIpaActionWindow or PreviewFileTransferWindow);
+                if (modal is null) return;
+                found = modal is T;
+                modal.Close();
+                timer.Stop();
+            };
+            timer.Start();
+            try
+            {
+                drop();
+                while (timer.IsEnabled && timeout.Elapsed < TimeSpan.FromSeconds(5)) ToolsPump();
+                InteractionAssert(found, $"File drop did not reach {typeof(T).Name}.");
+            }
+            finally { timer.Stop(); }
+        }
+
         var vm = (MainViewModel)KeyboardField(main, "_viewModel");
         var sessions = (DeviceSessionManager)KeyboardField(vm, "_sessions");
         var mirrors = (MultiDevicePreviewManager)KeyboardField(main, "_secondaryMirrors");
@@ -276,6 +388,19 @@ internal static partial class Program
                             InteractionAssert(feedback.IsVisible && !(bool)KeyboardField(main, "_previewFileDropOpen"),
                                 "An independent-preview drop must show the reverse-control error.");
                             feedback.Close();
+                            var preferences = ((App)Application.Current).UpdateSettings;
+
+                            preferences.UseNekoDropForFileDrops = true;
+                            var sample = Path.GetFullPath(Path.Combine(output, "drop route.ipa"));
+                            File.WriteAllText(sample, "routing fixture");
+                            try
+                            {
+                                CheckDropWindow<AppPromptWindow>(() => KeyboardCall(main,
+                                    "OnMainNativePreviewFilesDropped", (object)new[] { sample }));
+                                CheckDropWindow<AppPromptWindow>(() => SendPreviewDrop(preview.Handle,
+                                    NativeFileDrop.Message, CreateShellDrop(sample), 0));
+                            }
+                            finally { preferences.UseNekoDropForFileDrops = false; }
                         }
                         finally { windows.Remove(device.Udid); }
                     }
@@ -294,6 +419,18 @@ internal static partial class Program
                     try
                     {
                         InteractionAssert(vm.IsDeviceHubReady(device), "A ready reverse-control route must allow file transfers.");
+                        var ipa = Path.GetFullPath(Path.Combine(output, "drop route.ipa"));
+                        var preferences = ((App)Application.Current).UpdateSettings;
+
+                        try
+                        {
+                            CheckDropWindow<PreviewIpaActionWindow>(() => KeyboardCall(main,
+                                "OnMainNativePreviewFilesDropped", (object)new[] { ipa }));
+                            preferences.UseNekoDropForFileDrops = true;
+                            CheckDropWindow<PreviewIpaActionWindow>(() => KeyboardCall(main,
+                                "OnMainNativePreviewFilesDropped", (object)new[] { ipa }));
+                        }
+                        finally { preferences.UseNekoDropForFileDrops = false; }
                         var installer = vm.CapturePreviewIpaInstaller(device, () => true);
                         InteractionAssert(DeviceViewModel.UdidEquals(installer.Udid, target), "IPA installation captured the wrong device.");
                         var gate = (SemaphoreSlim)KeyboardField(bridge.Inner, "_sendLock");
@@ -653,14 +790,26 @@ internal static partial class Program
 
     private static void TestPreviewTransferDialog(Window owner, string output)
     {
-        var files = new[] { @"C:\Demo\演示文稿.pdf", @"C:\Demo\片段.mp4" };
+        var samples = Directory.CreateTempSubdirectory("mirract-transfer-");
+        try
+        {
+            var files = new[] { Path.Combine(samples.FullName, "演示文稿.pdf"), Path.Combine(samples.FullName, "片段.mp4") };
+            foreach (var file in files) File.WriteAllText(file, "test");
+            VerifyPreviewTransfers(owner, output, files);
+        }
+        finally { samples.Delete(recursive: true); }
+    }
+
+    private static void VerifyPreviewTransfers(Window owner, string output, string[] files)
+    {
         var list = JsonSerializer.SerializeToElement(new { apps = new[] { new { name = "VLC", bundleId = "org.example.vlc" } } });
         var sent = new List<string>();
         string? blockedFile = null;
         var current = true;
+        var available = list;
         async Task<JsonElement> Request(string? bundle, string? file, CancellationToken token)
         {
-            if (bundle is null) return list;
+            if (bundle is null) return available;
             InteractionAssert(bundle == "org.example.vlc" && file is not null, "Upload lost its destination.");
             if (file == blockedFile) await Task.Delay(Timeout.Infinite, token);
             sent.Add(file!);
@@ -668,7 +817,8 @@ internal static partial class Program
         }
         PreviewFileTransferWindow Open()
         {
-            var dialog = new PreviewFileTransferWindow("演示 iPhone", files, 0, () => current, Request) { Owner = owner };
+            var dialog = new PreviewFileTransferWindow("演示 iPhone", files, 0, () => current, Request,
+                "preview-file-test") { Owner = owner };
             dialog.Show();
             AdvanceDispatcher(TimeSpan.FromMilliseconds(350));
             dialog.UpdateLayout();
@@ -704,17 +854,45 @@ internal static partial class Program
             AdvanceDispatcher(TimeSpan.FromMilliseconds(120));
             InteractionAssert(sent.Count == 3 && progress.Value == 1 && ((TextBlock)cancelled.FindName("StatusText")).Text ==
                 LocalizationService.Format("PreviewFilesCancelled", 1, 2), "Cancel failed to retain and report the partial upload.");
+            var retry = (Button)cancelled.FindName("SendButton");
+            InteractionAssert(retry.IsVisible && retry.IsEnabled && Equals(retry.Content,
+                LocalizationService.Get("PreviewFilesRetryRemaining")), "The remaining-file retry is unavailable.");
+            available = JsonSerializer.SerializeToElement(new { apps = Array.Empty<object>() });
+            Click(cancelled, "SendButton");
+            InteractionAssert(sent.Count == 3 && ((TextBlock)cancelled.FindName("StatusText")).Text.Contains(
+                LocalizationService.Format("PreviewFilesRetryAppMissing", "VLC")), "Retry ignored a removed destination.");
+            available = list;
+            blockedFile = null;
+            Click(cancelled, "SendButton");
+            InteractionAssert(sent.Count == 4 && sent.Last() == files[1] && progress.Value == 2,
+                "Retry did not send only the remaining file.");
         }
         finally { cancelled.Close(); }
+        available = JsonSerializer.SerializeToElement(new { apps = new[] {
+            new { name = "Another app", bundleId = "org.example.other" },
+            new { name = "VLC", bundleId = "org.example.vlc" } } });
         var changed = Open();
         try
         {
+            InteractionAssert(((ComboBox)changed.FindName("Destination")).SelectedItem?.ToString()?.Contains("org.example.vlc") == true,
+                "Reopening the transfer did not preselect the device's last successful app.");
             current = false;
             Click(changed, "SendButton");
-            InteractionAssert(sent.Count == 3 && ((TextBlock)changed.FindName("StatusText")).Text.Contains(
+            InteractionAssert(sent.Count == 4 && ((TextBlock)changed.FindName("StatusText")).Text.Contains(
                 LocalizationService.Get("PreviewFilesConnectionUnavailable")), "A changed target accepted the confirmation.");
         }
         finally { changed.Close(); }
+        current = true;
+        var missing = Open();
+        try
+        {
+            File.Delete(files[0]);
+            Click(missing, "SendButton");
+            InteractionAssert(sent.Count == 4 && ((TextBlock)missing.FindName("StatusText")).Text.Contains(
+                LocalizationService.Format("PreviewFilesSourceUnavailable", Path.GetFileName(files[0]))),
+                "A missing source must stop transfer before the first request and identify the file.");
+        }
+        finally { missing.Close(); }
     }
 
     private static void SavePreviewVisual(FrameworkElement visual, string path)

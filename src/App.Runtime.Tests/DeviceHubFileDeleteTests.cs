@@ -57,8 +57,8 @@ internal static partial class Program
             {
                 if (failRefresh) { failRefresh = false; throw new IOException("Fixture refresh failure."); }
                 var path = arguments.GetProperty("path").GetString()!;
-                var entries = files.Select(name => new { name, path = path.Length == 0 ? name : path + "/" + name, type = "file", size = 12, modified = 123 })
-                    .Concat(new[] { new { name = "Downloads", path = "Downloads", type = "directory", size = 0, modified = 123 } });
+                var entries = files.Select(name => new { name, path = path.Length == 0 ? name : path + "/" + name, type = "file", size = 12, modified = 123, readOnly = name == "protected.txt" })
+                    .Concat(new[] { new { name = "Downloads", path = "Downloads", type = "directory", size = 0, modified = 123, readOnly = false } });
                 return JsonSerializer.SerializeToElement(new { entries, nextOffset = (int?)null, total = files.Count + 1 });
             }
             return JsonSerializer.SerializeToElement(new { apps = Array.Empty<object>() });
@@ -121,6 +121,13 @@ internal static partial class Program
                 Verify(shown && calls.Count == 0, "Cancelling the real confirmation must not delete a file.");
             }
             LocalizationService.SetLanguage("zh-CN");
+            files.Add("protected.txt"); Refresh(); Select("protected.txt");
+            Verify(!Menu().Items.OfType<MenuItem>().Any(item => item.Tag?.ToString() == "file-delete"),
+                "A read-only file in a writable folder must not offer deletion.");
+            panel.ConfirmFileDeletion = (_, _) => true;
+            _ = KeyboardCall(panel, "InvokeActionAsync", "file-delete"); Finish();
+            Verify(calls.Count == 0, "Read-only file deletion must be rejected before dispatch.");
+            files.Remove("protected.txt"); Refresh();
             Find<TextBox>("FilePath").Text = "/Downloads";
             _ = KeyboardCall(panel, "InvokeActionAsync", "file-browse"); Finish();
             Select("Downloads/capture (2).log");

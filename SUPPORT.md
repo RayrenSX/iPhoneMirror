@@ -1,6 +1,6 @@
 # Support
 
-To report a problem, copy the full version from About and specify whether you used Setup, the portable ZIP, or a local build. The local `main` build is v1.8.5-pre7, the final preview before 1.8.5. [pre7 release notes](docs/en/RELEASE_NOTES.md)
+To report a problem, copy the name and full version shown in About and specify whether you used Setup, the portable ZIP, or a local build. This guide covers Mirract 1.8.5. [Release notes](docs/en/RELEASE_NOTES.md)
 
 [简体中文问题反馈](docs/zh-CN/SUPPORT.md)
 
@@ -24,9 +24,9 @@ To report a problem, copy the full version from About and specify whether you us
    Include the bridge error code; a media-stream `9021` response alone does not
    establish HID compatibility. Keep `iUsbBridge.exe`, `_internal`, and its runtime
    manifest together. Bluetooth control has separate BLE/AssistiveTouch requirements.
-7. Paired-wireless discovery does not mean capture has started. The local CoreDevice
-   video path requires iOS/iPadOS 27 or later and currently supplies video only;
-   ordinary AirPlay and the 17.4 touch-control requirement are separate.
+7. Start CoreDevice mirroring from the paired wireless device card on iOS/iPadOS 27 or later.
+   If only the picture appears, play media with sound on the device, check the preview volume,
+   and report whether the same audio plays over regular AirPlay.
 8. For app, file mapping or IPA problems, include the selected device, operation,
    destination type and error. State whether the issue occurred in the device panel,
    Windows Explorer or the signing/install window; omit credentials and private keys.

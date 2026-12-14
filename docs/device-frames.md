@@ -52,6 +52,8 @@ The importer also renders the original SVG drawings using `resvg-py==0.5.0`. Eit
 
 Run `python scripts/prepare_device_frames.py` to verify PNG hashes, canvas dimensions, default-finish metadata, measured screen rectangles and GPU size limits, regenerate screen masks, and generate the raw GPU review fixtures. `--check-only` validates without writing files. Pillow, numpy and scipy are required. By default 39 native fixtures (the existing 19 plus every newly drawn profile) are written; `--fixtures` emits every finish and requires considerably more disk space. The mask is the transparent screen region connected to the center, excluding transparent exterior pixels. Partial alpha at the original screen boundary is preserved, and notch/island pixels are excluded from touch hit testing.
 
+The app build embeds each bezel's premultiplied BGRA pixels and each mask's grayscale pixels as individual Brotli-compressed resources. The checked-in PNGs are the build inputs and retain the catalog's source and hash information.
+
 GPU rendering uses the original premultiplied artwork plus a separate screen mask. Screen placement, aspect ratio, pointer mapping, and key-mapping overlays all use the same model's screen rectangle. The artwork rotates with the source's portrait/landscape layout and the window rotation command. A landscape source without direction metadata uses the clockwise landscape hardware orientation.
 
 ## Validation
@@ -71,7 +73,7 @@ Physical-device comparison is still required before claiming pixel-for-pixel equ
 - X and XR special-character names can collide after ASCII slug generation; the importer now normalizes XR explicitly and rejects duplicate asset IDs.
 - Different finish assets can have different pixel offsets/canvases. Each now carries its own geometry and the window recalculates dimensions after a finish change.
 - Fallback artwork is not always black. The profile declares its default color and the UI reports that exact finish.
-- Expanded artwork is weakly cached after decoding. Enabled preview windows and mapping overlays strongly retain their own hit-test mask, so GC cannot move PNG decoding into pointer handlers. Disabling/changing the frame or closing its window releases that reference; inactive models remain collectible.
+- Expanded artwork is weakly cached after decompression. Enabled preview windows and mapping overlays strongly retain their own hit-test mask, keeping decompression out of pointer handlers. Disabling or changing the frame or closing its window releases that reference, and inactive models remain collectible.
 - Descriptions carry the actual ProductType separately from shared artwork and use the shared model-name catalog. Shared iPad 7/8/9, Air M2/M3 and Pro M4/M5 geometry no longer causes the UI to report the artwork's oldest model name.
 - Fresh partial housing reads no longer merge with stale second-field values. Invalid cached null appearance records are ignored, and failed cache writes can retry on the next enumeration.
 - The third-party Air M1 directory contains Air 4 finishes. Air 5 now uses the original March 2022 Apple artwork, which supplies only Space Gray, rather than presenting green/silver/rose-gold as Air 5 finishes. XR white/black and 5c pink labels were also corrected.

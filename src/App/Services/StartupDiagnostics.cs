@@ -114,6 +114,7 @@ internal static class StartupDiagnostics
         var simplifiedChinese = language.Equals("zh-CN",
             StringComparison.OrdinalIgnoreCase);
         var japanese = language.StartsWith("ja", StringComparison.OrdinalIgnoreCase);
+        var spanish = Localization.LocalizationService.IsSpanishCulture(language);
         var nativeLoadFailure = Find(error, static candidate =>
             candidate is DllNotFoundException or BadImageFormatException or
                 FileNotFoundException);
@@ -125,19 +126,23 @@ internal static class StartupDiagnostics
                 return "無法載入必要原生元件。請使用最新的完整安裝程式重新安裝。";
             if (japanese)
                 return "必要なコンポーネントを読み込めませんでした。最新の完全版を再インストールしてください。";
+            if (spanish)
+                return "No se pudo cargar un componente. Vuelve a instalar Mirract con el instalador completo más reciente.";
             return simplifiedChinese
                 ? "无法加载原生组件。请用最新的完整安装包重新安装。"
                 : "A native component could not load. Reinstall using the latest full installer.";
         }
         if (taiwan)
-            return "請重新開啟 iPhoneMirror。若問題持續，請查看診斷記錄。";
+            return "請重新開啟 Mirract。若問題持續，請查看診斷記錄。";
         if (hongKong)
-            return "請重新開啟 iPhoneMirror。若問題持續，請查看診斷記錄。";
+            return "請重新開啟 Mirract。若問題持續，請查看診斷記錄。";
         if (japanese)
-            return "iPhoneMirrorを開き直してください。問題が続く場合は診断ログを確認してください。";
+            return "Mirractを開き直してください。問題が続く場合は診断ログを確認してください。";
+        if (spanish)
+            return "Vuelve a abrir Mirract. Si el problema continúa, consulta el registro de diagnóstico.";
         return simplifiedChinese
-            ? "请重新打开 iPhoneMirror。如果仍无法启动，请查看诊断日志。"
-            : "Reopen iPhoneMirror. If it still won’t start, check the diagnostic log.";
+            ? "请重新打开 Mirract。如果仍无法启动，请查看诊断日志。"
+            : "Reopen Mirract. If it still won’t start, check the diagnostic log.";
     }
 
     internal static string Label(string key, string language)
@@ -145,7 +150,7 @@ internal static class StartupDiagnostics
         if (Localization.LocalizationService.ResolveCultureName(language) == "zh-TW")
             return key switch
             {
-                "StartupErrorHeading" => "iPhoneMirror 無法啟動",
+                "StartupErrorHeading" => "Mirract 無法啟動",
                 "StartupErrorLogLabel" => "診斷記錄檔",
                 "StartupErrorDetails" => "錯誤詳細資料",
                 "StartupErrorOpenLog" => "開啟記錄檔位置",
@@ -155,16 +160,26 @@ internal static class StartupDiagnostics
         if (Localization.LocalizationService.ResolveCultureName(language) == "ja-JP")
             return key switch
             {
-                "StartupErrorHeading" => "iPhoneMirrorを起動できませんでした",
+                "StartupErrorHeading" => "Mirractを起動できませんでした",
                 "StartupErrorLogLabel" => "診断ログ",
                 "StartupErrorDetails" => "エラーの詳細",
                 "StartupErrorOpenLog" => "ログの場所を開く",
                 "StartupErrorClose" => "閉じる",
                 _ => throw new ArgumentOutOfRangeException(nameof(key)),
             };
+        if (Localization.LocalizationService.IsSpanishCulture(language))
+            return key switch
+            {
+                "StartupErrorHeading" => "No se pudo iniciar Mirract",
+                "StartupErrorLogLabel" => "Registro de diagnóstico",
+                "StartupErrorDetails" => "Detalles del error",
+                "StartupErrorOpenLog" => "Abrir la carpeta del registro",
+                "StartupErrorClose" => "Cerrar",
+                _ => throw new ArgumentOutOfRangeException(nameof(key)),
+            };
         var labels = key switch
         {
-            "StartupErrorHeading" => ("iPhoneMirror 无法启动", "iPhoneMirror 無法啟動", "iPhoneMirror could not start"),
+            "StartupErrorHeading" => ("Mirract 无法启动", "Mirract 無法啟動", "Mirract could not start"),
             "StartupErrorLogLabel" => ("诊断日志", "診斷記錄", "Diagnostic log"),
             "StartupErrorDetails" => ("错误详情", "錯誤詳細資料", "Error details"),
             "StartupErrorOpenLog" => ("打开日志位置", "開啟記錄位置", "Open log location"),

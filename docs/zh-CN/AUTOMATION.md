@@ -2,7 +2,7 @@
 
 [文档索引](../README.md) · [English API reference](../api/README.md)
 
-本页以 v1.8.5-pre7 为基准。连续点击「关于」页的版本号五次打开「开发者工具」，在「自动化 API」中启用服务、选定端口并点击「应用」。默认端口为 `17890`，服务只监听 `127.0.0.1`。退出应用会停止服务。
+本页以 Mirract 的 v1.8.5 接口为基准。连续点击「关于」页的版本号五次打开「开发者工具」，在「自动化 API」中启用服务、选定端口并点击「应用」。默认端口为 `17890`，服务只监听 `127.0.0.1`。退出应用会停止服务。
 
 ## 访问接口
 
@@ -22,6 +22,10 @@ $api = 'http://127.0.0.1:17890/api/v1'
 $headers = @{ 'X-API-Key' = $env:IPHONEMIRROR_API_KEY }
 (Invoke-RestMethod "$api/devices" -Headers $headers).devices
 ```
+
+## 等待画面文字
+
+投屏期间，使用带有 `screen.capture` 权限的密钥调用 `POST /api/v1/devices/{id}/ocr`，请求体为 `{"text":"确认"}`。每次查询识别一帧。仅唯一匹配时 `matched` 为真，`x`、`y` 为归一化中心坐标。响应还包含 `geometryVersion`。此接口不会触发点击。
 
 ## Python 与 MCP
 

@@ -49,7 +49,7 @@ internal static partial class Program
                     else AuditFixCall(window, action == "confirm" ? "OnConfirmClick" : "OnCancelClick", window, new RoutedEventArgs());
                 });
                 var result = picker.GetMethod("Show", InteractionMembers | BindingFlags.DeclaredOnly)!
-                    .Invoke(null, [main, "Audit phone", clients, null, refresh, unbind]);
+                    .Invoke(null, [main, "Audit phone", clients, null, refresh, unbind, null]);
                 Check(Equals(result, action == "confirm" ? "AUDIT-ID" : null), "Modal Bluetooth result: " + action);
             }
             var asyncResult = (Task<string?>)picker.GetMethod("ShowAsync", InteractionMembers)!
@@ -267,7 +267,7 @@ internal static partial class Program
             appearance.Invoke(null, [app, (double?)1, (bool?)false]);
             foreach (var size in new[] { 96d, 160d, 200d, 480d })
             {
-                var overlay = AuditFixWindow("ProtectedContentOverlayWindow", (nint)0, "Audio remains available");
+                var overlay = AuditFixWindow("PreviewStatusOverlayWindow", (nint)0, "Audio remains available");
                 overlay.Width = overlay.Height = size;
                 overlay.Show(); overlay.UpdateLayout(); AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
                 var root = (FrameworkElement)overlay.Content;

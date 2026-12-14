@@ -7,7 +7,9 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using IPhoneMirror.App;
+using IPhoneMirror.App.Interop;
 using IPhoneMirror.App.Localization;
+using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
 using IPhoneMirror.App.ViewModels;
 using IPhoneMirror.App.Updater;
@@ -94,6 +96,48 @@ internal static partial class Program
             failedOpen.Close();
         }
         Console.WriteLine("PASS first open, resume and completed rerun enter setup directly without configuration audits.");
+        var finishStore = new FirstRunSetupStore(Path.Combine(Path.GetFullPath(output), "finish.json"));
+        var savedPhone = new SetupDevice { Id = "finish-phone", Name = "Setup Test iPhone" };
+        savedPhone.Outcomes[SetupStep.Profile] = SetupOutcome.Verified;
+        finishStore.Save(new()
+        {
+            Step = SetupStep.Completed, Disposition = SetupDisposition.InProgress,
+            Usage = SetupUsage.WiredOnly, Devices = [savedPhone],
+        });
+        var finishing = new FirstRunSetupWindow(vm, finishStore, previewOnly: true);
+        try
+        {
+            var phone = DeviceViewModel.FromNative(new NativeDeviceInfo
+                { Udid = savedPhone.Id, Name = savedPhone.Name, State = ConnectionState.Ready });
+            var unrelated = DeviceViewModel.FromNative(new NativeDeviceInfo
+                { Udid = "another-phone", Name = "Another iPhone", State = ConnectionState.Ready });
+            var scans = 0;
+            finishing.ScanDevicesAsync = (_, _) => Task.FromResult<IReadOnlyList<DeviceViewModel>>(
+                ++scans == 1 ? [unrelated] : [unrelated, phone]);
+            vm.Devices.Add(unrelated);
+            finishing.Show();
+            ToolsPump();
+            Task Finish() => (Task)typeof(FirstRunSetupWindow).GetMethod("FinishAsync",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(finishing, [true])!;
+            ToolsComplete(Finish());
+            Check(finishing.IsVisible && !finishing.StartRequested &&
+                ((TextBlock)finishing.FindName("Status")).Text == LocalizationService.Get("SetupReconnectUsbToStart"),
+                "Start Mirroring did not keep the wizard open when the saved phone was absent.");
+            vm.Devices.Add(phone);
+            ToolsComplete(Finish());
+            Check(scans == 2 && !finishing.IsVisible && finishing.StartRequested && vm.SelectedDevice == phone,
+                "Retry did not select the original device and finish setup after reconnect.");
+        }
+        finally
+        {
+            if (finishing.IsVisible)
+            {
+                typeof(FirstRunSetupWindow).GetField("_allowClose", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(finishing, true);
+                finishing.Close();
+            }
+            vm.Devices.Clear();
+        }
+        Console.WriteLine("PASS setup completion retains the wizard until its saved phone reconnects.");
         var store = new FirstRunSetupStore(Path.Combine(Path.GetFullPath(output), "handoff.json"));
         store.Save(new() { Step = SetupStep.Environment, Usage = SetupUsage.WiredOnly, Devices = [new() { Id = "fixture-phone", Name = "iPhone" }] });
         var window = new FirstRunSetupWindow(vm, store, previewOnly: true);

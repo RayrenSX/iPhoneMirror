@@ -23,12 +23,17 @@ namespace detail {
 class OrientationTimeline {
 public:
     using Clock = std::chrono::steady_clock;
+    static constexpr auto FreshnessLimit = std::chrono::seconds(4);
+    static constexpr unsigned RetryLimit = 5;
     void observe(unsigned orientation, Clock::time_point at);
+    void record_failure() noexcept;
+    [[nodiscard]] bool retries_exhausted() const noexcept;
     void clear() noexcept;
     [[nodiscard]] std::optional<unsigned> at(Clock::time_point time) const;
 private:
     mutable std::mutex mutex_;
     std::deque<std::pair<Clock::time_point, unsigned>> samples_;
+    unsigned consecutive_failures_{};
 };
 }
 
@@ -43,6 +48,7 @@ public:
     [[nodiscard]] bool start(std::string_view serial, std::stop_token stop, bool required = true);
     void stop() noexcept;
     [[nodiscard]] std::optional<unsigned> at(detail::OrientationTimeline::Clock::time_point time) const;
+    [[nodiscard]] bool retries_exhausted() const noexcept;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

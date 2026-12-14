@@ -43,6 +43,28 @@ internal sealed partial class MainViewModel
         Devices.FirstOrDefault(source => PhysicalDeviceCardKey(source) == PhysicalDeviceCardKey(device) &&
             DeviceActionService.CanExecute(source));
 
+    internal string? RenameSourceDevice(DeviceViewModel device, string name)
+    {
+        if (_disposed || device.IsMediaCast || string.IsNullOrWhiteSpace(device.Udid) ||
+            string.IsNullOrWhiteSpace(name))
+            return Localization.LocalizationService.Get("DeviceBindingSaveFailed");
+        var resolution = _identityResolver.ResolveProfile(device);
+        if (resolution.Profile is { } profile)
+        {
+            if (!_reverseBindings.RenameProfile(profile.Id, name))
+                return Localization.LocalizationService.Get("DeviceBindingSaveFailed");
+        }
+        else
+        {
+            var fingerprint = new DeviceFingerprint(device.ProductType, device.ModelDisplay, SystemVersion: device.OsVersion);
+            var result = _reverseBindings.CreateProfileFromIdentity(device.ReportedDisplayName,
+                resolution.SourceType, resolution.SourceStableId, fingerprint, customName: name);
+            if (!result.Success) return result.Error ?? Localization.LocalizationService.Get("DeviceBindingSaveFailed");
+        }
+        RefreshDeviceCards();
+        return null;
+    }
+
     private void QueueDeviceCardRefresh()
     {
         if (_disposed || _deviceCardRefreshQueued || _refreshingDeviceCards || Application.Current is null) return;
@@ -60,6 +82,8 @@ internal sealed partial class MainViewModel
         _refreshingDeviceCards = true;
         try
         {
+            foreach (var device in Devices)
+                device.SetCustomDisplayName(_identityResolver.ResolveProfile(device).Profile?.CustomDisplayName);
             var selectedKey = SelectedDevice is { } selected ? PhysicalDeviceCardKey(selected) : null;
             var representatives = Devices.GroupBy(PhysicalDeviceCardKey, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.OrderByDescending(DeviceCardPriority).First(), StringComparer.OrdinalIgnoreCase);

@@ -11,6 +11,7 @@ using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Updater;
 using IPhoneMirror.App.ViewModels;
+using IPhoneMirror.App.Windows;
 
 namespace IPhoneMirror.App.Runtime.Tests;
 
@@ -101,7 +102,10 @@ internal static partial class Program
         var app = new App { IsUiPreviewMode = true, ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.InitializeComponent();
         Console.WriteLine("Device menu: creating isolated workspace.");
-        var window = CreateWorkspaceTestWindow(app, includeNativePreview: false);
+        var bindingsPath = Path.Combine(Path.GetFullPath(output), "rename-profiles.json");
+        File.Delete(bindingsPath);
+        var bindings = new DeviceBindingManager(bindingsPath);
+        var window = CreateWorkspaceTestWindow(app, includeNativePreview: false, deviceBindings: bindings);
         Console.WriteLine("Device menu: workspace created.");
         var vm = (MainViewModel)KeyboardField(window, "_viewModel");
         // Device onboarding is a separate modal flow, outside this menu test.
@@ -148,17 +152,19 @@ internal static partial class Program
             window.ConfirmDeviceAction = (_, _) => { confirmations++; return false; };
             var menu = Menu(other);
             Console.WriteLine("Device menu: context opened.");
-            var allItems = menu.Items.OfType<MenuItem>().ToArray();
+            var airDrop = menu.Items.OfType<MenuItem>().Single(item => item.Tag is "NekoDrop");
+            InteractionAssert(airDrop.Visibility == Visibility.Collapsed && !airDrop.IsEnabled,
+                "AirDrop must be unavailable until explicitly enabled.");
+            var allItems = menu.Items.OfType<MenuItem>().Where(item => item != airDrop).ToArray();
             InteractionAssert(allItems.Select(item => item.Tag as string).SequenceEqual(
-                new[] { "CopyInfo", "CreateShortcut", "Restart", "Shutdown" }),
+                new[] { "Rename", "CopyInfo", "CreateShortcut", "Restart", "Shutdown" }),
                 "Device context menu lost a supported action or restored the removed sleep action.");
             InteractionAssert(!allItems.Any(item => item.Tag is "CoreDeviceMirror"),
                 "CoreDevice mirroring must start through the main Start action, not a separate device menu action.");
-            var items = allItems;
-            InteractionAssert(items.All(item => item.IsEnabled), "Ready device local and power actions must stay available.");
+            InteractionAssert(allItems.All(item => item.IsEnabled), "Ready device local and power actions must stay available.");
             InteractionAssert(ReferenceEquals(vm.SelectedDevice, first), "Opening another device's menu switched the current source.");
             string? copied = null; window.CopyDeviceInfoText = text => copied = text;
-            KeyboardCall(window, "OnDeviceActionClick", items[0], new RoutedEventArgs());
+            KeyboardCall(window, "OnDeviceActionClick", allItems.Single(item => item.Tag is "CopyInfo"), new RoutedEventArgs());
             InteractionAssert(copied?.Contains(otherId) == true && !copied.Contains(firstId), "Copy used the selected device rather than the clicked one.");
             var shortcuts = new List<DeviceViewModel>();
             window.CreateDeviceShortcut = (target, owner) =>
@@ -166,10 +172,10 @@ internal static partial class Program
                 InteractionAssert(ReferenceEquals(owner, window), "Shortcut result prompt has the wrong owner.");
                 shortcuts.Add(target);
             };
-            items[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            allItems.Single(item => item.Tag is "CreateShortcut").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             InteractionAssert(shortcuts.SequenceEqual(new[] { other }) && ReferenceEquals(vm.SelectedDevice, first),
                 "Shortcut creation targeted the selected device or switched the current source.");
-            foreach (var language in new[] { "zh-CN", "zh-HK", "zh-TW", "en-US", "ja-JP" })
+            foreach (var language in IPhoneMirror.UI.Services.SupportedUiCultures.All)
             {
                 DisplayLanguage(language); ToolsPump();
                 InteractionAssert(allItems.All(item => item.Header is string text && text.Length > 0 &&
@@ -177,8 +183,12 @@ internal static partial class Program
                     "A device action label is missing a translation.");
             }
             DisplayLanguage("zh-CN"); ToolsPump();
+            // A popup may dismiss itself when a shortcut is invoked or focus moves.
+            if (!menu.IsOpen) menu = Menu(other);
             SaveMenu(menu, "device-context-menu.png");
             menu.IsOpen = false;
+            VerifyNekoDrop();
+            VerifyDeviceRename();
             VerifyCardOptions();
             VerifyStreamingStatus();
             ToolsComplete(window.RunDeviceActionAsync(other, DeviceAction.Restart));
@@ -193,7 +203,7 @@ internal static partial class Program
             window.ExecuteDeviceAction = (_, _, _) => pending.Task;
             var running = window.RunDeviceActionAsync(other, DeviceAction.Restart); ToolsPump();
             menu = Menu(other);
-            InteractionAssert(menu.Items.OfType<MenuItem>().Where(item => item.Tag is "CopyInfo" or "CreateShortcut").All(item => item.IsEnabled) &&
+            InteractionAssert(menu.Items.OfType<MenuItem>().Where(item => item.Tag is "Rename" or "CopyInfo" or "CreateShortcut").All(item => item.IsEnabled) &&
                 menu.Items.OfType<MenuItem>().Where(item => item.Tag is "Restart" or "Shutdown").All(item => !item.IsEnabled),
                 "Busy power command availability is wrong.");
             menu.IsOpen = false;
@@ -206,7 +216,7 @@ internal static partial class Program
             foreach (var device in new[] { Device("airplay://" + otherId), Device("00008101-0000000000000000", ConnectionState.Connected) })
             {
                 vm.Devices.Add(device); menu = Menu(device);
-                InteractionAssert(menu.Items.OfType<MenuItem>().Where(item => item.Tag is "CopyInfo" or "CreateShortcut").All(item => item.IsEnabled) &&
+                InteractionAssert(menu.Items.OfType<MenuItem>().Where(item => item.Tag is "Rename" or "CopyInfo" or "CreateShortcut").All(item => item.IsEnabled) &&
                     menu.Items.OfType<MenuItem>().Where(item => item.Tag is "Restart" or "Shutdown").All(item => !item.IsEnabled),
                     "Unavailable power actions were enabled for AirPlay or untrusted devices.");
                 menu.IsOpen = false;
@@ -214,7 +224,8 @@ internal static partial class Program
             var mediaCast = Device(DeviceViewModel.MediaCastUdid);
             vm.Devices.Add(mediaCast); menu = Menu(mediaCast);
             var mediaShortcut = menu.Items.OfType<MenuItem>().Single(item => item.Tag is "CreateShortcut");
-            InteractionAssert(!mediaShortcut.IsEnabled, "Media cast appeared as a launchable device.");
+            InteractionAssert(!mediaShortcut.IsEnabled && !menu.Items.OfType<MenuItem>().Single(item => item.Tag is "Rename").IsEnabled,
+                "Media cast appeared as a launchable or renamable device.");
             mediaShortcut.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             InteractionAssert(shortcuts.Count == 1, "Media cast unexpectedly created a shortcut.");
             menu.IsOpen = false;
@@ -239,10 +250,305 @@ internal static partial class Program
             vm.Devices.Clear();
             window.UpdateLayout(); ToolsPump();
             InteractionAssert(emptyState.IsVisible && refresh.IsVisible, "The empty source panel must show connection guidance and refresh.");
-            Console.WriteLine("PASS device menu: shortcut and device actions, five languages, right target, unchanged selection, cancel/confirm, busy guard, USB/trust availability and disconnect recheck. No real device command sent.");
+            Console.WriteLine("PASS device menu: shortcut and device actions, all languages, right target, unchanged selection, cancel/confirm, busy guard, USB/trust availability and disconnect recheck. No real device command sent.");
             return 0;
         }
         finally { CloseWorkspaceTestWindow(window); app.Shutdown(); }
+
+        void VerifyNekoDrop()
+        {
+            var behavior = (ComboBox)window.FindName("FileDropBehaviorPicker");
+            var pathPanel = (FrameworkElement)window.FindName("NekoDropPathPanel");
+            var nekoOption = (ComboBoxItem)window.FindName("NekoDropOption");
+            var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(other);
+            var path = Path.GetFullPath(Path.Combine(output, "drop 验证.txt"));
+            File.WriteAllText(path, "test");
+            var payload = new DataObject(DataFormats.FileDrop, new[] { path });
+            DragDropEffects Drag(UIElement target, RoutedEvent routedEvent)
+            {
+                var args = (DragEventArgs)Activator.CreateInstance(typeof(DragEventArgs),
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance,
+                    null, [payload, DragDropKeyStates.None, DragDropEffects.Copy, target, new Point()], null)!;
+                args.RoutedEvent = routedEvent;
+                target.RaiseEvent(args);
+                return args.Effects;
+            }
+            InteractionAssert(Drag(row, DragDrop.DragOverEvent) == DragDropEffects.None &&
+                Drag(row, DragDrop.DropEvent) == DragDropEffects.None, "Disabled card accepted a file.");
+            KeyboardCall(window, "RefreshNekoDropSettings");
+            InteractionAssert(pathPanel.Visibility == Visibility.Collapsed && behavior.SelectedIndex == 0 && !app.UpdateSettings.UseNekoDropForFileDrops &&
+                Drag(row, DragDrop.DragOverEvent) == DragDropEffects.None,
+                "Enabling integration must preserve the original file drop behavior.");
+            behavior.SelectedItem = (ComboBoxItem)window.FindName("SafariDropOption");
+            InteractionAssert(app.UpdateSettings.FileTransfer == FileTransferMethod.Safari &&
+                ((Button)window.FindName("SafariTransferButton")).Visibility == Visibility.Visible &&
+                pathPanel.Visibility == Visibility.Collapsed, "Safari settings did not replace the NekoDrop path.");
+            var transfer = new TransferWindow();
+            transfer.StageFiles([path, path]);
+            InteractionAssert(((ListBox)KeyboardField(transfer, "_pending")).Items.Count == 1 &&
+                typeof(TransferWindow).GetField("_service", System.Reflection.BindingFlags.NonPublic |
+                    System.Reflection.BindingFlags.Instance)!.GetValue(transfer) == null,
+                "Dropped files should be deduplicated without starting a network share.");
+            transfer.Close();
+            behavior.SelectedItem = nekoOption;
+            InteractionAssert(app.UpdateSettings.UseNekoDropForFileDrops && pathPanel.Visibility == Visibility.Visible,
+                "Choosing NekoDrop did not change drop routing or reveal the path controls.");
+            var opened = Menu(other);
+            var group = opened.Items.OfType<MenuItem>().Single(item => item.Tag is "NekoDrop");
+            group.IsSubmenuOpen = true;
+            ToolsPump();
+            InteractionAssert(group.IsVisible && group.Items.OfType<MenuItem>().Count(item => item.IsVisible) == 3,
+                "The enabled device submenu did not display all three actions.");
+            SaveMenu(opened, "nekodrop-device-actions.png");
+            opened.IsOpen = false;
+            InteractionAssert(Drag(row, DragDrop.DragOverEvent) == DragDropEffects.None &&
+                Drag(list, DragDrop.DragOverEvent) == DragDropEffects.None &&
+                Drag(row, DragDrop.DropEvent) == DragDropEffects.None, "An unbound card must not forward files to the default recipient.");
+
+            var installed = NekoDropClient.FindExecutable();
+            var invalid = Path.Combine(output, "missing", "nekodrop.exe");
+            InteractionAssert(NekoDropClient.FindExecutable(invalid) is null,
+                "An invalid manual path must not silently launch another installation.");
+            if (installed is not null)
+            {
+                InteractionAssert(NekoDropClient.FindExecutable(installed) == installed, "A detected executable failed manual validation.");
+                app.UpdateSettings.NekoDropExecutablePath = installed;
+            }
+            var fixturePath = Path.GetFullPath(Path.Combine(output, "recipient-test", "nekodrop.exe"));
+            Directory.CreateDirectory(Path.GetDirectoryName(fixturePath)!);
+            File.Copy(typeof(object).Assembly.Location, fixturePath, true);
+            app.UpdateSettings.NekoDropExecutablePath = fixturePath;
+            string? promptBody = null;
+            var cancelIsDefault = false;
+            var promptTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+            promptTimer.Tick += (_, _) =>
+            {
+                var prompt = app.Windows.OfType<AppPromptWindow>().SingleOrDefault();
+                if (prompt is null) return;
+                promptBody = prompt.PromptBody;
+                cancelIsDefault = prompt.CancelIsDefault;
+                prompt.Close();
+                promptTimer.Stop();
+            };
+            promptTimer.Start();
+            try { KeyboardCall(window, "OpenNekoDrop", other, new[] { path }, false); } finally { promptTimer.Stop(); }
+            InteractionAssert(promptBody == LocalizationService.Format("AirDropConfirmFiles", 1) && cancelIsDefault &&
+                ReferenceEquals(vm.SelectedDevice, first), "External handoff must warn about the default recipient and default to Cancel.");
+            var vanished = Path.GetFullPath(Path.Combine(output, "removed-before-handoff.txt"));
+            File.WriteAllText(vanished, "test");
+            var confirmed = false;
+            var missingWarning = false;
+            var handoffTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+            handoffTimer.Tick += (_, _) =>
+            {
+                var prompt = app.Windows.OfType<AppPromptWindow>().FirstOrDefault(p => p.IsVisible);
+                if (prompt is null) return;
+                if (!confirmed && prompt.CancelIsDefault)
+                {
+                    File.Delete(vanished);
+                    confirmed = true;
+                    prompt.DialogResult = true;
+                    return;
+                }
+                missingWarning = prompt.PromptBody == LocalizationService.Get("NekoDropFilesOnly");
+                handoffTimer.Stop();
+                prompt.Close();
+            };
+            handoffTimer.Start();
+            try { KeyboardCall(window, "OpenNekoDrop", other, new[] { path, vanished }, false); }
+            finally { handoffTimer.Stop(); }
+            InteractionAssert(confirmed && missingWarning && File.Exists(path),
+                "NekoDrop must reject the entire batch if a file disappears during confirmation.");
+            var store = new UpdateSettingsStore(Path.Combine(output, "nekodrop-preferences.json"));
+            store.Save(app.UpdateSettings.Clone());
+            var restored = store.Load(false);
+            InteractionAssert(restored.UseNekoDropForFileDrops &&
+                restored.NekoDropExecutablePath == app.UpdateSettings.NekoDropExecutablePath,
+                "NekoDrop preferences did not survive a save and reload.");
+            var legacyPath = Path.Combine(output, "legacy-drop-mode.json");
+            File.WriteAllText(legacyPath, """{"NekoDropEnabled":false,"UseNekoDropForFileDrops":true}""");
+            var legacyStore = new UpdateSettingsStore(legacyPath);
+            InteractionAssert(!legacyStore.Load().UseNekoDropForFileDrops && !File.ReadAllText(legacyPath).Contains("NekoDropEnabled"),
+                "A previously disabled integration must migrate to app documents.");
+            KeyboardCall(window, "SetSettingsPanelVisible", true);
+            ((RadioButton)window.FindName("ApplicationSettingsTab")).IsChecked = true;
+            FinishWorkspaceReveal(window);
+            var settingsCard = (Border)((StackPanel)behavior.Parent).Parent;
+            settingsCard.BringIntoView();
+            ToolsPump();
+            SaveWindowRender(window, Path.Combine(output, "nekodrop-settings.png"));
+            behavior.SelectedIndex = 0;
+            ToolsPump();
+            SaveWindowRender(window, Path.Combine(output, "shared-files-settings.png"));
+            KeyboardCall(window, "SetSettingsPanelVisible", false);
+            var originalMenu = Menu(other);
+            InteractionAssert(originalMenu.Items.OfType<MenuItem>().Single(i => i.Tag is "NekoDrop").Visibility == Visibility.Collapsed &&
+                pathPanel.Visibility == Visibility.Collapsed && nekoOption.IsEnabled, "Original mode left NekoDrop actions or configuration visible.");
+            originalMenu.IsOpen = false;
+            InteractionAssert(!app.UpdateSettings.UseNekoDropForFileDrops && Drag(row, DragDrop.DragOverEvent) == DragDropEffects.None,
+                "Selecting app documents still routed to NekoDrop without a ready control connection.");
+            InteractionAssert(Drag(row, DragDrop.DropEvent) == DragDropEffects.None, "Disabled integrations accepted a drop without control.");
+            var control = (DeviceControlSession)KeyboardCall(vm, "GetOrCreateControl", other.Udid)!;
+            using var bridge = new ExplorerReadyBridge(control);
+            var resolver = (DeviceIdentityResolver)KeyboardField(vm, "_identityResolver");
+            var transferBindings = new DeviceBindingManager(Path.Combine(output, "drop-target-profiles.json"));
+            if (transferBindings.FindByIdentity(DeviceIdentityType.Wired, other.Udid) is null)
+                transferBindings.CreateProfileFromIdentity(other.Name, DeviceIdentityType.Wired, other.Udid, null);
+            var transferResolver = new DeviceIdentityResolver(transferBindings);
+            SetKeyboardField(vm, "_identityResolver", transferResolver);
+            control.Binding = transferResolver.ResolveControlBinding(other, ReverseControlMode.Usb);
+            try
+            {
+                InteractionAssert(control.Binding is not null && vm.IsDeviceHubReady(other),
+                    "The original-mode card fixture must have a bound, ready control connection.");
+                row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(other);
+                var ipa = Path.ChangeExtension(path, ".ipa");
+                File.WriteAllText(ipa, "routing fixture");
+                payload.SetData(DataFormats.FileDrop, new[] { ipa });
+                InteractionAssert(Drag(row, DragDrop.DropEvent) == DragDropEffects.Copy,
+                    "A device with reverse control rejected an original-mode drop.");
+                var offeredInstall = false;
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+                timer.Tick += (_, _) =>
+                {
+                    var modal = window.OwnedWindows.Cast<Window>().FirstOrDefault(w => w.IsVisible &&
+                        w is PreviewIpaActionWindow or AppPromptWindow);
+                    if (modal is null) return;
+                    offeredInstall = modal is PreviewIpaActionWindow;
+                    modal.Close();
+                    timer.Stop();
+                };
+                timer.Start();
+                try { ToolsPump(500); } finally { timer.Stop(); }
+                InteractionAssert(offeredInstall && ReferenceEquals(vm.SelectedDevice, first),
+                    "An IPA dropped onto a second device did not open its installation/transfer chooser.");
+                behavior.SelectedItem = nekoOption;
+                offeredInstall = false;
+                timer.Start();
+                try
+                {
+                    InteractionAssert(Drag(row, DragDrop.DropEvent) == DragDropEffects.Copy, "A bound device rejected its IPA.");
+                    ToolsPump(500);
+                }
+                finally { timer.Stop(); behavior.SelectedIndex = 0; }
+                InteractionAssert(offeredInstall, "NekoDrop intercepted an IPA dropped on a bound device card.");
+            }
+            finally
+            {
+                control.Binding = null;
+                SetKeyboardField(vm, "_identityResolver", resolver);
+            }
+            Console.WriteLine("PASS NekoDrop settings, enabled submenu, file drop and recipient confirmation, persistence, disable.");
+        }
+
+        void VerifyDeviceRename()
+        {
+            InteractionAssert(other.DisplayName == "Phone B" && bindings.Profiles.Count == 0,
+                "An unnamed device must display its reported name.");
+            void RenameFromSource(string? name)
+            {
+                window.RequestSourceDeviceName = target =>
+                {
+                    InteractionAssert(ReferenceEquals(target, other), "The rename dialog targets the selected device instead of the clicked one.");
+                    return name;
+                };
+                var context = Menu(other);
+                context.Items.OfType<MenuItem>().Single(item => item.Tag is "Rename")
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                context.IsOpen = false;
+                ToolsPump();
+            }
+            RenameFromSource(null);
+            InteractionAssert(bindings.Profiles.Count == 0, "Cancelling rename created a profile.");
+            RenameFromSource("  Travel phone  ");
+            InteractionAssert(other.DisplayName == "Travel phone" && other.Name == "Phone B" &&
+                first.DisplayName == "Phone A" && ReferenceEquals(vm.SelectedDevice, first),
+                "The source rename changed device metadata or targeted the wrong device.");
+
+            var profile = bindings.FindByIdentity(DeviceIdentityType.Wired, otherId)!;
+            const string airPlayId = "airplay://rename-fixture";
+            InteractionAssert(bindings.Bind(profile.Id, DeviceIdentityType.AirPlay, airPlayId, "AirPlay Phone B",
+                profile.WiredIdentity!.Fingerprint, userConfirmed: true).Success,
+                "The rename fixture could not link the AirPlay route.");
+            var airPlay = Device(airPlayId);
+            vm.Devices.Add(airPlay);
+            var binder = new DeviceBindingWindow(window, vm.Devices, vm);
+            try
+            {
+                var row = binder.Profiles.Single(item => item.Id == profile.Id);
+                InteractionAssert(row.DisplayName == "Travel phone" && airPlay.DisplayName == "Travel phone",
+                    "The binder and linked AirPlay source did not display the source alias.");
+                RenameFromSource("Desk phone");
+                InteractionAssert(row.DisplayName == "Desk phone" && airPlay.DisplayName == "Desk phone",
+                    "A source rename did not update the already-open binder and linked AirPlay source.");
+                binder.RequestProfileName = initial =>
+                {
+                    InteractionAssert(initial == "Desk phone", "The binder rename dialog did not start with the shared name.");
+                    return "Studio phone";
+                };
+                var context = (ContextMenu)binder.FindResource("ProfileContextMenu");
+                var rename = context.Items.OfType<MenuItem>().First();
+                rename.DataContext = row;
+                rename.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                ToolsPump();
+                var reloaded = new DeviceBindingManager(bindingsPath).FindByIdentity(DeviceIdentityType.AirPlay, airPlayId);
+                InteractionAssert(other.DisplayName == "Studio phone" && airPlay.DisplayName == "Studio phone" &&
+                    reloaded?.CustomDisplayName == "Studio phone" &&
+                    reloaded.WiredIdentity?.DeviceName == "Phone B" &&
+                    reloaded.AirPlayIdentity?.DeviceName == "AirPlay Phone B",
+                    "The binder rename did not update both source routes and persist the alias independently of the reported names.");
+
+                var unrenamed = binder.Profiles.Single(item => item.Profile.WiredIdentity?.Udid == firstId);
+                first.UpdateDisplayMetadata(new("Phone A updated", first.ProductType, first.OsVersion));
+                ToolsPump();
+                InteractionAssert(first.DisplayName == "Phone A updated" && unrenamed.DisplayName == first.DisplayName &&
+                    ((TextBlock)window.FindName("ReadyDeviceTitle")).Text == first.DisplayName,
+                    "An unrenamed profile masked the current name reported by the device.");
+
+                const string standaloneId = "airplay://rename-before-binding";
+                var standalone = Device(standaloneId);
+                vm.Devices.Add(standalone);
+                var standaloneMenu = Menu(standalone);
+                window.RequestSourceDeviceName = _ => "Alias before pairing";
+                standaloneMenu.Items.OfType<MenuItem>().Single(item => item.Tag is "Rename")
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                standaloneMenu.IsOpen = false;
+                var provisional = bindings.FindByIdentity(DeviceIdentityType.AirPlay, standaloneId)!;
+                var bind = bindings.Bind(unrenamed.Id, DeviceIdentityType.AirPlay, standaloneId,
+                    standalone.ReportedDisplayName, unrenamed.Profile.WiredIdentity!.Fingerprint, userConfirmed: true);
+                ToolsPump();
+                InteractionAssert(bind.Success && bindings.Profiles.All(item => item.Id != provisional.Id) &&
+                    first.DisplayName == "Alias before pairing" && standalone.DisplayName == first.DisplayName,
+                    "Renaming a standalone AirPlay source prevented binding or discarded its alias.");
+                vm.Devices.Remove(standalone);
+                Console.WriteLine("PASS device rename: reported names, cancel, both menus, linked routes, pairing after rename and persisted aliases.");
+            }
+            finally
+            {
+                binder.Close();
+                vm.Devices.Remove(airPlay);
+            }
+
+            var separatePath = Path.Combine(Path.GetFullPath(output), "rename-store-safety.json");
+            File.WriteAllText(separatePath, """{"unexpected":"profile storage"}""");
+            var damaged = new DeviceBindingManager(separatePath);
+            InteractionAssert(damaged.LoadError is not null &&
+                !damaged.CreateProfileFromIdentity("Phone", DeviceIdentityType.Wired, otherId, null, "Alias").Success &&
+                File.ReadAllText(separatePath) == """{"unexpected":"profile storage"}""",
+                "Renaming over an unreadable profile store overwrote the existing file.");
+            File.WriteAllText(separatePath, "[]");
+            damaged.RefreshFromDisk();
+            var wirelessProfile = damaged.CreateProfileFromIdentity("AirPlay phone", DeviceIdentityType.AirPlay,
+                "airplay://wireless-first", null).Profile!;
+            var wiredProfile = damaged.CreateProfileFromIdentity("USB phone", DeviceIdentityType.Wired,
+                otherId, null, "Alias before USB binding").Profile!;
+            var linked = damaged.Bind(wirelessProfile.Id, DeviceIdentityType.Wired,
+                otherId.Replace("-", ""), "USB phone", null, userConfirmed: true);
+            var linkedProfile = new DeviceBindingManager(separatePath).FindByIdentity(DeviceIdentityType.Wired, otherId);
+            InteractionAssert(linked.Success && damaged.FindById(wiredProfile.Id) is null &&
+                linkedProfile?.Id == wirelessProfile.Id && linkedProfile.CustomDisplayName == "Alias before USB binding",
+                "A name assigned to USB before binding was lost when the identity joined an AirPlay profile.");
+        }
 
         void VerifyDiscoveryRespectsVisiblePanel()
         {
@@ -328,8 +634,17 @@ internal static partial class Program
             var menuOrigin = window.PointFromScreen(menu.PointToScreen(new Point()));
             var visual = new DrawingVisual();
             using (var context = visual.RenderOpen())
+            {
                 context.DrawRectangle(new VisualBrush(menu), null,
                     new Rect(menuOrigin, new Size(menu.ActualWidth, menu.ActualHeight)));
+                foreach (var group in menu.Items.OfType<MenuItem>().Where(item => item.IsSubmenuOpen))
+                {
+                    if (group.Template.FindName("PART_Popup", group) is System.Windows.Controls.Primitives.Popup
+                        { Child: FrameworkElement submenu })
+                        context.DrawRectangle(new VisualBrush(submenu), null, new Rect(
+                            window.PointFromScreen(submenu.PointToScreen(new Point())), submenu.RenderSize));
+                }
+            }
             bitmap.Render(visual);
             var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using var stream = File.Create(Path.Combine(output, fileName));
@@ -410,6 +725,14 @@ internal static partial class Program
                     window.UpdateLayout(); ToolsPump();
                     InteractionAssert(vm.VisibleSourceCardFields == selected && fields.All(pair => pair.Value.IsChecked == selected.HasFlag(pair.Key)),
                         "The device card and menu checks disagree.");
+                    foreach (var item in fields.Values)
+                    {
+                        item.ApplyTemplate();
+                        var check = item.Template.FindName("CheckIndicator", item) as FrameworkElement;
+                        InteractionAssert(item.HeaderTemplate is null && check is not null && Grid.GetColumn(check) == 1 &&
+                            check.Visibility == (item.IsChecked ? Visibility.Visible : Visibility.Collapsed),
+                            "Card options must render one check on the right of a selected item.");
+                    }
                     foreach (var field in fields.Keys)
                     {
                         var element = Visuals(row).OfType<FrameworkElement>().Single(item => item.Name == "SourceCard" + field);

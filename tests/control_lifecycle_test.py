@@ -195,6 +195,105 @@ class TunnelLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(session._session_ready.is_set())
         usb_rotation.assert_not_awaited()
 
+    async def test_coredevice_mirror_probes_existing_hid_after_candidate_timeout(self):
+        session = self.session()
+        session.auth_mode = 'direct'
+        session.gate_open = True
+        session._session_ready.set()
+        session.device_hub.mirror = SimpleNamespace()
+        current_hid = session.hid = object()
+        checked = asyncio.Event()
+
+        async def ping(hid):
+            self.assertIs(hid, current_hid)
+            checked.set()
+            await asyncio.Future()
+
+        with (patch.object(bridge, 'DIRECT_HID_ROTATION_SECONDS', 0),
+              patch.object(bridge, 'HID_HEALTH_INTERVAL_SECONDS', .01),
+              patch.object(session, '_refresh_direct_hid', AsyncMock(side_effect=TimeoutError)) as refresh,
+              patch.object(session, '_ping_hid', side_effect=ping)):
+            watchdog = asyncio.create_task(session._request_direct_hid_rotation())
+            try:
+                await asyncio.wait_for(checked.wait(), 1)
+                refresh.assert_awaited_once_with(idle_only=True)
+                self.assertTrue(session._session_ready.is_set())
+                self.assertFalse(session._recovering)
+            finally:
+                watchdog.cancel()
+                await asyncio.gather(watchdog, return_exceptions=True)
+
+    async def test_idle_hid_candidate_timeout_without_coredevice_uses_existing_recovery(self):
+        for transport in ('wireless', 'usb'):
+            with self.subTest(transport=transport):
+                session = self.session(transport)
+                session.auth_mode = 'direct'
+                session.gate_open = True
+                session._session_ready.set()
+                current_hid = session.hid = object()
+                timeout = TimeoutError('Idle HID candidate timed out')
+                with (patch.object(bridge, 'DIRECT_HID_ROTATION_SECONDS', 0),
+                      patch.object(bridge, 'HID_HEALTH_INTERVAL_SECONDS', .01),
+                      patch.object(session, '_refresh_direct_hid', AsyncMock(side_effect=timeout)),
+                      patch.object(session, '_ping_hid', AsyncMock()) as ping,
+                      patch.object(session, '_repair_hid', AsyncMock(return_value=False)) as repair):
+                    await asyncio.wait_for(session._request_direct_hid_rotation(), 1)
+                ping.assert_not_awaited()
+                if transport == 'usb':
+                    repair.assert_awaited_once_with(timeout, current_hid)
+                else:
+                    repair.assert_not_awaited()
+                    self.assertTrue(session._recovering)
+                    self.assertFalse(session._session_ready.is_set())
+
+    async def test_wireless_mirror_repairs_hid_on_the_existing_tunnel(self):
+        for repair_succeeds in (True, False):
+            with self.subTest(repair_succeeds=repair_succeeds):
+                session = self.session()
+                session.auth_mode = 'mediastream'
+                session.gate_open = True
+                session._session_ready.set()
+                session.hid = object()
+                mirror = SimpleNamespace(close=AsyncMock())
+                session.device_hub.mirror = mirror
+                repaired = asyncio.Event()
+
+                async def watch_ping(_):
+                    if session._generation == 0:
+                        raise TimeoutError('HID health check timed out')
+                    repaired.set()
+                    await asyncio.Future()
+
+                async def no_input():
+                    await asyncio.Future()
+                    yield {}
+
+                session.ipc.read_messages = no_input
+                refresh = AsyncMock(side_effect=None if repair_succeeds else ConnectionError('HID unavailable'))
+                with (patch.object(session, '_ping_hid', side_effect=watch_ping),
+                      patch.object(session, '_poll_device_pasteboard', AsyncMock()),
+                      patch.object(session, '_refresh_direct_hid', refresh),
+                      patch.object(session, '_probe_hid_sender', AsyncMock()),
+                      patch.object(bridge, 'HID_HEALTH_INTERVAL_SECONDS', .01)):
+                    if repair_succeeds:
+                        sender = asyncio.create_task(session._run_serve())
+                        try:
+                            await asyncio.wait_for(repaired.wait(), 1)
+                            self.assertFalse(sender.done())
+                            self.assertTrue(session._session_ready.is_set())
+                            self.assertFalse(session._hid_transport_failed)
+                        finally:
+                            sender.cancel()
+                            await asyncio.gather(sender, return_exceptions=True)
+                    else:
+                        await asyncio.wait_for(session._run_serve(), 1)
+                        self.assertFalse(session._session_ready.is_set())
+                        self.assertTrue(session._hid_transport_failed)
+
+                refresh.assert_awaited_once_with()
+                self.assertIs(session.device_hub.mirror, mirror)
+                mirror.close.assert_not_awaited()
+
     async def test_proxy_fallback_does_not_spend_old_tunnel_deadline_on_ddi(self):
         session = self.session('wireless')
         async def fallback():

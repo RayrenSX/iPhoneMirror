@@ -2,7 +2,7 @@
 
 [文档索引](../README.md) · [English support](../../SUPPORT.md)
 
-先按实际使用方式查看[常见问题](../USER_GUIDE.md#常见问题)。从「关于」复制完整版本号，并注明使用安装包、便携 ZIP 还是本地构建。若升级到最新公开版后仍复现，请说明。 [公开版本](https://github.com/RayrenSX/iPhoneMirror/releases)
+先按实际使用方式查看[常见问题](../USER_GUIDE.md#常见问题)。记录「关于」页显示的软件名和完整版本号，并注明使用安装包、便携 ZIP 还是本地构建。若升级到最新公开版后仍复现，请说明。 [公开版本](https://github.com/RayrenSX/iPhoneMirror/releases)
 
 - USB 投屏先核对数据线、手机信任和驱动管理器检查结果。
 - AirPlay 请说明采用原始接收端还是 UxPlay。确认同一局域网与防火墙规则。

@@ -1,10 +1,10 @@
-# Contributing to iPhoneMirror
+# Contributing to Mirract
 
 Thanks for helping improve iPhone/iPad mirroring, audio and output workflows on Windows.
 
 ## Before opening an issue
 
-- Reproduce with the latest [published preview](https://github.com/RayrenSX/iPhoneMirror/releases) or the current v1.8.5-pre7 `main` build. Include the complete version from About. [pre7 release notes](docs/en/RELEASE_NOTES.md)
+- Reproduce with the Mirract 1.8.5 stable build or a current build from `main`. Include the complete version from About. [Release notes](docs/en/RELEASE_NOTES.md)
 - Search existing issues first.
 - Remove UDIDs, device names, pairing records, account information and personal
   screen content from logs and screenshots.

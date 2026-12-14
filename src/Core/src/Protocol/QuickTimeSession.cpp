@@ -311,8 +311,16 @@ SessionEvent SessionProtocol::process(const Packet& packet) {
                 event.outbound.push_back(zero_reply(id));
                 const bool route_release = audio_route_release_pending_ &&
                     (packet.clock_ref == device_audio_clock_ || packet.clock_ref == local_audio_clock_);
-                if (route_release && state_ != SessionState::Stopping) audio_route_release_pending_ = false;
-                else state_ = SessionState::Stopped;
+                if (route_release && state_ != SessionState::Stopping) {
+                    audio_route_release_pending_ = false;
+                } else if (state_ == SessionState::Stopping || !options_.request_audio) {
+                    state_ = SessionState::Stopped;
+                } else if (state_ != SessionState::Stopped) {
+                    // SYNC STOP addresses a clock. With PC audio, changing the
+                    // microphone can stop a clock while both EAT and FEED are
+                    // still arriving. Each FEED still needs its video credit.
+                    logging::write("quicktime_clock_stop windows_audio=retained");
+                }
             } else {
                 event.warning = "unsupported SYNC subtype " + fourcc_string(packet.subtype);
             }

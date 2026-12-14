@@ -5,7 +5,7 @@
   <StackPanel x:Name="DirectionPanel" Visibility="{Binding IsSwipe, Converter={StaticResource VisibleWhen}}">
    <TextBlock Text="{DynamicResource MappingSwipeDirection}" Style="{StaticResource DetailLabel}"/>
    <ComboBox x:Name="DirectionBox" DisplayMemberPath="Label" SelectedValuePath="Value" AutomationProperties.Name="{DynamicResource MappingSwipeDirection}"/>
-   <TextBlock Text="{DynamicResource WizardSwipeTiming}" Style="{StaticResource SecondaryText}" Margin="0,12,0,0"/>
+   <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource WizardSwipeTiming}" Style="{StaticResource SecondaryText}" Margin="0,12,0,0"/>
   </StackPanel>
   <StackPanel x:Name="DurationPanel" Visibility="{Binding ShowDuration, Converter={StaticResource VisibleWhen}}">
    <TextBlock Text="{DynamicResource MappingDuration}" Style="{StaticResource DetailLabel}"/>

@@ -44,10 +44,30 @@ internal sealed partial class MainViewModel
         Func<double, double, (double X, double Y)> transform)
         => CaptureTouchRoute(SelectedDevice?.Udid, isCurrent, transform, requireSelection: true);
 
+    internal bool UsesIndigoTouch(string? targetUdid) => GetReadyUsbControlBridge(targetUdid)?.AuthMode == "indigo";
+
+    internal MappedTouchRoute? CaptureSwipeBackRoute(string? targetUdid, Func<bool> canSend, bool edgeSwipe = true)
+    {
+        var capture = _sessions.Get(targetUdid);
+        var geometry = capture?.SourceGeometry ?? default;
+        var preferences = ControlPreferencesFor(targetUdid);
+        // These positions are relative to the phone UI. A desktop preview can
+        // be rotated independently and must not change which edge navigates.
+        return CaptureTouchRoute(targetUdid,
+            () => canSend() && (capture?.SourceGeometry ?? default) == geometry &&
+                preferences.HasSameDirection(ControlPreferencesFor(targetUdid)),
+            (x, y) => BluetoothMouseOrientationMapper.MapNormalized(x, y, geometry.Width, geometry.Height, 0,
+                (BluetoothMouseDirection)preferences.PortraitDirection,
+                (BluetoothMouseDirection)preferences.LandscapeDirection,
+                preferences.ReverseHorizontal, preferences.ReverseVertical),
+            edgeSwipe: edgeSwipe);
+    }
+
     private int _nextTouchPointerId = 1; // The mouse button contact retains ID 1.
 
     internal MappedTouchRoute? CaptureTouchRoute(string? targetUdid, Func<bool> isCurrent,
-        Func<double, double, (double X, double Y)> transform, bool requireSelection = false, bool automation = false)
+        Func<double, double, (double X, double Y)> transform, bool requireSelection = false,
+        bool automation = false, bool edgeSwipe = false)
     {
         if (targetUdid is null) return null;
         var humanGuard = automation ? (Func<bool>)(() => true) : AutomationHumanGuard(targetUdid);
@@ -77,7 +97,7 @@ internal sealed partial class MainViewModel
             // they can change while a down/move waits behind another packet.
             // The transport deliberately exempts cleanup releases from this guard.
             await SendRoutedTouchAsync(bridge, action, x, y, pointerId, token,
-                () => Current() && !token.IsCancellationRequested, bridgeGeneration);
+                () => Current() && !token.IsCancellationRequested, bridgeGeneration, edgeSwipe);
             if (action != "up" && !Current()) throw new OperationCanceledException();
         }, transform);
     }

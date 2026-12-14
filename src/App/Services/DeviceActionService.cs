@@ -7,7 +7,7 @@ using IPhoneMirror.App.Models;
 
 namespace IPhoneMirror.App.Services;
 
-internal enum DeviceAction { Restart = 1, Shutdown = 2 }
+internal enum DeviceAction { Restart = 1, Shutdown = 2, RecoverWiredProjection = 3 }
 
 internal static class DeviceActionService
 {
@@ -27,9 +27,9 @@ internal static class DeviceActionService
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(bridgePath))!,
         };
-        foreach (var argument in new[] { "--device-action", action.ToString().ToLowerInvariant(), "--udid", udid, "--usb" })
+        foreach (var argument in new[] { "--device-action", ActionName(action), "--udid", udid, "--usb" })
             start.ArgumentList.Add(argument);
-        // A power action never consumes a reverse-control USB recovery checkpoint.
+        // One-shot device actions have their own USB connection.
         start.Environment.Remove("IPHONE_MIRROR_USB_MUX_RESUME");
         return start;
     }
@@ -63,7 +63,7 @@ internal static class DeviceActionService
                         root.TryGetProperty("udid", out var target) && target.ValueKind == JsonValueKind.String &&
                         AppleDeviceIdentity.Matches(target.GetString(), udid) &&
                         root.TryGetProperty("action", out var reportedAction) && reportedAction.ValueKind == JsonValueKind.String &&
-                        reportedAction.GetString() == action.ToString().ToLowerInvariant()) return;
+                        reportedAction.GetString() == ActionName(action)) return;
                     var detail = root.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String ? message.GetString() : null;
                     throw new InvalidOperationException(detail ?? LocalizationService.Get("DeviceActionNoAcknowledgement"));
                 }
@@ -81,4 +81,8 @@ internal static class DeviceActionService
             await Task.WhenAll(output, errors).ConfigureAwait(false);
         }
     }
+
+    private static string ActionName(DeviceAction action) => action == DeviceAction.RecoverWiredProjection
+        ? "recover-wired-projection"
+        : action.ToString().ToLowerInvariant();
 }

@@ -11,7 +11,7 @@ public partial class MainWindow
     private readonly Dictionary<Guid, (nint Window, string? Device, SettingShortcutTrigger Trigger, Action Restore)> _settingShortcutOverrides = [];
     private nint _settingMouseHook;
     private LowLevelKeyboardProc? _settingMouseHookProc;
-    private bool _recordingShortcutBusy;
+    private readonly HashSet<string> _recordingShortcutSources = new(StringComparer.OrdinalIgnoreCase);
 
     private IReadOnlyList<SettingShortcutBinding> ConfiguredSettingShortcuts =>
         (Application.Current as App)?.UpdateSettings.SettingShortcuts ?? [];
@@ -27,7 +27,7 @@ public partial class MainWindow
             bool Available() => !_mappingClosing && !_bossKeyHidden && _shortcutSettingsWindow is null &&
                 _mappingWindow?.IsEditing != true && !_mappingCapture.Waiting &&
                 (_secondaryMirrors.ContainsWindow(_keyboardForegroundWindow()) ||
-                 (binding.IsAction && _mediaCastPreviewWindow is { Handle: not 0 } media && media.Handle == _keyboardForegroundWindow()) ||
+                 (binding.IsAction && !binding.IsClipboard && _mediaCastPreviewWindow is { Handle: not 0 } media && media.Handle == _keyboardForegroundWindow()) ||
                  (binding.UsesMainPreview && (binding.Setting == PreviewShortcutSetting.FullScreen
                     ? IsFullScreenShortcutForeground : IsLocalShortcutForeground)));
             if (binding.IsAction)
@@ -66,11 +66,23 @@ public partial class MainWindow
             preview is null ? _viewModel.SelectedDevice?.Udid : _secondaryMirrors.DeviceForWindow(foreground);
         switch (setting)
         {
+            case PreviewShortcutSetting.AutoSyncDeviceClipboard:
+            case PreviewShortcutSetting.ImageClipboard:
+                var text = setting == PreviewShortcutSetting.AutoSyncDeviceClipboard;
+                var enable = !(text ? _viewModel.AutoSyncDeviceClipboard : _viewModel.ImageClipboard);
+                if (text) _viewModel.AutoSyncDeviceClipboard = enable;
+                else _viewModel.ImageClipboard = enable;
+                if ((text ? _viewModel.AutoSyncDeviceClipboard : _viewModel.ImageClipboard) != enable)
+                    ShowPreviewFeedback(foreground, "SetupSaveFailed", null, null);
+                else
+                    ShowPreviewFeedback(foreground, enable ? "ClipboardSwitchOn" : "ClipboardSwitchOff", null, null,
+                        LocalizationService.Get(text ? "ClipboardTextToggle" : "ClipboardImageToggle"));
+                break;
             case PreviewShortcutSetting.Recording when source is not null:
                 _ = ToggleShortcutRecordingAsync(source);
                 break;
-            case PreviewShortcutSetting.Screenshot when source is not null:
-                _ = CaptureShortcutScreenshotAsync(source, preview);
+            case PreviewShortcutSetting.Screenshot:
+                _ = CaptureSourceScreenshotAsync(source, preview, ScreenshotAction.SaveAs);
                 break;
             case PreviewShortcutSetting.FullScreen:
                 if (preview is not null) preview.ToggleFullScreen();
@@ -93,22 +105,16 @@ public partial class MainWindow
 
     private async Task ToggleShortcutRecordingAsync(string source)
     {
-        if (_recordingShortcutBusy || _viewModel.IsMediaOutputTransitioning) return;
-        _recordingShortcutBusy = true;
+        if (!_recordingShortcutSources.Add(source)) return;
         try
         {
-            if (_viewModel.IsRecordingMediaOutput)
+            if (_viewModel.IsRecordingSource(source))
             {
-                if (!_viewModel.IsRecordingSource(source))
-                {
-                    _viewModel.AddUiLog(LocalizationService.Get("MediaOutputAlreadyRunning"));
-                    return;
-                }
-                await _viewModel.StopRecordingAsync();
-                if (_viewModel.PendingRecordingPath is not null && _mediaOutputSettingsWindow is null && !_mappingClosing)
+                await _viewModel.StopRecordingAsync(source);
+                if (_viewModel.PendingRecordingFor(source) is not null && !_mappingClosing)
                     OnMediaOutputSettingsRequested(source, 0);
             }
-            else if (_viewModel.PendingRecordingPath is not null)
+            else if (_viewModel.PendingRecordingFor(source) is not null)
             {
                 OnMediaOutputSettingsRequested(source, 0);
                 if (_mediaOutputSettingsWindow is { } output) await output.PromptToSaveRecordingAsync(force: true);
@@ -124,23 +130,7 @@ public partial class MainWindow
             DiagnosticLogger.Exception("media_output", "recording_shortcut_failed", error);
             _viewModel.AddUiLog(LocalizationService.ErrorMessage(error, "MediaOutputOperationFailed"));
         }
-        finally { _recordingShortcutBusy = false; }
-    }
-
-    private Task CaptureShortcutScreenshotAsync(string source, Windows.NativePreviewWindow? preview)
-    {
-        if (DeviceViewModel.IsMediaCastUdid(source))
-        {
-            var generation = _mediaCastEvents.CurrentGeneration;
-            return SaveScreenshotAsync(path =>
-            {
-                if (!_mediaCastActive || _mediaCastEvents.CurrentGeneration != generation || preview is { Handle: 0 })
-                    throw new InvalidOperationException(LocalizationService.Get("ScreenshotNoFrame"));
-                return Task.FromResult(ScreenshotService.CaptureVisualPng(MediaCastVideoHost, path));
-            }, "media_cast");
-        }
-        var capture = _viewModel.CreateDeviceScreenshotCapture(source);
-        return SaveScreenshotAsync(path => Task.Run(() => ScreenshotService.CapturePng(capture, path)), "device");
+        finally { _recordingShortcutSources.Remove(source); }
     }
 
     private void ReleaseSettingShortcutOverrides(nint window = 0, string? device = null, bool holdsOnly = false)

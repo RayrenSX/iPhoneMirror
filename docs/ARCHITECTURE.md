@@ -1,8 +1,8 @@
-# iPhoneMirror 架构
+# Mirract 架构
 
 [文档索引](README.md) · [English architecture guide](en/ARCHITECTURE.md)
 
-本页描述本地 main 的 v1.8.5-pre7 实现。构建与测试见[开发指南](DEVELOPMENT.md)。版本范围见[pre7 发布说明](releases/v1.8.5-pre7.zh-CN.md)。
+本页描述本地 main 的 v1.8.5 实现。构建与测试见[开发指南](DEVELOPMENT.md)。版本范围见[1.8.5 发布说明](releases/v1.8.5.zh-CN.md)。
 
 ## 数据流
 
@@ -50,7 +50,7 @@ native session / media-cast frame
 
 ### 当前本地的其他媒体与工具路径
 
-- 已配对无线设备的 CoreDevice 视频：`PairedDeviceDiscovery` 只读发现与验证身份，`CoreDeviceCaptureFeed` 通过桥接器启动 `tools/coredevice_media.py`，定制 `coredevice_decoder` 解码 HEVC 并经专用管道送入预览。要求 iOS／iPadOS 27+ 及对应开发者服务，目前只传画面。设备身份与扫描时序见[配对无线发现](PAIRED_WIRELESS_DISCOVERY.md)。
+- 已配对无线设备的 CoreDevice 投屏需要 iOS／iPadOS 27+ 及对应开发者服务。`PairedDeviceDiscovery` 发现并验证身份，`CoreDeviceCaptureFeed` 通过桥接器启动 `tools/coredevice_media.py`。独立解码进程将 HEVC 画面与可用的 AAC-ELD 系统音频分别送入视频和 PCM 管道。设备身份与扫描时序见[配对无线发现](PAIRED_WIRELESS_DISCOVERY.md)。
 - USB 推荐协议为 AirPlay 原生 presentation，兼容选项为演示模式；二者仍通过 USB QuickTime 传输。旧 C 固定尺寸协商已移除，迁移规则见[协议说明](PROTOCOL.md#当前有线模式与尺寸协商)。
 - `DeviceHubPanel` 通过现有反控桥调用设备管理；资源管理器映射由本机 WebDAV 服务代理当前设备允许访问的文件域，不暴露任意手机文件系统。签名工作进程与安装分开，前者只处理本地 IPA，后者复用就绪的目标设备通道。
 - 文字识别通过 Windows OCR 在本地处理捕获帧；画面调整、窗口样式、预览圆角和边框属于显示层，不能视为录制、截图或 API 帧的修改。
@@ -205,7 +205,7 @@ src/DriverInstaller (独立 WPF/.NET EXE)
 
 - 不静默替换 Apple 官方 USB 驱动；WinUSB/libusbK 无法切换非首配置，不能误选；
 - 采集过滤驱动由独立工具验证签名、安装、卸载并记录原驱动状态；
-- iPhoneMirror 主程序只做只读驱动状态检测，不写驱动或修改 UpperFilters；驱动变更交给独立管理器，虚拟摄像头注册和必要的 USB 端口恢复由专用助手请求提权；
+- Mirract 主程序只做只读驱动状态检测，不写驱动或修改 UpperFilters；驱动变更交给独立管理器，虚拟摄像头注册和必要的 USB 端口恢复由专用助手请求提权；
 - 有线开始投屏前才执行当前设备的严格 `libusb0` 序列号检查；无线 AirPlay 不读取驱动状态；
 - USB 会话退出时尝试停止协议并恢复配置；进程被强制终止不保证清理完成；
 - 独立驱动管理器负责 UAC、备份、事务回滚和日志；

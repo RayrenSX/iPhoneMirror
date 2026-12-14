@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Models;
@@ -20,23 +21,28 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
     private CancellationTokenSource? _operation;
     private bool _busy, _verified, _allowClose, _closed;
     private bool _advancing, _acceptFinalDiscovery;
+    private UIElement? _focusBeforeExit;
     private bool _skipRequested;
     private bool _advanceCancelled;
     private readonly List<Button> _actions = [];
     private readonly bool _previewOnly;
     private readonly CancellationTokenSource _lifetime = new();
     internal bool StartRequested { get; private set; }
+    internal Func<bool, CancellationToken, Task<IReadOnlyList<DeviceViewModel>>> ScanDevicesAsync { get; set; }
     internal FirstRunSetupState State => _state;
 
     internal FirstRunSetupWindow(MainViewModel main, FirstRunSetupStore? store = null, bool rerun = false, bool previewOnly = false)
     {
         _previewOnly = previewOnly;
         _main = main; _store = store ?? new(); _state = _store.Load();
-        CheckRuntime = new() { WiredIdentitiesAsync = async token => (await _main.SetupScanAsync(false, token)).Select(d => d.Udid).ToArray() };
+        ScanDevicesAsync = main.SetupScanAsync;
+        CheckRuntime = new() { WiredIdentitiesAsync = async token => (await ScanDevicesAsync(false, token)).Select(d => d.Udid).ToArray() };
         ApplyWirelessPreferences = _main.SetupApplyWirelessPreferencesAsync;
         if (rerun && _state.Disposition == SetupDisposition.Completed)
             _state = new() { PreferencesApplied = true };
         InitializeComponent();
+        HeaderTitle.SizeChanged += (_, _) => UpdateProgressLayout();
+        SizeChanged += (_, _) => UpdateProgressLayout();
         // Restoring setup drafts is part of the setup workflow. Claim its
         // ownership before applying preferences so a general settings warning
         // cannot open against a setup window that has not been shown yet.
@@ -66,6 +72,7 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
             var help = HelpText.Text; var helpVisibility = Help.Visibility;
             // Keep the same controls, focus and animation clocks during language changes.
             RefreshLabels();
+            Body.Children.OfType<Controls.DonationPaymentPanel>().FirstOrDefault()?.RefreshLanguage();
             _verified = verified; Status.Text = LocalizationService.RefreshText(status);
             Details.Text = LocalizationService.RefreshText(details); HelpText.Text = LocalizationService.RefreshText(help);
             Help.Visibility = helpVisibility; UpdateNavigation();
@@ -103,13 +110,20 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
         PageSymbol.Visibility = _state.Step == SetupStep.Environment ? Visibility.Collapsed : Visibility.Visible;
         var combinedBinding = _state.Step == SetupStep.Profile && _state.Usage == SetupUsage.MirrorAndControl;
         Heading.Text = L(combinedBinding ? "DeviceBindingTitle" : _state.Step == SetupStep.Completed && _state.HasSkippedSteps ? "SetupTitlePartial" : "SetupTitle" + _state.Step);
-        Description.Text = L(combinedBinding ? "SetupToolsCombinedBindingHint" : _state.Step == SetupStep.Completed && _state.HasSkippedSteps ? "SetupHintPartial" : "SetupHint" + _state.Step);
+        Description.Text = _state.Step switch
+        {
+            SetupStep.Environment => string.Empty,
+            SetupStep.NekoDrop => LocalizationService.Format("SetupHintNekoDrop", NekoDropClient.MinimumVersion),
+            _ => L(combinedBinding ? "SetupToolsCombinedBindingHint" : _state.Step == SetupStep.Completed && _state.HasSkippedSteps
+                ? "SetupHintPartial" : "SetupHint" + _state.Step)
+        };
         PageSymbol.Data = Symbol(_state.Step switch
         {
             SetupStep.Welcome or SetupStep.Usage or SetupStep.Display => "spark", SetupStep.MirrorConnection => "monitor",
             SetupStep.Preferences => "language", SetupStep.ApplicationMode => "monitor", SetupStep.Appearance => "sun",
             SetupStep.FreeSoftwareNotice => "shield",
             SetupStep.SupportAuthor => "heart",
+            SetupStep.NekoDrop => "file-transfer",
             SetupStep.ControlIntroduction or SetupStep.WiredControl => "game",
             SetupStep.WirelessIntroduction or SetupStep.Wireless or SetupStep.WirelessControl or SetupStep.WirelessBackend => "wireless",
             SetupStep.BluetoothIntroduction or SetupStep.Bluetooth => "bluetooth", SetupStep.Environment or SetupStep.WiredDecoder => "settings",
@@ -131,6 +145,8 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
     {
         if (_state.Step != SetupStep.FreeSoftwareNotice) StopNoticeCountdown();
         if (_assessmentVisible) { RenderAssessment(); return; }
+        Scroller.VerticalScrollBarVisibility = _state.Step == SetupStep.SupportAuthor
+            ? ScrollBarVisibility.Visible : ScrollBarVisibility.Auto;
         Page.SetResourceReference(MaxWidthProperty, "SetupPageMaxWidth"); Scroller.VerticalContentAlignment = VerticalAlignment.Top;
         PageSymbol.Width = PageSymbol.Height = 30; PageSymbol.Margin = new(0, 0, 0, 10);
         PageSymbol.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "MutedTextBrush");
@@ -139,16 +155,13 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
         Status.Text = Details.Text = ""; Help.Visibility = Visibility.Collapsed;
         switch (_state.Step)
         {
-            case SetupStep.Welcome:
-                var welcome = Text("SetupWelcomeNote", 16);
-                welcome.TextAlignment = TextAlignment.Center; welcome.SetResourceReference(MaxWidthProperty, "SetupWelcomeMaxWidth");
-                welcome.SetResourceReference(TextBlock.LineHeightProperty, "WelcomeLineHeight"); welcome.HorizontalAlignment = HorizontalAlignment.Center;
-                welcome.Margin = new(0, 20, 0, 0); Body.Children.Add(welcome); break;
+            case SetupStep.Welcome: WelcomeChoices(); break;
             case SetupStep.Preferences: Preferences(); break;
             case SetupStep.FreeSoftwareNotice: FreeSoftwareNotice(); break;
             case SetupStep.SupportAuthor: SupportAuthor(); break;
             case SetupStep.ApplicationMode: ApplicationModeChoices(); break;
             case SetupStep.Appearance: AppearanceChoices(); break;
+            case SetupStep.NekoDrop: NekoDropSetup(); break;
             case SetupStep.Usage:
                 UsageChoices(); break;
             case SetupStep.MirrorConnection: MirrorConnectionChoices(); break;
@@ -197,7 +210,7 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
             var reason = check.DetailKey is { } key ? L(key) : check.Detail;
             if (!string.IsNullOrWhiteSpace(reason)) Status.Text += " · " + reason;
         }
-        Page.Margin = _state.Step == SetupStep.Welcome ? new Thickness(16, 64, 16, 12) : new Thickness(16, 6, 16, 12);
+        Page.Margin = new Thickness(16, 6, 16, 12);
         Heading.SetResourceReference(TextBlock.FontSizeProperty,
             _state.Step == SetupStep.Welcome ? "FontSize32" : "FontSize28");
         UpdateNavigation();
@@ -225,13 +238,36 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
             stage.SetResourceReference(TextBlock.FontSizeProperty, "FontSize13"); panel.Children.Add(stage);
             Grid.SetColumn(panel, i * 2); StepIndicator.Children.Add(panel);
         }
+        CompactStage.Text = $"{active + 1}/{stages.Length}  {L("SetupStage" + _state.Category)}";
+        UpdateProgressLayout();
+    }
+
+    private void UpdateProgressLayout()
+    {
+        var compact = ActualWidth < HeaderTitle.FontSize * 34 || ActualHeight < HeaderTitle.FontSize * 24;
+        StepIndicator.Visibility = !_assessmentVisible && !compact ? Visibility.Visible : Visibility.Collapsed;
+        CompactStage.Visibility = !_assessmentVisible && compact ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ArrangeFooter()
+    {
+        // Reclaim the columns of unavailable actions so long labels can wrap at word boundaries.
+        var buttons = new[] { Previous, CancelOperation, Skip, Next };
+        var hasButton = false;
+        for (var i = 0; i < buttons.Length; i++)
+        {
+            var visible = buttons[i].Visibility == Visibility.Visible;
+            SetupFooter.ColumnDefinitions[2 * i].Width = visible ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            if (i > 0) SetupFooter.ColumnDefinitions[2 * i - 1].Width = new GridLength(visible && hasButton ? 8 : 0);
+            hasButton |= visible;
+        }
     }
     private void UpdateNavigation()
     {
         if (_assessmentVisible) { UpdateAssessmentNavigation(); return; }
         Next.Visibility = Visibility.Visible;
         Previous.IsEnabled = !_busy && !_advancing && _state.Step != SetupStep.Welcome;
-        Previous.Visibility = _state.Step == SetupStep.Welcome ? Visibility.Hidden : Visibility.Visible;
+        Previous.Visibility = _state.Step == SetupStep.Welcome ? Visibility.Collapsed : Visibility.Visible;
         Skip.Visibility = _state.CanSkip ? Visibility.Visible : Visibility.Collapsed;
         Skip.IsEnabled = !_skipRequested;
         CancelOperation.Visibility = _busy || _discovery is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -255,6 +291,7 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
             if (_refreshingTask) { CancelOperation.Visibility = Visibility.Visible; CancelOperation.IsEnabled = _assessmentCancellation?.IsCancellationRequested == false; }
         }
         UpdateNoticeNavigation();
+        ArrangeFooter();
     }
     private bool Save()
     {
@@ -266,6 +303,7 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
     private async void NextClick(object sender, RoutedEventArgs e)
     {
         if (!Next.IsEnabled) return;
+        if (_state.Step == SetupStep.Welcome) _state.QuickSetup = false;
         try { await AdvanceAsync(); }
         catch (Exception error) { if (!_closed) Failure(error); }
     }
@@ -277,6 +315,7 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
         try
         {
             if (_state.Step == SetupStep.Completed) { await FinishAsync(true); return; }
+            if (_state.Step == SetupStep.NekoDrop && !SaveNekoDropPreference()) return;
             if (_state.Step is SetupStep.Connection or SetupStep.Devices)
             {
                 // Accept the in-flight scan before committing the device queue.
@@ -301,10 +340,16 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
                 if (_main.SelectedApplicationDisplayMode != mode)
                     throw new IOException(L("SetupSaveFailed"));
             }
-            if (_state.IsChoiceStep && _state.Step != SetupStep.ApplicationMode &&
+            if (_state.IsChoiceStep && _state.Step is not (SetupStep.ApplicationMode or SetupStep.NekoDrop) &&
                 Application.Current is App app && !app.SaveUpdateSettings())
                 throw new IOException(L("SetupSaveFailed"));
             _state.Disposition = SetupDisposition.InProgress;
+            if (_state.Step == SetupStep.Welcome && _state.QuickSetup)
+            {
+                _state.GlobalOutcomes[SetupStep.Usage] = SetupOutcome.Verified;
+                if (_state.Usage != SetupUsage.MirrorAndControl)
+                    _state.GlobalOutcomes[SetupStep.MirrorConnection] = SetupOutcome.Verified;
+            }
             if (_state.Step == SetupStep.MirrorConnection) _state.GlobalOutcomes[SetupStep.Usage] = SetupOutcome.Verified;
             if (_state.Step == SetupStep.ControlIntroduction)
             {
@@ -318,9 +363,10 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
         finally
         {
             _acceptFinalDiscovery = false; _advancing = false;
-            if (!_closed)
+            if (_closed) ReleaseSetupOwnership();
+            else
             {
-                if (!_assessmentVisible && !_refreshingTask && !_advanceCancelled && _state.Step is (SetupStep.Connection or SetupStep.Devices) && _discovery is null) StartDiscovery();
+                if (!_previewOnly && !_assessmentVisible && !_refreshingTask && !_advanceCancelled && _state.Step is (SetupStep.Connection or SetupStep.Devices) && _discovery is null) StartDiscovery();
                 UpdateNavigation();
             }
             _advanceCancelled = false;
@@ -415,7 +461,7 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
                 await VerifyStandaloneToolAsync(true, token);
                 break;
             case SetupStep.ReDetection:
-                await PollAsync(async () => (await _main.SetupScanAsync(false, token)).Any(d =>
+                await PollAsync(async () => (await ScanDevicesAsync(false, token)).Any(d =>
                     !string.IsNullOrWhiteSpace(d.Udid) && IPhoneFilterDriverService.NormalizeSerial(d.Udid) == IPhoneFilterDriverService.NormalizeSerial(Target)), token);
                 var identified = _main.Devices.First(d => !d.IsWireless &&
                     IPhoneFilterDriverService.NormalizeSerial(d.Udid) == IPhoneFilterDriverService.NormalizeSerial(Target));
@@ -472,7 +518,7 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
     }
     private void ReleaseSetupOwnership()
     {
-        if (_closed && !_busy && !_assessing && !_refreshingTask && !_selectingTask && _discovery is null) _main.SetupActive = false;
+        if (_closed && !_busy && !_advancing && !_assessing && !_refreshingTask && !_selectingTask && _discovery is null) _main.SetupActive = false;
     }
     private async Task PollAsync(Func<Task<bool>> probe, CancellationToken token)
     {
@@ -521,25 +567,42 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
         Help.Visibility = Visibility.Visible;
         DiagnosticLogger.Exception("setup", "step_failed", error);
     }
-    private Task FinishAsync(bool start)
+    private async Task FinishAsync(bool start)
     {
         if (_fullSetup)
         {
             _fullSetup = false;
-            return CheckSettingsAsync();
+            await CheckSettingsAsync();
+            return;
+        }
+        var wireless = _state.Usage == SetupUsage.WirelessOnly;
+        var savedIds = _state.Devices.Where(d => wireless ? _state.HasSavedDevices :
+            d.Outcomes.GetValueOrDefault(SetupStep.Profile) == SetupOutcome.Verified)
+            .Select(d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var requestMirroring = start && savedIds.Count > 0;
+        IEnumerable<DeviceViewModel> devices = _main.Devices;
+        if (requestMirroring)
+        {
+            Status.Text = L("SetupScanning");
+            Status.Visibility = Visibility.Visible;
+            devices = await ScanDevicesAsync(wireless, _lifetime.Token);
+            if (_closed) return;
+        }
+        var candidate = devices.FirstOrDefault(d => savedIds.Contains(d.Udid) && !d.IsDisconnected && !d.IsPairedNetwork);
+        if (requestMirroring && candidate is null)
+        {
+            Status.Text = L(wireless ? "SetupReconnectAirPlayToStart" : "SetupReconnectUsbToStart");
+            Status.Visibility = Visibility.Visible;
+            return;
         }
         var previousDisposition = _state.Disposition;
         _state.Disposition = SetupDisposition.Completed;
         if (Save())
         {
-            var savedIds = _state.Devices.Where(d => _state.Usage == SetupUsage.WirelessOnly ? _state.HasSavedDevices :
-                d.Outcomes.GetValueOrDefault(SetupStep.Profile) == SetupOutcome.Verified).Select(d => d.Id).ToArray();
-            var candidate = _main.Devices.FirstOrDefault(d => savedIds.Any(id => DeviceViewModel.UdidEquals(d.Udid, id)));
             if (candidate is not null) _main.SetupSelect(candidate.Udid);
-            StartRequested = start && candidate is not null; _allowClose = true; Close();
+            StartRequested = requestMirroring; _allowClose = true; Close();
         }
         else _state.Disposition = previousDisposition;
-        return Task.CompletedTask;
     }
     private void CloseClick(object sender, RoutedEventArgs e) => Close();
     private void OnClosing(object? sender, CancelEventArgs e)
@@ -547,14 +610,50 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
         if (_allowClose) return;
         if (Application.Current is App { IsSystemSessionEnding: true })
         { _state.Disposition = SetupDisposition.InProgress; Save(); _operation?.Cancel(); return; }
-        e.Cancel = true; ExitPanel.Visibility = Visibility.Visible;
+        e.Cancel = true;
+        if (ExitPanel.Visibility != Visibility.Visible)
+        {
+            _focusBeforeExit = SetupContent.IsKeyboardFocusWithin ? Keyboard.FocusedElement as UIElement : null;
+            // Keep the current page measured while excluding it from keyboard
+            // navigation, UI Automation and pointer input behind the prompt.
+            SetupContent.IsEnabled = false;
+            SetupContent.Visibility = Visibility.Hidden;
+            ExitPanel.Visibility = Visibility.Visible;
+        }
+        // Move focus after WPF has cancelled the close and arranged the prompt.
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (!_closed && ExitPanel.IsVisible && !ExitPanel.IsKeyboardFocusWithin)
+                ContinueSetupButton.Focus();
+        });
     }
-    private void ContinueClick(object sender, RoutedEventArgs e) => ExitPanel.Visibility = Visibility.Collapsed;
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && ExitPanel.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            ResumeSetup();
+            return;
+        }
+        base.OnPreviewKeyDown(e);
+    }
+    private void ContinueClick(object sender, RoutedEventArgs e) => ResumeSetup();
+    private void ResumeSetup()
+    {
+        ExitPanel.Visibility = Visibility.Collapsed;
+        SetupContent.Visibility = Visibility.Visible;
+        SetupContent.IsEnabled = true;
+        var previous = _focusBeforeExit;
+        _focusBeforeExit = null;
+        if (previous is { IsEnabled: true, IsVisible: true } && previous.Focus()) return;
+        if (!Next.Focus()) SetupCloseButton.Focus();
+    }
     private void ExitClick(object sender, RoutedEventArgs e)
     {
+        var previous = _state.Disposition;
         _state.Disposition = SetupDisposition.InProgress;
-        if (!Save()) { ExitPanel.Visibility = Visibility.Collapsed; return; }
-        _operation?.Cancel(); 
+        if (!Save()) { _state.Disposition = previous; ResumeSetup(); Status.BringIntoView(); return; }
+        _operation?.Cancel();
         _allowClose = true; Close();
     }
 }

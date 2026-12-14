@@ -192,7 +192,7 @@ internal sealed partial class DeviceHubPanel
                 var kind = Text(row.Data, "type");
                 Action(kind == "directory" ? "PanelOpenFolder" : "PanelSaveFile", "file-download", kind is "directory" or "file");
                 Copy("PanelCopyPath");
-                if (Option(FileRoot) != "crashes" && kind == "file") Action("PanelDeleteFile", "file-delete", true);
+                if (CanDeleteFile(row)) Action("PanelDeleteFile", "file-delete", true);
                 AddMenuSeparator(menu);
             }
             if (Option(FileRoot) != "crashes") Action("PanelImportFiles", "file-import", true);

@@ -39,23 +39,26 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Grid Style="{StaticResource SubWindowHeader}"
-              animations:WindowDragBehavior.IsEnabled="True">
+        <Grid Style="{StaticResource SubWindowHeader}">
             <StackPanel Margin="0,0,48,0">
                 <TextBlock Text="{DynamicResource MediaOutputTitle}"
+                           animations:WindowDragBehavior.IsEnabled="True"
                            Style="{StaticResource SubWindowTitle}"/>
-                <TextBlock Text="{Binding SelectedName}">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock" BasedOn="{StaticResource SubWindowSubtitle}">
-                            <Setter Property="Visibility" Value="{DynamicResource InterfaceDescriptionsVisibility}"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding SelectedDevice}" Value="{x:Null}">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+                <DockPanel Margin="0,4,0,0">
+                    <TextBlock DockPanel.Dock="Left" Text="{DynamicResource OutputDevice}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ComboBox x:Name="OutputDeviceBox" ItemsSource="{Binding Devices}" DisplayMemberPath="DisplayName"
+                              SelectedItem="{Binding SelectedDevice, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                              HorizontalAlignment="Left" MinWidth="140" MaxWidth="300"
+                              AutomationProperties.Name="{DynamicResource OutputDevice}">
+                        <ComboBox.ItemContainerStyle>
+                            <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                                <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}"/>
+                            </Style>
+                        </ComboBox.ItemContainerStyle>
+                    </ComboBox>
+                </DockPanel>
+                <TextBlock Text="{Binding ActiveOutputsText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ActiveOutputsText}"
+                           Style="{StaticResource SecondaryText}"/>
             </StackPanel>
             <Button Style="{StaticResource SubWindowCloseButton}" Click="OnCloseClick">
                 <ui:SymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Dismiss20" FontSize="18"/>
@@ -111,7 +114,25 @@
                                     </Grid>
                                 </StackPanel>
                             </Grid>
-                            <TextBlock Text="{DynamicResource RecordingSaveHint}" Style="{StaticResource SecondaryText}" Margin="0,12,0,0"/>
+                            <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,8"/>
+                            <TextBlock Text="{DynamicResource RecordingMicrophone}" Style="{StaticResource OutputSectionHeading}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="RecordMicrophoneBox" DisplayMemberPath="Name" SelectedValuePath="Id"
+                                          IsSynchronizedWithCurrentItem="False" IsEnabled="{Binding CanStartRecording}"
+                                          AutomationProperties.Name="{DynamicResource RecordingMicrophone}"/>
+                                <Button x:Name="RefreshRecordMicrophonesButton" Grid.Column="1" Margin="8,0,0,0"
+                                        Style="{StaticResource IconButton}" ToolTip="{DynamicResource RefreshMicrophones}"
+                                        AutomationProperties.Name="{DynamicResource RefreshMicrophones}" Click="OnRefreshMicrophonesClick">
+                                    <ui:SymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="ArrowClockwise20" FontSize="18"/>
+                                </Button>
+                            </Grid>
+                            <Button x:Name="RecoverRecordingButton" Click="OnRecoverRecordingClick" HorizontalAlignment="Left"
+                                    Margin="0,8,0,0" Content="{DynamicResource SaveRecoveredRecording}" Visibility="Collapsed"/>
+                            <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource RecordingSaveHint}" Style="{StaticResource SecondaryText}" Margin="0,12,0,0"/>
                         </StackPanel>
                     </Border>
                 </ScrollViewer>
@@ -219,7 +240,7 @@
                                 <Grid>
                                     <Grid.RowDefinitions><RowDefinition Height="Auto" SharedSizeGroup="OutputFieldHeight"/></Grid.RowDefinitions>
                                     <ComboBox AutomationProperties.Name="{DynamicResource StreamMicrophone}" x:Name="MicrophoneBox" DisplayMemberPath="Name" SelectedValuePath="Id"
-                                              IsEnabled="{Binding CanStartStreaming}"/>
+                                              IsSynchronizedWithCurrentItem="False" IsEnabled="{Binding CanStartStreaming}"/>
                                 </Grid>
                                 <Button x:Name="RefreshMicrophonesButton" Grid.Column="1" Margin="8,0,0,0"
                                         Style="{StaticResource IconButton}" ToolTip="{DynamicResource RefreshMicrophones}"
@@ -239,9 +260,21 @@
                 <Border Style="{StaticResource SectionCard}">
                     <StackPanel Grid.IsSharedSizeScope="True">
                         <TextBlock Text="{DynamicResource VirtualCameraTab}" Style="{StaticResource OutputSectionHeading}"/>
-                        <TextBlock Text="{Binding VirtualCameraStatusText}" Style="{StaticResource SecondaryText}"
+                        <TextBlock x:Name="VirtualCameraState" Text="{Binding VirtualCameraStatusText}" Style="{StaticResource SecondaryText}"
+                                   TextWrapping="Wrap"
                                    AutomationProperties.LiveSetting="Polite"/>
-                        <Grid Margin="0,8,0,0">
+                        <TextBlock Text="{Binding VirtualCameraSourceText}" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource SecondaryText}">
+                                    <Style.Triggers>
+                                        <Trigger Property="Text" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Grid Margin="0,8,0,0" IsEnabled="{Binding CanEditVirtualCameraFormat}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="8"/>
@@ -274,7 +307,9 @@
                                 </Grid>
                             </StackPanel>
                         </Grid>
-                        <TextBlock Text="{DynamicResource VirtualCameraUseHint}" Style="{StaticResource SecondaryText}" Margin="0,12,0,0"/>
+                        <TextBlock x:Name="VirtualCameraDescription" Visibility="{DynamicResource InterfaceDescriptionsVisibility}"
+                                   Text="{DynamicResource VirtualCameraUseHint}" TextWrapping="Wrap"
+                                   Style="{StaticResource SecondaryText}" Margin="0,12,0,0"/>
                         <Button Content="{DynamicResource UninstallVirtualCamera}"
                                 Click="OnUninstallVirtualCameraClick"
                                 IsEnabled="{Binding CanUninstallVirtualCamera}"

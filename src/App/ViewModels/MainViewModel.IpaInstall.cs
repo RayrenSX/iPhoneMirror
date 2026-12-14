@@ -1,11 +1,12 @@
 using IPhoneMirror.App.Models;
+using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Services.Automation;
 
 namespace IPhoneMirror.App.ViewModels;
 
 internal sealed partial class MainViewModel
 {
-    internal (string Udid, Func<string, CancellationToken, Task> Install) CapturePreviewIpaInstaller(
+    internal (string Udid, Func<bool> IsCurrent, Func<string, CancellationToken, Task> Install) CapturePreviewIpaInstaller(
         DeviceViewModel device, Func<bool> isCurrent)
     {
         var bridge = GetReadyDeviceHubBridge(device) ??
@@ -17,8 +18,8 @@ internal sealed partial class MainViewModel
         var generation = bridge.InputGeneration;
         bool Current() => !_disposed && isCurrent() && Devices.Contains(device) && guard() &&
             ReferenceEquals(GetReadyDeviceHubBridge(device), bridge) && bridge.InputGeneration == generation &&
-            DeviceViewModel.UdidEquals(GetPreviewSharedFilesTarget(device), udid);
-        return (udid, async (path, cancellation) =>
+            AppleDeviceIdentity.Matches(GetPreviewSharedFilesTarget(device), udid);
+        return (udid, Current, async (path, cancellation) =>
         {
             cancellation.ThrowIfCancellationRequested();
             if (_wiredMetadataReads.TryGetValue(device.Udid, out var metadataRead))

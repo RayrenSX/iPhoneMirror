@@ -222,6 +222,14 @@ internal struct NativeCaptureStatus
     public CaptureFailureStage FailureStage;
     public int ErrorCode;
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 192)] public string Message;
+
+    internal readonly bool HasUsbOrientationWarning =>
+        State == CaptureState.Streaming && Message == "USB_ORIENTATION_UNAVAILABLE";
+
+    internal readonly bool UsbOrientationRetriesExhausted =>
+        State == CaptureState.Streaming && Message == "USB_ORIENTATION_RETRIES_EXHAUSTED";
+
+    internal readonly bool IsVideoFramePending => Message == "VIDEO_FRAME_PENDING";
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -293,7 +301,10 @@ internal struct NativeMediaCastRequest
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 16384)] public string Url;
 }
 
-public sealed record VideoFrame(uint Width, uint Height, uint Stride, long Timestamp100Ns, byte[] Pixels);
+public sealed record VideoFrame(uint Width, uint Height, uint Stride, long Timestamp100Ns, byte[] Pixels)
+{
+    internal int? DeviceOrientationTurns { get; init; }
+}
 internal sealed record Nv12VideoFrame(uint Width, uint Height, uint Stride,
     long Timestamp100Ns, byte[] Pixels);
 internal sealed record AudioPacket(ulong Sequence, uint SampleRate,
@@ -301,6 +312,22 @@ internal sealed record AudioPacket(ulong Sequence, uint SampleRate,
 internal sealed record MediaCastRequest(ulong CommandId, MediaCastCommand Command,
     MediaCastFlags Flags, string Url, double Duration, double StartPosition,
     double Volume);
+
+internal enum AirPlayMusicCommand : uint { Previous = 1, PlayPause = 2, Next = 3, Play = 4, Pause = 5 }
+
+internal sealed record AirPlayMusicInfo(ulong Generation, ulong Revision, string Title,
+    string Artist, byte[]? Artwork, bool CanControl)
+{
+    internal ulong ArtworkRevision { get; init; }
+    internal bool? SenderPaused { get; init; }
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal struct NativeWirelessMusicInfo
+{
+    public ulong Generation, Revision, ArtworkRevision;
+    public uint TitleBytes, ArtistBytes, ArtworkBytes, ControlFlags;
+}
 
 internal sealed partial class NativeCore : IDisposable
 {
@@ -349,6 +376,17 @@ internal sealed partial class NativeCore : IDisposable
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int im_wireless_receiver_get_status(out int running, out int ready);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode,
+        ExactSpelling = true)]
+    private static extern int im_wireless_music_read(string deviceId, ulong knownRevision,
+        ulong knownArtworkRevision, out NativeWirelessMusicInfo info, [Out] byte[]? text,
+        uint textCapacity, [Out] byte[]? artwork, uint artworkCapacity);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode,
+        ExactSpelling = true)]
+    private static extern int im_wireless_music_control(string deviceId, ulong generation,
+        AirPlayMusicCommand command);
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int im_refresh_wireless_devices(
@@ -466,9 +504,15 @@ internal sealed partial class NativeCore : IDisposable
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int im_session_set_corner_profile(ulong handle, float radius, float exponent);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int im_session_try_get_latest_video_size(ulong handle, out uint width, out uint height);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int im_session_copy_latest_video_frame(ulong handle,
         ref NativeVideoFrameInfo info, [Out] byte[]? buffer, ref uint bufferSize,
         uint maxWidth, uint maxHeight);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int im_session_copy_latest_video_frame_with_orientation(ulong handle,
+        ref NativeVideoFrameInfo info, [Out] byte[]? buffer, ref uint bufferSize,
+        uint maxWidth, uint maxHeight, out int orientationTurns);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int im_session_copy_latest_video_frame_nv12(ulong handle,
         ref NativeVideoFrameInfo info, [Out] byte[]? buffer, ref uint bufferSize,
@@ -515,6 +559,7 @@ internal sealed partial class NativeCore : IDisposable
                     im_session_detach_preview(previous, _selectedPreviewWindow);
                 else
                     im_detach_preview_window();
+                PreviewWindowProperties.ResetFrameGeometry(_selectedPreviewWindow);
             }
             else if (previous == 0 && raw != 0)
             {
@@ -546,6 +591,7 @@ internal sealed partial class NativeCore : IDisposable
             if (handle != 0 && _selectedPreviewWindow != 0)
                 im_session_detach_preview(handle, _selectedPreviewWindow);
             else im_detach_preview_window();
+            if (_selectedPreviewWindow != 0) PreviewWindowProperties.ResetFrameGeometry(_selectedPreviewWindow);
             _selectedPreviewWindow = 0;
         }
     }
@@ -796,6 +842,49 @@ internal sealed partial class NativeCore : IDisposable
 
     public void StopWirelessReceiver() => im_wireless_receiver_stop();
 
+    internal AirPlayMusicInfo? GetAirPlayMusic(string deviceId, AirPlayMusicInfo? previous)
+    {
+        if (!_initialized || string.IsNullOrEmpty(deviceId)) return null;
+        byte[]? text = null, artwork = null;
+        ulong generation = 0;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var result = im_wireless_music_read(deviceId, previous?.Revision ?? 0,
+                previous?.ArtworkRevision ?? 0, out var info, text, (uint)(text?.Length ?? 0),
+                artwork, (uint)(artwork?.Length ?? 0));
+            if (info.Generation == 0 || info.TitleBytes > 4096 || info.ArtistBytes > 4096 ||
+                info.ArtworkBytes > 2 * 1024 * 1024) return null;
+            generation = info.Generation;
+            if (result == (int)NativeResult.BufferTooSmall)
+            {
+                text = new byte[info.TitleBytes + info.ArtistBytes];
+                if (info.ArtworkBytes > 0 && info.ArtworkRevision != previous?.ArtworkRevision)
+                    artwork = new byte[info.ArtworkBytes];
+                continue;
+            }
+            if (result != 0) return null;
+            if (previous?.Revision == info.Revision) return previous;
+            var title = info.TitleBytes == 0 ? "" :
+                System.Text.Encoding.UTF8.GetString(text!, 0, (int)info.TitleBytes);
+            var artist = info.ArtistBytes == 0 ? "" :
+                System.Text.Encoding.UTF8.GetString(text!, (int)info.TitleBytes, (int)info.ArtistBytes);
+            if (info.ArtworkBytes == 0) artwork = null;
+            else if (info.ArtworkRevision == previous?.ArtworkRevision) artwork = previous.Artwork;
+            else if (artwork!.Length != info.ArtworkBytes) Array.Resize(ref artwork, (int)info.ArtworkBytes);
+            return new(info.Generation, info.Revision, title, artist, artwork, (info.ControlFlags & 1) != 0)
+            {
+                ArtworkRevision = info.ArtworkRevision,
+                SenderPaused = (info.ControlFlags & 2) != 0 ? (info.ControlFlags & 4) != 0 : null,
+            };
+        }
+        // The sender advanced between the size and data reads. The next UI
+        // tick can retry without displaying a mixture of the two tracks.
+        return previous?.Generation == generation ? previous : null;
+    }
+
+    internal bool SendAirPlayMusicCommand(string deviceId, ulong generation, AirPlayMusicCommand command) =>
+        _initialized && generation != 0 && im_wireless_music_control(deviceId, generation, command) == 0;
+
     public (bool Success, string Message) StartMediaCastReceiver(
         string receiverName, string hostPath)
     {
@@ -1001,6 +1090,13 @@ internal sealed partial class NativeCore : IDisposable
         finally { if (added) handle.DangerousRelease(); }
     }
 
+    internal (uint Width, uint Height)? GetDeviceFrameSize(NativeSessionHandle handle)
+    {
+        var id = handle.RawHandle;
+        return id != 0 && im_session_try_get_latest_video_size(id, out var width, out var height) == (int)NativeResult.Ok
+            ? (width, height) : null;
+    }
+
     public bool TryGetDeviceVideoOutputStatus(NativeSessionHandle? handle,
         out NativeVideoOutputStatus status)
     {
@@ -1194,7 +1290,8 @@ internal sealed partial class NativeCore : IDisposable
         return new VideoFrame(info.Width, info.Height, info.Stride, info.Timestamp100Ns, _frameBuffer);
     }
 
-    internal VideoFrame? GetDeviceOutputFrame(NativeSessionHandle? handle, uint width, uint height, bool owned = false)
+    internal VideoFrame? GetDeviceOutputFrame(NativeSessionHandle? handle, uint width, uint height,
+        bool owned = false, bool includeOrientation = false)
     {
         // API encoders retain their own frame; UI output keeps its reusable buffer.
         var buffer = owned ? null : _outputFrameBuffer;
@@ -1208,19 +1305,35 @@ internal sealed partial class NativeCore : IDisposable
                 StructSize = (uint)Marshal.SizeOf<NativeVideoFrameInfo>(),
             };
             uint size = (uint)(buffer?.Length ?? 0);
-            var result = im_session_copy_latest_video_frame(handle.RawHandle, ref info,
-                buffer, ref size, width, height);
+            var orientation = -1;
+            int CopyFrame()
+            {
+                if (includeOrientation)
+                {
+                    try
+                    {
+                        return im_session_copy_latest_video_frame_with_orientation(handle.RawHandle, ref info,
+                            buffer, ref size, width, height, out orientation);
+                    }
+                    catch (EntryPointNotFoundException) { includeOrientation = false; }
+                }
+                return im_session_copy_latest_video_frame(handle.RawHandle, ref info,
+                    buffer, ref size, width, height);
+            }
+            var result = CopyFrame();
             if (result == (int)NativeResult.BufferTooSmall)
             {
                 buffer = new byte[size];
                 info.StructSize = (uint)Marshal.SizeOf<NativeVideoFrameInfo>();
-                result = im_session_copy_latest_video_frame(handle.RawHandle, ref info,
-                    buffer, ref size, width, height);
+                result = CopyFrame();
             }
             if (!owned) _outputFrameBuffer = buffer;
             if (result != 0 || buffer is null) return null;
             return new VideoFrame(info.Width, info.Height, info.Stride,
-                info.Timestamp100Ns, buffer);
+                info.Timestamp100Ns, buffer)
+            {
+                DeviceOrientationTurns = orientation is >= 0 and <= 3 ? orientation : null,
+            };
         }
         finally { if (added) handle.DangerousRelease(); }
     }

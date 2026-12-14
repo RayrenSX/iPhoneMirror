@@ -163,7 +163,7 @@ internal static partial class Program
                     WaitTask(vm.DisableBluetoothControlAsync());
                     app.UpdateSettings.BluetoothWindowMouseEnabled = false;
                     app.UpdateSettings.BluetoothHidReportMapAcknowledgedVersion = BluetoothHidProtocol.ReportMapVersion;
-                    KeyboardCall(vm, "OnPropertyChanged", nameof(MainViewModel.BluetoothWindowMouseEnabled));
+                    KeyboardCall(vm, "OnPropertyChanged", nameof(MainViewModel.PointerMode));
                     WaitTask(vm.EnableBluetoothControlAsync(udid, preserveExistingBinding: true, fromReverseControl: true));
                     var readyUntil = DateTime.UtcNow.AddSeconds(35);
                     while (!vm.BluetoothControlIsInputEnabled && DateTime.UtcNow < readyUntil) AdvanceDispatcher(TimeSpan.FromMilliseconds(30));

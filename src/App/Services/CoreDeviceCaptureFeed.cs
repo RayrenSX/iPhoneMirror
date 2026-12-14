@@ -6,30 +6,59 @@ using IPhoneMirror.App.Interop;
 
 namespace IPhoneMirror.App.Services;
 
-// Owns one native source and a current-user pipe. Dispose before destroying its handle.
+// Owns the current-user pipes for one native source. Dispose before destroying its handle.
 internal sealed class CoreDeviceCaptureFeed : IAsyncDisposable
 {
     internal const int VideoFramesBeforeBufferShrink = 30;
     private readonly NativeCore _core;
     private readonly NativeSessionHandle _handle;
     private readonly CancellationTokenSource _stop = new();
+    private readonly CancellationTokenSource _producerLifetime = new();
     private readonly NamedPipeServerStream _pipe;
+    private readonly NamedPipeServerStream? _audioPipe;
     private readonly Task _reader;
-    private readonly Func<string, Task>? _stopProducer;
+    private readonly Task _audioReader;
+    private readonly Func<CoreDeviceCaptureFeed, Task>? _stopProducer;
     private readonly TaskCompletionSource _firstFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private OwnedBridgeProcess? _replay;
+    private Task _producerStart = Task.CompletedTask;
     private int _disposed;
     internal string PipeName { get; } = "iPhoneMirror.CoreDevice." + Guid.NewGuid().ToString("N");
+    internal string? AudioPipeName { get; }
     internal string? Error { get; private set; }
     internal ulong Frames { get; private set; }
     internal Task Completion => _reader;
     internal Task FirstFrame => _firstFrame.Task;
-    internal CoreDeviceCaptureFeed(NativeCore core, NativeSessionHandle handle, Func<string, Task>? stopProducer)
+    internal CancellationToken ProducerCancellation { get; }
+    internal bool IsRecovering { get; set; }
+    internal CoreDeviceCaptureFeed(NativeCore core, NativeSessionHandle handle,
+        Func<CoreDeviceCaptureFeed, Task>? stopProducer, bool separateAudio = false)
     {
         _core = core; _handle = handle; _stopProducer = stopProducer;
-        _pipe = new(PipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, 1024 * 1024, 0);
-        _reader = Task.Run(ReadAsync);
+        ProducerCancellation = _producerLifetime.Token;
+        _pipe = CreatePipe(PipeName, 1024 * 1024);
+        if (separateAudio)
+        {
+            AudioPipeName = PipeName + ".audio";
+            try { _audioPipe = CreatePipe(AudioPipeName, 64 * 1024); }
+            catch { _pipe.Dispose(); throw; }
+        }
+        _audioReader = _audioPipe is null ? Task.CompletedTask : Task.Run(() => ReadAsync(_audioPipe, audioOnly: true));
+        _reader = Task.Run(() => ReadAsync(_pipe, audioOnly: false));
+    }
+
+    private static NamedPipeServerStream CreatePipe(string name, int bufferSize) =>
+        new(name, PipeDirection.In, 1, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, bufferSize, 0);
+
+    internal Task StartProducerAsync(Func<CancellationToken, Task> start, CancellationToken cancellation) =>
+        _producerStart = StartAsync(start, cancellation);
+
+    private async Task StartAsync(Func<CancellationToken, Task> start, CancellationToken cancellation)
+    {
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ProducerCancellation, cancellation);
+        lifetime.Token.ThrowIfCancellationRequested();
+        await start(lifetime.Token);
     }
 
     internal void StartReplay(string recording, double speed = 1)
@@ -53,26 +82,26 @@ internal sealed class CoreDeviceCaptureFeed : IAsyncDisposable
         catch (ObjectDisposedException) { }
     }
 
-    private async Task ReadAsync()
+    private async Task ReadAsync(NamedPipeServerStream pipe, bool audioOnly)
     {
         try
         {
             using var connect = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-            connect.CancelAfter(TimeSpan.FromSeconds(45));
-            await _pipe.WaitForConnectionAsync(connect.Token);
+            if (!audioOnly) connect.CancelAfter(TimeSpan.FromSeconds(45));
+            await pipe.WaitForConnectionAsync(connect.Token);
             var header = new byte[28];
             byte[] videoBuffer = [], audioBuffer = [];
             var smallVideoFrames = 0;
             while (true)
             {
-                await _pipe.ReadExactlyAsync(header, _stop.Token);
+                await pipe.ReadExactlyAsync(header, _stop.Token);
                 var kind = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(4));
                 var w = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(8));
                 var h = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(12));
                 var length = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(16));
-                if (header.AsSpan(0, 4).SequenceEqual("IMCD"u8) && kind == 3 && w == 0 && h == 0 && length == 0)
+                if (!audioOnly && header.AsSpan(0, 4).SequenceEqual("IMCD"u8) && kind == 3 && w == 0 && h == 0 && length == 0)
                 { _core.SetExternalActive(_handle, false); continue; }
-                var video = (kind == 1 || kind is >= 5 and <= 8) && w >= 2 && h >= 2 && w <= 8192 && h <= 8192 &&
+                var video = !audioOnly && (kind == 1 || kind is >= 5 and <= 8) && w >= 2 && h >= 2 && w <= 8192 && h <= 8192 &&
                     length == w * (ulong)h + 2 * ((w + 1UL) / 2) * ((h + 1UL) / 2);
                 var audio = kind == 2 && w == 48000 && h is 1 or 2 && length > 0 && length <= 192000 && length % (h * 2) == 0;
                 if (!header.AsSpan(0, 4).SequenceEqual("IMCD"u8) || (!video && !audio) || length > 64 * 1024 * 1024)
@@ -93,7 +122,7 @@ internal sealed class CoreDeviceCaptureFeed : IAsyncDisposable
                 {
                     data = audioBuffer = GC.AllocateUninitializedArray<byte>(payloadLength);
                 }
-                await _pipe.ReadExactlyAsync(data.AsMemory(0, payloadLength), _stop.Token);
+                await pipe.ReadExactlyAsync(data.AsMemory(0, payloadLength), _stop.Token);
                 _core.PushExternalFrame(_handle, kind, w, h, data, payloadLength);
                 if (video)
                 {
@@ -104,21 +133,40 @@ internal sealed class CoreDeviceCaptureFeed : IAsyncDisposable
         }
         catch (Exception error) when (error is IOException or InvalidDataException or OperationCanceledException or ObjectDisposedException)
         {
-            if (!_stop.IsCancellationRequested) Error = error.GetType().Name;
+            if (!_stop.IsCancellationRequested)
+            {
+                if (!audioOnly) Error = error.GetType().Name;
+                else if (error is not (EndOfStreamException or ObjectDisposedException))
+                    DiagnosticLogger.Exception("capture", "coredevice_audio_pipe_failed", error);
+            }
         }
         finally
         {
-            if (!_stop.IsCancellationRequested) _core.SetExternalActive(_handle, false);
-            _firstFrame.TrySetCanceled();
+            if (audioOnly) pipe.Dispose();
+            else
+            {
+                // No data from this producer should outlive the video session during recovery.
+                _audioPipe?.Dispose();
+                await _audioReader;
+                if (!_stop.IsCancellationRequested) _core.SetExternalActive(_handle, false);
+                _firstFrame.TrySetCanceled();
+            }
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync() => DisposeAsync(stopProducer: true);
+
+    internal ValueTask DisposeAfterRecoveryAsync() => DisposeAsync(stopProducer: false);
+
+    private async ValueTask DisposeAsync(bool stopProducer)
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         try
         {
-            if (_stopProducer is not null) await _stopProducer(PipeName);
+            await _producerLifetime.CancelAsync();
+            try { await _producerStart; }
+            catch { /* The startup caller owns the result. */ }
+            if (stopProducer && _stopProducer is not null) await _stopProducer(this);
         }
         finally
         {
@@ -132,7 +180,7 @@ internal sealed class CoreDeviceCaptureFeed : IAsyncDisposable
             finally
             {
                 try { await _reader; }
-                finally { _replay?.Dispose(); _stop.Dispose(); }
+                finally { _replay?.Dispose(); _stop.Dispose(); _producerLifetime.Dispose(); }
             }
         }
     }

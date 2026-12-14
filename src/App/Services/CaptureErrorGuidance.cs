@@ -9,6 +9,7 @@ internal readonly record struct CaptureFailureNotice(
 internal static class CaptureErrorGuidance
 {
     private const int DeviceSessionClosedErrorCode = -2109;
+    private const int LibUsb0WriteTimeoutErrorCode = -116;
     private const string NoPingMarker = "sent no PING";
     // Keep this match on the stable libusb0 diagnostic prefix. The localized
     // Win32 text after `win error:` can be ANSI/CP936 in the native log and
@@ -20,6 +21,9 @@ internal static class CaptureErrorGuidance
 
     internal static bool IsNoPingTimeout(string? diagnostic) =>
         diagnostic?.Contains(NoPingMarker, StringComparison.OrdinalIgnoreCase) == true;
+
+    internal static bool IsUsbWriteTimeout(NativeCaptureStatus status) =>
+        status.ErrorCode == LibUsb0WriteTimeoutErrorCode && status.FailureKind == CaptureFailureKind.Driver;
 
     internal static bool IsUsbConfigurationFailure(string? diagnostic) =>
         diagnostic?.Contains(UsbConfigurationMarker,
@@ -131,7 +135,8 @@ internal static class CaptureErrorGuidance
             return LocalizationService.Get("CaptureActionNativeAirPlayDecoder");
         if (kind == CaptureFailureKind.VideoStream && errorCode == -2111)
             return LocalizationService.Get("CaptureActionNativeAirPlayDirection");
-        if (IsNoPingTimeout(diagnostic))
+        if ((errorCode == LibUsb0WriteTimeoutErrorCode && kind == CaptureFailureKind.Driver) ||
+            IsNoPingTimeout(diagnostic))
             return LocalizationService.Get("CaptureActionRestartDevice");
         if (IsUsbConfigurationFailure(diagnostic))
             return LocalizationService.Get("CaptureActionReconnectDevice");

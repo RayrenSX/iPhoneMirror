@@ -107,7 +107,7 @@
                             CornerRadius="12"
                             Padding="2"
                             Margin="0,9,0,0">
-                            <ListBox ItemsSource="{Binding UsbProjectionModes}"
+                            <ListBox x:Name="UsbProjectionModeList" ItemsSource="{Binding UsbProjectionModes}"
                                 SelectedItem="{Binding SelectedUsbProjectionMode, Mode=TwoWay}"
                                 IsEnabled="{Binding CanChangeUsbProjectionMode}"
                                 ItemContainerStyle="{StaticResource UsbModeTabItem}"
@@ -222,7 +222,7 @@
                     <StackPanel>
                         <TextBlock Text="{DynamicResource PictureSettingsTitle}" Style="{StaticResource ControlSectionTitle}"/>
                         <StackPanel Visibility="{Binding VideoSettingsVisibility}">
-                            <TextBlock Text="{DynamicResource VideoSettingsAutomaticHelp}"
+                            <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource VideoSettingsAutomaticHelp}"
                                                 Foreground="{DynamicResource MutedTextBrush}"
                                                 FontSize="{DynamicResource CaptionFontSize}"
                                                 TextWrapping="Wrap" Margin="0,5,0,0"/>
@@ -280,11 +280,15 @@
                     </Border.Style>
                                     <controls:ProjectionAudioSettings/>
                                 </Border>
+                <Border Style="{StaticResource ControlSectionCard}">
+                    <controls:BluetoothObsSettings/>
+                </Border>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource UsbAutoMirroringSettings}"/>
 
                 <Border Style="{StaticResource ControlSectionCard}">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource IndependentWindowLayoutTitle}" Style="{StaticResource ControlSectionTitle}"/>
-                        <TextBlock Text="{DynamicResource IndependentWindowLayoutGlobalHelp}"
+                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource IndependentWindowLayoutGlobalHelp}"
                                    Style="{StaticResource DetailLabel}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                         <StackPanel x:Name="IndependentWindowLayoutEditor" Margin="0,8,0,0">
                             <ComboBox x:Name="IndependentLayoutModeSelector" SelectedValuePath="Tag"
@@ -321,7 +325,7 @@
                                     Style="{StaticResource SettingsActionButton}" Visibility="Collapsed"
                                     Margin="0,8,0,0" Click="OnSaveCurrentIndependentWindowLayout"/>
                             <StackPanel x:Name="IndependentLayoutCustomFields" Visibility="Collapsed" Margin="0,8,0,0">
-                                <TextBlock Text="{DynamicResource IndependentWindowLayoutHelp}" Style="{StaticResource DetailLabel}"
+                                <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource IndependentWindowLayoutHelp}" Style="{StaticResource DetailLabel}"
                                            TextWrapping="Wrap" Margin="0,0,0,6"/>
                                 <UniformGrid Columns="2">
                                     <StackPanel Margin="0,0,4,6">
@@ -346,8 +350,7 @@
                                     </StackPanel>
                                 </UniformGrid>
                             </StackPanel>
-                            <TextBlock x:Name="IndependentLayoutStatus" Style="{StaticResource DetailLabel}" TextWrapping="Wrap"
-                                       AutomationProperties.LiveSetting="Polite"/>
+                            <TextBlock x:Name="IndependentLayoutStatus" Style="{StaticResource OptionalSettingsMessage}"/>
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -407,13 +410,16 @@
                             SelectedItem="{Binding SelectedMirroringAutoControlMode, Mode=TwoWay}"
                             Margin="0,8,0,0"/>
                         <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource MirroringAutoControlDescription}" Style="{StaticResource DetailLabel}" TextWrapping="Wrap"/>
-                        <TextBlock Text="{Binding MirroringAutoControlStatus}" Foreground="{DynamicResource ErrorBrush}"
+                        <TextBlock Text="{Binding MirroringAutoControlStatus}" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource ErrorBrush}"
                                    FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource ControlSectionCard}">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource SettingsKeyboard}" Style="{StaticResource ControlSectionTitle}"/>
+                        <TextBlock x:Name="SelectedControlCapabilitiesText" Text="{Binding SelectedControlCapabilities}"
+                            Style="{StaticResource DetailLabel}" TextWrapping="Wrap" Margin="0,6,0,0"
+                            AutomationProperties.LiveSetting="Polite"/>
                         <TextBlock x:Name="NativeKeyboardError" Text="{Binding NativeKeyboardStatus}" TextWrapping="Wrap"
                             Foreground="{DynamicResource ErrorBrush}" FontSize="{DynamicResource CaptionFontSize}"
                             Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite">
@@ -442,6 +448,48 @@
                 </Border>
                 <Border Style="{StaticResource ControlSectionCard}">
                     <StackPanel>
+                        <TextBlock Text="{DynamicResource ClipboardGroup}" Style="{StaticResource ControlSectionTitle}"/>
+                        <TextBlock Text="{Binding ClipboardTarget}" Style="{StaticResource OptionalSettingsMessage}" AutomationProperties.AutomationId="ClipboardTarget"/>
+                        <CheckBox x:Name="AutoSyncDeviceClipboardCheckBox" Margin="0,10,0,0"
+                            Content="{DynamicResource ClipboardAutoSyncToWindows}"
+                            ToolTip="{DynamicResource ClipboardManualSyncHint}"
+                            AutomationProperties.HelpText="{DynamicResource ClipboardManualSyncHint}"
+                            IsChecked="{Binding AutoSyncDeviceClipboard, Mode=TwoWay}"/>
+                        <CheckBox Margin="0,10,0,0" IsChecked="{Binding ImageClipboard, Mode=TwoWay}"
+                            AutomationProperties.AutomationId="ImageClipboardCheckBox">
+                            <TextBlock Text="{DynamicResource ImageClipboard}" TextWrapping="Wrap"/>
+                        </CheckBox>
+                        <TextBlock Text="{DynamicResource ImageHelp}" Visibility="{DynamicResource InterfaceDescriptionsVisibility}"
+                            Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        <UniformGrid Columns="2" Margin="0,8,0,0" IsEnabled="{Binding CanTransferClipboard}" ToolTip="{DynamicResource ImageHelp}">
+                            <Button Margin="0,0,4,0" Style="{StaticResource CompactButton}" HorizontalAlignment="Stretch"
+                                MinHeight="40" Click="OnClipboardTransfer"
+                                AutomationProperties.AutomationId="PushImageButton">
+                                <TextBlock Text="{DynamicResource PushImage}" TextAlignment="Center" TextWrapping="Wrap"/>
+                            </Button>
+                            <Button Margin="4,0,0,0" Style="{StaticResource CompactButton}" HorizontalAlignment="Stretch"
+                                MinHeight="40" Click="OnClipboardTransfer"
+                                AutomationProperties.AutomationId="PullImageButton" x:Name="PullImage">
+                                <TextBlock Text="{DynamicResource PullImage}" TextAlignment="Center" TextWrapping="Wrap"/>
+                            </Button>
+                        </UniformGrid>
+                        <TextBlock x:Name="ImageTransferStatus" Text="{Binding ClipboardMessage, Mode=OneWay}" Style="{StaticResource OptionalSettingsMessage}"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource ControlSectionCard}">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource FlowTitle}" Style="{StaticResource ControlSectionTitle}"/>
+                        <TextBlock Text="{DynamicResource FlowHelp}" Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap" Margin="0,6,0,4"/>
+                        <Button Margin="0,8,0,0" Style="{StaticResource SettingsActionButton}" Click="OnFlowClick" AutomationProperties.AutomationId="FlowOpenButton">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Search20" Style="{StaticResource ButtonSymbolIcon}" Margin="0,0,8,0"/>
+                                <TextBlock Text="{DynamicResource FlowOpen}"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource ControlSectionCard}">
+                    <StackPanel>
                         <TextBlock Text="{DynamicResource MappingTitle}" Style="{StaticResource ControlSectionTitle}"/>
                         <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource MappingDescription}"
                             TextWrapping="Wrap"
@@ -461,11 +509,17 @@
                                 <TextBlock Grid.Column="1" Text="{DynamicResource MappingManage}" TextWrapping="Wrap"/>
                             </Grid>
                         </Button>
-                        <TextBlock Text="{Binding KeyboardMappingStatus}"
+                        <TextBlock Text="{Binding KeyboardMappingStatus}" Style="{StaticResource OptionalSettingsMessage}"
                             TextWrapping="Wrap"
                             Margin="0,6,0,0"
                             Foreground="{DynamicResource MutedTextBrush}"
                             FontSize="{DynamicResource CaptionFontSize}"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource ControlSectionCard}">
+                    <StackPanel>
+                        <controls:BluetoothPointerModePicker/>
+                        <TextBlock x:Name="VisualStatus" Text="{Binding VisualMessage, Mode=OneWay}" Style="{StaticResource OptionalSettingsMessage}"/>
                     </StackPanel>
                 </Border>
                 <Border x:Name="MouseDirectionSettingsSection" Style="{StaticResource ControlSectionCard}">
@@ -551,28 +605,6 @@
                         <TextBlock Text="{DynamicResource SettingsBluetoothMouse}" Style="{StaticResource ControlSectionTitle}"/>
                         <TextBlock Text="{Binding SelectedName}" Style="{StaticResource DetailLabel}" Margin="0,6,0,0"/>
                         <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource DeviceControlSettingsScope}" Style="{StaticResource DetailLabel}" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                        <CheckBox Content="{DynamicResource BluetoothWindowMouse}"
-                            IsChecked="{Binding BluetoothWindowMouseEnabled, Mode=TwoWay}"
-                            IsEnabled="{Binding CanConfigureBluetoothWindowMouse}"
-                            AutomationProperties.AutomationId="BluetoothWindowMouseCheckBox"
-                            Margin="0,8,0,4"/>
-                        <TextBlock Text="{DynamicResource SettingsBluetoothModeLockedHint}" TextWrapping="Wrap"
-                            Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Setter Property="Margin" Value="0,4,0,8"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding CanConfigureBluetoothWindowMouse}" Value="False">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                <DataTrigger Binding="{Binding HideInterfaceDescriptions}" Value="True">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
 
                         <Grid Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
@@ -657,6 +689,12 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </StackPanel>
+                        <CheckBox Margin="0,12,0,0" IsChecked="{Binding WheelZoom, Mode=TwoWay}"
+                            AutomationProperties.AutomationId="WheelZoomCheckBox">
+                            <TextBlock Text="{DynamicResource WheelZoom}" TextWrapping="Wrap"/>
+                        </CheckBox>
+                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource WheelHelp}" TextWrapping="Wrap" Margin="0,5,0,0"
+                            Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
                     </StackPanel>
                 </Border>
             </StackPanel>
@@ -681,6 +719,7 @@
                             <ComboBoxItem Tag="zh-HK" Content="{DynamicResource LanguageTraditionalChineseHongKong}"/>
                             <ComboBoxItem Tag="zh-TW" Content="{DynamicResource LanguageTraditionalChineseTaiwan}"/>
                             <ComboBoxItem Tag="en-US" Content="{DynamicResource LanguageEnglish}"/>
+                            <ComboBoxItem Tag="es-ES" Content="{DynamicResource LanguageSpanish}"/>
                             <ComboBoxItem Tag="ja-JP" Content="{DynamicResource LanguageJapanese}"/>
                         </ComboBox>
                         <TextBlock Text="{DynamicResource ThemeTitle}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
@@ -770,12 +809,13 @@
                         </TextBlock>
                     </StackPanel>
                 </Border>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource UsbHealthSettings}"/>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource MainPreviewAppearanceSettings}"/>
                 <Border Style="{StaticResource ControlSectionCard}">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource IndependentPreviewAppearanceTitle}"
                                    Style="{StaticResource ControlSectionTitle}"/>
-                        <Border Style="{StaticResource PreviewAppearanceOptions}">
+                        <Border Style="{StaticResource SettingsOptionsCard}">
                             <CheckBox x:Name="PhoneFrameCheckBox" Style="{StaticResource SettingsSwitchRow}" Content="{DynamicResource MainPreviewPhoneFrame}"
                                   AutomationProperties.AutomationId="ProjectionPhoneFrameCheckBox"
                                   IsEnabled="False" Click="OnPhoneFrameClick"/>
@@ -786,14 +826,10 @@
                                    Text="{DynamicResource IndependentWindowPhoneFrameFailed}"
                                    Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap" Margin="0,6,0,0"
                                    AutomationProperties.LiveSetting="Polite"/>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource ControlSectionCard}">
-                    <StackPanel>
-                        <TextBlock Text="{DynamicResource PreviewDeviceFrameColorLabel}" Style="{StaticResource ControlSectionTitle}"/>
-                        <TextBlock Text="{DynamicResource PreviewDeviceFrameColorHelp}" Style="{StaticResource DetailLabel}"
-                                   TextWrapping="Wrap" Margin="0,4,0,8"/>
-                        <ComboBox x:Name="FrameColorComboBox" DisplayMemberPath="Label" SelectedValuePath="Id" IsEnabled="False"
+                        <TextBlock Text="{DynamicResource PreviewDeviceFrameColorLabel}" Style="{StaticResource ControlSectionTitle}" Margin="0,14,0,0"/>
+                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource PreviewDeviceFrameColorHelp}" Style="{StaticResource DetailLabel}"
+                                   TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        <ComboBox Margin="0,8,0,0" x:Name="FrameColorComboBox" DisplayMemberPath="Label" SelectedValuePath="Id" IsEnabled="False"
                                   AutomationProperties.AutomationId="ProjectionFrameColorComboBox"
                                   AutomationProperties.Name="{DynamicResource PreviewDeviceFrameColorLabel}"
                                   SelectionChanged="OnFrameColorChanged"/>

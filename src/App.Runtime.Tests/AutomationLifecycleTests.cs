@@ -2,10 +2,14 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using IPhoneMirror.App.Services.Automation;
 using IPhoneMirror.App.Updater;
+using IPhoneMirror.App.ViewModels;
+using IPhoneMirror.App.Windows;
 
 namespace IPhoneMirror.App.Runtime.Tests;
 
@@ -68,6 +72,7 @@ internal static partial class Program
             StopWindow();
 
             app.IsUiPreviewMode = true;
+            app.UpdateSettings.ApplicationDisplayMode = ApplicationDisplayMode.Complete;
             app.UpdateSettings.AutomationApi = new() { Port = FreePort() };
             window = NewWindow("background-key.bin");
             app.IsUiPreviewMode = false;
@@ -100,6 +105,7 @@ internal static partial class Program
                 "New API key must authenticate after rotation.");
             Check(GetStatus("/api/v1/devices/test/clipboard") == HttpStatusCode.Forbidden,
                 "Rotation must preserve transient permissions without restoring saved clipboard access.");
+            TestAutomationBackgroundDisplayMode(app, window, http);
             effective.Enabled = false;
             AwaitMapping(window.ConfigureAutomationAsync(effective, save: false));
             // A saved enable flag must not resurrect a deliberately stopped host.
@@ -124,5 +130,58 @@ internal static partial class Program
             app.Shutdown();
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static void TestAutomationBackgroundDisplayMode(App app, MainWindow window, HttpClient http)
+    {
+        var model = (MainViewModel)window.DataContext;
+
+        void CheckStatus(bool background, bool mainVisible)
+        {
+            var request = http.GetStringAsync("/api/v1/app/status");
+            AwaitMapping(request);
+            using var status = JsonDocument.Parse(request.Result);
+            var response = status.RootElement;
+            InteractionAssert(response.GetProperty("apiRunning").GetBoolean() &&
+                response.GetProperty("background").GetBoolean() == background &&
+                response.GetProperty("mainWindowVisible").GetBoolean() == mainVisible,
+                $"Unexpected MCP app status. Expected background={background}, mainWindowVisible={mainVisible}, got {response}.");
+        }
+
+        foreach (var mode in new[] { ApplicationDisplayMode.Complete, ApplicationDisplayMode.Lightweight })
+        {
+            if (mode == ApplicationDisplayMode.Lightweight)
+                model.SelectedApplicationDisplayMode = mode;
+            // Repeats the cold start for Complete and forwards a request to a visible Lightweight workspace.
+            AwaitMapping(window.StartAutomationBackgroundAsync());
+            CheckStatus(background: true, mainVisible: false);
+            var panel = (TrayPanelWindow)KeyboardField(window, "_trayPanel");
+            panel.Show();
+            panel.UpdateLayout();
+            var selector = (ComboBox)panel.FindName("ModeSelector");
+            var restore = (Button)panel.FindName("RestoreMainWindowButton");
+            InteractionAssert(Equals(selector.SelectedValue, ApplicationDisplayMode.Tray) &&
+                restore.Visibility == Visibility.Visible && model.IsTrayApplicationMode &&
+                model.HidePreviewToolbar && !model.CanCustomizeInterfaceVisibility &&
+                app.UpdateSettings.ApplicationDisplayMode == mode,
+                $"MCP background did not present temporary tray mode for saved {mode}.");
+            if (mode == ApplicationDisplayMode.Complete)
+                restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else
+                selector.SetCurrentValue(ComboBox.SelectedValueProperty, mode);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(200));
+            CheckStatus(background: false, mainVisible: true);
+            InteractionAssert(window.ShowInTaskbar && model.SelectedApplicationDisplayMode == mode &&
+                app.UpdateSettings.ApplicationDisplayMode == mode && !model.CanRestoreMainWindowFromTray,
+                $"Leaving MCP background did not restore the {mode} workspace.");
+        }
+
+        model.SelectedApplicationDisplayMode = ApplicationDisplayMode.Tray;
+        AdvanceDispatcher(TimeSpan.FromMilliseconds(200));
+        AwaitMapping(window.StartAutomationBackgroundAsync());
+        CheckStatus(background: true, mainVisible: false);
+        InteractionAssert(model.IsTrayApplicationMode && !model.CanRestoreMainWindowFromTray &&
+            app.UpdateSettings.ApplicationDisplayMode == ApplicationDisplayMode.Tray,
+            "MCP background should preserve a saved tray mode without offering a temporary restore.");
     }
 }

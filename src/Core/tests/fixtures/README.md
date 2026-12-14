@@ -8,7 +8,7 @@ https://github.com/danielpaulus/quicktime_video_hack/tree/main/screencapture/pac
 They are used only as interoperability test vectors. The upstream copyright and
 MIT license apply. A verbatim copy is included as
 `quicktime_video_hack/LICENSE`. No upstream implementation source is copied
-into iPhoneMirror.
+into Mirract.
 
 `../Avc444Fixture.h` contains SPS, PPS and IDR sets generated from FFmpeg's
 synthetic `testsrc2` pattern, without device screenshots or user data:

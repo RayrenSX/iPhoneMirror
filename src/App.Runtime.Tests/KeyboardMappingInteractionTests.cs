@@ -414,6 +414,22 @@ internal static partial class Program
                 $"Native click did not complete and exit visual picking: completions={completions}, picking={overlay.IsPicking}, result={picked}, foreground={MappingGetForeground()}, overlay={hwnd}, trace={string.Join(',', inputTrace)}.");
             MappingAssert(Math.Abs(picked!.X - .5) < .01 && Math.Abs(picked.Y - .6) < .01,
                 $"Visual click position differs from the shared mouse coordinates: {picked.X}, {picked.Y}.");
+            // A zero-distance drag must leave the picker ready to retry and explain why.
+            overlay.BeginPick(new(entry with { Action = MappedTouchAction.SwipeLeft }, surface, result => picked = result));
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(90));
+            var samePoint = (nint)((py << 16) | px);
+            MappingSendMessage(hwnd, 0x200, 0, samePoint);
+            DrainDispatcher();
+            MappingSendMessage(hwnd, 0x201, 1, samePoint);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(60));
+            MappingSendMessage(hwnd, 0x202, 0, samePoint);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(70));
+            var hint = (TextBlock)KeyboardField(overlay, "_hint");
+            MappingAssert(overlay.IsPicking && !overlay.IsMouseCaptured &&
+                hint.Text.Contains(LocalizationService.Get("MappingDragAgain")) &&
+                hint.Text.Contains(LocalizationService.Get("MappingActionSwipeLeft")), "Missing swipe correction hint");
+            SaveWindowRender(pickingToolbar, Path.Combine(output, "retry-hint.png"));
+            overlay.CancelPick();
             foreach (var action in Enum.GetValues<MappedTouchAction>())
             {
                 inputTrace.Clear();
@@ -451,7 +467,11 @@ internal static partial class Program
                 Pointer(0x200, end.Item1, end.Item2);
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
                 Pointer(0x202, end.Item1, end.Item2);
-                AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
+                // Native input is queued separately. Wait for the up event to finish
+                // the pick even when a loaded dispatcher takes more than one frame.
+                var deadline = Environment.TickCount64 + 1000;
+                do { AdvanceDispatcher(TimeSpan.FromMilliseconds(30)); }
+                while (overlay.IsPicking && Environment.TickCount64 < deadline);
                 MappingAssert(!overlay.IsPicking && picked is not null && picked.Action == action && picked.Validate() is null,
                     $"{action} native picking did not finish with a valid mapping: picking={overlay.IsPicking}, result={picked?.Action}, error={picked?.Validate()}, foreground={MappingGetForeground()}, overlay={hwnd}, trace={string.Join(',', inputTrace)}.");
                 if (current.IsSwipe)

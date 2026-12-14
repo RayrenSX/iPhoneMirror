@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using IPhoneMirror.App.Interop;
 using IPhoneMirror.App.Localization;
@@ -10,6 +11,9 @@ namespace IPhoneMirror.App.ViewModels;
 internal sealed partial class MainViewModel
 {
     internal Func<DeviceViewModel, CancellationToken, Task>? CoreDeviceMirrorStarter { get; set; }
+
+    private bool UsesCoreDeviceProjection(string udid) =>
+        _sessions.Get(udid) is { IsStopping: false, ExternalCapture: CoreDeviceCaptureFeed };
 
     private async Task<bool> StartPairedNetworkSessionAsync(DeviceViewModel device, CancellationToken cancellation)
     {
@@ -83,6 +87,17 @@ internal sealed partial class MainViewModel
         return null;
     }
 
+    internal static string CoreDeviceConnectionFailure(DeviceControlSession? control)
+    {
+        if (control?.ControlStatus.Current?.Stage == ControlStage.WaitingForDeveloperMode)
+            return LocalizationService.Get("UsbControlFailureDeveloperMode");
+        if (control is { Failed: true } && !string.IsNullOrWhiteSpace(control.Status))
+            return control.Status;
+        // The binding was already verified. A transport failure is not evidence
+        // that the user needs to pair the device again.
+        return LocalizationService.Get("CoreDeviceMirrorFailed");
+    }
+
     internal async Task StartCoreDeviceMirrorAsync(DeviceViewModel device, CancellationToken cancellation)
     {
         if (CoreDeviceMirrorUnavailable(device) is { } unavailable)
@@ -90,14 +105,19 @@ internal sealed partial class MainViewModel
         if (!File.Exists(Path.Combine(AppContext.BaseDirectory, "tools", "CoreDevice", "iPhoneMirror.MediaDecoder.exe")))
             throw new InvalidOperationException(LocalizationService.Get("CoreDeviceMirrorDecoder"));
 
-        await PrepareDeviceHubConnectionAsync(device, cancellation);
-        var bridge = GetReadyDeviceHubBridge(device) ??
-            throw new InvalidOperationException(LocalizationService.Get("CoreDeviceMirrorPair"));
-        var sharedMedia = bridge.AuthMode == "mediastream";
-        await _coreGate.WaitAsync(cancellation);
+        var holdsCoreGate = false;
+        var started = false;
         var ownsBusy = false;
         try
         {
+            await PrepareDeviceHubConnectionAsync(device, cancellation, allowScreenStream: true);
+            cancellation.ThrowIfCancellationRequested();
+            var bridge = GetReadyDeviceHubBridge(device) ??
+                throw new InvalidOperationException(CoreDeviceConnectionFailure(FindControl(device.Udid)));
+            var wirelessControl = FindControl(device.Udid) is { } control &&
+                ReferenceEquals(control.WirelessBridge, bridge) ? control : null;
+            await _coreGate.WaitAsync(cancellation);
+            holdsCoreGate = true;
             if (_disposed || !Devices.Contains(device))
                 return;
             if (CoreDeviceMirrorUnavailable(device) is { } currentUnavailable)
@@ -114,8 +134,8 @@ internal sealed partial class MainViewModel
             try
             {
                 var settings = CaptureSessionStartSettings(state);
-                var created = await _sessions.CreateAsync(() => _core.CreateExternalSession(device.Udid, false,
-                    0, settings.RenderWidth, settings.RenderHeight, (uint)settings.FrameRate,
+                var created = await _sessions.CreateAsync(() => _core.CreateExternalSession(device.Udid, settings.PlayAudio,
+                    settings.Volume / 100.0, settings.RenderWidth, settings.RenderHeight, (uint)settings.FrameRate,
                     (uint)settings.DecoderPreference), cancellation);
                 if (!created.Success || created.Handle is not { } handle)
                     throw new InvalidOperationException(created.Message);
@@ -123,20 +143,13 @@ internal sealed partial class MainViewModel
                 var adjustments = _core.SetDeviceImageAdjustments(handle,
                     settings.Brightness, settings.Contrast, settings.Saturation, settings.Gamma);
                 if (!adjustments.Success) throw new InvalidOperationException(adjustments.Message);
+                if (settings.AudioBuffer != ProjectionAudioBuffer.Default || settings.SyncAudioPreview)
+                    _core.SetDeviceAudioPlaybackPreferences(handle, (uint)settings.AudioBuffer,
+                        settings.SyncAudioPreview, deviceOutput: false);
 
-                var feed = new CoreDeviceCaptureFeed(_core, handle,
-                    pipe => StopCoreDeviceProducerAsync(device.Udid, bridge, sharedMedia, pipe));
+                var feed = CreateCoreDeviceFeed(device, handle, bridge, wirelessControl);
                 state.ExternalCapture = feed;
-                var display = AppleDisplayCatalog.Find(device.ProductType);
-                var width = display?.Width ?? 0;
-                var height = display?.Height ?? 0;
-                // Keep the panel's native dimensions across encoder tiers.
-                // The preview renderer fits that canvas to the window.
-                await bridge.DeviceHubAsync("mirror_start", new { pipe = feed.PipeName,
-                    width, height, panelWidth = width, panelHeight = height, directVideo = true },
-                    () => !_disposed && ReferenceEquals(GetReadyDeviceHubBridge(device), bridge), cancellation);
-                await feed.FirstFrame.WaitAsync(TimeSpan.FromSeconds(3), cancellation);
-                state.PlayAudio = false;
+                await StartCoreDeviceProducerAsync(device, bridge, feed, cancellation);
                 state.MarkVideoSettingsApplied(settings.RenderWidth, settings.RenderHeight, settings.FrameRate,
                     settings.DecoderPreference, settings.Brightness, settings.Contrast, settings.Saturation, settings.Gamma);
                 state.IsStarting = false;
@@ -149,12 +162,11 @@ internal sealed partial class MainViewModel
                 }
                 NotifyCaptureSessionChanged();
                 OnPropertyChanged(nameof(CurrentSessionHandle));
-                _ = ObserveCoreDeviceMirrorAsync(device.Udid, handle.RawHandle, feed);
+                started = true;
+                _ = ObserveCoreDeviceMirrorAsync(device, handle, feed, bridge, wirelessControl);
             }
             catch
             {
-                if (state.ExternalCapture is null && sharedMedia)
-                    await RetireCoreDeviceMirrorBridgeAsync(device.Udid, bridge, sharedMedia);
                 await _sessions.StopAndDestroyAsync(state);
                 throw;
             }
@@ -163,16 +175,49 @@ internal sealed partial class MainViewModel
         finally
         {
             if (ownsBusy) IsBusy = false;
-            _coreGate.Release();
+            if (holdsCoreGate) _coreGate.Release();
+            // Cancellation can race the bridge's ready signal before the feed
+            // takes ownership. A media-capable reconnect may also be pending.
+            if (!started && FindControl(device.Udid) is { } pending)
+            {
+                if (pending.WiredBridge?.AllowsScreenStream == true)
+                    await DisableUsbControlAsync(pending);
+                if (pending.WirelessBridge?.AllowsScreenStream == true)
+                    await DisableWirelessControlAsync(pending);
+            }
         }
     }
 
-    private async Task StopCoreDeviceProducerAsync(string udid, UsbTouchBridgeHost bridge,
-        bool sharedMedia, string pipe)
+    private CoreDeviceCaptureFeed CreateCoreDeviceFeed(DeviceViewModel device, NativeSessionHandle handle,
+        UsbTouchBridgeHost bridge, DeviceControlSession? wirelessControl)
     {
-        // A media-authenticated bridge shares its one phone-side stream with
-        // the mirror. Stopping the decoder alone leaves that stream running.
-        if (!sharedMedia && bridge.AuthMode != "mediastream" && bridge.IsReady)
+        var ownsScreenStream = bridge.AllowsScreenStream || bridge.AuthMode == "mediastream";
+        return new CoreDeviceCaptureFeed(_core, handle, feed =>
+            feed.IsRecovering && wirelessControl is not null && ReferenceEquals(FindControl(device.Udid), wirelessControl)
+                ? DisableWirelessControlAsync(wirelessControl)
+                : StopCoreDeviceProducerAsync(device.Udid, bridge, ownsScreenStream, feed.PipeName), separateAudio: true);
+    }
+
+    private Task StartCoreDeviceProducerAsync(DeviceViewModel device, UsbTouchBridgeHost bridge,
+        CoreDeviceCaptureFeed feed, CancellationToken cancellation) => feed.StartProducerAsync(async token =>
+    {
+        var display = AppleDisplayCatalog.Find(device.ProductType);
+        var width = display?.Width ?? 0;
+        var height = display?.Height ?? 0;
+        // Keep the panel's native dimensions across encoder tiers.
+        await bridge.DeviceHubAsync("mirror_start", new { pipe = feed.PipeName, audioPipe = feed.AudioPipeName,
+            width, height, panelWidth = width, panelHeight = height, directVideo = true },
+            () => !_disposed && !token.IsCancellationRequested &&
+                ReferenceEquals(GetReadyDeviceHubBridge(device), bridge), token);
+        await feed.FirstFrame.WaitAsync(TimeSpan.FromSeconds(3), token);
+    }, cancellation);
+
+    private async Task StopCoreDeviceProducerAsync(string udid, UsbTouchBridgeHost bridge,
+        bool ownsScreenStream, string pipe)
+    {
+        // A bridge launched for mirroring can acquire media auth again on
+        // recovery even if the current connection uses direct HID.
+        if (!ownsScreenStream && bridge.IsReady)
         {
             try
             {
@@ -186,32 +231,82 @@ internal sealed partial class MainViewModel
                 DiagnosticLogger.Exception("capture", "coredevice_mirror_stop_failed", error);
             }
         }
-        await RetireCoreDeviceMirrorBridgeAsync(udid, bridge, sharedMedia);
+        await RetireCoreDeviceMirrorBridgeAsync(udid, bridge, ownsScreenStream);
     }
 
-    private async Task RetireCoreDeviceMirrorBridgeAsync(string udid, UsbTouchBridgeHost bridge, bool sharedMedia)
+    private async Task RetireCoreDeviceMirrorBridgeAsync(string udid, UsbTouchBridgeHost bridge, bool ownsScreenStream)
     {
         if (FindControl(udid) is not { } control) return;
         // Recovery can replace the process while the preview is still tearing
         // down. Cancel recovery for this phone's shared stream as well.
-        var sameSharedDevice = sharedMedia && bridge.Udid is { } appleUdid &&
-            DeviceViewModel.UdidEquals(control.AppleUdid, appleUdid);
-        if (ReferenceEquals(control.WiredBridge, bridge) ||
-            sameSharedDevice && control.WiredEnabled && control.WiredBridge?.AuthMode != "direct")
+        if (ReferenceEquals(control.WiredBridge, bridge) || ownsScreenStream && control.WiredEnabled)
             await DisableUsbControlAsync(control);
-        if (ReferenceEquals(control.WirelessBridge, bridge) ||
-            sameSharedDevice && control.WirelessEnabled && control.WirelessBridge?.AuthMode != "direct")
+        if (ReferenceEquals(control.WirelessBridge, bridge) || ownsScreenStream && control.WirelessEnabled)
             await DisableWirelessControlAsync(control);
     }
 
-    private async Task ObserveCoreDeviceMirrorAsync(string udid, ulong handle, CoreDeviceCaptureFeed feed)
+    private async Task ObserveCoreDeviceMirrorAsync(DeviceViewModel device, NativeSessionHandle handle,
+        CoreDeviceCaptureFeed feed, UsbTouchBridgeHost bridge, DeviceControlSession? wirelessControl,
+        long recoveredAt = 0)
     {
+        var udid = device.Udid;
+        DeviceCaptureState? Current() => !_disposed && !feed.ProducerCancellation.IsCancellationRequested &&
+            _sessions.Get(udid) is { HasSession: true } state && state.MatchesSessionHandle(handle.RawHandle) &&
+            ReferenceEquals(state.ExternalCapture, feed) ? state : null;
         try
         {
             await feed.Completion;
-            if (_disposed || _sessions.Get(udid) is not { IsStopping: false, ExternalCapture: { } external } ||
-                !ReferenceEquals(external, feed)) return;
-            await StopDeviceSessionAsync(udid, handle);
+            if (Current() is null) return;
+            if ((feed.Error is nameof(EndOfStreamException) or nameof(IOException)) &&
+                (recoveredAt == 0 || Stopwatch.GetElapsedTime(recoveredAt) >= TimeSpan.FromSeconds(10)) &&
+                wirelessControl is { WirelessEnabled: true, Stopping: false } &&
+                IsControlBindingCurrent(wirelessControl, device, ControlStatusMode.Wireless))
+            {
+                var retired = feed;
+                retired.IsRecovering = true;
+                AddDiagnosticLog(AppLog.Event("coredevice_mirror_recovery_started", ("device", AppLog.Device(udid))));
+                if (DeviceViewModel.UdidEquals(SelectedDevice?.Udid, udid))
+                    CaptureStatus = LocalizationService.Get("CoreDeviceMirrorReconnecting");
+                try
+                {
+                    using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(
+                        retired.ProducerCancellation, _shutdownCancellation.Token);
+                    lifetime.CancelAfter(TimeSpan.FromMinutes(1));
+                    await RecoverWirelessControlAsync(wirelessControl, bridge).WaitAsync(lifetime.Token);
+                    await _coreGate.WaitAsync(lifetime.Token);
+                    try
+                    {
+                        if (Current() is not { } state) return;
+                        if (GetReadyDeviceHubBridge(device) is { } ready && !ReferenceEquals(ready, bridge) &&
+                            ReferenceEquals(ready, wirelessControl.WirelessBridge))
+                        {
+                            bridge = ready;
+                            feed = CreateCoreDeviceFeed(device, handle, bridge, wirelessControl);
+                            state.ExternalCapture = feed;
+                        }
+                    }
+                    finally { _coreGate.Release(); }
+
+                    if (!ReferenceEquals(retired, feed))
+                    {
+                        await retired.DisposeAfterRecoveryAsync();
+                        if (Current() is null) return;
+                        await StartCoreDeviceProducerAsync(device, bridge, feed, _shutdownCancellation.Token);
+                        if (Current() is null) return;
+                        AddDiagnosticLog(AppLog.Event("coredevice_mirror_recovery_completed", ("device", AppLog.Device(udid))));
+                        _ = ObserveCoreDeviceMirrorAsync(device, handle, feed, bridge, wirelessControl, Stopwatch.GetTimestamp());
+                        return;
+                    }
+                }
+                catch (OperationCanceledException) when (_disposed || Current() is null) { return; }
+                catch (Exception error)
+                {
+                    DiagnosticLogger.Exception("capture", "coredevice_mirror_recovery_failed", error,
+                        ("device", AppLog.Device(udid)));
+                }
+            }
+            if (Current() is null) return;
+            await StopDeviceSessionAsync(udid, handle.RawHandle, sourceInterrupted: true);
             if (DeviceViewModel.UdidEquals(SelectedDevice?.Udid, udid) && !HasCaptureSession)
                 CaptureStatus = LocalizationService.Get("CoreDeviceMirrorDisconnected");
         }

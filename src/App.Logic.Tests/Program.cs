@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Text.RegularExpressions;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -355,7 +356,8 @@ foreach (var localizationPath in Directory.GetFiles(
         noPingRecovery.Contains("Restart", StringComparison.OrdinalIgnoreCase) ||
         noPingRecovery.Contains("重启", StringComparison.Ordinal) ||
         noPingRecovery.Contains("重新啟動", StringComparison.Ordinal) ||
-        noPingRecovery.Contains("再起動", StringComparison.Ordinal),
+        noPingRecovery.Contains("再起動", StringComparison.Ordinal) ||
+        noPingRecovery.Contains("Reinicia", StringComparison.OrdinalIgnoreCase),
         $"no-PING recovery asks the user to restart in {Path.GetFileName(localizationPath)}");
     Equal(true,
         noPingRecovery.Contains("MFi", StringComparison.OrdinalIgnoreCase),
@@ -385,7 +387,8 @@ foreach (var localizationPath in Directory.GetFiles(
         usbRecovery.Contains("restart", StringComparison.OrdinalIgnoreCase) ||
         usbRecovery.Contains("重启", StringComparison.Ordinal) ||
         usbRecovery.Contains("重新啟動", StringComparison.Ordinal) ||
-        usbRecovery.Contains("再起動", StringComparison.Ordinal),
+        usbRecovery.Contains("再起動", StringComparison.Ordinal) ||
+        usbRecovery.Contains("Reinicia", StringComparison.OrdinalIgnoreCase),
         $"USB recovery asks the user to restart in {Path.GetFileName(localizationPath)}");
     Equal(true,
         usbRecovery.Contains("cable", StringComparison.OrdinalIgnoreCase) ||
@@ -397,10 +400,10 @@ foreach (var localizationPath in Directory.GetFiles(
     foreach (var numberedReminder in localization.Descendants()
                  .Select(element => (Key: (string?)element.Attribute(xaml + "Key"),
                      Body: element.Value))
-                 .Where(entry => entry.Body.Contains("1.", StringComparison.Ordinal) &&
-                                 entry.Body.Contains("2.", StringComparison.Ordinal)))
+                 .Where(entry => Regex.IsMatch(entry.Body, @"(?<!\d)1\.(?!\d)") &&
+                                 Regex.IsMatch(entry.Body, @"(?<!\d)2\.(?!\d)")))
     {
-        var secondStep = numberedReminder.Body.IndexOf("2.", StringComparison.Ordinal);
+        var secondStep = Regex.Match(numberedReminder.Body, @"(?<!\d)2\.(?!\d)").Index;
         Equal(true, secondStep > 0 && numberedReminder.Body[..secondStep]
                 .Contains("\n", StringComparison.Ordinal),
             $"numbered reminder {numberedReminder.Key} uses separate lines in {Path.GetFileName(localizationPath)}");
@@ -731,7 +734,7 @@ Equal(true,
         StringComparison.Ordinal) &&
     previewWindowSource.Contains("case WmKeyDown when IsPointerInputActive:",
         StringComparison.Ordinal) &&
-    keyboardRoutingSource.Contains("return RouteObservedKeyboardEvent(key, down, ActiveInputDeviceUdid,",
+    keyboardRoutingSource.Contains("RouteObservedKeyboardEvent(key, down, ActiveInputDeviceUdid,",
         StringComparison.Ordinal) &&
     keyboardRoutingSource.Contains("_isFullScreen || _secondaryMirrors.IsFullScreenWindow(_keyboardForegroundWindow())",
         StringComparison.Ordinal) &&
@@ -857,7 +860,7 @@ Equal(true, mainViewModelSource.Contains("device.PairRecordPresent != 0",
         StringComparison.Ordinal),
     "automatic Wi-Fi sync only targets trusted Lockdown-accessible USB devices");
 var captureStartIndex = mainViewModelSource.IndexOf(
-    "private async Task StartAsync()", StringComparison.Ordinal);
+    "private async Task StartSelectedCaptureAsync(bool automatically)", StringComparison.Ordinal);
 var captureReuseIndex = captureStartIndex >= 0
     ? mainViewModelSource.IndexOf(
         "capture_start_reused", captureStartIndex, StringComparison.Ordinal)
@@ -887,7 +890,7 @@ Equal(true, mainViewModelSource.Contains(
         StringComparison.Ordinal),
     "wired preflight records the filter warning while preserving start error propagation");
 var wiredStart = mainViewModelSource[
-    mainViewModelSource.IndexOf("private async Task StartAsync()", StringComparison.Ordinal)..
+    captureStartIndex..
     mainViewModelSource.IndexOf("private async Task ApplyVideoSettingsAsync()", StringComparison.Ordinal)];
 var wiredStartRelease = wiredStart.LastIndexOf("EndSessionLifecycleOperation(requestedDevice.Udid);", StringComparison.Ordinal);
 Equal(true, wiredStartRelease >= 0 &&
@@ -1628,12 +1631,13 @@ Equal(true,
     bluetoothHidCode.Contains("MergeRecentMotion(_pendingMouseReport, report)",
         StringComparison.Ordinal) &&
     bluetoothHidCode.Contains("MouseReportInterval", StringComparison.Ordinal) &&
-    bluetoothHidCode.Contains("Task.Delay(MouseReportInterval)", StringComparison.Ordinal) &&
+    bluetoothHidCode.Contains("var pace = MouseReportInterval", StringComparison.Ordinal) &&
+    bluetoothHidCode.Contains("Task.Delay(pace)", StringComparison.Ordinal) &&
     bluetoothHidCode.Contains("QueuePendingMotionBeforePriorityReport();",
         StringComparison.Ordinal) &&
     mainWindowCode.Contains("_controlPointerTimer.Change(1, 4)",
         StringComparison.Ordinal),
-    "Bluetooth motion coalesces fresh reports before input-state changes, samples input at 250 Hz, and paces BLE reports near 250 Hz");
+    "Bluetooth motion coalesces fresh reports before input-state changes, samples input at 250 Hz, and paces BLE delivery");
 Equal(true,
     bluetoothHidCode.Contains("Relative HID reports have no absolute position",
         StringComparison.Ordinal) &&
@@ -1645,8 +1649,8 @@ Equal(true,
 Equal(true,
     bluetoothHidCode.Contains("private void HandleNotificationFailure(byte reportId",
         StringComparison.Ordinal) &&
-    bluetoothHidCode.Contains("if (reportId is 2 or RelativeMouseReportId)", StringComparison.Ordinal) &&
-    bluetoothHidCode.Contains("reportId is 2 or RelativeMouseReportId ? MouseNotificationTimeout : NotificationTimeout",
+    bluetoothHidCode.Contains("if (reportId == 2)", StringComparison.Ordinal) &&
+    bluetoothHidCode.Contains("reportId == 2 ? MouseNotificationTimeout : NotificationTimeout",
         StringComparison.Ordinal) &&
     bluetoothHidCode.Contains("RetireNotificationChannel(channel);",
         StringComparison.Ordinal) &&
@@ -1754,7 +1758,9 @@ Equal(true,
     bluetoothHidCode.Contains("mouse_stall_recovery_begin", StringComparison.Ordinal),
     "Bluetooth stop invalidates delayed mouse retries, aborts a stalled mouse route, and bounds release cleanup before restoring the main window");
 Equal(true,
-    mainWindowCode.Contains("await _viewModel.SendBluetoothAppSwitcherAsync(target, canSend)",
+    mainWindowCode.Contains("bool Current() => route.IsCurrent() && canSend();",
+        StringComparison.Ordinal) &&
+    mainWindowCode.Contains("await _viewModel.SendBluetoothAppSwitcherAsync(target, Current)",
         StringComparison.Ordinal) &&
     bluetoothHidCode.Contains("0x19, 0x00, 0x2A, 0xFF, 0x03, 0x81, 0x00", StringComparison.Ordinal) &&
     bluetoothHidCode.Contains("0x85, 0x05", StringComparison.Ordinal) &&
@@ -1930,7 +1936,7 @@ Equal(true, closeQueueIndex >= 0 && closeGateIndex > closeQueueIndex &&
     inactiveCloseClearIndex < inactiveCloseReturnIndex,
     "closing a detached preview restores the main host and cursor after reverse control was already disabled");
 Equal(true,
-    appProjectText.Contains("Assets\\iPhoneMirror.ico", StringComparison.Ordinal) &&
+    appProjectText.Contains("Assets\\mirract.ico", StringComparison.Ordinal) &&
     appProjectText.Contains("<ExcludeFromSingleFile>true</ExcludeFromSingleFile>",
         StringComparison.Ordinal),
     "published single-file builds retain the site-of-origin application icon");
@@ -1963,8 +1969,8 @@ Equal(true,
     mainWindowCode.Contains("HasLightweightContentDimensions", StringComparison.Ordinal) &&
     mainWindowCode.Contains("SetLightweightWindowWidthImmediately", StringComparison.Ordinal) &&
     mainWindowCode.Contains("WM_SIZE burst", StringComparison.Ordinal) &&
-    mainWindowCode.Contains("_viewModel.SourceVideoWidth /", StringComparison.Ordinal) &&
-    mainWindowCode.Contains("_viewModel.SourceVideoHeight", StringComparison.Ordinal) &&
+    mainWindowCode.Contains("var (width, height) = MainPreviewDimensions;", StringComparison.Ordinal) &&
+    mainWindowCode.Contains("(double)width / height", StringComparison.Ordinal) &&
     mainWindowCode.Contains("hasContentPreviewWidth", StringComparison.Ordinal) &&
     mainWindowCode.Contains("CenterColumn.Width = new GridLength(", StringComparison.Ordinal) &&
     mainWindowCode.Contains("GridUnitType.Star", StringComparison.Ordinal) &&
@@ -2550,6 +2556,11 @@ Equal(true, SemanticVersion.Parse("1.3.0") >
 Equal(true, SemanticVersion.Parse("1.3.0-beta.10") >
     SemanticVersion.Parse("1.3.0-beta.2"),
     "numeric prerelease identifiers compare numerically");
+Equal(true, SemanticVersion.Parse("v1.8.5-pre10") > SemanticVersion.Parse("v1.8.5-pre9") &&
+    SemanticVersion.Parse("v1.8.5-pre2") > SemanticVersion.Parse("v1.8.5-pre") &&
+    SemanticVersion.Parse("v1.8.0-insider30") > SemanticVersion.Parse("v1.8.0-insider9") &&
+    SemanticVersion.Parse("v1.8.5") > SemanticVersion.Parse("v1.8.5-pre10"),
+    "numbered project previews cross digit boundaries without outranking stable");
 Equal(true, SemanticVersion.Parse("1.3.0-beta.100000000000000000000") >
     SemanticVersion.Parse("1.3.0-beta.99999999999999999999"),
     "arbitrarily large numeric prerelease identifiers compare numerically");
@@ -2783,6 +2794,36 @@ Equal("setup.exe", stableRelease?.PreferredAsset?.Name,
     "release parser prefers x64 Setup EXE over ZIP");
 Equal("app.zip", stableRelease?.SelectAsset(preferInstaller: false)?.Name,
     "portable deployment selects the ZIP asset");
+var mixedReleases = """
+    [null, {},
+     {"tag_name":"v1.8.6","assets":[null,
+       {"name":"Mirract-Setup-v1.8.6-arm64.exe","browser_download_url":"https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6/Mirract-Setup-v1.8.6-arm64.exe"},
+       {"name":"Mirract-win-x64-symbols.zip","browser_download_url":"https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6/Mirract-win-x64-symbols.zip"}]},
+     {"tag_name":"v1.8.5-pre9","prerelease":true,"assets":[
+       {"name":"iPhoneMirror-Setup-v1.8.5-pre9-x64.exe","browser_download_url":"https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5-pre9/iPhoneMirror-Setup-v1.8.5-pre9-x64.exe"}]},
+     {"tag_name":"v1.8.5-pre10","prerelease":true,"assets":[
+       {"name":"Mirract-Setup-v1.8.5-pre10-x64.exe","browser_download_url":"https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5-pre10/Mirract-Setup-v1.8.5-pre10-x64.exe"},
+       {"name":"Mirract-v1.8.5-pre10-win-x64.zip","size":null,"browser_download_url":"https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5-pre10/Mirract-v1.8.5-pre10-win-x64.zip"}]}]
+    """;
+var newestPreview = ReleaseParser.ParseLatest(mixedReleases, true, true, ReleaseAssetRequirement.Application);
+Equal("Mirract-Setup-v1.8.5-pre10-x64.exe", newestPreview?.InstallerAsset?.Name,
+    "new previews are discoverable during partial publication of a newer release");
+Equal("Mirract-v1.8.5-pre10-win-x64.zip", newestPreview?.ZipAsset?.Name,
+    "portable update ignores missing optional size metadata");
+Equal(null, ReleaseParser.ParseLatest(mixedReleases, true, false, ReleaseAssetRequirement.Application),
+    "a symbols archive and an incompatible installer cannot update a stable x64 installation");
+var partialPublication = """
+    [{"tag_name":"v2.0.2","assets":[
+      {"name":"Mirract-Setup-x64.exe","browser_download_url":"https://github.com/RayrenSX/iPhoneMirror/releases/download/v2.0.2/Mirract-Setup-x64.exe"}]},
+     {"tag_name":"v2.0.1","assets":[
+      {"name":"Mirract-win-x86_64.zip","browser_download_url":"https://github.com/RayrenSX/iPhoneMirror/releases/download/v2.0.1/Mirract-win-x86_64.zip"}]}]
+    """;
+Equal("v2.0.2", ReleaseParser.ParseLatest(partialPublication, true, false, ReleaseAssetRequirement.Installer)?.TagName,
+    "installed deployments see the newest installer");
+Equal("v2.0.1", ReleaseParser.ParseLatest(partialPublication, true, false, ReleaseAssetRequirement.Portable)?.TagName,
+    "portable deployments ignore installer-only releases");
+Throws<InvalidDataException>(() => ReleaseParser.ParseLatest("[null,{}]", true, true),
+    "a malformed release list triggers endpoint fallback");
 Equal("setup.exe", stableRelease?.SelectAsset(preferInstaller: true)?.Name,
     "installed deployment selects the Setup asset");
 Equal("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -3297,6 +3338,8 @@ Equal("BluetoothLE#TEST-CLIENT",
         BluetoothBackShortcutModifiers = 0x0002,
     });
     var staleSchemaSix = staleSchemaSixStore.Load();
+    Equal(KeyboardShortcut.Unbound, KeyboardShortcut.FromSettings(staleSchemaSix, BluetoothShortcutAction.SwipeBack),
+        "upgrading a stale keyboard Back binding keeps the new swipe gesture opt-in");
     Equal(0, staleSchemaSix.BluetoothBackShortcutVirtualKey,
         "schema 6 clears stale Back shortcut key values");
     Equal(0, staleSchemaSix.BluetoothBackShortcutModifiers,
@@ -3306,6 +3349,71 @@ Equal("BluetoothLE#TEST-CLIENT",
         ?? throw new InvalidOperationException("stale schema migration was not persisted");
     Equal(0, staleSchemaSixPersisted.BluetoothBackShortcutVirtualKey,
         "schema 6 stale Back shortcut key cleanup is persisted");
+    staleSchemaSix.BluetoothHomeShortcutVirtualKey = 0;
+    staleSchemaSix.BluetoothSwipeBackShortcutVirtualKey = (int)KeyboardShortcut.MouseRight;
+    foreach (var modifiers in new[] { 0u, KeyboardShortcut.Control })
+    {
+        staleSchemaSix.BluetoothSwipeBackShortcutModifiers = (int)modifiers;
+        staleSchemaSixStore.Save(staleSchemaSix.Clone());
+        var rebound = staleSchemaSixStore.Load();
+        Equal(new KeyboardShortcut(modifiers, KeyboardShortcut.MouseRight),
+            KeyboardShortcut.FromSettings(rebound, BluetoothShortcutAction.SwipeBack),
+            "the swipe-back mouse binding and modifiers survive cloning and reloading");
+        Equal(KeyboardShortcut.Unbound, KeyboardShortcut.FromSettings(rebound, BluetoothShortcutAction.Home),
+            "reassigning the right button to swipe back preserves the unbound Home action");
+    }
+    var damagedShortcutPath = Path.Combine(updateSettingsRoot, "damaged-shortcut.json");
+    var damagedShortcutStore = new UpdateSettingsStore(damagedShortcutPath);
+    damagedShortcutStore.Save(new UpdateSettings
+    {
+        BluetoothShortcutSchema = 6,
+        BluetoothControlCenterShortcutModifiers = (int)KeyboardShortcut.Control,
+        BluetoothControlCenterShortcutVirtualKey = KeyInterop.VirtualKeyFromKey(Key.F6),
+        BluetoothSiriShortcutVirtualKey = 999,
+    });
+    var repairedShortcuts = damagedShortcutStore.Load();
+    Equal(KeyboardShortcut.HomeDefault, KeyboardShortcut.FromSettings(repairedShortcuts, BluetoothShortcutAction.Home),
+        "one damaged shortcut preserves the mouse binding");
+    Equal(new KeyboardShortcut(KeyboardShortcut.Control, 0x75),
+        KeyboardShortcut.FromSettings(repairedShortcuts, BluetoothShortcutAction.ControlCenter),
+        "one damaged shortcut preserves the user's other keyboard bindings");
+    Equal(0, UpdateSettingsStore.DeserializeSettings(File.ReadAllText(damagedShortcutPath)).BluetoothSiriShortcutVirtualKey,
+        "only the invalid binding is cleared on disk");
+    const string partlyDamaged = """
+        {"Theme":1,"Language":"es-ES","AutomationApi":null,"BluetoothShortcutSchema":6,
+         "BluetoothHomeShortcutVirtualKey":256,"BluetoothSiriShortcutVirtualKey":118,
+         "BluetoothSiriShortcutModifiers":"wrong","BluetoothMouseSensitivitySchema":2,
+         "BluetoothMouseSensitivity":1e500,"DeviceControlPreferences":{"phone":{"WheelSensitivity":1e500}},
+         "KeyboardMapping":{"Enabled":true,"Mappings":[{"Key":{"VirtualKey":114},"Distance":1e500}]},
+         "SettingShortcuts":[{"Id":"invalid"},{"Id":"90000000-0000-0000-0000-000000000001","VirtualKey":114,"Value":95}]}
+        """;
+    File.WriteAllText(damagedShortcutPath, partlyDamaged);
+    var recoveredSettings = damagedShortcutStore.Load(out var readFailed, persistMigrations: false);
+    Equal(false, readFailed, "isolated preference damage does not lock the entire settings file");
+    Equal(partlyDamaged, File.ReadAllText(damagedShortcutPath), "a read-only settings check never writes repairs");
+    Equal(AppTheme.Dark, recoveredSettings.Theme, "theme survives unrelated field damage");
+    Equal("es-ES", recoveredSettings.Language, "language survives unrelated field damage");
+    Equal(false, recoveredSettings.AutomationApi.Enabled, "an absent automation section leaves startup disabled");
+    Equal(0, recoveredSettings.BluetoothSiriShortcutVirtualKey, "a malformed modifier cannot turn a chord into a plain key");
+    Equal(256, recoveredSettings.BluetoothHomeShortcutVirtualKey, "intact mouse shortcut survives damaged modifiers");
+    Equal(114, recoveredSettings.SettingShortcuts.Single().VirtualKey, "valid shortcuts survive malformed siblings");
+    Equal(500d, recoveredSettings.BluetoothMouseSensitivity, "out-of-range floating point inputs remain saveable");
+    Equal(false, recoveredSettings.KeyboardMapping.Enabled, "non-finite mapping values require review");
+    _ = damagedShortcutStore.Load();
+    var cleanSettings = damagedShortcutStore.Load(out readFailed);
+    Equal(false, readFailed, "repaired preferences load correctly after restart");
+    Equal(AppTheme.Dark, cleanSettings.Theme, "repaired preferences can be persisted");
+    Equal(false, File.ReadAllText(damagedShortcutPath).Contains("1e500", StringComparison.Ordinal),
+        "unsaveable numbers are removed on the first writable load");
+    File.WriteAllText(damagedShortcutPath, """{"Theme":1,"AutomationApi":null}""");
+    Equal(false, damagedShortcutStore.Load().AutomationApi.Enabled, "null automation preferences cannot break startup");
+    foreach (var malformedDocument in new[] { "[]", "null", "{\"Theme\":" })
+    {
+        File.WriteAllText(damagedShortcutPath, malformedDocument);
+        _ = damagedShortcutStore.Load(out readFailed);
+        Equal(true, readFailed, "a non-object or truncated document is a read error");
+        Equal(malformedDocument, File.ReadAllText(damagedShortcutPath), "an unreadable document is left intact");
+    }
     var explicitUnboundModeStore = new UpdateSettingsStore(
         Path.Combine(updateSettingsRoot, "explicit-unbound-mode.json"));
     explicitUnboundModeStore.Save(new UpdateSettings
@@ -3403,6 +3511,8 @@ try
     Equal((int)KeyboardShortcut.MouseRight,
         defaults.BluetoothHomeShortcutVirtualKey,
         "Bluetooth home shortcut defaults to the right mouse button");
+    Equal(KeyboardShortcut.Unbound, KeyboardShortcut.FromSettings(defaults, BluetoothShortcutAction.SwipeBack),
+        "new settings leave swipe back unbound");
     Equal(true, KeyboardShortcut.FromSettings(defaults,
         BluetoothShortcutAction.AppSwitcher).Equals(
             KeyboardShortcut.AppSwitcherDefault),
@@ -4422,7 +4532,7 @@ await AppProxyPolicyTests.RunAsync();
 Equal("iPhoneMirror AirPlay",
     WirelessReceiverConfiguration.SanitizeReceiverName("  iPhoneMirror AirPlay  "),
     "wireless receiver name is trimmed");
-Equal("iPhoneMirror AirPlay",
+Equal("Mirract AirPlay",
     WirelessReceiverConfiguration.SanitizeReceiverName("\r\n[];"),
     "invalid wireless receiver name falls back");
 Equal(63,
@@ -4956,7 +5066,21 @@ Equal(true, microphoneArguments.Contains("audio=microphone with spaces"),
     "microphone device name remains a single process argument");
 Equal(true, microphoneArguments.Contains(MediaOutputMicrophone.MixFilter),
     "live output mixes phone and microphone with a bounded lifetime");
-Equal(true, microphoneArguments.Contains("-shortest"), "microphone capture stops when output pipes close");
+Equal(true, MediaOutputMicrophone.MixFilter.Contains("amix=inputs=2:duration=first") &&
+    !microphoneArguments.Contains("-shortest"), "phone pipe EOF ends the mix without stalling the live encoder");
+var recordingMicrophoneRequest = new MediaOutputRequest(MediaOutputKind.Recording, "recording.mp4",
+    1280, 720, 30, 6000, MicrophoneDevice: "@device:mic-two");
+var recordingMicrophoneArguments = MediaOutputService.BuildArguments(recordingMicrophoneRequest, ffmpegCapabilities);
+var amfRecording = MediaOutputService.BuildArguments(recordingMicrophoneRequest,
+    ffmpegCapabilities with { PreferredH264Encoder = "h264_amf" });
+Equal(true, amfRecording.Contains("lowlatency") && !amfRecording.Contains("high_quality"),
+    "AMF recording must use its real-time preset even when the single-frame probe succeeds");
+Equal(true, recordingMicrophoneArguments.Contains("audio=@device:mic-two") &&
+    recordingMicrophoneArguments.Contains(MediaOutputMicrophone.MixFilter) &&
+    !recordingMicrophoneArguments.Contains("-shortest") &&
+    recordingMicrophoneArguments[^1] == "recording.mp4", "MP4 recording mixes the selected microphone with device audio");
+Equal(false, MediaOutputService.BuildArguments(recordingMicrophoneRequest with { MicrophoneDevice = null },
+    ffmpegCapabilities).Contains(MediaOutputMicrophone.MixFilter), "MP4 recording with the microphone off keeps device audio only");
 Throws<InvalidOperationException>(() => MediaOutputService.BuildArguments(
     new MediaOutputRequest(MediaOutputKind.Rtmp, "rtmp://localhost/live", 1280, 720, 30, 6000,
         MicrophoneDevice: "mic"), ffmpegCapabilities, includeAudio: false),
@@ -5022,6 +5146,14 @@ Equal(0L, MediaOutputService.CalculateDueVideoFrames(
 Equal(8L, MediaOutputService.CalculateDueVideoFrames(
         TimeSpan.FromMilliseconds(250), 30, 0),
     "video output rounds fractional frame intervals to the nearest frame");
+Equal(true, MediaOutputService.IsRecordingShort(TimeSpan.FromSeconds(6), 24, 18),
+    "short finalized recording reports loss even when the encoder exits normally");
+Equal(true, MediaOutputService.IsRecordingShort(TimeSpan.FromSeconds(9.81), 30, 280),
+    "recording warns about a missing half-second tail");
+Equal(false, MediaOutputService.IsRecordingShort(TimeSpan.FromSeconds(9.81), 30, 294),
+    "a normal final frame rounding difference is accepted");
+Equal(true, MediaOutputService.IsRecordingShort(TimeSpan.FromMilliseconds(10), 30, 0),
+    "an immediate stop that produced no frames is never a successful recording");
 var normalVideoSchedule = MediaOutputService.CalculateVideoWritePlan(
     TimeSpan.FromSeconds(1), 30, 10);
 Equal(20L, normalVideoSchedule.FramesToWrite,
@@ -5696,6 +5828,10 @@ try
     Equal(Path.GetFullPath(siblingExecutable),
         DriverManagerLauncher.FindExecutable(appDirectory, workingDirectory: driverManagerRoot),
         "driver manager discovery finds sibling output");
+    Equal(Path.GetFullPath(siblingExecutable),
+        DriverManagerLauncher.FindExecutable(appDirectory + Path.DirectorySeparatorChar,
+            workingDirectory: appDirectory),
+        "the trailing separator in AppContext.BaseDirectory still resolves the sibling driver");
 
     var overrideExecutable = Path.Combine(driverManagerRoot, "custom-driver-manager.exe");
     File.WriteAllBytes(overrideExecutable, []);

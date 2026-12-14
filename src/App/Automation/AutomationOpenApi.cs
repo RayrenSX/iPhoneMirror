@@ -15,18 +15,21 @@ internal static class AutomationOpenApi
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
         { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
         schemas["Device"] = options.GetJsonSchemaAsNode(typeof(AutomationDevice));
+        schemas["Geometry"] = options.GetJsonSchemaAsNode(typeof(AutomationGeometry));
         schemas["Input"] = options.GetJsonSchemaAsNode(typeof(AutomationInput));
         schemas["Error"] = JsonNode.Parse("""{"type":"object","required":["error","requestId"],"properties":{"error":{"type":"object","required":["code","message"],"properties":{"code":{"type":"string"},"message":{"type":"string"}}},"requestId":{"type":"string"}}}""");
         schemas["Acquire"] = JsonNode.Parse("""{"type":"object","additionalProperties":false,"properties":{"durationSeconds":{"type":"integer","minimum":5,"maximum":300,"default":30}}}""");
         schemas["AppLaunch"] = JsonNode.Parse("""{"type":"object","additionalProperties":false,"required":["bundleId"],"properties":{"bundleId":{"type":"string","maxLength":512}}}""");
         schemas["HubResult"] = JsonNode.Parse("""{"type":"object","description":"Normalized installed apps (bundleId, name, version)."}""");
-        schemas["Lease"] = JsonNode.Parse("""{"type":"object","required":["sessionToken","expiresAt"],"properties":{"sessionToken":{"type":"string"},"expiresAt":{"type":"string","format":"date-time"}}}""");
+        schemas["Lease"] = JsonNode.Parse("""{"type":"object","required":["sessionToken","expiresAt","geometry"],"properties":{"sessionToken":{"type":"string"},"expiresAt":{"type":"string","format":"date-time"},"geometry":{"$ref":"#/components/schemas/Geometry"}}}""");
+        schemas["OcrQuery"] = JsonNode.Parse("""{"type":"object","additionalProperties":false,"required":["text"],"properties":{"text":{"type":"string","minLength":1,"maxLength":100}}}""");
+        schemas["OcrMatch"] = JsonNode.Parse("""{"type":"object","properties":{"matched":{"type":"boolean"},"x":{"type":["number","null"]},"y":{"type":["number","null"]},"geometryVersion":{"type":"string"}}}""");
         schemas["Text"] = JsonNode.Parse("""{"type":"object","additionalProperties":false,"required":["text"],"properties":{"text":{"type":"string","description":"Maximum 64 KiB UTF-8."}}}""");
         schemas["Dispatched"] = JsonNode.Parse("""{"type":"object","required":["status"],"properties":{"status":{"const":"dispatched"},"touchId":{"type":"string"}}}""");
         schemas["Devices"] = new JsonObject { ["type"] = "object", ["required"] = new JsonArray("devices"),
             ["properties"] = new JsonObject { ["devices"] = new JsonObject { ["type"] = "array", ["items"] = Ref("Device") } } };
         schemas["Status"] = JsonNode.Parse("""{"type":"object","properties":{"online":{"type":"boolean"},"connection":{"type":"string"},"capturing":{"type":"boolean"},"control":{"type":"object","properties":{"available":{"type":"boolean"},"transport":{"type":["string","null"]},"acquired":{"type":"boolean"},"expiresAt":{"type":["string","null"],"format":"date-time"}}}}}""");
-        schemas["Status"]!["properties"]!["geometry"] = options.GetJsonSchemaAsNode(typeof(AutomationGeometry));
+        schemas["Status"]!["properties"]!["geometry"] = Ref("Geometry");
         schemas["Status"]!["properties"]!["capabilities"] = options.GetJsonSchemaAsNode(typeof(AutomationCapabilities));
         var paths = new JsonObject();
         void Add(string path, string method, string description, string permission, string? request, string? response, int status = 200, bool lease = false)
@@ -43,6 +46,14 @@ internal static class AutomationOpenApi
             };
             if (response is not null) responses[status.ToString()]!["content"] = new JsonObject
             { [response == "png" ? "image/png" : "application/json"] = new JsonObject { ["schema"] = response == "png" ? new JsonObject { ["type"] = "string", ["format"] = "binary" } : Ref(response) } };
+            if (response == "png") responses[status.ToString()]!["headers"] = new JsonObject
+            {
+                [AutomationScreenshot.GeometryHeader] = new JsonObject
+                {
+                    ["description"] = "Pass this value as geometryVersion when sending input based on this PNG. Read its dimensions from the PNG IHDR.",
+                    ["schema"] = new JsonObject { ["type"] = "string" },
+                },
+            };
             foreach (var code in new[] { 400, 401, 403, 404, 409, 422, 429, 500, 503 })
                 responses[code.ToString()] = new JsonObject { ["description"] = Errors, ["content"] = new JsonObject { ["application/json"] = new JsonObject { ["schema"] = Ref("Error") } } };
             var operation = new JsonObject { ["summary"] = description, ["description"] = "Required permissions: " + permission,
@@ -109,10 +120,11 @@ internal static class AutomationOpenApi
         }
         Add("/api/v1/devices/{id}/clipboard", "get", "Read the device clipboard without copying into Windows", "clipboard.read", null, "Text");
         Add("/api/v1/devices/{id}/clipboard", "put", "Write the device clipboard without pasting", "device.control, clipboard.write", "Text", null, 204, true);
+        Add("/api/v1/devices/{id}/ocr", "post", "Find one unique OCR phrase. Returns normalized center and geometry version, without input.", "screen.capture", "OcrQuery", "OcrMatch");
         Add("/api/v1/devices/{id}/screenshot", "get", "PNG from the existing capture session", "screen.capture", null, "png");
         return new JsonObject
         {
-            ["openapi"] = "3.1.0", ["info"] = new JsonObject { ["title"] = "iPhoneMirror Automation API", ["version"] = "1.0.0", ["description"] = Overview },
+            ["openapi"] = "3.1.0", ["info"] = new JsonObject { ["title"] = "Mirract Automation API", ["version"] = "1.0.0", ["description"] = Overview },
             ["servers"] = new JsonArray(new JsonObject { ["url"] = "/" }), ["paths"] = paths,
             ["components"] = new JsonObject { ["schemas"] = schemas, ["securitySchemes"] = new JsonObject
                 { ["ApiKey"] = new JsonObject { ["type"] = "apiKey", ["in"] = "header", ["name"] = "X-API-Key" } } }
@@ -128,10 +140,10 @@ internal static class AutomationOpenApi
     private const string Errors = "INVALID_REQUEST / UNAUTHORIZED / FORBIDDEN / DEVICE_NOT_FOUND / DEVICE_NOT_CONNECTED / CONTROL_NOT_AVAILABLE / CONTROL_LOCKED / CAPABILITY_NOT_SUPPORTED / INVALID_COORDINATE / INVALID_DURATION / GEOMETRY_CHANGED / INPUT_FAILED / CLIPBOARD_UNAVAILABLE / SCREENSHOT_UNAVAILABLE / RATE_LIMITED / INTERNAL_ERROR. 429 includes Retry-After.";
     internal static string Docs => """
         <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-        <title>iPhoneMirror Automation API</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:0 24px;line-height:1.65;color:#172033}code,pre{background:#eef2f7;padding:3px 6px;border-radius:5px}pre{padding:18px;overflow:auto}li{margin:10px 0}</style>
-        <h1>iPhoneMirror Automation API v1</h1><p>Use your preferred HTTP client from Python, C#, Node.js or PowerShell.</p>
+        <title>Mirract Automation API</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:0 24px;line-height:1.65;color:#172033}code,pre{background:#eef2f7;padding:3px 6px;border-radius:5px}pre{padding:18px;overflow:auto}li{margin:10px 0}</style>
+        <h1>Mirract Automation API v1</h1><p>Use your preferred HTTP client from Python, C#, Node.js or PowerShell.</p>
         <p><a href="/api/v1/openapi.json">Download the OpenAPI 3.1 contract</a>. This page works offline and contains no credentials.</p>
-        <h2>Connect</h2><p>Click the main window’s bottom-right version label five times to open Developer tools, then enable Automation API and click Apply. Copy the address and API Key. Send <code>X-API-Key</code> on all device requests. Never put credentials in a URL. Device control must already be enabled in iPhoneMirror.</p>
+        <h2>Connect</h2><p>Click the main window’s bottom-right version label five times to open Developer tools, then enable Automation API and click Apply. Copy the address and API Key. Send <code>X-API-Key</code> on all device requests. Never put credentials in a URL. Device control must already be enabled in Mirract.</p>
         <ol><li><code>GET /api/v1/devices</code>: use an opaque returned ID.</li><li><code>GET /api/v1/devices/{id}/status</code>: inspect capabilities and geometry.</li><li><code>POST /api/v1/devices/{id}/control/acquire</code> with <code>{"durationSeconds":30}</code>.</li><li>Send the returned token in <code>X-Control-Session</code> for input and clipboard writes.</li><li>Always <code>POST /api/v1/devices/{id}/control/release</code> in a finally block. Renew using acquire with the same session header.</li></ol>
         <h2>Input</h2><p>POST under <code>/api/v1/devices/{id}/input/</code>:</p>
         <pre>tap         {"x":500,"y":800}
@@ -146,7 +158,7 @@ internal static class AutomationOpenApi
         <p>Key names: A–Z, 0–9, ENTER, ESCAPE, TAB, SPACE, BACKSPACE, DELETE, INSERT, LEFT, UP, RIGHT, DOWN, HOME, END, PAGEUP, PAGEDOWN, SHIFT, CTRL, ALT, F3–F12. Text input uses the existing paste operation and changes the phone clipboard.</p>
         <h2>Clipboard and screenshots</h2><p><code>GET /api/v1/devices/{id}/clipboard</code> returns <code>{"text":"..."}</code>. <code>PUT</code> with that body writes without pasting. Reads use the phone, not Windows. These operations require a bridge with clipboard RPC support.</p><p><code>GET /api/v1/devices/{id}/screenshot</code> returns image/png from existing capture. Start mirroring and wait for a frame first. BLE keyboard availability does not imply absolute touch or clipboard support.</p>
         <h2>Permissions, errors and limits</h2><p>Scopes: device.read, device.control, screen.capture, keyboard.input, clipboard.read, clipboard.write. Text needs keyboard.input, clipboard.write and device.control. Error responses contain <code>error.code</code>, <code>error.message</code> and requestId. See OpenAPI for all status codes.</p>
-        <p>Default limits: 60 requests/s (burst 120), 30 screenshots/s, two PNG encoders, 64 KiB UTF-8 text and 128 KiB JSON. Screenshot bursts use a bounded source queue with a two-second wait; callers for the same source share pending work. Busy devices return 409; rate limits return 429 with Retry-After. A 202 response means input was dispatched, not that the phone UI acknowledged its effect. Do not automatically retry input after a timeout. UI can reclaim control in Developer tools.</p>
+        <p>Default limits: 60 general requests/s (burst 120), a separate budget of 30 screenshots/s, two PNG encoders, 64 KiB UTF-8 text and 128 KiB JSON. Screenshot requests for the same source share pending work. The PNG response includes X-Screenshot-Geometry-Version for input based on that image. Busy devices return 409 and rate limits return 429 with Retry-After. A 202 response confirms dispatch only. UI can reclaim control in Developer tools.</p>
         </html>
         """;
 }

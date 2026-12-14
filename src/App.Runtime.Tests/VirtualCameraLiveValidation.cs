@@ -9,6 +9,75 @@ namespace IPhoneMirror.App.Runtime.Tests;
 
 internal static partial class Program
 {
+    private static async Task<int> RunVirtualCameraPlaceholderSystemTestAsync(string? probePath, string? consumerReadyFile = null)
+    {
+        const uint width = 320, height = 480;
+        var capabilities = VirtualCameraService.Probe();
+        InteractionAssert(capabilities.Supported && capabilities.Registered,
+            "Windows must have a registered virtual camera media source for the system test.");
+
+        byte[] Pixels(byte blue, byte green, byte red)
+        {
+            var pixels = new byte[width * height * 4];
+            for (var i = 0; i < pixels.Length; i += 4)
+            {
+                pixels[i] = blue;
+                pixels[i + 1] = green;
+                pixels[i + 2] = red;
+                pixels[i + 3] = 255;
+            }
+            return pixels;
+        }
+
+        var before = new VideoFrame(width, height, width * 4, 1, Pixels(90, 210, 30));
+        var after = new VideoFrame(width, height, width * 4, 2, Pixels(25, 100, 230));
+        ulong readsFrom = 0;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        await using var camera = new VirtualCameraService((handle, _, _) =>
+        {
+            Volatile.Write(ref readsFrom, handle);
+            return handle == 1 ? before : after;
+        });
+        await camera.StartAsync(1, width, height, 30, timeout.Token);
+        while (Volatile.Read(ref readsFrom) != 1) await Task.Delay(50, timeout.Token);
+        if (consumerReadyFile is not null)
+        {
+            while (!File.Exists(consumerReadyFile)) await Task.Delay(50, timeout.Token);
+        }
+        await Task.Delay(500, timeout.Token);
+        using var probe = probePath is null ? null : Process.Start(new ProcessStartInfo(probePath, "330 rgb32")
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+        })!;
+        var sampleReport = probe?.StandardOutput.ReadToEndAsync(timeout.Token);
+        try
+        {
+            await Task.Delay(3000, timeout.Token);
+            camera.SetSessionHandle(0);
+            while (!camera.IsShowingPlaceholder) await Task.Delay(50, timeout.Token);
+            await Task.Delay(1500, timeout.Token);
+            camera.SetSessionHandle(2);
+            while (camera.IsShowingPlaceholder || Volatile.Read(ref readsFrom) != 2)
+                await Task.Delay(50, timeout.Token);
+            if (probe is null)
+            {
+                await Task.Delay(2000, timeout.Token);
+                return 0;
+            }
+            await probe.WaitForExitAsync(timeout.Token);
+            var report = await sampleReport!;
+            Console.WriteLine(report);
+            var changed = System.Text.RegularExpressions.Regex.Match(report, @"changed_frames=(\d+)");
+            InteractionAssert(probe.ExitCode == 0 && changed.Success && int.Parse(changed.Groups[1].Value) >= 2,
+                "Windows Frame Server did not read the live, waiting, and restored camera signals continuously.");
+            return 0;
+        }
+        finally
+        {
+            if (probe is { HasExited: false }) probe.Kill();
+        }
+    }
+
     // Explicit hardware test. Uses the production USB session, BGRA readback,
     // publisher and registered Windows virtual camera, with no native substitutes.
     private static int RunVirtualCameraLiveValidation(string output, uint width,

@@ -104,7 +104,7 @@ public partial class MainWindow
             try
             {
                 _previewInteractionTrayIcon = new TrayIconService(RestorePreviewInteraction,
-                    "iPhoneMirror · " + LocalizationService.Get("IndependentWindowRestoreInteraction"));
+                    AppIdentity.DisplayName + " · " + LocalizationService.Get("IndependentWindowRestoreInteraction"));
             }
             catch (System.ComponentModel.Win32Exception error)
             {

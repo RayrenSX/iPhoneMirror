@@ -1,7 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:system="clr-namespace:System;assembly=mscorlib">
-    <system:String x:Key="AppTitle">iPhoneMirror 驱动管理器</system:String>
+    <system:String x:Key="AppTitle">Mirract 驱动管理器</system:String>
     <system:String x:Key="AppSubtitle">Apple USB 环境与按设备采集过滤驱动</system:String>
     <system:String x:Key="OpenLogs">打开日志</system:String>
     <system:String x:Key="ForceDriverCleanup">清理设备驱动</system:String>

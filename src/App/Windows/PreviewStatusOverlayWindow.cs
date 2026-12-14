@@ -10,7 +10,7 @@ using SymbolRegular = Wpf.Ui.Controls.SymbolRegular;
 
 namespace IPhoneMirror.App.Windows;
 
-internal sealed class ProtectedContentOverlayWindow : Window
+internal sealed class PreviewStatusOverlayWindow : Window
 {
     private const int WmNcHitTest = 0x0084;
     private const nint HtTransparent = -1;
@@ -25,7 +25,7 @@ internal sealed class ProtectedContentOverlayWindow : Window
     private TextBlock _audioText = null!;
     private bool _compact;
 
-    private ProtectedContentOverlayWindow(nint owner, string audioDisplay)
+    private PreviewStatusOverlayWindow(nint owner, string? protectedAudioDisplay)
     {
         _owner = owner;
         WindowStyle = WindowStyle.None;
@@ -35,24 +35,32 @@ internal sealed class ProtectedContentOverlayWindow : Window
         AllowsTransparency = true;
         IsHitTestVisible = false;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        SetResourceReference(BackgroundProperty, "PreviewChromeBrush");
-        Content = BuildContent(audioDisplay);
+        if (protectedAudioDisplay is null)
+        {
+            Background = Brushes.Transparent;
+            Content = BuildOrientationWarning();
+        }
+        else
+        {
+            SetResourceReference(BackgroundProperty, "PreviewChromeBrush");
+            Content = BuildContent(protectedAudioDisplay);
+            LocalizationService.LanguageChanged += OnLanguageChanged;
+            Closed += (_, _) => LocalizationService.LanguageChanged -= OnLanguageChanged;
+        }
         _positionTimer = new DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(100),
         };
         _positionTimer.Tick += (_, _) => UpdateBounds();
         Closed += (_, _) => _positionTimer.Stop();
-        LocalizationService.LanguageChanged += OnLanguageChanged;
-        Closed += (_, _) => LocalizationService.LanguageChanged -= OnLanguageChanged;
         SourceInitialized += OnSourceInitialized;
         Closed += OnClosed;
     }
 
-    internal static ProtectedContentOverlayWindow ShowFor(nint owner,
-        string audioDisplay)
+    internal static PreviewStatusOverlayWindow ShowFor(nint owner,
+        string? protectedAudioDisplay = null)
     {
-        var overlay = new ProtectedContentOverlayWindow(owner, audioDisplay);
+        var overlay = new PreviewStatusOverlayWindow(owner, protectedAudioDisplay);
         var helper = new WindowInteropHelper(overlay) { Owner = owner };
         overlay.SourceInitialized += (_, _) =>
         {
@@ -69,6 +77,29 @@ internal sealed class ProtectedContentOverlayWindow : Window
     internal void UpdateAudioDisplay(string audioDisplay)
     {
         _audioText.Text = LocalizationService.RefreshText(audioDisplay);
+    }
+
+    private static Border BuildOrientationWarning()
+    {
+        var text = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        text.SetResourceReference(TextBlock.TextProperty, "UsbOrientationWarning");
+        text.SetResourceReference(TextBlock.ForegroundProperty, "PreviewTextBrush");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(text, "UsbOrientationWarningText");
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(text,
+            System.Windows.Automation.AutomationLiveSetting.Polite);
+        var banner = new Border
+        {
+            Child = text,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            MaxWidth = 460,
+            Margin = new Thickness(12),
+            Padding = new Thickness(10, 7, 10, 7),
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1),
+        };
+        banner.SetResourceReference(Border.BackgroundProperty, "PreviewPanelAltBrush");
+        banner.SetResourceReference(Border.BorderBrushProperty, "PreviewBorderBrush");
+        return banner;
     }
 
     private FrameworkElement BuildContent(string audioDisplay)

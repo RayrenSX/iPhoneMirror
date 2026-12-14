@@ -134,7 +134,7 @@ internal static class ClipboardSyncTests
         Check(writes.SequenceEqual(["first-own-write", "second-own-write", "captured-before", "captured-after"]),
             "An event captured during our write was blocked or incorrectly invalidated.");
 
-        foreach (var scenario in new[] { "new-device-text", "new-windows-text", "switch-device", "empty", "replaced-bridge", "stop" })
+        foreach (var scenario in new[] { "new-device-text", "new-windows-text", "switch-device", "empty", "replaced-bridge", "manual-only", "stop" })
         {
             var delayed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -167,6 +167,7 @@ internal static class ClipboardSyncTests
                     break;
                 case "empty": Observe("A", source, null); break;
                 case "replaced-bridge": sourceCurrent = false; break;
+                case "manual-only": sync.SetAutomaticSyncEnabled(false); break;
                 case "stop": sync.Stop(); break;
             }
             release.SetResult();
@@ -212,6 +213,29 @@ internal static class ClipboardSyncTests
         await sync.FlushAsync();
         Check(attempts == 5 && completions == 1,
             "A busy clipboard must report one retry burst and stop after shutdown.");
-        Console.WriteLine("Clipboard sync: background routing, cache, retries, stale writes and shutdown passed.");
+        writes.Clear();
+        sync = new ClipboardSyncState(text => { writes.Add(text); windowsSequence++; },
+            () => windowsSequence, (_, _) => true, (_, _, _) => { });
+        sync.SelectDevice("A");
+        var pendingAuto = sync.CaptureReadEvent(source, "clipboard_text", null)!;
+        sync.CaptureReadEvent(source, "clipboard_read_started", 40);
+        sync.SetAutomaticSyncEnabled(false);
+        sync.Observe("A", source, "old poll in queue", pendingAuto);
+        Check(sync.CaptureReadEvent(source, "clipboard_text", null) is null,
+            "Manual-only mode accepted an unsolicited update.");
+        sync.Observe("A", source, "manual copy", sync.CaptureSequence(), selectedOnly: true);
+        await sync.FlushAsync();
+        Check(writes.SequenceEqual(["manual copy"]), "Manual-only mode did not preserve the explicit copy.");
+        sync.Observe("B", source, "copy from a previous device", sync.CaptureSequence(), selectedOnly: true);
+        sync.SelectDevice("B");
+        await sync.FlushAsync();
+        Check(writes.Count == 1, "Switching device replayed a late manual result.");
+        sync.SetAutomaticSyncEnabled(true);
+        Check(sync.CaptureReadEvent(source, "clipboard_text", 40) is null,
+            "Re-enabling automatic sync replayed an old read.");
+        Observe("B", source, "new poll");
+        await sync.FlushAsync();
+        Check(writes.SequenceEqual(["manual copy", "new poll"]), "Automatic sync did not resume.");
+        Console.WriteLine("Clipboard sync: automatic and manual routing, cache, retries, stale writes and shutdown passed.");
     }
 }

@@ -453,7 +453,8 @@ class DownloadSourceTests(unittest.TestCase):
 
 
 class CandidateTests(unittest.IsolatedAsyncioTestCase):
-    def session(self): return b.TouchSession(SimpleNamespace(emit=AsyncMock()), 120)
+    def session(self, *, allow_screen_stream=False):
+        return b.TouchSession(SimpleNamespace(emit=AsyncMock()), 120, allow_screen_stream=allow_screen_stream)
 
     async def test_mount_rejection_refreshes_once_and_preserves_original_error_if_unchanged(self):
         s = self.session()
@@ -584,7 +585,7 @@ class CandidateTests(unittest.IsolatedAsyncioTestCase):
         legacy.assert_not_called()
 
     async def test_direct_authentication_survives_optional_session_fallback(self, recovering=False, failure=None):
-        s = self.session()
+        s = self.session(allow_screen_stream=True)
         s._recovering = recovering
         class Dial:
             dial = AsyncMock()

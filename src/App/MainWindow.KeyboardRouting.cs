@@ -35,9 +35,13 @@ public partial class MainWindow
         {
             if (action == BluetoothShortcutAction.ReverseControl) continue;
             bool Available() => !_mappingClosing && _mappingWindow?.IsEditing != true && _shortcutSettingsWindow is null && !_mappingCapture.Waiting &&
+                (action != BluetoothShortcutAction.SwipeBack ||
+                    (_keyboardRouter.Mode != KeyboardInputMode.None && _viewModel.IsUsbControlTarget(ActiveInputDeviceUdid))) &&
                 (IsGlobalControlShortcut(action) || IsControlKeyboardForeground);
             bindings.Add(new(shortcut, action.ToString(), Available,
-                () => QueueKeyboardShortcut(() => HandleConfiguredShortcut(action), Available)));
+                action == BluetoothShortcutAction.SwipeBack
+                    ? () => QueueSwipeBackShortcut(Available)
+                    : () => QueueKeyboardShortcut(() => HandleConfiguredShortcut(action), Available)));
         }
         ConfigureSettingShortcutBindings(bindings);
         // User-configured actions keep precedence. Clipboard commands belong
@@ -71,7 +75,8 @@ public partial class MainWindow
             if (Application.Current is App app) app.ShowAboutWindow(this, _viewModel, showDiagnostics: true);
         });
         Local(0x4D, KeyboardShortcut.Control, "Audio", () => _viewModel.PlayAudio = !_viewModel.PlayAudio);
-        Local(0x53, KeyboardShortcut.Control, "Screenshot", () => _ = CaptureScreenshotAsync());
+        Local(0x53, KeyboardShortcut.Control, "Screenshot", () => RunProjectionShortcut(PreviewShortcutSetting.Screenshot),
+            anyPreview: true, mediaPreview: true);
         Local(0x43, KeyboardShortcut.Alt, "SelectScreenText", SelectFocusedScreenText,
             () => GetScreenTextSource(_keyboardForegroundWindow()) is not null, anyPreview: true, mediaPreview: true);
         _keyboardRouter.Shortcuts.Configure(bindings);
@@ -138,6 +143,7 @@ public partial class MainWindow
         if (data.ExtraInformation == KeyboardReplayTag) return false;
         var down = message is 0x100 or 0x104;
         if (!down && message is not (0x101 or 0x105)) return false;
+        if (_workflow?.HasHotkeyFocus == true) return false;
         if (data.VirtualKey == 0xE7) // VK_PACKET: ScanCode is a UTF-16 code unit.
             return TryQueueControlText(down ? ((char)data.ScanCode).ToString() : string.Empty);
         var scan = (int)data.ScanCode;
@@ -155,8 +161,11 @@ public partial class MainWindow
         // An accepted down still owns its up after focus changes, including
         // remote-desktop/injected releases. Dropping it leaves a stuck modifier.
         FlushControlText();
-        return RouteObservedKeyboardEvent(key, down, ActiveInputDeviceUdid,
+        var handled = RouteObservedKeyboardEvent(key, down, ActiveInputDeviceUdid,
             _activeControlWindow != 0 ? _activeControlWindow : _windowSource?.Handle ?? 0, diagnose, data.Time);
+        if (KeyboardShortcutRecognizer.Modifier(key.VirtualKey) == KeyboardShortcut.Alt)
+            _secondaryMirrors.FindWindow(_keyboardForegroundWindow())?.RefreshAltWindowMove();
+        return handled;
     }
 
     private bool RouteKeyboardEvent(MappedKey key, bool down, string? target, nint window)
@@ -183,6 +192,7 @@ public partial class MainWindow
             diagnose?.Invoke(new("mapping_capture"));
             return true;
         }
+        if (TryHandleGameMappingKey(key, down)) return true;
         var generation = _keyboardRouter.Generation;
         var sourceForeground = _keyboardForegroundWindow();
         var mappingAllowed = IsKeyboardMappingInputModeActive && _mappingSettings.HasActiveMappings && MappingFocusAllows();

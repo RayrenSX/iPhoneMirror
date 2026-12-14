@@ -47,6 +47,7 @@ internal static partial class Program
     private static int RunKeyboardFocusTests(bool initializeHiddenHandle = false,
         bool shortcutReview = false, bool mouseShortcutReview = false, bool wheelAuditOnly = false)
     {
+        if (mouseShortcutReview) TestBackButtonRecognition();
         SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
         var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         typeof(App).GetProperty("IsUiPreviewMode", KeyboardTestMembers)!.SetValue(app, true);
@@ -74,7 +75,7 @@ internal static partial class Program
         var bindingsType = assembly.GetType("IPhoneMirror.App.Services.DeviceBindingManager", true)!;
         var bindings = Activator.CreateInstance(bindingsType, KeyboardTestMembers, null, [tempBindings, false], null)!;
         KeyboardCall(bindings, "CreateProfileFromIdentity", "Keyboard test",
-            Enum.Parse(assembly.GetType("IPhoneMirror.App.Services.DeviceIdentityType")!, "Wired"), udid, null);
+            Enum.Parse(assembly.GetType("IPhoneMirror.App.Services.DeviceIdentityType")!, "Wired"), udid, null, null);
         var resolverType = assembly.GetType("IPhoneMirror.App.Services.DeviceIdentityResolver", true)!;
         SetKeyboardField(vm, "_identityResolver",
             Activator.CreateInstance(resolverType, KeyboardTestMembers, null, [bindings], null));

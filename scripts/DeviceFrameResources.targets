@@ -1,0 +1,20 @@
+<Project>
+  <PropertyGroup>
+    <DeviceFrameSourceDirectory>$(MSBuildThisFileDirectory)..\src\App\Assets\DeviceFrames</DeviceFrameSourceDirectory>
+    <DeviceFramePacker>$(MSBuildThisFileDirectory)PackDeviceFramePixels.cs</DeviceFramePacker>
+    <PackedDeviceFrameDirectory>$(BaseIntermediateOutputPath)device-frame-pixels</PackedDeviceFrameDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <DeviceFramePng Include="$(DeviceFrameSourceDirectory)\*.png" />
+    <EmbeddedResource Include="@(DeviceFramePng->'$(PackedDeviceFrameDirectory)\%(Filename).br')"
+                      LogicalName="IPhoneMirror.App.DeviceFrames.%(Filename).br" WithCulture="false" />
+    <UpToDateCheckInput Include="@(DeviceFramePng);$(DeviceFramePacker);$(MSBuildThisFileFullPath)" />
+  </ItemGroup>
+
+  <Target Name="PackDeviceFramePixels" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="@(DeviceFramePng);$(DeviceFramePacker);$(MSBuildThisFileFullPath)"
+          Outputs="@(DeviceFramePng->'$(PackedDeviceFrameDirectory)\%(Filename).br')">
+    <Exec Command="dotnet run --file &quot;$(DeviceFramePacker)&quot; --configuration Release -- &quot;$(DeviceFrameSourceDirectory)&quot; &quot;$(PackedDeviceFrameDirectory)&quot;" />
+  </Target>
+</Project>

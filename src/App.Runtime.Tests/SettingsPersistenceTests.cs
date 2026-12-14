@@ -3,11 +3,13 @@ using System.Text.Json;
 using System.Windows;
 using IPhoneMirror.App.Interop;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Updater;
 using IPhoneMirror.App.ViewModels;
+using IPhoneMirror.App.Windows;
 
 namespace IPhoneMirror.App.Runtime.Tests;
 
@@ -18,7 +20,7 @@ internal static partial class Program
         var path = Path.Combine(output, "device-settings-recovery.json");
         const string json = """
             {
-              "Language":"zh-CN", "Theme":2,
+              "Language":"zh-CN", "Theme":2, "WirelessReceiverName":"mirract AirPlay",
               "DeviceFrameColors":{"PHONE":"black","phone":"white","PHONE":"blue","pHoNe":false,"other":"silver"},
               "BluetoothControlDeviceBindings":{"PHONE":"valid-client","phone":null},
               "IndependentWindowLayoutHistoryByDevice":{"phone":{"LastLayout":{"X":40,"Y":50,"Width":320,"Height":640}},"missing":null},
@@ -30,6 +32,8 @@ internal static partial class Program
         var settings = store.Load(out var readFailed, persistMigrations: false);
         InteractionAssert(!readFailed && File.ReadAllText(path) == json && settings.Language == "zh-CN" &&
             settings.Theme == AppTheme.Light, "Recovering one damaged device record lost unrelated settings or wrote during a read-only load.");
+        InteractionAssert(settings.WirelessReceiverName == "Mirract AirPlay",
+            "The old default AirPlay name must use the current display casing.");
         InteractionAssert(settings.DeviceFrameColors.Count == 2 &&
             settings.DeviceFrameColors["phone"] == "blue" && settings.DeviceFrameColors["OTHER"] == "silver" &&
             settings.BluetoothControlDeviceBindings["phone"] == "valid-client",
@@ -43,13 +47,18 @@ internal static partial class Program
         var repaired = File.ReadAllText(path);
         using (var file = JsonDocument.Parse(repaired))
             InteractionAssert(file.RootElement.GetProperty("DeviceFrameColors").EnumerateObject().Count() == 2 &&
-                file.RootElement.GetProperty("IndependentWindowLayoutHistoryByDevice").EnumerateObject().Count() == 1,
-                "Device settings recovery was not persisted.");
+                file.RootElement.GetProperty("IndependentWindowLayoutHistoryByDevice").EnumerateObject().Count() == 1 &&
+                file.RootElement.GetProperty("WirelessReceiverName").GetString() == "Mirract AirPlay",
+                "Settings recovery and receiver name migration were not persisted.");
         File.SetLastWriteTimeUtc(path, new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         var lastWrite = File.GetLastWriteTimeUtc(path);
         var reloaded = store.Load(out readFailed);
         InteractionAssert(!readFailed && reloaded.DeviceFrameColors["phone"] == "blue" &&
             File.GetLastWriteTimeUtc(path) == lastWrite, "An already repaired file was rewritten.");
+        reloaded.WirelessReceiverName = "Living room AirPlay";
+        store.Save(reloaded);
+        InteractionAssert(store.Load().WirelessReceiverName == reloaded.WirelessReceiverName,
+            "A custom receiver name must survive saving and loading.");
 
         const string invalidDocument = "{\"DeviceVideoPreferences\":";
         File.WriteAllText(path, invalidDocument);
@@ -94,10 +103,26 @@ internal static partial class Program
             var initialMode = state.UsbProjectionMode;
             var desiredMode = vm.UsbProjectionModes.First(option => option.Mode != initialMode);
             SetKeyboardField(app, "_settingsStore", blockedStore);
-            vm.SelectedUsbProjectionMode = desiredMode;
+            CaptureStatusNoticeWindow? saveError = null;
+            var noticeWatcher = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+            noticeWatcher.Tick += (_, _) =>
+            {
+                if (saveError is not null) return;
+                saveError = app.Windows.OfType<CaptureStatusNoticeWindow>().FirstOrDefault(notice => notice.IsVisible);
+                saveError?.Close();
+            };
+            noticeWatcher.Start();
+            try
+            {
+                vm.SelectedUsbProjectionMode = desiredMode;
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+            }
+            finally { noticeWatcher.Stop(); }
             InteractionAssert(state.UsbProjectionMode == initialMode &&
                 vm.SelectedUsbProjectionMode?.Mode == initialMode &&
-                vm.SettingsStatus == LocalizationService.Get("SetupSaveFailed"),
+                vm.SettingsStatus == LocalizationService.Get("SetupSaveFailed") &&
+                saveError?.TitleText == LocalizationService.Format("UsbProjectionModeSwitchFailedFormat", device.DisplayName) &&
+                saveError?.BodyText == vm.SettingsStatus,
                 "Failed USB-mode save changed the selected mode or claimed success.");
             SetKeyboardField(app, "_settingsStore", store);
             vm.SelectedUsbProjectionMode = desiredMode;

@@ -24,7 +24,12 @@ public partial class FirstRunSetupWindow
             _verified = HasSavedBinding();
             if (_verified) Status.Text = L("SetupBindingSaved");
         }
-        Body.Children.Add(CreateToolCard(driver, () => RunAsync(false), compact: driver));
+        var tool = CreateToolCard(driver, () => RunAsync(false), compact: driver);
+        if (driver)
+            tool.Margin = new Thickness(0, 12, 0, 0);
+        Body.Children.Add(tool);
+        if (driver)
+            Body.Children.Add(Text("SetupHintEnvironment", 13));
         var hint = Text("SetupToolsReturnHint", 13);
         hint.TextAlignment = TextAlignment.Center;
         hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
@@ -69,7 +74,21 @@ public partial class FirstRunSetupWindow
         }
         else
         {
-            content.Children.Insert(0, icon);
+            if (_assessmentVisible)
+            {
+                content.Children.Remove(title);
+                var heading = new DockPanel { Margin = new(0, 0, 0, 8) };
+                icon.Width = icon.Height = 22;
+                icon.Margin = new(0, 0, 10, 0);
+                icon.VerticalAlignment = VerticalAlignment.Center;
+                DockPanel.SetDock(icon, Dock.Left);
+                title.Margin = new(0);
+                heading.Children.Add(icon);
+                heading.Children.Add(title);
+                content.Children.Insert(0, heading);
+                detail.Margin = new(0, 0, 0, 8);
+            }
+            else content.Children.Insert(0, icon);
             var action = Text("SetupToolsOpen", 13); action.Margin = new(0);
             action.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
             content.Children.Add(action);

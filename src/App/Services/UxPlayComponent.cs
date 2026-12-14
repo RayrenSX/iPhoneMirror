@@ -55,7 +55,7 @@ internal static class UxPlayComponent
     {
         if (descriptor.Schema != 1 || !SemanticVersion.TryParse(descriptor.Version, out _) ||
             descriptor.Size is <= 0 or > 200_000_000 || !IsHash(descriptor.Sha256) ||
-            descriptor.Name != $"iPhoneMirror-UxPlay-v{descriptor.Version}-win-x64.zip" ||
+            !ReleaseParser.IsUxPlayAssetName(descriptor.Name, $"v{descriptor.Version}") ||
             (descriptor.ReleaseTag != $"v{descriptor.Version}" && descriptor.ReleaseTag != $"uxplay-v{descriptor.Version}") ||
             descriptor.Url != $"https://github.com/RayrenSX/iPhoneMirror/releases/download/{descriptor.ReleaseTag}/{descriptor.Name}" ||
             descriptor.Files is null || descriptor.Files.Length is < 2 or > 1024)

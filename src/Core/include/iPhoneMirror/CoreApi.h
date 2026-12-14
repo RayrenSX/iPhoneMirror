@@ -28,6 +28,11 @@ constexpr std::size_t MaxStatus = 192;
 constexpr std::size_t MaxDiagnostic = 512;
 constexpr std::size_t MaxMediaUrl = 16384;
 
+struct WirelessMusicInfo {
+    std::uint64_t generation, revision, artwork_revision;
+    std::uint32_t title_bytes, artist_bytes, artwork_bytes, control_flags;
+};
+
 enum class Result : std::int32_t {
     Ok = 0,
     InvalidArgument = -1,
@@ -342,6 +347,16 @@ IM_API std::int32_t IM_CALL im_media_cast_set_playback_state_ex(
 // stopped. The UI should still release its local decoder after this succeeds.
 IM_API std::int32_t IM_CALL im_media_cast_request_stop();
 
+// The text buffer contains UTF-8 title followed by artist. No data is copied
+// for an unchanged revision. Reuse previous artwork when its revision matches.
+// A zero generation means there is no music session for the selected device.
+IM_API std::int32_t IM_CALL im_wireless_music_read(const wchar_t* device_id,
+    std::uint64_t known_revision, std::uint64_t known_artwork_revision,
+    iPhoneMirror::WirelessMusicInfo* info, std::uint8_t* text, std::uint32_t text_capacity,
+    std::uint8_t* artwork, std::uint32_t artwork_capacity);
+IM_API std::int32_t IM_CALL im_wireless_music_control(const wchar_t* device_id,
+    std::uint64_t generation, std::uint32_t command);
+
 IM_API std::int32_t IM_CALL im_get_environment(
     iPhoneMirror::EnvironmentInfo* environment);
 
@@ -471,10 +486,20 @@ IM_API std::int32_t IM_CALL im_session_set_corner_profile(
     float curve_exponent);
 IM_API std::int32_t IM_CALL im_session_get_latest_video_timestamp(
     iPhoneMirror::SessionHandle handle, std::int64_t* timestamp_100ns);
+// Read decoded dimensions without waiting for a session that is being stopped.
+// An active session with no decoded frame returns zero dimensions.
+IM_API std::int32_t IM_CALL im_session_try_get_latest_video_size(
+    iPhoneMirror::SessionHandle handle, std::uint32_t* width, std::uint32_t* height);
 IM_API std::int32_t IM_CALL im_session_copy_latest_video_frame(
     iPhoneMirror::SessionHandle handle, iPhoneMirror::VideoFrameInfo* info,
     std::uint8_t* buffer, std::uint32_t* buffer_size,
     std::uint32_t max_width, std::uint32_t max_height);
+// Also reports the copied frame's clockwise turns from physical portrait.
+// An unknown physical orientation is reported as -1.
+IM_API std::int32_t IM_CALL im_session_copy_latest_video_frame_with_orientation(
+    iPhoneMirror::SessionHandle handle, iPhoneMirror::VideoFrameInfo* info,
+    std::uint8_t* buffer, std::uint32_t* buffer_size,
+    std::uint32_t max_width, std::uint32_t max_height, std::int32_t* orientation_turns);
 // Copies the latest frame into an exact-size, tightly packed 8-bit full-range
 // BT.709 SDR NV12 canvas. The source is downscaled if needed, aspect ratio is
 // preserved, and unused canvas pixels are filled with full-range YUV black.

@@ -7,9 +7,9 @@ $checks = @{
     # These source formats worked before size optimization. A recording-only
     # smoke cannot certify media-source audio compatibility.
     decoders = @('pcm_s16le','pcm_s24le','pcm_s32le','pcm_u8','pcm_f32le','pcm_f64le',
-        'pcm_s24be','adpcm_ima_wav','pcm_alaw','wmav2','flac','alac','aac','mp3','opus','ac3','eac3','mp2')
-    muxers = @('mp4','flv','mpegts','whip')
-    demuxers = @('rawvideo','s16le','hls','mov','mpegts','dshow','wav','aiff','asf','mp3','ogg')
+        'pcm_s24be','adpcm_ima_wav','pcm_alaw','wmav2','flac','alac','aac','mp3','opus','ac3','eac3','mp2','sbc')
+    muxers = @('mp4','flv','mpegts','whip','nut')
+    demuxers = @('rawvideo','s16le','hls','mov','mpegts','dshow','wav','aiff','asf','mp3','ogg','sbc')
     protocols = @('file','pipe','http','https','rtmp','rtmps','srt','crypto')
     filters = @('scale','format','aformat','aresample','asetpts','atempo','amix','alimiter','anull')
 }

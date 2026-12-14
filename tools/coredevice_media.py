@@ -365,9 +365,11 @@ def decoder_path() -> Path:
 
 class MediaPipeline:
     def __init__(self, pipe: str, width=0, height=0, recording: Path | None = None, *, live=False,
-                 panel_width=0, panel_height=0, direct_video=False):
+                 panel_width=0, panel_height=0, direct_video=False, audio_pipe=None):
         if not re.fullmatch(r"iPhoneMirror\.CoreDevice\.[a-f0-9]{32}", pipe):
             raise ValueError("Invalid private media pipe")
+        if audio_pipe is not None and (not live or audio_pipe != pipe + ".audio"):
+            raise ValueError("Invalid private audio pipe")
         if (any(type(n) is not int or n < 0 or n > 8192 or n == 1
                 for n in (width, height, panel_width, panel_height))
                 or bool(width) != bool(height) or bool(panel_width) != bool(panel_height)):
@@ -385,6 +387,9 @@ class MediaPipeline:
         self.output_tasks = []
         self.feedback_task = None
         self.pipe = None
+        self.audio_pipe_name = audio_pipe
+        self.audio_pipe = None
+        self.audio_sequence = None
         self.pipe_failed = False
         self.live_video = asyncio.Queue(1) if live and not self.direct_video else None
         self.display_drops = 0
@@ -438,13 +443,7 @@ class MediaPipeline:
             self.pipe = await asyncio.wait_for(asyncio.to_thread(open,
                 "\\\\.\\pipe\\" + self.pipe_name, "wb", buffering=0), 5)
             for channel in range(2 if audio else 1):
-                proc = await self._start_decoder(executable, channel)
-                self.processes.append(proc)
-                output = asyncio.create_task(self._output(proc, channel))
-                self.output_tasks.append(output)
-                tasks = [asyncio.create_task(self._input(channel, proc)), output]
-                self.decoder_tasks[channel] = tasks
-                self.tasks.extend(tasks)
+                await self._add_decoder(executable, channel)
             if self.live_video is not None:
                 self.tasks.append(asyncio.create_task(self._write_live_video()))
             self.feedback_task = asyncio.create_task(self._feedback())
@@ -452,6 +451,21 @@ class MediaPipeline:
         except BaseException:
             await self.close()
             raise
+
+    async def _add_decoder(self, executable, channel):
+        proc = await self._start_decoder(executable, channel)
+        self.processes.append(proc)
+        output = asyncio.create_task(self._output(proc, channel))
+        self.output_tasks.append(output)
+        self.decoder_tasks[channel] = [asyncio.create_task(self._input(channel, proc)), output]
+        self.tasks.extend(self.decoder_tasks[channel])
+
+    async def start_live_audio(self):
+        # The native video decoder writes directly to its own pipe. Mixing
+        # Python audio writes into that byte stream would interleave frames.
+        self.audio_pipe = await asyncio.wait_for(asyncio.to_thread(open,
+            "\\\\.\\pipe\\" + self.audio_pipe_name, "wb", buffering=0), 5)
+        await self._add_decoder(decoder_path(), 1)
 
     def configure_feedback(self, channel, transport, answer, address):
         cfg = answer.get("connection", {}).get("streamConfig", {})
@@ -480,7 +494,13 @@ class MediaPipeline:
                     if feedback:
                         if now >= report_at:
                             for report in feedback.reports(now, time.time()):
-                                await self._send(channel, report)
+                                try:
+                                    await self._send(channel, report)
+                                except Exception:
+                                    if channel == 0:
+                                        raise
+                                    # Audio is optional; keep sending video feedback.
+                                    break
                         if channel == 0:
                             # Ordinary RTCP reports keep the stream alive.
                             # AVConference rate control requires timely per-frame
@@ -604,6 +624,9 @@ class MediaPipeline:
             else:
                 self._receive_video(packet)
         elif packet.payload_type == 101 and len(self.processes) >= 2:
+            if self.audio_sequence is not None and not 0 < (packet.sequence - self.audio_sequence) & 65535 < 32768:
+                return
+            self.audio_sequence = packet.sequence
             self._enqueue(AccessUnit(packet.payload, packet.timestamp, True), channel)
 
     def _receive_video(self, packet):
@@ -681,16 +704,20 @@ class MediaPipeline:
     def _write(self, *blocks):
         with self.pipe_lock:
             try:
-                for data in blocks:
-                    remaining = memoryview(data)
-                    while remaining:
-                        count = self.pipe.write(remaining)
-                        if not count:
-                            raise BrokenPipeError("Media pipe closed")
-                        remaining = remaining[count:]
+                self._write_blocks(self.pipe, blocks)
             except (OSError, ValueError):
                 self.pipe_failed = True
                 raise
+
+    @staticmethod
+    def _write_blocks(pipe, blocks):
+        for data in blocks:
+            remaining = memoryview(data)
+            while remaining:
+                count = pipe.write(remaining)
+                if not count:
+                    raise BrokenPipeError("Media pipe closed")
+                remaining = remaining[count:]
 
     async def mark_reconnecting(self):
         if self.pipe and not self.closing:
@@ -748,7 +775,7 @@ class MediaPipeline:
             while True:
                 header = await proc.stdout.readexactly(FRAME.size)
                 magic, kind, w, h, size, pts = FRAME.unpack(header)
-                if magic != b"IMCD" or kind not in (1, 2) or not 0 < size <= 64 * 1024 * 1024:
+                if magic != b"IMCD" or kind != channel + 1 or not 0 < size <= 64 * 1024 * 1024:
                     raise ValueError("Invalid decoder output")
                 data = await proc.stdout.readexactly(size)
                 self.decoded_video += int(kind == 1)
@@ -756,6 +783,13 @@ class MediaPipeline:
                     header = FRAME.pack(magic, 4 + orientation, w, h, size, pts)
                 if kind == 1 and self.live_video is not None:
                     self._queue_live_video(header, data, True)
+                elif channel and self.audio_pipe is not None:
+                    try:
+                        await asyncio.to_thread(self._write_blocks, self.audio_pipe, (header + data,))
+                    except (OSError, ValueError) as error:
+                        self.decoder_errors[1] = "audio_pipe_" + type(error).__name__
+                        return
+                    self.audio_frames += 1
                 else:
                     await asyncio.to_thread(self._write, header + data)
                     if kind == 1:
@@ -907,6 +941,8 @@ class MediaPipeline:
         await asyncio.gather(*(p.wait() for p in self.processes), return_exceptions=True)
         if self.pipe:
             self.pipe.close()
+        if self.audio_pipe:
+            self.audio_pipe.close()
         self.stop_recording()
 
 

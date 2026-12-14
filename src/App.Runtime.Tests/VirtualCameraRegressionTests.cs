@@ -12,7 +12,7 @@ internal static partial class Program
     private static int RunVirtualCameraRegressionTests()
     {
         TestVirtualCameraRegressionsAsync().GetAwaiter().GetResult();
-        Console.WriteLine("Virtual camera regressions passed: static frames, timestamp resets, missing sources, first-frame timeout, cancellation and cleanup.");
+        Console.WriteLine("Virtual camera regressions passed: static frames, timestamp resets, source loss and replacement, first-frame timeout, cancellation and cleanup.");
         return 0;
     }
 
@@ -35,8 +35,8 @@ internal static partial class Program
             TestVirtualCamera60FpsAsync(),
             TestVirtualCameraSourceDrivenAsync(),
             TestVirtualCameraUnclockedSourceAsync(),
-            TestVirtualCameraMissingFramesAsync(initiallyAvailable: false),
-            TestVirtualCameraMissingFramesAsync(initiallyAvailable: true),
+            TestVirtualCameraMissingFirstFrameAsync(),
+            TestVirtualCameraPlaceholderAsync(),
             TestVirtualCameraDestroyedSourceAsync(),
             TestVirtualCameraCancellationAsync(),
             TestVirtualCameraPublishFailureAsync(),
@@ -149,22 +149,37 @@ internal static partial class Program
         fixture.AssertStopped(failed: false);
     }
 
-    private static async Task TestVirtualCameraMissingFramesAsync(bool initiallyAvailable)
+    private static async Task TestVirtualCameraMissingFirstFrameAsync()
     {
-        var first = new VideoFrame(2, 2, 8, 1, new byte[16]);
-        var reads = 0;
-        await using var fixture = new VirtualCameraFixture(() =>
-            Interlocked.Increment(ref reads) == 1 && initiallyAvailable ? first : null);
+        await using var fixture = new VirtualCameraFixture(() => null);
         await fixture.StartAsync();
         await fixture.Completed.Task.WaitAsync(TimeSpan.FromSeconds(8));
         fixture.AssertStopped(failed: true);
-        InteractionAssert(fixture.Completed.Task.Result.Message == VirtualCameraText(
-                initiallyAvailable ? "MediaOutputFrameStalled" : "MediaOutputFrameTimeout"),
-            "Missing frames must report the correct initial/source-loss timeout.");
-        InteractionAssert(initiallyAvailable ? fixture.Frames.Count > 1 : fixture.Frames.IsEmpty,
-            "The camera must reuse its last valid frame only during the source-loss grace period.");
-        InteractionAssert(reads > 100,
-            "A temporary unavailable read must not cause an immediate timeout.");
+        InteractionAssert(fixture.Completed.Task.Result.Message == VirtualCameraText("MediaOutputFrameTimeout") &&
+            fixture.Frames.IsEmpty, "A source that never supplied a frame must report its initial timeout.");
+    }
+
+    private static async Task TestVirtualCameraPlaceholderAsync()
+    {
+        const uint width = 160, height = 240;
+        var first = new VideoFrame(width, height, width * 4, 100, new byte[width * height * 4]);
+        var resumed = first with { Timestamp100Ns = 1, Pixels = new byte[width * height * 4] };
+        await using var fixture = new VirtualCameraFixture(() => first, width: width, height: height,
+            sessionProvider: handle => handle == 42 ? first : resumed);
+        await fixture.StartAsync();
+        await fixture.WaitForFrameAsync(first);
+        fixture.SetSessionHandle(0);
+        await fixture.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        var placeholder = fixture.Frames.Last();
+        InteractionAssert(fixture.IsRunning && !fixture.Completed.Task.IsCompleted &&
+            !ReferenceEquals(placeholder, first) && placeholder.Width == width && placeholder.Height == height &&
+            placeholder.Pixels.Chunk(4).Any(pixel => pixel.All(value => value == 255)),
+            "The camera must keep publishing a visible waiting screen in the original format during a long outage.");
+        fixture.SetSessionHandle(43);
+        await fixture.WaitForFrameAsync(resumed);
+        await fixture.StopAsync();
+        fixture.AssertStopped(failed: false);
     }
 
     private static async Task TestVirtualCameraSourceDrivenAsync()
@@ -205,8 +220,10 @@ internal static partial class Program
         held = held with { Pixels = Enumerable.Repeat((byte)42, 16).ToArray() };
         await fixture.WaitForFrameAsync(held);
         unavailable = true;
-        await fixture.Completed.Task.WaitAsync(TimeSpan.FromSeconds(7));
-        fixture.AssertStopped(failed: true);
+        await fixture.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        InteractionAssert(fixture.IsRunning, "Source-driven output ended while waiting for video.");
+        await fixture.StopAsync();
+        fixture.AssertStopped(failed: false);
     }
 
     private static async Task TestVirtualCameraDestroyedSourceAsync()
@@ -355,9 +372,13 @@ internal static partial class Program
         private int _stops;
         private int _terminalEvents;
         private readonly int _frameRate;
+        private readonly uint _width;
+        private readonly uint _height;
 
         internal ConcurrentQueue<VideoFrame> Frames { get; } = new();
         internal TaskCompletionSource Published { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Waiting { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource<(string Message, bool Failed)> Completed { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -368,21 +389,25 @@ internal static partial class Program
 
         internal VirtualCameraFixture(Func<VideoFrame?> provider, int publishResult = 0,
             Action? onStop = null, int startResult = 0, Action? onStarted = null,
-            int frameRate = 30, Func<ulong, long?>? timestampProvider = null)
+            int frameRate = 30, Func<ulong, long?>? timestampProvider = null,
+            uint width = 2, uint height = 2, Func<ulong, VideoFrame?>? sessionProvider = null)
         {
             _frameRate = frameRate;
+            _width = width;
+            _height = height;
             _service = Activator.CreateInstance(_type, Members, binder: null,
                 args:
                 [
-                    (Func<ulong, uint, uint, VideoFrame?>)((handle, width, height) =>
+                    (Func<ulong, uint, uint, VideoFrame?>)((handle, requestedWidth, requestedHeight) =>
                     {
-                        InteractionAssert(handle == 42 && width == 2 && height == 2,
+                        InteractionAssert((handle == 42 || sessionProvider is not null) &&
+                            requestedWidth == width && requestedHeight == height,
                             "The camera requested a frame from a different source or format.");
-                        return provider();
+                        return sessionProvider is null ? provider() : sessionProvider(handle);
                     }),
-                    (Func<uint, uint, int, int>)((width, height, fps) =>
+                    (Func<uint, uint, int, int>)((requestedWidth, requestedHeight, fps) =>
                     {
-                        InteractionAssert(width == 2 && height == 2 && fps == _frameRate,
+                        InteractionAssert(requestedWidth == width && requestedHeight == height && fps == _frameRate,
                             "Unexpected native camera start parameters.");
                         Interlocked.Increment(ref _starts);
                         return startResult;
@@ -406,6 +431,11 @@ internal static partial class Program
                 [
                     (Action<string, bool>)((message, failed) =>
                     {
+                        if (!failed && message == "VirtualCameraWaitingForSource")
+                        {
+                            Waiting.TrySetResult();
+                            return;
+                        }
                         if (!failed && message == "VirtualCamera")
                         {
                             onStarted?.Invoke();
@@ -419,7 +449,10 @@ internal static partial class Program
 
         internal Task StartAsync(CancellationToken cancellationToken = default) =>
             (Task)_type.GetMethod("StartAsync", Members)!.Invoke(_service,
-                [42UL, 2U, 2U, _frameRate, cancellationToken])!;
+                [42UL, _width, _height, _frameRate, cancellationToken])!;
+
+        internal void SetSessionHandle(ulong handle) =>
+            _type.GetMethod("SetSessionHandle", Members)!.Invoke(_service, [handle]);
 
         internal Task StopAsync() =>
             (Task)_type.GetMethod("StopAsync", Members)!.Invoke(_service, null)!;

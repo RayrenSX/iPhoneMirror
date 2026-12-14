@@ -1,8 +1,8 @@
-# iPhoneMirror Python SDK and stdio MCP
+# Mirract Python SDK and stdio MCP
 
 [简体中文 SDK 与 MCP 说明](../../docs/zh-CN/SDK.md)
 
-The examples target the local iPhoneMirror v1.8.5-pre7 Automation API. The SDK requires Python 3.10+ and has no external base dependencies. The stdio server uses the official `mcp` Python package. [Automation API reference](../../docs/api/README.md)
+The examples target the local Mirract v1.8.5 Automation API. The SDK requires Python 3.10+ and has no external base dependencies. The stdio server uses the official `mcp` Python package. [Automation API reference](../../docs/api/README.md)
 
 ```powershell
 python -m pip install -e ./sdk/python
@@ -35,11 +35,28 @@ with phone:                       # acquire; release in finally, including on er
 ```
 
 Input uses the API's exclusive lease and geometry version. Renewals preserve the
-same token. An expired/revoked owner is never silently replaced. No input or app
+same token. After expiry or revocation, call `phone.acquire()` on the same device
+to request a new lease. Automatic renewal requires the existing token. No input or app
 launch is retried after a timeout; its effect may already have occurred. Refresh
 the screenshot and reacquire after a geometry change. There is no implicit first
 device selection. URLs, proxies and redirects cannot send the API credential off
 the local host.
+
+Use `client.acquire_controls(device_ids, seconds=60)` to acquire several devices
+in parallel. Each ID maps to a leased `Device` or its `MirrorError`. Call
+`release()` on every returned device when its work finishes.
+Use `result = phone.wait_for_text("Verify", timeout=10)` or the MCP tool
+`wait_for_text(device_id, text, timeout=10)` with `screen.capture`. Check
+`result["matched"]` before using the normalized center (`x`, `y`) and
+`geometryVersion`. Only a unique match succeeds. A timeout returns the last
+result and a change in geometry raises an error. Neither operation sends input.
+
+Call `phone.screenshot_png()` for a single-request PNG when you only need the image.
+Call `client.screenshots(device_ids)` to take screenshots of several active
+sources concurrently. Each result is a `Screenshot` with geometry or a
+`MirrorError`. The current API returns the PNG and its geometry in one request.
+When clicking coordinates from that PNG, pass
+`phone.tap(x, y, geometry_version=shot.geometry["version"])` to reject stale geometry.
 
 Run `iphonemirror-mcp` or `python -m iphonemirror.mcp_server` as a **stdio** server
 in your MCP client, passing those environment variables. Tools include explicit
@@ -51,7 +68,7 @@ prepare the device in the desktop UI before starting automated MCP sessions.
 
 Neither SDK nor MCP starts a network listener or connects directly to the phone.
 
-The MCP server registers 36 tools across device selection, capture, input, and device management. Device Hub methods in the SDK include
+The MCP server registers 37 tools across device selection, capture, input, and device management. Device Hub methods in the SDK include
 device_info, capabilities, tunnel_info, list_apps (with include flags), app_icon,
 processes, terminate, install_app, uninstall_app, profiles, install_profile,
 remove_profile, settings, get_setting, set_setting, set_location, clear_location,
@@ -77,7 +94,10 @@ client.actions(); phone.hub(operation, **arguments) invokes public actions.
 
 phone.list_dir(path='', root='media') pages through files. phone.read_file reads
 one bounded base64 chunk. phone.download('DCIM/file.mov', 'new-file.mov') downloads
-to a new local file, detecting source changes. phone.export_crashes('new-directory')
+to a new local file, detecting source changes. The default download limit is 1 GiB.
+Pass `max_bytes` to set a different limit for a single file. Interrupting a download
+with Ctrl+C removes the incomplete file so you can retry the same path.
+phone.export_crashes('new-directory')
 exports up to 5000 files / 1 GiB. Existing destinations are not silently replaced.
 phone.start_logs() returns streamId; pass it to phone.poll_logs(stream_id, cursor)
 and finish with phone.stop_logs(stream_id). Poll within 60 seconds to retain the

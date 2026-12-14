@@ -3,9 +3,9 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using IPhoneMirror.App.Localization;
-using IPhoneMirror.App.Models;
+using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Services.Automation;
-using IPhoneMirror.App.ViewModels;
+using IPhoneMirror.App.Updater;
 
 namespace IPhoneMirror.App.Windows;
 
@@ -16,36 +16,33 @@ public partial class PreviewFileTransferWindow : IPhoneMirror.UI.Controls.Rounde
     private readonly Func<string?, string?, CancellationToken, Task<JsonElement>> _request;
     private readonly string[] _files;
     private readonly Func<bool> _isCurrent;
+    private readonly string? _deviceKey;
     private readonly CancellationTokenSource _loading = new();
     private CancellationTokenSource? _transferCancellation;
     private bool _sending;
-
-    internal PreviewFileTransferWindow(MainViewModel viewModel, DeviceViewModel device, string[] files,
-        int skipped, Func<bool> isCurrent)
-        : this(device.DisplayName, files, skipped, isCurrent, BindTarget(viewModel, device, isCurrent))
-    {
-    }
-
-    private static Func<string?, string?, CancellationToken, Task<JsonElement>> BindTarget(
-        MainViewModel viewModel, DeviceViewModel device, Func<bool> isCurrent)
-    {
-        var target = viewModel.GetPreviewSharedFilesTarget(device);
-        return (bundle, file, token) => viewModel.PreviewSharedFilesAsync(device, target, bundle, file, isCurrent, token);
-    }
+    private bool _retry;
+    private int _sent;
+    internal bool UseAirDrop { get; private set; }
 
     internal PreviewFileTransferWindow(string deviceName, string[] files, int skipped, Func<bool> isCurrent,
-        Func<string?, string?, CancellationToken, Task<JsonElement>> request)
+        Func<string?, string?, CancellationToken, Task<JsonElement>> request, string? deviceId = null, bool allowAirDrop = true)
     {
         _request = request;
         _files = files;
         _isCurrent = isCurrent;
+        _deviceKey = string.IsNullOrWhiteSpace(deviceId) ? null : AppleDeviceIdentity.Key(deviceId);
         InitializeComponent();
+        AirDropButton.Visibility = allowAirDrop && (Application.Current as App)?.UpdateSettings.UseNekoDropForFileDrops == true
+            ? Visibility.Visible : Visibility.Collapsed;
+        AirDropButton.IsEnabled = files.Length > 0;
         TargetText.Text = LocalizationService.Format("PreviewFilesTarget", deviceName, files.Length);
         FileNames.ItemsSource = files.Take(4).Select(Path.GetFileName);
         RemainingFiles.Visibility = files.Length > 4 ? Visibility.Visible : Visibility.Collapsed;
-        RemainingFiles.Text = LocalizationService.Format("PreviewFilesMore", files.Length - 4);
+        if (files.Length > 4)
+            RemainingFiles.Text = LocalizationService.Format("PreviewFilesMore", files.Length - 4);
         SkippedText.Visibility = skipped > 0 && files.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        SkippedText.Text = LocalizationService.Format("PreviewFilesSkipped", skipped);
+        if (skipped > 0 && files.Length > 0)
+            SkippedText.Text = LocalizationService.Format("PreviewFilesSkipped", skipped);
         ContentRendered += LoadDestinations;
         Closing += (_, e) =>
         {
@@ -68,27 +65,40 @@ public partial class PreviewFileTransferWindow : IPhoneMirror.UI.Controls.Rounde
                 return;
             }
             StatusText.Text = LocalizationService.Get("PreviewFilesLoading");
-            CheckTarget();
-            var result = await _request(null, null, cancellation);
-            cancellation.ThrowIfCancellationRequested();
-            CheckTarget();
-            var apps = result.GetProperty("apps").EnumerateArray().Select(app => new SharedApp(
-                app.GetProperty("name").GetString()!, app.GetProperty("bundleId").GetString()!)).ToArray();
+            var apps = await GetDestinationsAsync(cancellation);
             Destination.ItemsSource = apps;
             Destination.IsEnabled = apps.Length > 0;
-            if (apps.Length == 1) Destination.SelectedIndex = 0;
-            StatusText.Text = LocalizationService.Get(apps.Length switch
-            {
-                0 => "PreviewFilesNoApps",
-                1 => "PreviewFilesSharedDocuments",
-                _ => "PreviewFilesChooseApp",
-            });
+            var previous = _deviceKey is not null && Application.Current is App app
+                ? app.UpdateSettings.LastSharedDocumentAppByDevice.GetValueOrDefault(_deviceKey) : null;
+            Destination.SelectedItem = apps.Length == 1 ? apps[0] : apps.FirstOrDefault(item => item.BundleId == previous);
+            StatusText.Text = LocalizationService.Get(Destination.SelectedItem is not null ? "PreviewFilesSharedDocuments" :
+                apps.Length == 0 ? "PreviewFilesNoApps" : "PreviewFilesChooseApp");
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error)
         {
             if (!cancellation.IsCancellationRequested) StatusText.Text = ErrorText(error);
         }
+    }
+
+    private async Task<SharedApp[]> GetDestinationsAsync(CancellationToken cancellation)
+    {
+        CheckTarget();
+        var result = await _request(null, null, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        CheckTarget();
+        return result.GetProperty("apps").EnumerateArray().Select(item => new SharedApp(
+            item.GetProperty("name").GetString()!, item.GetProperty("bundleId").GetString()!)).ToArray();
+    }
+
+    private void RememberDestination(string bundleId)
+    {
+        if (_deviceKey is null || Application.Current is not App app) return;
+        var previous = app.UpdateSettings.LastSharedDocumentAppByDevice;
+        if (previous.GetValueOrDefault(_deviceKey) == bundleId) return;
+        var updated = UpdateSettings.CopyDeviceSettings(previous);
+        updated[_deviceKey] = bundleId;
+        app.TrySetUpdatePreference(s => s.LastSharedDocumentAppByDevice, (s, v) => s.LastSharedDocumentAppByDevice = v, updated);
     }
 
     private void CheckTarget()
@@ -105,44 +115,57 @@ public partial class PreviewFileTransferWindow : IPhoneMirror.UI.Controls.Rounde
 
     private async void SendClick(object sender, RoutedEventArgs e)
     {
-        if (_sending || Destination.SelectedItem is not SharedApp app) return;
+        if (_sending || _sent == _files.Length || Destination.SelectedItem is not SharedApp app) return;
         _sending = true;
         using var cancellation = new CancellationTokenSource();
         _transferCancellation = cancellation;
         Destination.IsEnabled = false;
         SendButton.IsEnabled = false;
         SendButton.Visibility = Visibility.Collapsed;
+        AirDropButton.IsEnabled = false;
         CloseButton.SetResourceReference(ContentProperty, "PreviewFilesStop");
         CloseButton.Focus();
         StatusText.Visibility = Visibility.Collapsed;
         TransferPanel.Visibility = Visibility.Visible;
         TransferTitle.Text = LocalizationService.Get("PreviewFilesSending");
         Progress.Maximum = _files.Length;
-        var sent = 0;
-        UpdateTransferCount(sent);
+        CurrentFile.Visibility = Visibility.Visible;
+        CurrentFile.Text = Path.GetFileName(_files[_sent]);
+        UpdateTransferCount(_sent);
         try
         {
-            foreach (var file in _files)
+            if (_retry)
+            {
+                var available = await GetDestinationsAsync(cancellation.Token);
+                if (!available.Any(item => item.BundleId == app.BundleId))
+                    throw new InvalidOperationException(LocalizationService.Format("PreviewFilesRetryAppMissing", app.Name));
+            }
+            while (_sent < _files.Length)
             {
                 cancellation.Token.ThrowIfCancellationRequested();
                 CheckTarget();
-                CurrentFile.Text = Path.GetFileName(file);
+                var file = _files[_sent];
+                var fileName = Path.GetFileName(file);
+                CurrentFile.Text = fileName;
+                if (!File.Exists(file))
+                    throw new InvalidOperationException(LocalizationService.Format("PreviewFilesSourceUnavailable", fileName));
                 await _request(app.BundleId, file, cancellation.Token);
-                UpdateTransferCount(++sent);
+                UpdateTransferCount(++_sent);
+                if (_sent == 1) RememberDestination(app.BundleId);
             }
             TransferTitle.Text = LocalizationService.Get("PreviewFilesComplete");
             Progress.SetResourceReference(ForegroundProperty, "SuccessBrush");
-            StatusText.Text = LocalizationService.Format("PreviewFilesSent", sent, app.Name);
+            StatusText.Text = LocalizationService.Format("PreviewFilesSent", _sent, app.Name);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
             TransferTitle.Text = LocalizationService.Get("PreviewFilesStopped");
-            StatusText.Text = LocalizationService.Format("PreviewFilesCancelled", sent, _files.Length);
+            StatusText.Text = LocalizationService.Format("PreviewFilesCancelled", _sent, _files.Length);
         }
         catch (Exception error)
         {
             TransferTitle.Text = LocalizationService.Get("PreviewFilesIncomplete");
-            StatusText.Text = LocalizationService.Format("PreviewFilesFailed", sent, _files.Length, ErrorText(error));
+            StatusText.Text = LocalizationService.Format("PreviewFilesFailed", _sent, _files.Length, ErrorText(error));
         }
         finally
         {
@@ -152,6 +175,14 @@ public partial class PreviewFileTransferWindow : IPhoneMirror.UI.Controls.Rounde
             CloseButton.SetResourceReference(ContentProperty, "Close");
             CurrentFile.Visibility = Visibility.Collapsed;
             StatusText.Visibility = Visibility.Visible;
+            if (_sent < _files.Length)
+            {
+                _retry = true;
+                SendButton.SetResourceReference(ContentProperty, "PreviewFilesRetryRemaining");
+                SendButton.SetResourceReference(ToolTipProperty, "PreviewFilesRetryHint");
+                SendButton.IsEnabled = true;
+                SendButton.Visibility = Visibility.Visible;
+            }
         }
     }
 
@@ -186,4 +217,11 @@ public partial class PreviewFileTransferWindow : IPhoneMirror.UI.Controls.Rounde
     }
 
     private void CloseClick(object sender, RoutedEventArgs e) => Close();
+
+    private void AirDropClick(object sender, RoutedEventArgs e)
+    {
+        if (_sending || !AirDropButton.IsVisible || _files.Length == 0 || (Application.Current as App)?.UpdateSettings.UseNekoDropForFileDrops != true) return;
+        UseAirDrop = true;
+        Close();
+    }
 }

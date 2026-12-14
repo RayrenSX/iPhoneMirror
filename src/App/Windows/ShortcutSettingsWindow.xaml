@@ -318,7 +318,7 @@
             <TextBlock Text="{DynamicResource PreviewWindowsHotkeysTitle}" FontWeight="SemiBold"
                        FontSize="{DynamicResource FontSize16}" Foreground="{DynamicResource AccentBrush}"
                        Margin="0,0,0,8" TextWrapping="Wrap"/>
-            <TextBlock Text="{DynamicResource PreviewWindowsHotkeysHelp}" TextWrapping="Wrap"
+            <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource PreviewWindowsHotkeysHelp}" TextWrapping="Wrap"
                        Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}" Margin="0,0,0,12"/>
             <TextBlock Text="{DynamicResource PreviewWindowsHotkeysAllow}" Margin="0,0,0,4"/>
             <TextBox x:Name="PreviewHotkeysAllow" Style="{StaticResource RoundedTextBox}" AcceptsReturn="True"
@@ -336,7 +336,7 @@
                        Grid.Row="2"
                        Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"
                        TextWrapping="Wrap" Margin="12,2,12,0"/>
-            <TextBlock Text="{Binding StatusText}" Foreground="{DynamicResource ErrorBrush}"
+            <TextBlock Text="{Binding StatusText}" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource ErrorBrush}"
                        Grid.Row="3"
                        AutomationProperties.LiveSetting="Polite"
                        FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap" Margin="12,8,12,0"/>

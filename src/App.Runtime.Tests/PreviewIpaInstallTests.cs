@@ -55,72 +55,171 @@ internal static partial class Program
         app.InitializeComponent();
         SetKeyboardField(app, "_settingsStore", new UpdateSettingsStore(Path.Combine(output, "settings.json")));
         SetApplicationDisplayMode(app, ApplicationDisplayMode.Complete);
-        var owner = CreateWorkspaceTestWindow(app, includeNativePreview: false);
-        void Drain() => AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
-        void Click(Window window, string name) => ((Button)window.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        PreviewIpaInstallWindow Open(IpaTestSigningSession signing, Func<string, CancellationToken, Task> install,
-            Func<bool>? current = null, string[]? files = null)
+        var owner = new Window
         {
-            var window = new PreviewIpaInstallWindow("Test iPhone", "device-001", files ?? [@"C:\Demo\app.ipa"],
-                current ?? (() => true), install, signing) { Owner = owner };
+            Width = 650, Height = 700, ShowInTaskbar = false, ShowActivated = false,
+            Style = null, AllowsTransparency = true, WindowStyle = WindowStyle.None,
+            Background = System.Windows.Media.Brushes.Transparent,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = SystemParameters.VirtualScreenLeft + 20, Top = SystemParameters.VirtualScreenTop + 20,
+        };
+        owner.SourceInitialized += (_, _) =>
+        {
+            if (!int.TryParse(Environment.GetEnvironmentVariable("MIRRACT_IPA_TEST_LEFT"), out var left)) return;
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(owner).Handle;
+            _ = WorkspaceSetWindowPos(hwnd, 0, left, 60, 650, 700, 0x14);
+        };
+        PlaceOnReviewScreen(owner, "Mirract QA - signing owner");
+        owner.Show();
+        var deviceA = new IpaProfileDevice("00000000-000000000000000A", "iPhone de test");
+        var deviceB = new IpaProfileDevice("00000000-000000000000000B", "iPad de test");
+        var location = Path.Combine(output, "profile-store.bin");
+        File.Delete(location);
+        var store = new IpaSigningProfileStore(location);
+        void Drain() => AdvanceDispatcher(TimeSpan.FromMilliseconds(110));
+        void Click(Window window, string name) => ((Button)window.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        TextBlock Status(Window window) => (TextBlock)window.FindName("StatusText");
+        PreviewIpaInstallWindow Open(IpaTestSigningSession signing, Func<string, CancellationToken, Task> install,
+            Func<bool>? current = null, string[]? files = null, IpaProfileDevice? device = null)
+        {
+            var target = device ?? deviceA;
+            var window = new PreviewIpaInstallWindow(target.Name, target.Id, files ?? [@"C:\Demo\app.ipa"],
+                current ?? (() => true), install, new IpaSigningProfileStore(location), (_, _) => { }, signing) { Owner = owner };
             window.Show(); Drain(); return window;
         }
         var files = new[] { @"C:\Demo\APP.IPA", @"C:\Demo\notes.txt" };
         try
         {
             InteractionAssert(PreviewIpaActionWindow.IpaFiles(files).SequenceEqual([files[0]]),
-                "IPA routing must be case-insensitive and exclude other files.");
+                "IPA routing must exclude other files.");
             foreach (var selected in new[] { PreviewIpaAction.Transfer, PreviewIpaAction.Install })
             {
-                var choice = new PreviewIpaActionWindow("Test iPhone", files) { Owner = owner };
+                var choice = new PreviewIpaActionWindow(deviceA.Name, files) { Owner = owner };
                 choice.Show(); Drain();
-                InteractionAssert(choice.SelectedAction is null && choice.FindName("TransferButton") is Button && choice.FindName("InstallButton") is Button,
-                    "A drop must offer both actions without choosing one automatically.");
-                SaveWindowRender(choice, Path.Combine(output, "ipa-drop-actions.png"));
+                InteractionAssert(choice.SelectedAction is null, "A drop must not choose an action automatically.");
                 Click(choice, selected == PreviewIpaAction.Transfer ? "TransferButton" : "InstallButton");
                 InteractionAssert(choice.SelectedAction == selected, "The IPA action choice was lost.");
             }
+
             using var sign = new IpaTestSigningSession();
             var installed = new List<string>();
             Task Install(string path, CancellationToken _) { installed.Add(path); return Task.CompletedTask; }
             var original = Open(sign, Install);
-            InteractionAssert(sign.Requests.Count == 0 && installed.Count == 0, "Opening the install dialog must not sign or install.");
+            InteractionAssert(sign.Requests.Count == 0 && installed.Count == 0, "Opening the installer must not sign or install.");
             Click(original, "InstallButton"); Drain();
             InteractionAssert(installed.SequenceEqual([@"C:\Demo\app.ipa"]) && sign.Requests.Single().GetProperty("action").GetString() == "inspect",
-                "Keep-signature mode must inspect and install the original IPA without re-signing.");
+                "Keep-signature mode must install the original IPA.");
             original.Close(); Drain();
 
-            foreach (var mode in new[] { 1, 2, 3 })
+            LocalizationService.SetLanguage("zh-CN");
+            using (var signer = new IpaTestSigningSession())
             {
+                var editor = new IpaSigningProfilesWindow(store, [deviceA, deviceB], deviceA.Id, signing: signer) { Owner = owner };
+                editor.Show(); Drain();
+                var modes = (ComboBox)editor.FindName("SigningMode");
+                var add = (Button)editor.FindName("AddProfileButton");
+                var name = (TextBox)editor.FindName("ProfileName");
+                var defaultProfile = (CheckBox)editor.FindName("DefaultProfile");
+                var heading = (TextBlock)editor.FindName("EditorHeading");
+                InteractionAssert(add.IsVisible && !modes.IsVisible &&
+                    !((FrameworkElement)editor.FindName("SavedProfilesPanel")).IsVisible &&
+                    !((FrameworkElement)editor.FindName("SaveButton")).IsVisible,
+                    "The first visit should offer a clear new-profile action.");
+                SaveWindowRender(editor, Path.Combine(output, "ipa-profiles-empty.png"));
+                Click(editor, "AddProfileButton"); Drain();
+                InteractionAssert(!add.IsVisible && heading.Text == LocalizationService.Get("IpaNewProfileHeading") &&
+                    modes.IsVisible && name.IsVisible && defaultProfile.IsChecked == true,
+                    "New signing profile must open an editor for the first device profile.");
+                var allowDiscard = false;
+                var discardPrompts = 0;
+                editor.ConfirmOperation = (_, _) => { ++discardPrompts; return allowDiscard; };
+                name.Text = "未保存的草稿";
+                Click(editor, "CancelDraftButton"); Drain();
+                InteractionAssert(discardPrompts == 1 && modes.IsVisible && name.Text == "未保存的草稿",
+                    "Declining to discard must keep the current draft.");
+                allowDiscard = true;
+                Click(editor, "CancelDraftButton"); Drain();
+                InteractionAssert(add.IsVisible && !modes.IsVisible && store.Load().Length == 0,
+                    "Cancelling the first draft must return to the empty state.");
+                Click(editor, "AddProfileButton"); Drain();
+                InteractionAssert(name.Text.Length == 0, "A new draft must start with clean fields.");
+                SaveWindowRender(editor, Path.Combine(output, "ipa-profiles-create.png"));
+                modes.SelectedIndex = 1;
+                InteractionAssert(((FrameworkElement)editor.FindName("CertificatePanel")).IsVisible &&
+                    !((FrameworkElement)editor.FindName("PrivateKeyPanel")).IsVisible, "P12 must only show relevant files.");
+                modes.SelectedIndex = 2;
+                InteractionAssert(((FrameworkElement)editor.FindName("PrivateKeyPanel")).IsVisible,
+                    "Certificate plus key must show separate private key input.");
+                Drain();
+                SaveWindowRender(editor, Path.Combine(output, "ipa-profiles-certificate.png"));
+                modes.SelectedIndex = 0;
+                name.Text = "我的 Apple ID";
+                ((TextBox)editor.FindName("AppleId")).Text = "test@example.com";
+                ((PasswordBox)editor.FindName("ApplePassword")).Password = "private-password-sentinel";
+                Click(editor, "LoginButton"); Drain();
+                InteractionAssert(((FrameworkElement)editor.FindName("CodePanel")).IsVisible, "Apple ID must present 2FA.");
+                ((TextBox)editor.FindName("VerificationCode")).Text = "123456";
+                Click(editor, "VerifyButton"); Drain();
+                InteractionAssert(((PasswordBox)editor.FindName("ApplePassword")).Password.Length == 0,
+                    "Apple ID password must be cleared after authentication.");
+                Click(editor, "SaveButton"); Drain();
+                InteractionAssert(!signer.Requests.Last().TryGetProperty("password", out _) &&
+                    signer.Requests.Last().GetProperty("action").GetString() == "account_status", "Saving must reuse the cached session.");
+                InteractionAssert(store.Load().Single().IsDefault, "The first profile should be the default.");
+                InteractionAssert(heading.Text == LocalizationService.Get("IpaEditProfileHeading") && add.IsVisible,
+                    "Saving must select the saved profile and restore the add action.");
+                Click(editor, "AddProfileButton"); Drain();
+                InteractionAssert(name.Text.Length == 0 && defaultProfile.IsChecked == false &&
+                    ((ComboBox)editor.FindName("ProfilePicker")).SelectedIndex == -1,
+                    "Adding another profile must open a distinct draft without changing the default.");
+                Click(editor, "CancelDraftButton"); Drain();
+                InteractionAssert(name.Text == "我的 Apple ID" && defaultProfile.IsChecked == true,
+                    "Cancelling another draft must restore the previous saved profile.");
+                editor.Close(); Drain();
+            }
+            var apple = store.Load().Single();
+            InteractionAssert(!System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(location)).Contains("test@example.com"),
+                "The encrypted store must not contain readable credentials.");
+
+            foreach (var mode in new[] { "apple_id", "p12", "pem" })
+            {
+                if (mode != "apple_id")
+                {
+                    store.Save(apple with { Id = Guid.NewGuid(), Name = "测试证书 " + mode, Mode = mode,
+                        Email = "", Certificate = new(mode == "pem" ? "test.cer" : "test.p12", [1, 2]),
+                        PrivateKey = mode == "pem" ? new("test.key", [3]) : null,
+                        Profiles = [new("test.mobileprovision", [4])] });
+                }
                 using var signer = new IpaTestSigningSession();
                 var window = Open(signer, Install);
-                ((ComboBox)window.FindName("SigningMode")).SelectedIndex = mode; Drain();
-                if (mode == 1)
-                {
-                    ((TextBox)window.FindName("AppleId")).Text = "test@example.com";
-                    ((PasswordBox)window.FindName("ApplePassword")).Password = "secret-on-pipe";
-                    Click(window, "LoginButton"); Drain();
-                    InteractionAssert(((FrameworkElement)window.FindName("CodePanel")).IsVisible,
-                        "Apple ID login must present the two-factor challenge.");
-                    ((TextBox)window.FindName("VerificationCode")).Text = "123456";
-                    Click(window, "VerifyButton"); Drain();
-                    InteractionAssert(((PasswordBox)window.FindName("ApplePassword")).Password.Length == 0,
-                        "The password must be cleared after authentication.");
-                }
+                InteractionAssert(window.FindName("ApplePassword") is null && window.FindName("CertificatePath") is null,
+                    "Install must only offer saved profiles, with no credential inputs.");
                 Click(window, "InstallButton"); Drain();
                 var request = signer.Requests.Single(item => item.GetProperty("action").GetString() == "sign");
-                InteractionAssert(request.GetProperty("mode").GetString() == new[] { "apple_id", "p12", "pem" }[mode - 1] &&
-                    installed.Last() == @"C:\Demo\signed.ipa", "The selected signing mode did not install its output.");
+                InteractionAssert(request.GetProperty("mode").GetString() == mode && installed.Last() == @"C:\Demo\signed.ipa",
+                    "The per-device default did not sign and install its output.");
+                InteractionAssert(request.GetProperty("udid").GetString() == deviceA.Id, "The signing target must be the bound device.");
                 window.Close(); Drain();
+            }
+
+            InteractionAssert(store.Load().Count(p => p.IsDefault && p.IsFor(deviceA.Id)) == 1 &&
+                store.Load().Count(p => p.IsFor(deviceA.Id.Replace("-", ""))) == 3, "Defaults and normalized device identity must persist.");
+            using (var signer = new IpaTestSigningSession())
+            {
+                var other = Open(signer, Install, device: deviceB);
+                InteractionAssert(((ComboBox)other.FindName("SigningProfile")).Items.Count == 1,
+                    "Other devices must not see saved credentials.");
+                Click(other, "InstallButton"); Drain();
+                InteractionAssert(signer.Requests.Count == 1, "Another phone must not reuse the default.");
+                other.Close(); Drain();
             }
             using (var signer = new IpaTestSigningSession { FailSigning = true })
             {
                 var before = installed.Count;
                 var window = Open(signer, Install);
-                ((ComboBox)window.FindName("SigningMode")).SelectedIndex = 2;
                 Click(window, "InstallButton"); Drain();
-                InteractionAssert(installed.Count == before && ((TextBlock)window.FindName("StatusText")).Text == LocalizationService.Get("IpaBadCertificate"),
-                    "A signing failure must display guidance and prevent installation.");
+                InteractionAssert(installed.Count == before && Status(window).Text == LocalizationService.Get("IpaBadCertificate"),
+                    "A signing failure must prevent install.");
                 window.Close(); Drain();
             }
             using (var signer = new IpaTestSigningSession())
@@ -130,40 +229,70 @@ internal static partial class Program
                 var window = Open(signer, (path, _) => { installed.Add(path); current = false; return Task.CompletedTask; },
                     () => current, [@"C:\Demo\first.ipa", @"C:\Demo\must-not-follow.ipa"]);
                 Click(window, "InstallButton"); Drain();
-                InteractionAssert(installed.Count == before + 1, "A changed target must stop the remaining IPA batch.");
+                InteractionAssert(installed.Count == before + 1, "A changed target must stop the remaining batch.");
+                current = true;
+                Click(window, "InstallButton"); Drain();
+                InteractionAssert(installed.Count == before + 2 &&
+                    signer.Requests.Count(item => item.GetProperty("action").GetString() == "inspect") == 2,
+                    "Retry must not repeat a successful installation.");
                 window.Close(); Drain();
             }
             using (var signer = new IpaTestSigningSession { BlockSigning = true })
             {
                 var before = installed.Count;
                 var window = Open(signer, Install);
-                ((ComboBox)window.FindName("SigningMode")).SelectedIndex = 2;
                 Click(window, "InstallButton"); Drain();
                 Click(window, "CloseButton"); Drain();
                 InteractionAssert(!window.IsVisible && installed.Count == before && signer.Disposed,
-                    "Cancelling must stop signing, close the worker and prevent installation.");
+                    "Cancelling must close the worker and prevent installation.");
             }
-            foreach (var culture in new[] { "zh-CN", "en-US", "zh-TW", "zh-HK", "ja-JP" })
+            using (var signer = new IpaTestSigningSession())
+            {
+                var window = Open(signer, Install);
+                var previous = store.Load().Single(p => p.IsDefault);
+                store.Save(previous with { Name = "测试签名方案" });
+                Click(window, "InstallButton"); Drain();
+                InteractionAssert(signer.Requests.Count == 0 && Status(window).Text == LocalizationService.Get("IpaProfileChanged"),
+                    "The user must reconfirm a profile edited by another running instance.");
+                window.Close(); Drain();
+            }
+            foreach (var culture in IPhoneMirror.UI.Services.SupportedUiCultures.All)
             {
                 LocalizationService.SetLanguage(culture);
                 using var signer = new IpaTestSigningSession();
-                var window = Open(signer, Install);
-                foreach (var mode in new[] { 0, 1, 2, 3 })
+                var install = Open(signer, Install);
+                var editor = new IpaSigningProfilesWindow(store, [deviceA, deviceB], deviceA.Id, signing: new IpaTestSigningSession())
+                    { Owner = owner };
+                editor.Show(); Drain();
+                InteractionAssert(install.ActualHeight <= 680 && editor.ActualHeight <= 780, $"IPA layout exceeds its bounds in {culture}.");
+                if (culture == "zh-CN")
                 {
-                    ((ComboBox)window.FindName("SigningMode")).SelectedIndex = mode; Drain();
-                    window.UpdateLayout();
-                    InteractionAssert(window.ActualWidth <= 580 && window.ActualHeight <= 830,
-                        $"The IPA install window exceeds its layout bounds in {culture}.");
-                    if (culture == "zh-CN") SaveWindowRender(window, Path.Combine(output, $"ipa-signing-mode-{mode}.png"));
+                    SaveWindowRender(editor, Path.Combine(output, "ipa-profiles.png"));
+                    SaveWindowRender(install, Path.Combine(output, "ipa-install.png"));
                 }
-                window.Close(); Drain();
+                editor.Close(); install.Close(); Drain();
             }
             var start = IpaSigningSession.StartInfo(@"C:\Demo\signing-workspace");
             InteractionAssert(start.ArgumentList.SequenceEqual(["--ipa-signing", "--ipa-workspace", @"C:\Demo\signing-workspace"]),
                 "Signing credentials must never appear in process arguments.");
-            Console.WriteLine("PASS IPA drop choice, four signing modes, 2FA, sign failures, cancellation, stale target and five languages.");
+            Console.WriteLine("PASS IPA drop choice, encrypted per-device profiles, persistent defaults, 2FA, cancellation, stale targets, retry and all supported languages.");
+            if (int.TryParse(Environment.GetEnvironmentVariable("MIRRACT_IPA_CAPTURE_SECONDS"), out var captureSeconds) &&
+                captureSeconds is > 0 and <= 60)
+            {
+                LocalizationService.SetLanguage("zh-CN");
+                var editor = new IpaSigningProfilesWindow(store, [deviceA, deviceB], deviceA.Id, signing: new IpaTestSigningSession())
+                    { Owner = owner, Title = "Mirract QA - signing profiles" };
+                editor.Show();
+                AdvanceDispatcher(TimeSpan.FromSeconds(captureSeconds));
+                editor.Close();
+                using var signer = new IpaTestSigningSession();
+                var install = Open(signer, Install);
+                install.Title = "Mirract QA - install IPA";
+                AdvanceDispatcher(TimeSpan.FromSeconds(captureSeconds));
+                install.Close();
+            }
         }
-        finally { CloseWorkspaceTestWindow(owner); app.Shutdown(); }
+        finally { owner.Close(); app.Shutdown(); }
         return 0;
     }
 

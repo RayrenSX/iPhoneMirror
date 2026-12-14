@@ -12,6 +12,14 @@ validated timing responses, empty RTP suppression, audio stop cleanup,
 same-session TCP reconnection, and sender pause/geometry events over the
 existing logger callback. The public DLL callback ABI and FFmpeg 58 ABI remain
 unchanged; host/core IPC is now version 8.
+
+`patches/Apply-AirPlayMusicPatch.ps1` adds the optional `fgServerStartWithMusic`
+entry point. It forwards track tags and artwork only for audio-only sessions.
+The wireless host associates DACP credentials with the originating control
+connection and sends playback commands to that connection's peer address after
+resolving its DACP service port. The IPC music messages use a session token so a
+command from a retired card cannot target a replacement session.
+
 One combined
 receiver process publishes matching `_raop._tcp` and `_airplay._tcp` records
 with one stable device ID. This follows UxPlay's receiver model and prevents

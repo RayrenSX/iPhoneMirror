@@ -164,6 +164,17 @@ public partial class ProjectionSettingsWindow : IPhoneMirror.UI.Controls.Rounded
         new UsbProjectionModeInfoWindow(option) { Owner = this }.ShowDialog();
     }
 
+    private async void OnClipboardTransfer(object sender, RoutedEventArgs e)
+    {
+        if (!_previewOnly && Application.Current?.MainWindow is MainWindow main)
+            await main.CopyClipboardAsync(sender == PullImage);
+    }
+
+    private void OnFlowClick(object sender, RoutedEventArgs e)
+    {
+        if (!_previewOnly && Application.Current?.MainWindow is MainWindow main) main.OpenWorkflow(this);
+    }
+
     private void OnShortcutSettingsClick(object sender, RoutedEventArgs e)
     {
         if (!_previewOnly && Application.Current?.MainWindow is MainWindow main) main.OpenShortcutSettings(this);

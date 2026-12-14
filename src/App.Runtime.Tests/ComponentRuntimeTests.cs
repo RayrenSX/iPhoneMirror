@@ -121,6 +121,8 @@ internal static partial class Program
         Test("packaged component hashes and Windows-only runtime loading", TestPackagedComponentLoading);
         Test("real HLS transfer, remux and decoded audio across three restarts", () => TestComponentMediaPipelineAsync().GetAwaiter().GetResult());
         Test("bridge rejects leftover unlisted runtime files", () => TestBridgeRuntimeDamage("extra"));
+        Test("portable upgrade isolates obsolete bridge files after verifying the new payload",
+            () => TestBridgeRuntimeDamage("portable-overlay"));
         Test("bridge rejects paths outside its payload", () => TestBridgeRuntimeDamage("outside"));
         Test("bridge verifies the executable actually requested", () => TestBridgeRuntimeDamage("alias"));
         Test("bridge rejects runtime directory junctions", () => TestBridgeRuntimeDamage("junction"));
@@ -302,6 +304,23 @@ internal static partial class Program
             ComponentRequire(RuntimeBinaryIntegrity.VerifyUsbTouchBridgeRuntime(executable, out _), "Valid fixture rejected");
             switch (scenario)
             {
+                case "portable-overlay":
+                    var bridgeDependency = Path.Combine(internalPath, "dependency.dll");
+                    var stale = Path.Combine(internalPath, "stale-plugin.dll");
+                    File.WriteAllText(stale, "leftover");
+                    File.WriteAllText(bridgeDependency, "tampered");
+                    ComponentRequire(!RuntimeBinaryIntegrity.RepairPortableBridgeOverlay(executable, out var failure) &&
+                        File.Exists(stale), "Repair moved files with an invalid manifest payload");
+                    File.WriteAllText(bridgeDependency, "runtime fixture");
+                    ComponentRequire(RuntimeBinaryIntegrity.RepairPortableBridgeOverlay(executable, out failure), failure);
+                    ComponentRequire(RuntimeBinaryIntegrity.VerifyUsbTouchBridgeRuntime(executable, out failure), failure);
+                    var backup = Directory.GetDirectories(root, "bridge-upgrade-backup-*").Single();
+                    ComponentRequire(!File.Exists(stale) &&
+                        File.ReadAllText(Path.Combine(backup, "_internal", "stale-plugin.dll")) == "leftover",
+                        "The leftover file was not preserved outside the active runtime");
+                    ComponentRequire(RuntimeBinaryIntegrity.RepairPortableBridgeOverlay(executable, out failure) &&
+                        Directory.GetDirectories(root, "bridge-upgrade-backup-*").Length == 1, failure);
+                    return;
                 case "extra": File.WriteAllText(Path.Combine(internalPath, "stale-plugin.dll"), "leftover"); break;
                 case "outside":
                     File.WriteAllText(Path.Combine(root, "outside.dll"), "unexpected layout");
@@ -322,6 +341,9 @@ internal static partial class Program
                     break;
             }
             ComponentRequire(!RuntimeBinaryIntegrity.VerifyUsbTouchBridgeRuntime(executable, out _), "Invalid runtime was reported ready");
+            if (scenario is "junction" or "outside")
+                ComponentRequire(!RuntimeBinaryIntegrity.RepairPortableBridgeOverlay(executable, out _),
+                    "Portable repair accepted an unsafe runtime layout");
         }
         finally
         {

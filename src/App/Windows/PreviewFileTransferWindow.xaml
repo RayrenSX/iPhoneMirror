@@ -66,6 +66,7 @@
         </StackPanel>
         <WrapPanel Grid.Row="2" Style="{StaticResource DialogActions}">
             <Button x:Name="CloseButton" Content="{DynamicResource Close}" Click="CloseClick" Margin="{StaticResource DialogActionMargin}"/>
+            <Button x:Name="AirDropButton" Content="{DynamicResource AirDropTitle}" Click="AirDropClick" Margin="{StaticResource DialogActionMargin}"/>
             <Button x:Name="SendButton" Content="{DynamicResource PreviewFilesSend}" Click="SendClick"
                     IsEnabled="False" IsDefault="True" Style="{StaticResource PrimaryButton}" Margin="{StaticResource DialogActionMargin}"/>
         </WrapPanel>

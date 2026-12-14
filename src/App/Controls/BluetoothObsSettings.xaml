@@ -1,0 +1,32 @@
+<UserControl x:Class="IPhoneMirror.App.Controls.BluetoothObsSettings"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="ShowWhenReady"/>
+    </UserControl.Resources>
+    <StackPanel>
+        <TextBlock Text="{DynamicResource BluetoothObsTitle}" Style="{DynamicResource ControlSectionTitle}" TextWrapping="Wrap"/>
+        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource BluetoothObsBluetoothRequirement}" Foreground="{DynamicResource MutedTextBrush}"
+                   TextWrapping="Wrap" Margin="0,6,0,0"/>
+        <CheckBox Content="{DynamicResource BluetoothObsEnable}" Margin="0,8,0,0"
+                  AutomationProperties.AutomationId="BluetoothObsToggle"
+                  IsChecked="{Binding BluetoothObsEnabled, Mode=TwoWay}"
+                  IsEnabled="{Binding CanToggleBluetoothObs}"/>
+        <TextBlock Text="{Binding BluetoothObsStatus}" Style="{DynamicResource OptionalSettingsMessage}" Foreground="{DynamicResource MutedTextBrush}"
+                   AutomationProperties.LiveSetting="Polite"
+                   FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        <StackPanel Visibility="{Binding ShowBluetoothObsInput, Converter={StaticResource ShowWhenReady}}"
+                    IsVisibleChanged="OnInputVisibilityChanged">
+            <TextBox x:Name="ObsInput" Text="{Binding BluetoothObsInput, Mode=OneWay}" IsReadOnly="True"
+                     AutomationProperties.AutomationId="BluetoothObsInput"
+                     AutomationProperties.Name="{DynamicResource BluetoothObsInputLabel}" Margin="0,6,0,0"/>
+            <Button Content="{DynamicResource AutomationCopyAddress}" Click="OnCopyInput"
+                    Style="{DynamicResource SettingsActionButton}" Margin="0,6,0,0"/>
+            <TextBlock x:Name="CopyInputStatus" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+                       Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"
+                       TextWrapping="Wrap" Margin="0,4,0,0"/>
+            <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource BluetoothObsInputHelp}" Foreground="{DynamicResource MutedTextBrush}"
+                       FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

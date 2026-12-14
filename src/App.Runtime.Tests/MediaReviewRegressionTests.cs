@@ -15,14 +15,9 @@ internal static partial class Program
 
     private static void TestMediaReviewRegressions()
     {
-        var request = CreateLiveRecordingRequest(typeof(App).Assembly,
-            "unused-review-recording.mp4", 640, 360, 30, 2000);
-        InteractionAssert(ReadProperty<string>(request, "Destination") == "unused-review-recording.mp4" &&
-            ReadProperty<uint>(request, "Width") == 640 &&
-            ReadProperty<uint>(request, "Height") == 360 &&
-            ReadProperty<int>(request, "FrameRate") == 30 &&
-            ReadProperty<int>(request, "BitrateKbps") == 2000 &&
-            request.GetType().GetProperty("MicrophoneDevice")!.GetValue(request) is null,
+        var request = CreateLiveRecordingRequest("unused-review-recording.mp4", 640, 360, 30, 2000);
+        InteractionAssert(request is { Destination: "unused-review-recording.mp4", Width: 640, Height: 360,
+            FrameRate: 30, BitrateKbps: 2000, MicrophoneDevice: null },
             "Live recording request did not retain its arguments and default microphone.");
         TestHlsRequestHeadersAsync().GetAwaiter().GetResult();
         foreach (var extension in new[] { "m3u8", "mp4" })

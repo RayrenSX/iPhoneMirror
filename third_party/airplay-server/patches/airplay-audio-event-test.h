@@ -9,6 +9,7 @@ struct iphone_mirror_event_s {
     HANDLE thread;
     unsigned short port;
     int mode;
+    LONG ready, pending_command;
 };
 
 static int iphone_mirror_event_send_bytes(SOCKET socket, const char *buffer, int length) {
@@ -19,6 +20,35 @@ static int iphone_mirror_event_send_bytes(SOCKET socket, const char *buffer, int
         length -= sent;
     }
     return 1;
+}
+
+static int iphone_mirror_event_send_command(SOCKET client, unsigned int sequence, LONG command) {
+    /* IPC commands: previous, toggle, next, play, pause. */
+    static const unsigned int media_commands[] = {5, 2, 4, 0, 1};
+    plist_t root = plist_new_dict();
+    plist_dict_set_item(root, "type", plist_new_string("sendMediaRemoteCommand"));
+    plist_dict_set_item(root, "modernMediaRemoteCommand", plist_new_uint(media_commands[command - 1]));
+    char *body = NULL;
+    uint32_t length = 0;
+    plist_to_bin(root, &body, &length);
+    plist_free(root);
+    if (!body) return 0;
+    char header[256];
+    int size = snprintf(header, sizeof(header),
+        "POST /command RTSP/1.0\r\nContent-Type: application/x-apple-binary-plist\r\n"
+        "Content-Length: %u\r\nCSeq: %u\r\n\r\n", (unsigned int)length, sequence);
+    int sent = size > 0 && size < sizeof(header) &&
+        iphone_mirror_event_send_bytes(client, header, size) &&
+        iphone_mirror_event_send_bytes(client, body, (int)length);
+    free(body);
+    return sent;
+}
+
+/* The listener starts before the music stream. Only report the independent
+ * event channel state here; credentials are owned by the RTSP request thread. */
+static void iphone_mirror_music_event(raop_conn_t *conn, int type) {
+    conn->raop->callbacks.music(conn->raop->callbacks.music_context, conn, type,
+        conn->music_device, conn->music_name, NULL, 0, NULL, NULL, NULL, 0);
 }
 
 static int iphone_mirror_event_update(struct iphone_mirror_event_s *event,
@@ -84,7 +114,7 @@ static DWORD WINAPI iphone_mirror_event_worker(void *context) {
         fd_set reads;
         FD_ZERO(&reads);
         FD_SET(active, &reads);
-        struct timeval timeout = {0, 200000};
+        struct timeval timeout = {0, event->mode ? 200000 : 40000};
         int readable = select(0, &reads, NULL, NULL, &timeout);
         if (readable == SOCKET_ERROR) break;
         ULONGLONG now = GetTickCount64();
@@ -110,6 +140,10 @@ static DWORD WINAPI iphone_mirror_event_worker(void *context) {
             client = accepted;
             accepted_at = now;
             next_update = now;
+            if (!event->mode) {
+                InterlockedExchange(&event->ready, 1);
+                iphone_mirror_music_event(conn, IM_MUSIC_EVENT_READY);
+            }
             logger_log(conn->raop->logger, LOGGER_INFO,
                 "IPHONE_MIRROR_VIDEO_DIAG 40 %d 1 0 0 0 0", event->mode);
         } else if (readable) {
@@ -121,6 +155,11 @@ static DWORD WINAPI iphone_mirror_event_worker(void *context) {
                     "IPHONE_MIRROR_VIDEO_DIAG 40 %d 3 %d %d 0 0", event->mode,
                     !memcmp(reply + 9, "200", 3), phone_audio);
         }
+        if (!event->mode) {
+            LONG command = InterlockedExchange(&event->pending_command, 0);
+            if (command && !iphone_mirror_event_send_command(client, ++sequence, command)) break;
+            continue;
+        }
         if (event->mode >= 2 && !phone_audio && now - accepted_at >= 15000) {
             phone_audio = 1;
             next_update = now;
@@ -130,15 +169,15 @@ static DWORD WINAPI iphone_mirror_event_worker(void *context) {
         next_update = now + 15000;
     }
     if (client != INVALID_SOCKET) closesocket(client);
+    if (!event->mode && InterlockedExchange(&event->ready, 0))
+        iphone_mirror_music_event(conn, IM_MUSIC_EVENT_CLOSED);
     logger_log(conn->raop->logger, LOGGER_INFO,
         "IPHONE_MIRROR_VIDEO_DIAG 40 %d 4 0 0 0 0", event->mode);
     return 0;
 }
 
-static unsigned short iphone_mirror_event_start(raop_conn_t *conn) {
+static unsigned short iphone_mirror_event_start_mode(raop_conn_t *conn, int mode) {
     if (conn->audio_event) return conn->audio_event->port;
-    int mode = iphone_mirror_diagnostic_mirror_audio_event();
-    if (!mode) return 0;
     struct iphone_mirror_event_s *event = calloc(1, sizeof(*event));
     if (!event) return 0;
     event->connection = conn;
@@ -164,6 +203,16 @@ static unsigned short iphone_mirror_event_start(raop_conn_t *conn) {
     return event->port;
 }
 
+static unsigned short iphone_mirror_event_start(raop_conn_t *conn) {
+    int mode = iphone_mirror_diagnostic_mirror_audio_event();
+    return mode ? iphone_mirror_event_start_mode(conn, mode) : 0;
+}
+
+static int iphone_mirror_music_event_ready(const raop_conn_t *conn) {
+    struct iphone_mirror_event_s *event = conn->audio_event;
+    return event && !event->mode && InterlockedCompareExchange(&event->ready, 0, 0);
+}
+
 static void iphone_mirror_event_stop(raop_conn_t *conn) {
     struct iphone_mirror_event_s *event = conn->audio_event;
     if (!event) return;
@@ -177,5 +226,7 @@ static void iphone_mirror_event_stop(raop_conn_t *conn) {
 
 #else
 static unsigned short iphone_mirror_event_start(raop_conn_t *conn) { (void)conn; return 0; }
+static unsigned short iphone_mirror_event_start_mode(raop_conn_t *conn, int mode) { (void)conn; (void)mode; return 0; }
+static int iphone_mirror_music_event_ready(const raop_conn_t *conn) { (void)conn; return 0; }
 static void iphone_mirror_event_stop(raop_conn_t *conn) { (void)conn; }
 #endif

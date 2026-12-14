@@ -102,6 +102,28 @@ internal static partial class Program
                         $"{mode}/{action}: panel shortcut must send a complete top-edge swipe and no keyboard chord; packets={string.Join(';', frames.Select(frame => frame.GetRawText()))}.");
                 }
 
+                var systemGate = (SemaphoreSlim)KeyboardField(window, "_systemShortcutGate");
+                var control = (DeviceControlSession)KeyboardCall(vm, "GetOrCreateControl", udid)!;
+                var router = (KeyboardInputRouter)KeyboardField(window, "_keyboardRouter");
+                bindings[BluetoothShortcutAction.SwipeBack] = KeyboardShortcut.HomeDefault;
+                KeyboardCall(window, "ConfigureKeyboardShortcuts", bindings);
+                foreach (var runDispatcherFirst in new[] { false, true })
+                {
+                    packets.SetLength(0);
+                    InteractionAssert(systemGate.Wait(0), $"{mode}: previous system shortcut is still active.");
+                    try
+                    {
+                        InteractionAssert(router.RouteShortcutTrigger((int)KeyboardShortcut.MouseRight),
+                            $"{mode}: the bound right button must be recognized before reconnect.");
+                        if (runDispatcherFirst) AdvanceDispatcher(TimeSpan.FromMilliseconds(25));
+                        control.Router.Begin(udid, control.Router.Mode);
+                    }
+                    finally { systemGate.Release(); }
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(300));
+                    InteractionAssert(ReadShortcutPackets(packets).Length == 0,
+                        $"{mode}: a queued swipe-back reached a replacement session (dispatcher ran: {runDispatcherFirst}).");
+                }
+                bindings[BluetoothShortcutAction.SwipeBack] = KeyboardShortcut.Unbound;
                 bindings[BluetoothShortcutAction.Home] = KeyboardShortcut.HomeDefault;
                 bindings[BluetoothShortcutAction.AppSwitcher] = KeyboardShortcut.AppSwitcherDefault;
                 bindings[BluetoothShortcutAction.VolumeUp] = new(0, KeyboardShortcut.MouseXButton1);
@@ -229,6 +251,8 @@ internal static partial class Program
         var hwnd = new WindowInteropHelper(window).Handle;
         var usages = (HashSet<byte>)KeyboardField(window, "_controlKeyboardUsages");
         var inputRouter = (KeyboardInputRouter)KeyboardField(window, "_keyboardRouter");
+        var systemGate = (SemaphoreSlim)KeyboardField(window, "_systemShortcutGate");
+        var keyboardSends = (HashSet<Task>)KeyboardField(window, "_keyboardSends");
         void Modifiers(bool control)
         {
             var state = new byte[256];
@@ -268,7 +292,7 @@ internal static partial class Program
                 Key(false, 0x43);
                 Modifiers(false);
                 Key(false, 0x11);
-                AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+                AwaitMapping(Task.WhenAll(keyboardSends.ToArray()));
                 var frames = ReadShortcutPackets(packets);
                 InteractionAssert(usages.Count == 0 && frames.Length > 0 &&
                     frames.All(f => f.GetProperty("kind").GetString() == "keyboard_batch") &&
@@ -284,14 +308,23 @@ internal static partial class Program
                 Key(false, 0x11);
                 if (repeat) Key(true, 0x43);
                 Key(false, 0x43);
-                AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+                var deadline = System.Diagnostics.Stopwatch.StartNew();
+                do
+                {
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(20));
+                    if (systemGate.CurrentCount == 1 &&
+                        ReadShortcutPackets(packets).Count(f => f.GetProperty("kind").GetString() == "button_event") >= 2)
+                        break;
+                } while (deadline.Elapsed < TimeSpan.FromSeconds(2));
+                AwaitMapping(Task.WhenAll(keyboardSends.ToArray()));
                 frames = ReadShortcutPackets(packets);
                 InteractionAssert(usages.Count == 0 && inputRouter.PressedKeyCount == 0 &&
                     frames.Count(f => f.GetProperty("kind").GetString() == "button_event") == 2 &&
                     frames.Where(f => f.GetProperty("kind").GetString() == "keyboard_batch")
                         .SkipWhile(f => f.GetProperty("usages").GetArrayLength() != 0)
                         .All(f => !f.GetProperty("usages").EnumerateArray().Any(v => v.GetInt32() == 6)),
-                    "Releasing Ctrl before the shortcut key leaked a repeated C or repeated the action.");
+                    $"raw={raw}, repeat={repeat}: Ctrl release must preserve one complete Home press and consume C repeats. " +
+                    $"Packets: {string.Join(", ", frames.Select(f => f.GetRawText()))}");
             }
         }
         finally
@@ -387,6 +420,7 @@ internal static partial class Program
             var home = editor.Rows.Single(r => r.Action == BluetoothShortcutAction.Home);
             var mode = editor.Rows.Single(r => r.Action == BluetoothShortcutAction.BluetoothControl);
             var switcher = editor.Rows.Single(r => r.Action == BluetoothShortcutAction.AppSwitcher);
+            var swipeBack = editor.Rows.Single(r => r.Action == BluetoothShortcutAction.SwipeBack);
             var boss = editor.Rows.Single(r => r.Action == BluetoothShortcutAction.BossKey);
             foreach (var button in new[] { KeyboardShortcut.MouseRight, KeyboardShortcut.MouseMiddle, KeyboardShortcut.MouseXButton1, KeyboardShortcut.MouseXButton2 })
             foreach (var modifiers in new[] { 0u, KeyboardShortcut.Control | KeyboardShortcut.Alt })
@@ -411,8 +445,11 @@ internal static partial class Program
                 home.Shortcut == KeyboardShortcut.HomeDefault && editor.StatusText.Contains(mode.Label),
                 "A duplicate keyboard shortcut replaced the prior binding or omitted its owner.");
             InteractionAssert(!editor.TryAssignShortcut(switcher, home.Shortcut), "Duplicate mouse shortcut accepted.");
+            InteractionAssert(!swipeBack.Shortcut.IsBound && !editor.TryAssignShortcut(swipeBack, home.Shortcut),
+                "Swipe back silently claimed the default Home button.");
             InteractionAssert(editor.TryAssignShortcut(home, KeyboardShortcut.Unbound) &&
-                editor.TryAssignShortcut(switcher, KeyboardShortcut.HomeDefault), "Clearing did not free the shortcut.");
+                editor.TryAssignShortcut(swipeBack, KeyboardShortcut.HomeDefault),
+                "Clearing Home did not free the right mouse button for swipe back.");
             KeyboardCall(editor, "OnResetRowClick", new Button { DataContext = home }, new RoutedEventArgs());
             InteractionAssert(!home.Shortcut.IsBound && !string.IsNullOrEmpty(editor.StatusText),
                 "Reset introduced a duplicate mouse shortcut.");
@@ -449,6 +486,7 @@ internal static partial class Program
             var next = new Dictionary<BluetoothShortcutAction, KeyboardShortcut>(bindings)
             {
                 [BluetoothShortcutAction.Home] = new(6, keys[1]),
+                [BluetoothShortcutAction.SwipeBack] = KeyboardShortcut.HomeDefault,
                 [BluetoothShortcutAction.VolumeUp] = new(0, KeyboardShortcut.MouseXButton1),
                 [BluetoothShortcutAction.VolumeDown] = new(KeyboardShortcut.Control, KeyboardShortcut.MouseXButton2),
             };
@@ -462,6 +500,8 @@ internal static partial class Program
             finally { unregister.Invoke(null, [otherHandle, probeId]); }
             InteractionAssert(KeyboardCall(window, "ApplyBluetoothShortcuts", next) is null,
                 "A valid shortcut set did not save after the external conflict was removed.");
+            InteractionAssert(KeyboardShortcut.FromSettings(((App)Application.Current).UpdateSettings, BluetoothShortcutAction.SwipeBack)
+                == KeyboardShortcut.HomeDefault, "Saving the editor did not apply the right-button swipe-back preference.");
             InteractionAssert(Probe(keys[0]) && Probe(keys[1]), "Save re-enabled hotkeys while recording.");
         }
         finally { editor.Close(); }

@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Services;
@@ -15,7 +16,6 @@ public partial class App : Application
     internal bool IsSystemSessionEnding { get; private set; }
     internal bool IsUiPreviewMode { get; set; }
     internal CompactLaunchOptions LaunchOptions { get; private set; } = new(false, null);
-    internal bool AutomationBackground { get; set; }
     private readonly UpdateSettingsStore _settingsStore = new();
     private GitHubReleaseClient? _releaseClient;
     private GitHubReleaseClient ReleaseClient => _releaseClient ??= new();
@@ -32,6 +32,13 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (e.Args.FirstOrDefault() == BluetoothObsCaptureHost.Argument)
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            _ = RunBluetoothObsCaptureAsync(e.Args);
+            return;
+        }
+
         if (IsUiPreviewMode)
         {
             base.OnStartup(e);
@@ -68,7 +75,6 @@ public partial class App : Application
             DiagnosticLogger.Info("lifecycle", "startup_begin",
                 ("arguments", e.Args.Length));
             LaunchOptions = CompactLaunchOptions.Parse(e.Args);
-            AutomationBackground = LaunchOptions.AutomationBackground;
             AppIdentity.Initialize();
             EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
                 new RoutedEventHandler((sender, _) =>
@@ -108,6 +114,14 @@ public partial class App : Application
             _singleInstanceCoordinator.StartShutdownListener(OnRemoteShutdownRequested);
             ShutdownMode = ShutdownMode.OnLastWindowClose;
             StartupDiagnostics.ValidateRequiredRuntime();
+            // An older portable updater overlays the ZIP and leaves obsolete
+            // bridge files behind. Repair before any window starts the bridge.
+            if (!UpdateInstallerLauncher.IsCurrentProcessElevated() && !DeploymentLayout.UsesSharedRuntime())
+            {
+                var bridge = Path.Combine(AppContext.BaseDirectory, "tools", "iUsbBridge.exe");
+                if (File.Exists(bridge) && !RuntimeBinaryIntegrity.RepairPortableBridgeOverlay(bridge, out var failure))
+                    DiagnosticLogger.Error("startup", "portable_bridge_upgrade_repair_failed", ("reason", failure));
+            }
             GitHubReleaseClient.CleanupInterruptedDownloads();
             MainWindow = new MainWindow();
             _compactLaunchChannel = new CompactLaunchChannel(options =>
@@ -142,6 +156,12 @@ public partial class App : Application
         }
     }
 
+    private async Task RunBluetoothObsCaptureAsync(string[] args)
+    {
+        var result = await Task.Run(() => BluetoothObsCaptureHost.RunAsync(args));
+        Shutdown(result);
+    }
+
     private void LoadStartupSettings(bool primaryInstance)
     {
         UpdateSettings = _settingsStore.Load(out _settingsReadFailed, persistMigrations: primaryInstance);
@@ -169,9 +189,8 @@ public partial class App : Application
 
     private void ShowInitialWindow()
     {
-        if (AutomationBackground && MainWindow is MainWindow backgroundWindow)
+        if (LaunchOptions.AutomationBackground && MainWindow is MainWindow backgroundWindow)
         {
-            ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _ = backgroundWindow.StartAutomationBackgroundAsync();
             return;
         }

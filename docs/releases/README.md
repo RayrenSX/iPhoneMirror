@@ -1,12 +1,13 @@
-# 发布说明索引
+# Mirract 发布说明索引
 
 返回[文档索引](../README.md)。版本变更见 [Changelog](../../CHANGELOG.md)及[繁體中文變更記錄](../../CHANGELOG.zh-TW.md)。
-此目录保存版本说明与阶段总结；存在同名文档不表示安装包已公开发布。
+此目录保存版本说明与阶段总结。历史记录沿用对应版本当时的名称。
 实际可下载版本、资产与校验值以 [GitHub Releases](https://github.com/RayrenSX/iPhoneMirror/releases) 为准。
 
 ## 版本记录
 
-- v1.8.5-pre7（1.8.5 正式发布前最后一个预览版）。[简体中文](v1.8.5-pre7.zh-CN.md) · [English](v1.8.5-pre7.md) · [繁體中文（香港）](v1.8.5-pre7.zh-HK.md) · [繁體中文（台灣）](v1.8.5-pre7.zh-TW.md) · [日本語](v1.8.5-pre7.ja-JP.md)。操作步骤见[使用指南](../USER_GUIDE.md)，源码构建见[开发指南](../DEVELOPMENT.md)。
+- **Mirract 1.8.5 正式版**（2026-12-14）。[下载与校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) · [简体中文](v1.8.5.zh-CN.md) · [English](v1.8.5.md) · [繁體中文（香港）](v1.8.5.zh-HK.md) · [繁體中文（台灣）](v1.8.5.zh-TW.md) · [日本語](v1.8.5.ja-JP.md)。
+- v1.8.5-pre7（1.8.5 正式发布前最后一个预览版，以 iPhoneMirror 名称公开）。[简体中文](v1.8.5-pre7.zh-CN.md) · [English](v1.8.5-pre7.md) · [繁體中文（香港）](v1.8.5-pre7.zh-HK.md) · [繁體中文（台灣）](v1.8.5-pre7.zh-TW.md) · [日本語](v1.8.5-pre7.ja-JP.md)。操作步骤见[使用指南](../USER_GUIDE.md)，源码构建见[开发指南](../DEVELOPMENT.md)。
 - [v1.8.5-pre6](v1.8.5-pre6.md)
 - [v1.8.5-pre5](v1.8.5-pre5.md)
 - [v1.8.5-pre4](v1.8.5-pre4.md)

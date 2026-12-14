@@ -13,7 +13,7 @@ internal static class DriverCleanupHost
     private const string ScriptFileName = "remove_selected_iphone_drivers.ps1";
     private const string ScriptResourceName = "DriverCleanup.Script.ps1";
     private const string ScriptHash =
-        "64D3ECCF5A07B3CBC9214C476FAD2208668B114E405D73A0251FCBB74BF699FB";
+        "F373673623D8EC8D04F12C236E76CB9FC80BF4117135E8311728E81C8C5F440B";
 
     internal static bool IsRequested(IReadOnlyList<string> arguments) =>
         arguments.Count >= 1 && string.Equals(arguments[0], Switch,

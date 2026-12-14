@@ -154,6 +154,66 @@ class HubTests(unittest.IsolatedAsyncioTestCase):
             mirror.close.assert_awaited_once()
             self.assertIsNone(self.hub.mirror)
 
+    async def test_mirror_survives_video_silence_and_stops_on_pipe_failure(self):
+        mirror = CoreDeviceMirror(self.owner, 'iPhoneMirror.CoreDevice.' + 'e' * 32, 0, 0)
+        mirror.close = AsyncMock()
+        pipeline = mirror.pipeline
+        pipeline.last_video = 40.0
+        self.hub.mirror = mirror
+        failures = iter((False, True))
+
+        async def watch_tick(_):
+            pipeline.pipe_failed = next(failures)
+
+        with (patch('device_hub.time', SimpleNamespace(monotonic=lambda: 100.0)),
+              patch('device_hub.asyncio.sleep', side_effect=watch_tick) as sleep):
+            await self.hub._watch_mirror(mirror)
+
+        self.assertEqual(sleep.await_count, 2)
+        mirror.close.assert_awaited_once()
+        self.assertIsNone(self.hub.mirror)
+
+    async def test_silent_udp_mirror_waits_for_confirmed_session_loss(self):
+        for ended in (IDLE_MEDIA, media_status(uuid.uuid4())):
+            with self.subTest(ended=ended):
+                mirror = CoreDeviceMirror(self.owner, 'iPhoneMirror.CoreDevice.' + 'e' * 32, 0, 0)
+                mirror.session_id = uuid.uuid4()
+                mirror.close = AsyncMock()
+                mirror.pipeline.last_video = now = 0
+                self.hub.mirror = mirror
+                probes = []
+                statuses = iter([media_status(str(mirror.session_id)), {'sessions': [{}]}, TimeoutError(),
+                                 IDLE_MEDIA, ended])
+
+                async def query():
+                    probes.append(now)
+                    status = next(statuses)
+                    if isinstance(status, Exception):
+                        raise status
+                    if len(probes) == 4:
+                        mirror.pipeline.last_video = now  # a frame arrived while the query was in flight
+                    return status
+
+                async def tick(_):
+                    nonlocal now
+                    now += 1
+                    self.assertLessEqual(now, 150)
+
+                channels = [media_channel() for _ in range(5)]
+                for channel in channels:
+                    channel.get_media_stream_server_status.side_effect = query
+                with (patch('device_hub.time', SimpleNamespace(monotonic=lambda: now)),
+                      patch('device_hub.asyncio.sleep', side_effect=tick),
+                      patch('device_hub.DisplayService', side_effect=channels)):
+                    await self.hub._watch_mirror(mirror)
+
+                self.assertEqual(probes, [30, 60, 90, 120, 150])
+                self.assertIsNone(self.hub.mirror)
+                mirror.close.assert_awaited_once()
+                for channel in channels:
+                    channel.close.assert_awaited_once()
+                    channel.invoke.assert_not_awaited()
+
     async def test_cancelled_stop_retries_the_same_session_on_a_fresh_channel(self):
         session_id = uuid.uuid4()
         started, resume = asyncio.Event(), asyncio.Event()

@@ -78,6 +78,9 @@
                             <DataTrigger Binding="{Binding HasFailure}" Value="True">
                                 <Setter Property="Visibility" Value="Collapsed"/>
                             </DataTrigger>
+                            <DataTrigger Binding="{Binding RefreshOptionsVisibility}" Value="Visible">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </StackPanel.Style>
@@ -150,7 +153,10 @@
                     Visibility="{Binding PromptVisibility}">
                 <StackPanel>
                     <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Button Grid.Column="2" Content="{DynamicResource BluetoothClientBindingRefresh}" Margin="8,0,0,0"
+                                Visibility="{Binding RefreshOptionsVisibility}" IsEnabled="{Binding CanRefreshOptions}"
+                                Style="{StaticResource CompactButton}" Click="OnRefreshOptionsClick"/>
                         <Border Width="28" Height="28" CornerRadius="8" VerticalAlignment="Center"
                                 design:StatusAppearance.Tone="{Binding PromptTone}">
                             <ui:SymbolIcon Symbol="{Binding PromptSymbol}" design:StatusAppearance.Tone="{Binding PromptTone}"
@@ -161,7 +167,7 @@
                     </Grid>
                     <TextBlock Text="{Binding PromptMessage}" Style="{StaticResource BodyText}"
                                Margin="0,10,0,0"/>
-                    <ListBox ItemsSource="{Binding PromptOptions}" SelectedItem="{Binding SelectedPromptOption, Mode=TwoWay}"
+                    <ListBox x:Name="BindingCandidates" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemsSource="{Binding PromptOptions}" SelectedItem="{Binding SelectedPromptOption, Mode=TwoWay}"
                              Visibility="{Binding PromptOptionsVisibility}" BorderThickness="0"
                              Background="Transparent" Margin="0,10,0,0" MaxHeight="150">
                         <ListBox.ItemContainerStyle>
@@ -178,12 +184,20 @@
                         </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{DynamicResource ControlFillBrush}"
-                                        BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                        CornerRadius="8" Padding="10,8" Margin="0,0,0,6"
-                                        IsEnabled="{Binding IsEnabled}">
+                                <Border BorderThickness="2" CornerRadius="8" Padding="10,8" Margin="0,0,0,6"
+                                        Background="{DynamicResource ControlFillBrush}" IsEnabled="{Binding IsEnabled}">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
                                     <StackPanel>
-                                        <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding DisplayTitle}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" FontWeight="SemiBold"/>
                                         <TextBlock Text="{Binding DisplayDetail}" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"
                                                    Margin="0,3,0,0"/>
@@ -192,6 +206,8 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+                    <TextBlock Text="{Binding RefreshMessage}" Foreground="{DynamicResource ErrorBrush}"
+                               Style="{StaticResource OptionalSettingsMessage}" AutomationProperties.LiveSetting="Polite"/>
                     <TextBox Text="{Binding PromptTechnicalDetails, Mode=OneWay}"
                              Visibility="{Binding PromptTechnicalDetailsVisibility}" Margin="0,10,0,0"
                              Style="{StaticResource NoticeDiagnosticText}"

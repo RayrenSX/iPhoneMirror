@@ -1,5 +1,6 @@
 #include "Media/H264.h"
 
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 
@@ -78,6 +79,15 @@ std::vector<std::uint8_t> avcc_to_annex_b(std::span<const std::uint8_t> sample, 
     return output;
 }
 
+std::size_t slice_count_avcc(std::span<const std::uint8_t> sample, std::uint8_t length_field_bytes) {
+    std::size_t slices{};
+    visit_nalus(sample, length_field_bytes, [&](std::span<const std::uint8_t> nalu) {
+        const auto type = nalu.front() & 0x1fU;
+        if (type == 1 || type == 5) ++slices;
+    });
+    return slices;
+}
+
 bool is_keyframe_avcc(std::span<const std::uint8_t> sample, std::uint8_t length_field_bytes) {
     bool keyframe{};
     visit_nalus(sample, length_field_bytes, [&keyframe](std::span<const std::uint8_t> nalu) {
@@ -85,6 +95,56 @@ bool is_keyframe_avcc(std::span<const std::uint8_t> sample, std::uint8_t length_
         if (type == 5) keyframe = true;
     });
     return keyframe;
+}
+
+bool has_unlisted_parameter_sets(std::span<const std::uint8_t> sample,
+    std::uint8_t length_field_bytes,
+    const std::vector<std::vector<std::uint8_t>>& sps,
+    const std::vector<std::vector<std::uint8_t>>& pps) {
+    bool unlisted{};
+    visit_nalus(sample, length_field_bytes, [&](std::span<const std::uint8_t> nalu) {
+        const auto type = nalu.front() & 0x1fU;
+        if (unlisted || (type != 7 && type != 8)) return;
+        const auto& declared = type == 7 ? sps : pps;
+        unlisted = std::ranges::none_of(declared, [nalu](const auto& parameter_set) {
+            return std::ranges::equal(nalu, parameter_set);
+        });
+    });
+    return unlisted;
+}
+
+void append_parameter_sets_avcc(std::span<const std::uint8_t> sample,
+    std::uint8_t length_field_bytes, std::vector<std::uint8_t>& output) {
+    constexpr std::size_t MaxRecoveryParameterBytes = 256U * 1024U;
+    if (length_field_bytes < 1 || length_field_bytes > 4) return;
+    std::vector<std::uint8_t> parameters;
+    const auto append = [length_field_bytes](std::vector<std::uint8_t>& target,
+        std::span<const std::uint8_t> records) {
+        if (records.size() > MaxRecoveryParameterBytes) return;
+        // Recovery may span many packets. Prefer recent complete records
+        // and keep the header history independently bounded.
+        const auto limit = MaxRecoveryParameterBytes - records.size();
+        if (target.size() > limit) {
+            const auto keep = std::min(limit, MaxRecoveryParameterBytes / 2U);
+            std::size_t offset{};
+            while (target.size() - offset > keep) {
+                const auto length = read_length(std::span(target).subspan(offset), length_field_bytes);
+                offset += length_field_bytes + static_cast<std::size_t>(length);
+            }
+            target.erase(target.begin(), target.begin() + offset);
+        }
+        target.insert(target.end(), records.begin(), records.end());
+    };
+    try {
+        visit_nalus(sample, length_field_bytes, [&](std::span<const std::uint8_t> nalu) {
+            const auto type = nalu.front() & 0x1fU;
+            if (type == 7 || type == 8)
+                append(parameters, {nalu.data() - length_field_bytes, nalu.size() + length_field_bytes});
+        });
+    } catch (const std::runtime_error&) {
+        return;
+    }
+    if (!parameters.empty()) append(output, parameters);
 }
 
 } // namespace iPhoneMirror::h264

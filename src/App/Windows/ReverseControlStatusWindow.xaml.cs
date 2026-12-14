@@ -80,7 +80,58 @@ internal sealed class ReverseControlStatusViewModel : INotifyPropertyChanged
     public Visibility PromptOptionsVisibility => PromptOptions.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     public string PromptTechnicalDetails => LocalizationService.RefreshText(_snapshot?.Prompt?.TechnicalDetails ?? string.Empty);
     public Visibility PromptTechnicalDetailsVisibility => string.IsNullOrWhiteSpace(PromptTechnicalDetails) ? Visibility.Collapsed : Visibility.Visible;
-    public bool IsPromptPrimaryEnabled => _snapshot?.Prompt?.Options is null || SelectedPromptOption?.IsEnabled == true;
+    private CancellationTokenSource? _optionRefresh;
+    public Visibility RefreshOptionsVisibility => _snapshot?.Prompt?.RefreshOptions == null ? Visibility.Collapsed : Visibility.Visible;
+    public bool CanRefreshOptions => _optionRefresh == null;
+    public string RefreshMessage { get; private set; } = "";
+    public bool IsPromptPrimaryEnabled => CanRefreshOptions && (_snapshot?.Prompt?.Options is null || SelectedPromptOption?.IsEnabled == true);
+
+    internal async Task RefreshPromptOptionsAsync()
+    {
+        if (_disposed || _optionRefresh != null || _snapshot?.Prompt is not { RefreshOptions: { } refresh } prompt) return;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        _optionRefresh = timeout;
+        RefreshMessage = "";
+        NotifyOptions();
+        try
+        {
+            var items = await refresh(timeout.Token);
+            if (!Current()) return;
+            var selected = SelectedPromptOption?.Id;
+            PromptOptions.Clear();
+            foreach (var item in items) PromptOptions.Add(item);
+            SelectedPromptOption = items.FirstOrDefault(item => item.IsEnabled && item.Id == selected);
+            if (items.Count == 0) RefreshMessage = LocalizationService.Get("BluetoothClientBindingEmptyTitle");
+        }
+        catch (Exception error)
+        {
+            if (!Current()) return;
+            DiagnosticLogger.Exception("bluetooth", "refresh_clients_failed", error);
+            PromptOptions.Clear();
+            SelectedPromptOption = null;
+            RefreshMessage = LocalizationService.Get("BluetoothRefreshFailed");
+        }
+        finally
+        {
+            if (ReferenceEquals(_optionRefresh, timeout))
+            {
+                _optionRefresh = null;
+                NotifyOptions();
+            }
+        }
+
+        bool Current() => !_disposed && ReferenceEquals(_snapshot?.Prompt, prompt) &&
+            ReferenceEquals(_service.Current?.Prompt, prompt) && ReferenceEquals(_optionRefresh, timeout);
+    }
+
+    private void NotifyOptions()
+    {
+        OnPropertyChanged(nameof(RefreshOptionsVisibility));
+        OnPropertyChanged(nameof(CanRefreshOptions));
+        OnPropertyChanged(nameof(RefreshMessage));
+        OnPropertyChanged(nameof(PromptOptionsVisibility));
+        OnPropertyChanged(nameof(IsPromptPrimaryEnabled));
+    }
     public StatusTone PromptTone => _snapshot?.Prompt?.Type switch
     {
         ControlPromptType.Error => StatusTone.Error,
@@ -162,16 +213,25 @@ internal sealed class ReverseControlStatusViewModel : INotifyPropertyChanged
         if (_disposed || snapshot is null) return;
         var wasReady = _snapshot?.Stage == ControlStage.Ready;
         var hadPrompt = _snapshot?.Prompt is not null;
+        var newPrompt = !ReferenceEquals(snapshot.Prompt, _snapshot?.Prompt);
         _snapshot = snapshot;
         Stages.Clear();
         foreach (var stage in GetWorkflowStages(snapshot.Mode))
             Stages.Add(new(stage, _service));
         Diagnostics.Clear(); foreach (var item in _service.Diagnostics)
             Diagnostics.Add($"[{item.Timestamp:HH:mm:ss.fff}] [{item.Level}] {item.Message} | {item.TechnicalMessage}");
-        PromptOptions.Clear();
-        if (snapshot.Prompt?.Options is { } options)
-            foreach (var option in options) PromptOptions.Add(option);
-        SelectedPromptOption = PromptOptions.FirstOrDefault();
+        if (newPrompt)
+        {
+            _optionRefresh?.Cancel();
+            _optionRefresh = null;
+            RefreshMessage = "";
+            PromptOptions.Clear();
+            if (snapshot.Prompt?.Options is { } options)
+                foreach (var option in options) PromptOptions.Add(option);
+            // Another previously paired device may subscribe before the intended phone.
+            SelectedPromptOption = snapshot.Prompt?.RefreshOptions == null ? PromptOptions.FirstOrDefault() : null;
+            NotifyOptions();
+        }
         if (snapshot.Prompt is not null || snapshot.Stage != ControlStage.Ready)
         {
             var wasArmed = Interlocked.Exchange(ref _countdownArmed, 0) != 0;
@@ -253,6 +313,7 @@ internal sealed class ReverseControlStatusViewModel : INotifyPropertyChanged
     {
         if (_disposed) return;
         _disposed = true;
+        _optionRefresh?.Cancel();
         _timer.Stop();
         Interlocked.Exchange(ref _countdownArmed, 0);
         _deadlineTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -272,6 +333,8 @@ internal sealed class ReverseControlStatusViewModel : INotifyPropertyChanged
     }
     internal void ResolvePrompt(ControlPromptAction action)
     {
+        if (action == ControlPromptAction.Primary && (!IsPromptPrimaryEnabled ||
+            !ReferenceEquals(_service.Current?.Prompt, _snapshot?.Prompt))) return;
         var value = action == ControlPromptAction.Primary ? SelectedPromptOption?.Id : null;
         _service.ResolvePrompt(new(action, value));
     }
@@ -592,6 +655,7 @@ public partial class ReverseControlStatusWindow : IPhoneMirror.UI.Controls.Round
     }
 
     private void OnPromptPrimaryClick(object sender, RoutedEventArgs e) => _viewModel.ResolvePrompt(ControlPromptAction.Primary);
+    private async void OnRefreshOptionsClick(object sender, RoutedEventArgs e) => await _viewModel.RefreshPromptOptionsAsync();
     private void OnPromptSecondaryClick(object sender, RoutedEventArgs e) => _viewModel.ResolvePrompt(ControlPromptAction.Secondary);
     private void OnRetryClick(object sender, RoutedEventArgs e) => _viewModel.RetryRequested?.Invoke();
 

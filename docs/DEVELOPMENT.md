@@ -2,7 +2,7 @@
 
 [文档索引](README.md) · [English development guide](en/DEVELOPMENT.md)
 
-本文以本地 main 的 v1.8.5-pre7 构建流程为准。[pre7 发布说明](releases/v1.8.5-pre7.zh-CN.md)
+本文以本地 `main` 的 Mirract v1.8.5 构建流程为准。[1.8.5 发布说明](releases/v1.8.5.zh-CN.md)
 以下命令均从仓库根目录运行。模块关系见[架构说明](ARCHITECTURE.md)，文档入口见[索引](README.md)。
 
 ## 环境与依赖
@@ -74,7 +74,7 @@ Apple USB 支持和实机信任是运行有线功能的条件，不是离线协�
 | 参数 | 行为与限制 |
 |---|---|
 | `-SkipTests` | 跳过 `build.ps1` 的测试段；不能据此报告测试通过 |
-| `-OutputRoot` | 将常规构建产物放到工作区内的指定目录。用于验证和交付暂存，发布打包仍使用默认目录及其构建记录 |
+| `-OutputRoot` | 将常规构建产物放到工作区内的指定目录。用于验证和交付暂存，打包时通过 `-BuildOutputRoot` 指向同一目录及其构建记录 |
 | `-OmitUxPlayRuntime` | 缺少 MSYS2 时可生成省略 UxPlay 的测试包；原始无线接收端仍保留 |
 | `-IncludeUxPlayRuntime` | 将默认独立下载的 UxPlay 组件也内置，适合离线包 |
 | `-OmitMediaOutputRuntime` | 省略内置 FFmpeg；应用仍校验候选 FFmpeg 的固定 SHA-256，任意系统 FFmpeg 不能替代 |
@@ -188,9 +188,23 @@ UI smoke、`Test-WiredRecoveryDevice.ps1`、`Test-WiredControlUia.ps1` 和
 不能当成普通测试批量执行。原生实机探针默认由
 `IPHONEMIRROR_BUILD_DANGEROUS_USB_TOOLS=OFF` 排除。
 
+### USB 真机录制与编码器对照
+
+在带有原生核心和 FFmpeg 的运行时测试目录中执行。以下示例会录制手机屏幕和设备音频，默认关闭电脑麦克风。使用测试画面，验证后清理生成的 MP4。
+
+```powershell
+./IPhoneMirror.App.Runtime.Tests.exe --live-record ./amf.mp4 720 1560 30 3500 9 'auto-product:iPhone18,3' off --encoder h264_amf
+./IPhoneMirror.App.Runtime.Tests.exe --live-record ./nvenc.mp4 720 1560 30 3500 9 'auto-product:iPhone18,3' off --encoder h264_nvenc
+```
+
+文件名后依次传入宽、高、帧率、码率（kbps）和秒数。省略设备选择器时仅允许一台 USB 设备。多台同型号设备需指定唯一设备 ID。
+省略 `--encoder` 时沿用应用的自动选择策略。指定编码器后禁用回退，避免误把另一张显卡的结果计入对照组。
+需要混音时将 `off` 换成麦克风的完整名称。在麦克风参数后加本机 RTMP 监听端口可同时推流到 `rtmp://127.0.0.1:<端口>/live/test`。先启动本机接收端。
+测试会停止推流、确认录制仍在运行，然后停止录制并解码成片。录制计时包含推流启动和停止的时间，因此成片可略长于指定的并发秒数。
+
 ## 打包与版本
 
-pre7 的主程序和驱动管理器使用产品版本 `1.8.5-pre7`，程序集和文件版本使用 `1.8.5.0`。原生核心在常规构建中读取同一个产品版本。用 Windows 文件属性核对交付目录内的三个组件。
+1.8.5 的主程序和驱动管理器使用产品版本 `1.8.5`，程序集和文件版本使用 `1.8.5.0`。原生核心在常规构建中读取同一个产品版本。用 Windows 文件属性核对交付目录内的三个组件。
 
 ```powershell
 # 默认从主程序项目读取版本，并要求驱动管理器版本一致

@@ -98,6 +98,11 @@ class UsbmuxdServer:
     def address(self) -> str:
         return f"{self.host}:{self.port}"
 
+    def set_transport(self, mux: Optional[MuxDevice]) -> None:
+        # Existing streams own their individual MuxConnection. Changing
+        # this reference only changes where new connections are opened.
+        self.mux = mux
+
     # ---------------------------------------------------------------- framing
     @staticmethod
     async def _read_msg(reader: asyncio.StreamReader) -> tuple[int, dict]:
@@ -261,7 +266,10 @@ class UsbmuxdServer:
 
         def connect() -> Optional[MuxConnection]:
             nonlocal pending
-            conn = self.mux.connect(port)
+            mux = self.mux
+            if mux is None:
+                raise MuxError('capture USB transport is reconnecting')
+            conn = mux.connect(port)
             with lock:
                 if not abandoned:
                     pending = conn

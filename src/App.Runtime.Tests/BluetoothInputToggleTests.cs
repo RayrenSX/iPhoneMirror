@@ -16,20 +16,14 @@ internal static partial class Program
 {
     private static int RunBluetoothInputTransportTests()
     {
-        Task.Run(TestAbsoluteDragTrackingAsync).GetAwaiter().GetResult();
-        Task.Run(TestAbsoluteDragCancellationAsync).GetAwaiter().GetResult();
-        Task.Run(TestAbsoluteDragKeyboardPriorityAsync).GetAwaiter().GetResult();
-        Task.Run(TestAbsoluteDragReportBudgetAsync).GetAwaiter().GetResult();
+        TestAbsoluteMouseReportMap();
         Task.Run(TestBluetoothPauseRouteChangeAsync).GetAwaiter().GetResult();
         Task.Run(TestBluetoothMouseAdmissionAsync).GetAwaiter().GetResult();
         Task.Run(TestWindowBluetoothMouseClickAsync).GetAwaiter().GetResult();
         Task.Run(TestAbsoluteWindowMouseAsync).GetAwaiter().GetResult();
         Task.Run(TestAbsoluteMousePressRetryAsync).GetAwaiter().GetResult();
-        Task.Run(TestAbsoluteMouseInputLifecycleAsync).GetAwaiter().GetResult();
+        Task.Run(TestAbsoluteMouseRecoveryOrderingAsync).GetAwaiter().GetResult();
         Task.Run(TestAbsoluteMouseBacklogAsync).GetAwaiter().GetResult();
-        Task.Run(TestAbsoluteMouseEdgeScrollAsync).GetAwaiter().GetResult();
-        Task.Run(TestAbsoluteScrollThenClickAsync).GetAwaiter().GetResult();
-        Task.Run(TestAbsoluteScrollFailureMatrixAsync).GetAwaiter().GetResult();
         Task.Run(TestAbsoluteMouseTimeoutAsync).GetAwaiter().GetResult();
         Task.Run(TestBluetoothHidSessionAdmissionAsync).GetAwaiter().GetResult();
         TestBluetoothNotificationResults();
@@ -133,12 +127,24 @@ internal static partial class Program
             SetKeyboardField(vm, "_bluetoothControlInputEnabled", true);
             SetKeyboardField(vm, "_bluetoothControlInputPaused", false);
             SetKeyboardField(service, "_targetDeviceUdid", target);
+            SetKeyboardField(service, "_advertisingStopRequested", 0);
             SetKeyboardField(service, "_mousePumpStopping", false);
         }
         void Toggle() => AwaitMapping(vm.ToggleBluetoothControlAsync(target));
         void Require(bool condition, string message) => MappingAssert(condition, "Issue 64: " + message);
         try
         {
+            // The binding dialog advertises before any preview has to exist.
+            SetKeyboardField(vm, "_reverseControlSetupActive", true);
+            SetKeyboardField(vm, "_bluetoothControlEnabled", true);
+            SetKeyboardField(vm, "_bluetoothControlDeviceUdid", target);
+            KeyboardCall(vm, "NotifyCaptureSessionChanged");
+            Require((bool)KeyboardField(vm, "_bluetoothControlEnabled") &&
+                !(bool)KeyboardField(vm, "_bluetoothControlStopping") &&
+                !(bool)KeyboardField(vm, "_bluetoothControlInputEnabled"),
+                "A preview change cancelled pairing or enabled input during setup.");
+            SetKeyboardField(vm, "_reverseControlSetupActive", false);
+            Console.WriteLine("PASS Bluetooth pairing survives preview changes with input disabled.");
             sessions.Set(new() { Udid = target, Handle = new Interop.NativeSessionHandle(456, ownsHandle: false) });
             Ready();
             KeyboardCall(main, "FocusControlDevice", target, (nint)0);
@@ -293,6 +299,19 @@ internal static partial class Program
             AwaitMapping(fresh.SendAsync(0, [], null));
             Console.WriteLine("PASS paused keyboard isolation: mapping-to-direct keeps Windows input; new routes blocked; old routes stay revoked after resume; fresh typing works.");
 
+            // VK_OEM_3 is at the Ñ position in the Latin American layout.
+            SetKeyboardField(letter, "VirtualKey", 0xC0u);
+            SetKeyboardField(letter, "ScanCode", 0x27u);
+            delivered.Clear();
+            KeyboardCall(main, "ProcessKeyboardHook", letter, (nint)0x100);
+            KeyboardCall(main, "ProcessKeyboardHook", letter, (nint)0x101);
+            AwaitMapping(Task.WhenAll((HashSet<Task>)KeyboardField(main, "_keyboardSends")));
+            var keyboardReports = delivered.Where(report => report.Id == 1)
+                .Select(report => Convert.ToHexString(report.Payload)).ToArray();
+            Require(keyboardReports.SequenceEqual(new[] { "0000330000000000", "0000000000000000" }),
+                "physical Ñ did not send usage 33 followed by release: " + string.Join(", ", keyboardReports));
+            Console.WriteLine("PASS Bluetooth physical Ñ: keyboard report presses and releases HID usage 0x33.");
+
             // Reproduce the original bug through the production background
             // pointer flush, with admission held across the complete F9 cycle.
             using (var admissionEntered = new ManualResetEventSlim())
@@ -385,6 +404,10 @@ internal static partial class Program
             KeyboardCall(shell, "EnableReverseControl");
             windows[target] = shell;
             foreground = shell.Handle;
+            SetKeyboardField(shell, "_inputForegroundWindow", (Func<nint>)(() => foreground));
+            KeyboardCall(main, "ConfigureIndependentAltWindowMove", shell);
+            var altHeld = false;
+            shell.ReadAltKeyFromHook = () => altHeld;
             KeyboardCall(main, "FocusControlDevice", target, shell.Handle);
             var rectArgs = new object?[] { shell.Handle, null };
             typeof(NativePreviewWindow).GetMethod("GetWindowRect", BindingFlags.NonPublic | BindingFlags.Static)!
@@ -406,7 +429,17 @@ internal static partial class Program
                 "pausing did not restore caption dragging or release native mouse capture.");
             KeyboardCall(shell, "ToggleFixedWindow");
             Require(Hit() == 1, "explicitly fixed window became draggable.");
-            Toggle(); Toggle();
+            Toggle();
+            Require((bool)KeyboardField(main, "_rawMouseInputEnabled"), "relative Bluetooth did not capture Raw Input.");
+            altHeld = true;
+            shell.RefreshAltWindowMove();
+            Require(Hit() == 2 && !(bool)KeyboardField(main, "_rawMouseInputEnabled") && vm.BluetoothControlIsInputEnabled,
+                "Alt did not make the fixed preview movable and suspend relative mouse capture.");
+            altHeld = false;
+            shell.RefreshAltWindowMove();
+            Require(Hit() == 1 && (bool)KeyboardField(main, "_rawMouseInputEnabled") && shell.GetCurrentLayout() is { Fixed: true },
+                "releasing Alt did not restore fixed bounds and relative mouse capture.");
+            Toggle();
             Require((bool)KeyboardField(shell, "_isFixed") && Hit() == 1,
                 "pause/resume changed the user's fixed preference.");
             KeyboardCall(shell, "ToggleFixedWindow");
@@ -462,10 +495,20 @@ internal static partial class Program
             Console.WriteLine("PASS optional HID reports: an unused keyboard/consumer/navigation channel does not prevent a retained mouse connection.");
 
             foreach (var absolute in new[] { false, true })
-            foreach (var failedId in new byte[] { absolute ? (byte)6 : (byte)2, 1, 4, 5 })
+            foreach (var failedId in new byte[] { 2, 1, 4, 5 })
             {
                 Ready();
                 SetKeyboardField(service, "_useAbsoluteMouse", absolute);
+                failedReport = null;
+                if (absolute)
+                {
+                    delivered.Clear();
+                    SetKeyboardField(service, "_mousePumpRunning", true);
+                    AwaitMapping(service.SendAbsoluteMouseAsync(.3, .6, 1, 0, target, () => true));
+                    AwaitMapping((Task)KeyboardCall(service, "PumpReportsAsync", KeyboardField(service, "_mousePumpGeneration"))!);
+                    Require(delivered.Any(report => report.Id == 2 && report.Payload[0] == 1),
+                        "the absolute release fixture never submitted its press.");
+                }
                 reports[1] = [0, 0, 4, 0, 0, 0, 0, 0];
                 reports[4] = [0xE9, 0];
                 reports[5] = [2, 0];
@@ -473,7 +516,7 @@ internal static partial class Program
                 Toggle();
                 Require(!vm.IsBluetoothControlEnabled && !vm.BluetoothControlIsInputEnabled &&
                     vm.BluetoothControlTargetUdid is null,
-                    $"failed release for HID report {failedId} retained the connection.");
+                    $"failed release for HID report {failedId} retained the connection (absolute={absolute}).");
             }
             failedReport = null;
             SetKeyboardField(service, "_useAbsoluteMouse", false);
@@ -567,8 +610,9 @@ internal static partial class Program
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var complete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var admitted = 0;
-            await using var service = new BluetoothHidMouseService(async (_, _, guard) =>
+            await using var service = new BluetoothHidMouseService(async (id, report, guard) =>
             {
+                if (id != 2 || report[0] != 0) return true;
                 entered.TrySetResult();
                 await complete.Task;
                 if (guard?.Invoke() != false) Interlocked.Increment(ref admitted);
@@ -577,6 +621,12 @@ internal static partial class Program
             SetKeyboardField(service, "_targetDeviceUdid", "pause-route-A");
             SetKeyboardField(service, "_useAbsoluteMouse", absolute);
             SetKeyboardField(service, "_targetClientId", "client-A");
+            if (absolute)
+            {
+                SetKeyboardField(service, "_mousePumpRunning", true);
+                await service.SendAbsoluteMouseAsync(.25, .75, 1, 0, "pause-route-A", () => true);
+                await (Task)KeyboardCall(service, "PumpReportsAsync", KeyboardField(service, "_mousePumpGeneration"))!;
+            }
             var release = service.PauseInputAsync();
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
             SetKeyboardField(service, "_routeGeneration", (int)KeyboardField(service, "_routeGeneration") + 1);
@@ -726,211 +776,115 @@ internal static partial class Program
 
     private static async Task TestAbsoluteWindowMouseAsync()
     {
-        var delivered = new ConcurrentQueue<(byte Id, byte[] Payload)>();
+        const string target = "absolute-window-mouse";
+        var reports = new List<byte[]>();
         await using var service = new BluetoothHidMouseService((id, payload, guard) =>
         {
-            if (id is 2 or 6 && guard?.Invoke() != false) delivered.Enqueue((id, payload.ToArray()));
+            MappingAssert(id != 6, "Absolute mode used a second pointer transport.");
+            if (id != 2) return Task.FromResult(true);
+            if (guard?.Invoke() != false) reports.Add((byte[])payload.Clone());
             return Task.FromResult(true);
         });
-        const string target = "absolute-window-mouse";
         SetKeyboardField(service, "_useAbsoluteMouse", true);
         SetKeyboardField(service, "_targetDeviceUdid", target);
+
         void HoldPump() => SetKeyboardField(service, "_mousePumpRunning", true);
-        Task Pump() => (Task)KeyboardCall(service, "PumpReportsAsync",
-            KeyboardField(service, "_mousePumpGeneration"))!;
-        Task Point(double x, double y, byte buttons, bool reset = false) =>
-            service.SendAbsoluteMouseAsync(x, y, buttons, 0, target, () => true, reset);
-        static int X(byte[] report) => report[1] | report[2] << 8;
+        Task Drain() => (Task)KeyboardCall(service, "PumpReportsAsync", KeyboardField(service, "_mousePumpGeneration"))!;
+        Task Point(double x, double y, byte buttons = 0, int wheel = 0, bool reset = false) =>
+            service.SendAbsoluteMouseAsync(x, y, buttons, wheel, target, () => true, reset);
+
+        MappingAssert(await service.PauseInputAsync() && reports.Count == 0 && service.ResumeInput(target),
+            "Pausing before the first absolute point moved the pointer to the origin.");
+        HoldPump();
+        await Point(.05, .15);
+        await Point(.25, .35);
+        await Drain();
+        AssertReport(reports.Single(), .25, .35);
 
         HoldPump();
-        await Point(0, 1, 1);
-        await Point(0, 1, 0);
-        await Pump();
-        MappingAssert(delivered.Select(report => (report.Id, report.Payload[0], X(report.Payload)))
-                .SequenceEqual(new (byte, byte, int)[] { (6, 0, 1), (2, 0, 327), (2, 0, 0), (6, 1, 0), (6, 0, 0), (2, 0, 0) }),
-            "A quick click must position first and preserve both relative button edges.");
-        delivered.Clear();
+        await Point(.25, .35, 1);
+        await Drain();
+        AssertReport(reports.Last(), .25, .35, 1);
+        HoldPump();
+        await Point(.85, .63, 1);
+        await Drain();
+        AssertReport(reports.Last(), .85, .63, 1);
+        HoldPump();
+        await Point(.93, .70);
+        await Drain();
+        AssertReport(reports.Last(), .93, .70);
 
-        for (var i = 0; i < 2; i++)
+        var clickStart = reports.Count;
+        HoldPump();
+        await Point(.06, .84, 2);
+        await Point(.06, .84);
+        await Point(.97, .28, 1);
+        await Point(.97, .28);
+        await Drain();
+        var clicks = reports.Skip(clickStart).ToArray();
+        MappingAssert(clicks.Length == 4, "Back-to-back clicks generated additional movement.");
+        AssertReport(clicks[0], .06, .84, 2);
+        AssertReport(clicks[1], .06, .84);
+        AssertReport(clicks[2], .97, .28, 1);
+        AssertReport(clicks[3], .97, .28);
+
+        foreach (var (x, y, wheel) in new[] { (0d, 0d, 3), (1d, 1d, -4) })
         {
+            var scrollStart = reports.Count;
             HoldPump();
-            await Point(0.5, 0.25, 1);
-            await Point(0.75, 0.25, 0);
-            await Pump();
-            var drag = delivered.ToArray();
-            var pressed = Array.FindIndex(drag, r => r.Id == 6 && r.Payload[0] == 1);
-            var released = Array.FindLastIndex(drag, r => r.Id == 6 && r.Payload[0] == 0);
-            MappingAssert(pressed > 0 && released > pressed &&
-                drag.Skip(pressed + 1).Take(released - pressed - 1).All(r => r.Id == 6 && r.Payload[0] == 1 && X(r.Payload) is > 0 and <= 48) &&
-                drag.Last().Id == 2 && X(drag.Last().Payload) == 24575,
-                "Consecutive drags must preserve the contact with bounded relative steps, release, then restore the anchor.");
-            delivered.Clear();
+            await Point(x, y, wheel: wheel);
+            await Drain();
+            AssertReport(reports.Skip(scrollStart).Single(), x, y, wheel: wheel);
         }
 
         HoldPump();
-        await Point(0.5, 0.25, 1);
-        await Point(0.75, 0.25, 1);
-        await Pump();
-        delivered.Clear();
-
+        await Point(.71, .40, 1);
+        await Drain();
         HoldPump();
-        await Point(0.5, 0.25, 0);
-        await Pump();
-        var returnDrag = delivered.ToArray();
-        MappingAssert(returnDrag[^3].Id == 6 && returnDrag[^3].Payload[0] == 0 &&
-                returnDrag[^2].Id == 2 && X(returnDrag[^2].Payload) != 16384 &&
-                returnDrag[^1].Id == 2 && X(returnDrag[^1].Payload) == 16384,
-            "A drag that returns to its original position needs a changed anchor before restoring that position.");
-        delivered.Clear();
-
+        await Point(0, 0, reset: true);
+        await Drain();
+        AssertReport(reports.Last(), .71, .40);
         HoldPump();
-        await Point(0.5, 0.25, 1);
-        await Pump();
-        delivered.Clear();
+        await Point(.12, .18, 1);
+        await Drain();
+        MappingAssert(await service.PauseInputAsync(), "Absolute pause did not deliver a button release.");
+        AssertReport(reports.Last(), .12, .18);
+        Console.WriteLine("PASS absolute mouse: hover, both buttons, drag, scroll, leave and pause stay on one report and preserve the requested coordinates.");
 
-        HoldPump();
-        await Point(0.9, 0.9, 1);
-        await Point(0.75, 0.25, 0, reset: true);
-        await Point(1, 0, 0);
-        await Pump();
-        MappingAssert(delivered.Select(report => (report.Id, report.Payload[0], X(report.Payload)))
-                .SequenceEqual(new (byte, byte, int)[] { (6, 0, 0), (2, 0, 24575), (2, 0, 32767) }),
-            "Leaving the surface must release without sending stale drag movement before re-entry.");
-        delivered.Clear();
-
-        HoldPump();
-        for (var i = 0; i < 10; i++)
+        static void AssertReport(byte[] report, double x, double y, byte buttons = 0, int wheel = 0)
         {
-            await Point((i + 1) / 11.0, 0.5, 1);
-            await Point((i + 1) / 11.0, 0.5, 0);
+            var reportX = report[1] | report[2] << 8;
+            var reportY = report[3] | report[4] << 8;
+            MappingAssert(reportX == (int)Math.Round(x * 32767) && reportY == (int)Math.Round(y * 32767) &&
+                report[0] == buttons && unchecked((sbyte)report[5]) == wheel,
+                $"Expected absolute point ({x}, {y}), buttons={buttons}, wheel={wheel}.");
         }
-        await Pump();
-        MappingAssert(delivered.Where(report => report.Id == 6 && report.Payload.Skip(1).All(value => value == 0)).Select(report => report.Payload[0])
-            .SequenceEqual(Enumerable.Range(0, 20).Select(i => (byte)(i % 2 == 0 ? 1 : 0))),
-            "A ten-click burst must retain every down/up, including while the BLE pump is busy.");
-        delivered.Clear();
-
-        foreach (var direction in new[] { -1, 1 })
-        {
-            HoldPump();
-            await service.SendAbsoluteMouseAsync(0.5, 0.5, 0, direction, target, () => true);
-            await Pump();
-            var gesture = delivered.Where(report => report.Id == 6 && report.Payload[1] == 0).Select(report => report.Payload).ToArray();
-            MappingAssert(gesture.First()[0] == 1 && gesture.Last()[0] == 0 &&
-                gesture.All(report => report[5] == 0) &&
-                gesture.Sum(report => (short)(report[3] | report[4] << 8)) == -direction * 24,
-                "Wheel input must produce a bounded BLE drag in the requested direction and release it.");
-            var anchor = delivered.Last();
-            MappingAssert(anchor.Id == 2 && X(anchor.Payload) == 16384 &&
-                (anchor.Payload[3] | anchor.Payload[4] << 8) == 16384,
-                "Scrolling must restore the absolute cursor to its original position.");
-            delivered.Clear();
-        }
-
-        MappingAssert(await service.PauseInputAsync(), "Absolute mouse pause could not release the device.");
-        MappingAssert(delivered.Select(report => (report.Id, report.Payload[0], X(report.Payload)))
-                .SequenceEqual(new (byte, byte, int)[] { (6, 0, 0) }),
-            "Pausing must release the relative buttons without repositioning.");
-        Console.WriteLine("PASS hybrid window mouse: click, consecutive drags, re-anchor, re-entry and pause.");
     }
 
     private static async Task TestAbsoluteMousePressRetryAsync()
     {
+        var samples = new List<byte[]>();
         var retried = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var attempts = new ConcurrentQueue<byte[]>();
-        await using var service = new BluetoothHidMouseService((id, payload, guard) =>
+        await using var service = new BluetoothHidMouseService((id, report, guard) =>
         {
-            if (id != 6 || payload[0] != 1) return Task.FromResult(true);
-            attempts.Enqueue(payload.ToArray());
-            if (attempts.Count == 1) return Task.FromResult(false);
-            retried.TrySetResult();
-            return Task.FromResult(true);
+            if (id != 2 || guard?.Invoke() == false) return Task.FromResult(true);
+            samples.Add((byte[])report.Clone());
+            if (samples.Count == 2) retried.TrySetResult();
+            return Task.FromResult(samples.Count != 1);
         });
-        const string target = "absolute-press-retry";
-        SetKeyboardField(service, "_useAbsoluteMouse", true);
-        SetKeyboardField(service, "_targetDeviceUdid", target);
-        await service.SendAbsoluteMouseAsync(0.5, 0.5, 1, 0, target, () => true);
-        await retried.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        MappingAssert(attempts.Count == 2 && attempts.All(report => report.Skip(1).All(value => value == 0)),
-            "A failed absolute-mode press must retry the held button without replaying motion.");
-        MappingAssert(await service.PauseInputAsync(), "A retried press must remain releasable.");
-
-        // Even an unacknowledged press might have reached iOS. Cleanup must
-        // release it when input leaves before the next delivery attempt.
-        var reports = new ConcurrentQueue<(byte Id, byte[] Payload)>();
-        await using var uncertain = new BluetoothHidMouseService((id, payload, guard) =>
-        {
-            reports.Enqueue((id, payload.ToArray()));
-            return Task.FromResult(id != 6 || payload[0] == 0);
-        });
-        SetKeyboardField(uncertain, "_useAbsoluteMouse", true);
-        SetKeyboardField(uncertain, "_targetDeviceUdid", target);
-        var generation = KeyboardField(uncertain, "_mousePumpGeneration");
-        byte[] press = [1, 0, 64, 0, 64, 0];
-        MappingAssert(!await (Task<bool>)KeyboardCall(uncertain, "SendHybridMouseAsync",
-            press, false, generation, (Func<bool>)(() => true))!, "The injected press failure was not exercised.");
-        byte[] release = [0, 0, 64, 0, 64, 0];
-        MappingAssert(await (Task<bool>)KeyboardCall(uncertain, "SendHybridMouseAsync",
-            release, true, generation, (Func<bool>)(() => true))!, "Uncertain press cleanup failed.");
-        MappingAssert(reports.Where(report => report.Id == 6).Select(report => report.Payload[0])
-            .SequenceEqual(new byte[] { 0, 1, 0 }), "The first collection activation must be button-free, and leaving after a failed press must still deliver a release.");
-
-        var settings = new IPhoneMirror.App.Updater.UpdateSettings();
-        MappingAssert(!settings.BluetoothWindowMouseEnabled && !settings.Clone().BluetoothWindowMouseEnabled,
-            "Experimental absolute positioning must default to off.");
-        settings.BluetoothWindowMouseEnabled = true;
-        MappingAssert(settings.Clone().BluetoothWindowMouseEnabled,
-            "The experimental positioning opt-in must survive settings copies.");
-        Console.WriteLine("PASS absolute mouse: failed press retry, uncertain press release and default-off setting.");
-    }
-
-    private static async Task TestAbsoluteMouseInputLifecycleAsync()
-    {
-        var samples = new ConcurrentQueue<(byte Id, byte[] Payload, long At)>();
-        var scrollMoved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var allowInput = true;
-        var cancelScroll = false;
-        await using var service = new BluetoothHidMouseService((id, payload, guard) =>
-        {
-            if (guard?.Invoke() == false) return Task.FromResult(true);
-            samples.Enqueue((id, payload.ToArray(), System.Diagnostics.Stopwatch.GetTimestamp()));
-            if (cancelScroll && id == 6 && payload[0] == 1 && payload[3] != 0)
-            {
-                allowInput = false;
-                scrollMoved.TrySetResult();
-            }
-            return Task.FromResult(true);
-        });
-        const string target = "absolute-lifecycle";
+        const string target = "absolute-retry";
         SetKeyboardField(service, "_useAbsoluteMouse", true);
         SetKeyboardField(service, "_targetDeviceUdid", target);
         SetKeyboardField(service, "_mousePumpRunning", true);
-        foreach (var x in new[] { 0.25, 0.75 })
-        {
-            await service.SendAbsoluteMouseAsync(x, 0.5, 1, 0, target, () => true);
-            await service.SendAbsoluteMouseAsync(x, 0.5, 0, 0, target, () => true);
-        }
+        await service.SendAbsoluteMouseAsync(.2, .8, 1, 0, target, () => true);
         await (Task)KeyboardCall(service, "PumpReportsAsync", KeyboardField(service, "_mousePumpGeneration"))!;
-        var reports = samples.ToArray();
-        var down = Array.FindIndex(reports, report => report.Id == 6 && report.Payload[0] == 1);
-        var up = Array.FindIndex(reports, down + 1, report => report.Id == 6 && report.Payload[0] == 0);
-        var anchorAfterUp = Array.FindIndex(reports, up + 1, report => report.Id == 2);
-        static double Milliseconds(long elapsed) => elapsed * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        MappingAssert(Milliseconds(reports[up].At - reports[down].At) >= 25 &&
-            Milliseconds(reports[anchorAfterUp].At - reports[up].At) >= 100,
-            "Queued clicks must leave iOS time to observe down/up before repositioning the absolute pointer.");
-
-        samples.Clear();
-        cancelScroll = true;
-        await service.SendAbsoluteMouseAsync(0.5, 0.5, 0, 3, target, () => allowInput);
-        await scrollMoved.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        await service.SendAbsoluteMouseAsync(0.5, 0.5, 0, 0, target, () => true, reset: true);
-        await ((Task)KeyboardField(service, "_mousePumpTask")).WaitAsync(TimeSpan.FromSeconds(3));
-        var gesture = samples.Where(report => report.Id == 6).Select(report => report.Payload).ToArray();
-        MappingAssert(gesture.Count(report => report[0] == 1 && report[3] != 0) == 1 &&
-            gesture.Last()[0] == 0,
-            "Leaving mid-scroll must cancel the remaining movement and release the synthetic button.");
-        Console.WriteLine("PASS absolute mouse: click pacing and mid-scroll leave cleanup.");
+        await retried.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        MappingAssert(samples.Count == 2 && samples[0][0] == 1 && samples[1].SequenceEqual(samples[0]),
+            "The absolute press retry changed the coordinates, duplicated movement or lost the button.");
+        MappingAssert(await service.PauseInputAsync() && samples.Last()[0] == 0 &&
+            samples.Last().AsSpan(1).SequenceEqual(samples[0].AsSpan(1)),
+            "An uncertain absolute press could not be released at the submitted point.");
+        Console.WriteLine("PASS absolute press retry and stationary release.");
     }
 
     private static async Task TestWindowBluetoothMouseClickAsync()

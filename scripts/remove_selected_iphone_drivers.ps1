@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateSet('system', 'zh-CN', 'zh-HK', 'zh-TW', 'en-US', 'ja-JP')]
+    [ValidateSet('system', 'zh-CN', 'zh-HK', 'zh-TW', 'en-US', 'ja-JP', 'es-ES')]
     [string]$Language = 'system',
     [switch]$ListOnly,
     [switch]$PreviewOnly,
@@ -479,6 +479,99 @@ $script:CleanupMessages = @'
     "SharedPackagePreserved": "ドライバーパッケージ{0}はほかのデバイスが使っているため、残しました。",
     "PackagesPreservedUnsupported": "このバージョンのWindowsでは、ドライバーパッケージを使っているものをすべて列挙できません。選んだデバイスのノードだけを削除し、ドライバーパッケージは残します。",
     "DriverOperationBusy": "ほかのドライバー操作か巻き戻しが進行中です。終わってから、もう一度整理を実行してください。"
+  },
+  "es-ES": {
+    "Pause": "Pulsa Intro para cerrar esta ventana",
+    "ScanPnp": "Buscando dispositivos PnP…",
+    "PnpCached": "Caché PnP lista. Dispositivos: {0}",
+    "PnpFallback": "Error al buscar con Get-PnpDevice. Se usará pnputil: ",
+    "PnpEnumerationFailed": "No se pudieron enumerar los dispositivos PnP. Código de salida de pnputil: {0}",
+    "PnpXmlEmpty": "El XML de PnP de pnputil está vacío. No se pueden enumerar los dispositivos.",
+    "PnpXmlInvalid": "No se pudo leer el XML de PnP de pnputil: ",
+    "NoConnectedPnp": "El XML de PnP de pnputil no contiene dispositivos conectados.",
+    "NoCachedPnp": "Caché PnP de pnputil lista. Dispositivos: 0",
+    "NoAvailablePnp": "El XML de PnP de pnputil no contiene dispositivos disponibles.",
+    "PnpUtilCached": "Caché PnP de pnputil lista. Dispositivos: {0}",
+    "IndexDriverStore": "Indexando paquetes del almacén de controladores…",
+    "DriverXmlUnavailable": "No está disponible el XML del almacén de controladores. Código de salida: {0}",
+    "DriverEnumerationFailed": "pnputil no pudo enumerar el almacén de controladores (código de salida {0}). ",
+    "StopMissingPackages": "Se detuvo la limpieza para evitar que se omitan paquetes de controladores.",
+    "DriverXmlEmpty": "El XML del almacén de controladores está vacío.",
+    "DriverXmlEmptyStopped": "El XML del almacén de controladores está vacío. Se detuvo la limpieza para evitar que se omitan paquetes.",
+    "DriverXmlInvalid": "No se pudo leer el XML del almacén de controladores: ",
+    "DriverXmlInvalidStopped": "No se pudo leer el XML del almacén de controladores. Se detuvo la limpieza: ",
+    "DriverNodesMissing": "El XML del almacén de controladores no contiene nodos Driver. Se detuvo la limpieza para evitar que se omitan paquetes.",
+    "DriverIndexReady": "Índice del almacén de controladores listo. Archivos INF de OEM: {0}",
+    "ClosingProcesses": "Cerrando procesos de iPhoneMirror…",
+    "BluetoothExcluded": "Dispositivo BTHLE excluido de forma segura: {0}",
+    "DeviceNode": "Nodo del dispositivo: {0}",
+    "DeviceNodeRestart": "Nodo del dispositivo eliminado. Reinicia para finalizar: {0}",
+    "DeviceNodeFailedDetail": "No se pudo eliminar el nodo del dispositivo: {0} ",
+    "DeviceNodeFailed": "No se pudo eliminar el nodo del dispositivo: {0}",
+    "DriverPackage": "Paquete de controladores: {0}",
+    "DriverPackageRestart": "Paquete de controladores eliminado. Reinicia para finalizar: {0}",
+    "DriverPackageFailedDetail": "No se pudo eliminar el paquete de controladores: {0} ",
+    "DriverPackageFailed": "No se pudo eliminar el paquete de controladores: {0}",
+    "ManifestWriteFailed": "No se pudo escribir el manifiesto: ",
+    "ProtectedLaunchRequired": "Ejecuta esta herramienta desde iPhoneMirror.Driver.exe o la opción de limpieza del paquete de distribución para obtener los permisos de administrador necesarios.",
+    "PnpUtilMissing": "No se encontró pnputil.exe: {0}",
+    "ScopeWarning": "La limpieza eliminará los nodos asociados al dispositivo seleccionado y los paquetes de controladores que se puedan quitar de forma segura. Podría incluir controladores oficiales de Apple. Se conservarán los paquetes que utilicen otros dispositivos.",
+    "ReinstallAdvice": "Después, vuelve a instalar Dispositivos Apple o iTunes para restaurar los controladores necesarios.",
+    "ScanningDevices": "Buscando dispositivos…",
+    "MappingDevices": "Identificando las relaciones entre dispositivos Apple…",
+    "PhysicalDeviceCount": "Dispositivos físicos de Apple agrupados: {0}",
+    "NoAppleDevice": "No se encontró ningún iPhone o iPad conectado.",
+    "CheckRequirements": "Comprueba lo siguiente:",
+    "RequirementUsb": "  1. El iPhone o iPad está conectado por USB",
+    "RequirementUnlocked": "  2. El dispositivo está desbloqueado",
+    "RequirementTrusted": "  3. Has seleccionado «Confiar en este ordenador» en el dispositivo",
+    "RequirementCable": "  4. El cable admite la transferencia de datos",
+    "BluetoothNotListed": "Los dispositivos BTHLE o Bluetooth LE no se muestran en la lista.",
+    "MappingDrivers": "Identificando las relaciones entre controladores…",
+    "MappingReady": "Relaciones entre dispositivos identificadas.",
+    "DetectedDevices": "Dispositivos físicos de Apple detectados:",
+    "PnpNodeCount": "    Nodos PnP: {0}",
+    "DriverStoreCount": "    Paquetes del almacén de controladores: {0}",
+    "ListOnly": "Solo se ha mostrado la lista. No se han realizado cambios en el sistema.",
+    "SelectDevice": "Introduce el número de un dispositivo o Q para cancelar",
+    "InvalidDeviceNumber": "Número de dispositivo no válido.",
+    "CleanupPlan": " Plan de limpieza",
+    "SelectedDevice": "Dispositivo: {0}",
+    "OnePhysicalDevice": "Dispositivos físicos: 1",
+    "AssociatedNodes": "Nodos PnP asociados: {0}",
+    "AssociatedDrivers": "Total de paquetes de controladores asociados: {0}",
+    "PreviewOnly": " Solo vista previa. No se han realizado cambios en el sistema.",
+    "NoRemovableNodes": "No hay nodos PnP que eliminar.",
+    "Irreversible": "Esta operación no se puede deshacer.",
+    "Confirm": "Escribe {0} para confirmar:",
+    "ConfirmationMismatch": "El texto de confirmación no coincide. No se han realizado cambios.",
+    "FinalDeviceCheck": "Realizando la última comprobación del dispositivo antes de eliminarlo…",
+    "SelectedDisconnected": "Se desconectó el iPhone seleccionado.",
+    "RemovingNodes": " Eliminando nodos de dispositivos",
+    "RemovingPackages": " Eliminando paquetes del almacén de controladores",
+    "WaitingWindows": "Esperando a que Windows actualice el estado de los dispositivos…",
+    "FinalVerification": "Realizando la comprobación final…",
+    "CleanupResults": " Resultados de la limpieza",
+    "NodesRemoved": "Se eliminaron los nodos PnP seleccionados.",
+    "UnresolvedNodes": "Nodos PnP seleccionados pendientes: {0}.",
+    "RemainingNodes": "Nodos seleccionados pendientes: {0}.",
+    "PackagesHandled": "Se procesaron los paquetes seleccionados del almacén de controladores.",
+    "UnresolvedPackages": "Paquetes seleccionados pendientes en el almacén de controladores: {0}.",
+    "RemainingPackages": "Paquetes de controladores pendientes: {0}.",
+    "RestartRequired": "Windows indica que algunas operaciones requieren reiniciar el equipo.",
+    "LogPath": "Registro: {0}",
+    "Error": "Error: {0}",
+    "Location": "Ubicación:",
+    "StackTrace": "Seguimiento de la pila:",
+    "ErrorLog": "Registro de errores: {0}",
+    "Title": " Eliminar controladores asociados al iPhone o iPad",
+    "Completed": " Limpieza completada correctamente.",
+    "CompletedWithErrors": " Limpieza finalizada. Errores: {0}",
+    "InternalError": " Error interno de la herramienta de limpieza",
+    "FatalError": "Error grave en la limpieza de controladores de iPhoneMirror",
+    "SharedPackagePreserved": "Se ha conservado el paquete de controladores {0} porque lo utilizan otros dispositivos.",
+    "PackagesPreservedUnsupported": "Esta versión de Windows no puede enumerar todos los dispositivos que usan los paquetes de controladores. Solo se eliminarán los nodos seleccionados y se conservarán los paquetes.",
+    "DriverOperationBusy": "Hay otra operación de controladores o una reversión en curso. Espera a que termine antes de volver a intentar la limpieza."
   }
 }
 '@ | ConvertFrom-Json
@@ -489,12 +582,13 @@ if ($Language -eq 'system') {
         $Language = $settings.Language
     } catch { $Language = 'system' }
 }
-if ($Language -notin @('zh-CN', 'zh-HK', 'zh-TW', 'en-US', 'ja-JP')) {
+if ($Language -notin @('zh-CN', 'zh-HK', 'zh-TW', 'en-US', 'ja-JP', 'es-ES')) {
     $cultureName = [Globalization.CultureInfo]::InstalledUICulture.Name
     $Language = if ($cultureName -match '^zh-(TW|Hant-TW)$') { 'zh-TW' }
         elseif ($cultureName -match '^zh-(Hant|HK|MO|CHT)') { 'zh-HK' }
         elseif ($cultureName -match '^zh') { 'zh-CN' }
-        elseif ($cultureName -match '^ja') { 'ja-JP' } else { 'en-US' }
+        elseif ($cultureName -match '^ja') { 'ja-JP' }
+        elseif ($cultureName -match '^es') { 'es-ES' } else { 'en-US' }
 }
 function Get-CleanupText {
     param([string]$Key, [object[]]$Values = @())

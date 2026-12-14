@@ -16,11 +16,19 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
     private readonly bool _previewOnly;
     private bool _savePromptOpen;
     private bool _discardPromptOpen;
-    private string? _lastPromptedRecordingPath;
+    private readonly HashSet<string> _promptedRecordingPaths = new(StringComparer.OrdinalIgnoreCase);
     private (uint Width, uint Height)? _lastDefaultSize;
     private (uint Width, uint Height)? _lastDefaultCameraSize;
     private readonly CancellationTokenSource _microphoneCancellation = new();
     private bool _microphoneRefreshRunning;
+    private IReadOnlyList<MicrophoneDevice> _availableMicrophones = [];
+    private (bool Recording, bool Streaming) _activeMicrophoneSlots;
+    private string? _idleRecordingMicrophone, _idleStreamingMicrophone;
+    private sealed record OutputDraft(string RecordWidth, string RecordHeight, string RecordFps, string RecordBitrate,
+        string StreamWidth, string StreamHeight, string StreamFps, string StreamBitrate,
+        int Protocol, string Destination, string Authorization, string? RecordingMicrophone, string? StreamingMicrophone);
+    private readonly Dictionary<string, OutputDraft> _drafts = new(StringComparer.OrdinalIgnoreCase);
+    private string? _draftSource;
 
     internal MediaOutputSettingsWindow(MainViewModel viewModel, bool previewOnly = false)
     {
@@ -28,19 +36,14 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         UpdateStreamingFields();
         _viewModel = viewModel;
         _previewOnly = previewOnly;
-        MicrophoneBox.ItemsSource = new[] { new MicrophoneDevice(LocalizationService.Get("MicrophoneOff"), "") };
-        MicrophoneBox.SelectedIndex = 0;
+        SetMicrophones([]);
+        OutputDeviceBox.IsEnabled = !previewOnly;
+        _draftSource = viewModel.SelectedDevice?.Udid;
         DataContext = viewModel;
         LocalizationService.RefreshWhenLanguageChanges(this, () =>
         {
             FeedbackText.Text = LocalizationService.RefreshText(FeedbackText.Text);
-            if (MicrophoneBox.ItemsSource is IEnumerable<MicrophoneDevice> microphones)
-            {
-                var selected = MicrophoneBox.SelectedValue as string;
-                MicrophoneBox.ItemsSource = microphones.Select(device => device.Id.Length == 0
-                    ? device with { Name = LocalizationService.Get("MicrophoneOff") } : device).ToArray();
-                MicrophoneBox.SelectedValue = selected;
-            }
+            RefreshMicrophoneChoices();
             if (VirtualCameraCurrentResolutionItem.Content is string caption)
                 VirtualCameraCurrentResolutionItem.Content = LocalizationService.RefreshText(caption);
             UpdateStartButtons();
@@ -56,6 +59,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         RecordFpsBox.Text = StreamFpsBox.Text = "30";
         RecordBitrateBox.Text = StreamBitrateBox.Text = "6000";
         VirtualCameraFpsBox.SelectedIndex = 0;
+        if (_viewModel.IsVirtualCameraOutputRunning) CameraTab.IsSelected = true;
         if (_previewOnly)
         {
             SetFeedback(LocalizationService.Get("DeveloperReadOnlyPreview"));
@@ -84,11 +88,53 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         _microphoneCancellation.Dispose();
     }
 
+    private void SwitchOutputDraft()
+    {
+        var source = _viewModel.SelectedDevice?.Udid;
+        if (string.Equals(source, _draftSource, StringComparison.OrdinalIgnoreCase)) return;
+        RememberIdleMicrophones();
+        if (_draftSource is not null)
+            _drafts[_draftSource] = new(RecordWidthBox.Text, RecordHeightBox.Text, RecordFpsBox.Text, RecordBitrateBox.Text,
+                StreamWidthBox.Text, StreamHeightBox.Text, StreamFpsBox.Text, StreamBitrateBox.Text,
+                StreamProtocolBox.SelectedIndex, StreamDestinationBox.Text, StreamAuthorizationBox.Text,
+                _idleRecordingMicrophone, _idleStreamingMicrophone);
+        _draftSource = source;
+        SetFeedback("");
+        var draft = source is null ? null : _drafts.GetValueOrDefault(source);
+        _lastDefaultSize = null;
+        ApplyPreviewOutputDefaults(force: true);
+        if (draft is not null)
+        {
+            RecordWidthBox.Text = draft.RecordWidth;
+            RecordHeightBox.Text = draft.RecordHeight;
+            StreamWidthBox.Text = draft.StreamWidth;
+            StreamHeightBox.Text = draft.StreamHeight;
+            StreamProtocolBox.SelectedIndex = draft.Protocol;
+        }
+        else SelectFirstSupportedProtocol();
+        RecordFpsBox.Text = draft?.RecordFps ?? "30";
+        StreamFpsBox.Text = draft?.StreamFps ?? "30";
+        RecordBitrateBox.Text = draft?.RecordBitrate ?? "6000";
+        StreamBitrateBox.Text = draft?.StreamBitrate ?? "6000";
+        StreamDestinationBox.Text = draft?.Destination ?? "";
+        StreamAuthorizationBox.Text = draft?.Authorization ?? "";
+        _idleRecordingMicrophone = draft?.RecordingMicrophone;
+        _idleStreamingMicrophone = draft?.StreamingMicrophone;
+        ApplyMicrophoneChoices();
+    }
+
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainViewModel.SelectedDevice)) SwitchOutputDraft();
+        if (e.PropertyName is nameof(MainViewModel.IsRecordingMediaOutput) or nameof(MainViewModel.IsStreamingMediaOutput) &&
+            _activeMicrophoneSlots != (_viewModel.IsRecordingMediaOutput, _viewModel.IsStreamingMediaOutput) &&
+            string.Equals(_draftSource, _viewModel.SelectedDevice?.Udid, StringComparison.OrdinalIgnoreCase))
+            RefreshMicrophoneChoices();
         if (e.PropertyName is nameof(MainViewModel.MediaOutputStatus) or nameof(MainViewModel.MediaOutputTone) &&
             _viewModel.MediaOutputTone == "Failed")
             SetFeedback(_viewModel.MediaOutputStatus, StatusTone.Error);
+        else if (e.PropertyName == nameof(MainViewModel.MediaOutputTone))
+            SetFeedback("");
         if (e.PropertyName is nameof(MainViewModel.CanStartMediaOutput) or
             nameof(MainViewModel.CanRecordMediaOutput) or
             nameof(MainViewModel.CanStartRecording) or
@@ -117,10 +163,12 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
             !_viewModel.IsMediaOutputRunning)
             ApplyPreviewOutputDefaults(force: false);
         if (e.PropertyName == nameof(MainViewModel.IsRecordingMediaOutput) &&
-            !_viewModel.IsRecordingMediaOutput &&
-            _viewModel.PendingRecordingPath is not null)
+            !_viewModel.IsRecordingMediaOutput && _viewModel.PendingRecordingPath is { } pending)
             _ = Dispatcher.BeginInvoke(async () =>
-                await PromptToSaveRecordingAsync());
+            {
+                if (string.Equals(pending, _viewModel.PendingRecordingPath, StringComparison.OrdinalIgnoreCase))
+                    await PromptToSavePathAsync(pending, false);
+            });
     }
 
     private void ApplyPreviewOutputDefaults(bool force)
@@ -248,6 +296,8 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
     {
         if (!IsLoaded) return;
         var pendingRecording = _viewModel.CanDiscardRecording;
+        RecoverRecordingButton.Visibility = !_previewOnly && _viewModel.RecoveredRecordingPath is not null
+            ? Visibility.Visible : Visibility.Collapsed;
         StartRecordingButton.SetResourceReference(ContentControl.ContentProperty,
             _viewModel.IsRecordingMediaOutput ? "StopRecordingOnly" : pendingRecording ? "RecordSaveTitle" : "StartRecording");
         StartStreamingButton.SetResourceReference(ContentControl.ContentProperty,
@@ -270,6 +320,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         var hasSource = _viewModel.CurrentSessionHandle != 0 ||
             (_viewModel.IsMediaCasting && _viewModel.IsMediaCastSelected);
         var needsSource = !cameraNeedsSetup && !_viewModel.IsMediaOutputRunning &&
+            !(CameraTab.IsSelected && _viewModel.IsVirtualCameraOutputRunning) &&
             !(RecordingTab.IsSelected && pendingRecording) &&
             (!hasSource || _viewModel.IsAudioOnlyAirPlay);
         var needsCapability = !needsSource && !_viewModel.IsMediaOutputRunning &&
@@ -284,8 +335,8 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         StartStreamingButton.ToolTip = StartStreamingButton.IsEnabled ? null : startHint;
         StartVirtualCameraButton.ToolTip = StartVirtualCameraButton.IsEnabled ? null : startHint;
         OutputCapabilityHint.Visibility = needsCapability ? Visibility.Visible : Visibility.Collapsed;
-        var showStatus = _viewModel.IsMediaOutputRunning || _viewModel.IsMediaOutputTransitioning ||
-            _viewModel.MediaOutputTone == "Failed";
+        var showStatus = (_viewModel.IsMediaOutputRunning || _viewModel.IsMediaOutputTransitioning) &&
+            _viewModel.MediaOutputTone != "Failed";
         OutputStatusText.Visibility = showStatus ? Visibility.Visible : Visibility.Collapsed;
         UpdateFooterLayout();
     }
@@ -303,8 +354,10 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         if (_previewOnly || _viewModel.IsMediaOutputTransitioning) return;
         if (_viewModel.IsRecordingMediaOutput)
         {
-            await RunAsync(() => _viewModel.StopRecordingAsync());
-            await PromptToSaveRecordingAsync();
+            var source = _viewModel.SelectedDevice?.Udid;
+            await RunAsync(() => _viewModel.StopRecordingAsync(source));
+            if (_viewModel.PendingRecordingFor(source) is { } pending)
+                await PromptToSavePathAsync(pending, false);
             return;
         }
         if (_viewModel.PendingRecordingPath is not null)
@@ -316,7 +369,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
                 RecordBitrateBox, out var width, out var height, out var fps, out var bitrate))
             return;
         var result = await _viewModel.StartRecordingAsync(
-            width, height, fps, bitrate);
+            width, height, fps, bitrate, microphoneDevice: RecordMicrophoneBox.SelectedValue is string { Length: > 0 } id ? id : null);
         SetFeedback(result.Message, result.Success ? StatusTone.Success : StatusTone.Error);
     }
 
@@ -346,19 +399,60 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
     private async void OnRefreshMicrophonesClick(object sender, RoutedEventArgs e) =>
         await RefreshMicrophonesAsync();
 
+    private void SelectMicrophone(ComboBox picker, string? id, bool active)
+    {
+        var choices = new List<MicrophoneDevice> { new(LocalizationService.Get("MicrophoneOff"), "") };
+        choices.AddRange(_availableMicrophones);
+        // A temporarily missing, in-use device belongs only in its own
+        // read-only selector. Never offer it as a new recording/stream input.
+        if (active && !string.IsNullOrEmpty(id) && !choices.Any(device => device.Id == id))
+        {
+            var last = picker.SelectedItem as MicrophoneDevice;
+            choices.Add(last?.Id == id ? last : new(id, id));
+        }
+        picker.ItemsSource = choices;
+        picker.SelectedValue = id ?? "";
+        if (picker.SelectedIndex < 0) picker.SelectedIndex = 0;
+    }
+
+    private void SetMicrophones(IEnumerable<MicrophoneDevice> devices)
+    {
+        _availableMicrophones = devices.ToArray();
+        RefreshMicrophoneChoices();
+    }
+
+    private void RememberIdleMicrophones()
+    {
+        if (!_activeMicrophoneSlots.Recording) _idleRecordingMicrophone = RecordMicrophoneBox.SelectedValue as string;
+        if (!_activeMicrophoneSlots.Streaming) _idleStreamingMicrophone = MicrophoneBox.SelectedValue as string;
+    }
+
+    private void RefreshMicrophoneChoices()
+    {
+        RememberIdleMicrophones();
+        ApplyMicrophoneChoices();
+    }
+
+    private void ApplyMicrophoneChoices()
+    {
+        // A draft belongs to an idle slot. A running output owns its microphone.
+        _activeMicrophoneSlots = (_viewModel.IsRecordingMediaOutput, _viewModel.IsStreamingMediaOutput);
+        SelectMicrophone(RecordMicrophoneBox, _activeMicrophoneSlots.Recording
+            ? _viewModel.RecordingMicrophone : _idleRecordingMicrophone, _activeMicrophoneSlots.Recording);
+        SelectMicrophone(MicrophoneBox, _activeMicrophoneSlots.Streaming
+            ? _viewModel.StreamingMicrophone : _idleStreamingMicrophone, _activeMicrophoneSlots.Streaming);
+    }
+
     private async Task RefreshMicrophonesAsync()
     {
         if (_previewOnly || _microphoneRefreshRunning || _microphoneCancellation.IsCancellationRequested) return;
         _microphoneRefreshRunning = true;
-        RefreshMicrophonesButton.IsEnabled = false;
-        var selected = MicrophoneBox.SelectedValue as string ?? "";
+        RefreshRecordMicrophonesButton.IsEnabled = RefreshMicrophonesButton.IsEnabled = false;
         try
         {
             var devices = await _viewModel.GetMicrophonesAsync(_microphoneCancellation.Token);
             if (_microphoneCancellation.IsCancellationRequested) return;
-            MicrophoneBox.ItemsSource = new[] { new MicrophoneDevice(LocalizationService.Get("MicrophoneOff"), "") }
-                .Concat(devices).ToArray();
-            MicrophoneBox.SelectedValue = devices.Any(device => device.Id == selected) ? selected : "";
+            SetMicrophones(devices);
             if (devices.Count == 0) SetFeedback(LocalizationService.Get("MicrophoneNotFound"), StatusTone.Warning);
         }
         catch (OperationCanceledException) when (_microphoneCancellation.IsCancellationRequested) { }
@@ -371,7 +465,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         {
             _microphoneRefreshRunning = false;
             if (!_microphoneCancellation.IsCancellationRequested)
-                RefreshMicrophonesButton.IsEnabled = true;
+                RefreshRecordMicrophonesButton.IsEnabled = RefreshMicrophonesButton.IsEnabled = true;
         }
     }
 
@@ -421,7 +515,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
 
     private void OnDiscardClick(object sender, RoutedEventArgs e)
     {
-        if (_viewModel.PendingRecordingPath is null || _savePromptOpen || _discardPromptOpen) return;
+        if (_viewModel.PendingRecordingPath is not { } pending || _savePromptOpen || _discardPromptOpen) return;
         _discardPromptOpen = true;
         try
         {
@@ -429,7 +523,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
                     LocalizationService.Get("DiscardRecordingConfirmation"),
                     LocalizationService.Get("DiscardRecording"), this))
                 return;
-            var discarded = _viewModel.DiscardPendingRecording();
+            var discarded = _viewModel.DiscardPendingRecording(pending);
             SetFeedback(LocalizationService.Get(discarded ? "RecordingDiscarded" : "RecordingDiscardFailed"),
                 discarded ? StatusTone.Success : StatusTone.Error);
         }
@@ -446,19 +540,29 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
 
     internal async Task PromptToSaveRecordingAsync(bool force = false)
     {
-        if (_savePromptOpen || _discardPromptOpen || !IsLoaded || _viewModel.IsRecordingMediaOutput) return;
-        var pending = _viewModel.PendingRecordingPath;
-        if (pending is null) return;
-        if (!force && string.Equals(pending, _lastPromptedRecordingPath,
-                StringComparison.OrdinalIgnoreCase)) return;
-        _lastPromptedRecordingPath = pending;
+        if (_viewModel.IsRecordingMediaOutput || _viewModel.PendingRecordingPath is not { } pending) return;
+        await PromptToSavePathAsync(pending, force);
+    }
+
+    private async void OnRecoverRecordingClick(object sender, RoutedEventArgs e)
+    {
+        if (!_previewOnly && _viewModel.RecoveredRecordingPath is { } pending)
+            await PromptToSavePathAsync(pending, true);
+    }
+
+    private async Task PromptToSavePathAsync(string pending, bool force)
+    {
+        if (_previewOnly || _savePromptOpen || _discardPromptOpen || !IsLoaded) return;
+        if (!_promptedRecordingPaths.Add(pending) && !force) return;
         _savePromptOpen = true;
         try
         {
-            var suggestedName = Path.GetFileName(pending);
-            var suffix = suggestedName.LastIndexOf('_');
-            if (suffix > 0)
-                suggestedName = suggestedName[..suffix] + ".mp4";
+            var name = Path.GetFileNameWithoutExtension(pending);
+            if (name.EndsWith(".partial", StringComparison.OrdinalIgnoreCase))
+                name = name[..^".partial".Length];
+            var suffix = name.LastIndexOf('_');
+            if (suffix > 0 && Guid.TryParseExact(name[(suffix + 1)..], "N", out _))
+                name = name[..suffix];
             var dialog = new SaveFileDialog
             {
                 Title = LocalizationService.Get("RecordSaveTitle"),
@@ -468,7 +572,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
                 OverwritePrompt = true,
                 InitialDirectory = Environment.GetFolderPath(
                     Environment.SpecialFolder.MyVideos),
-                FileName = suggestedName,
+                FileName = name + ".mp4",
             };
             if (dialog.ShowDialog(this) != true)
             {
@@ -478,14 +582,13 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
 
             try
             {
-                try { File.Move(pending, dialog.FileName, overwrite: true); }
-                catch (IOException)
-                {
-                    await PendingRecordingStore.CopyAndDeleteAsync(pending, dialog.FileName);
-                }
+                var result = await PendingRecordingStore.SaveAsync(pending, dialog.FileName);
                 _viewModel.MarkPendingRecordingSaved(pending);
-                SetFeedback(LocalizationService.Format(
-                    "RecordingSavedFormat", dialog.FileName), StatusTone.Success);
+                if (result == RecordingSaveResult.SavedWithRetainedCopy)
+                    SetFeedback(LocalizationService.Format("RecordingSavedCopyRetainedFormat",
+                        dialog.FileName, pending), StatusTone.Warning);
+                else
+                    SetFeedback(LocalizationService.Format("RecordingSavedFormat", dialog.FileName), StatusTone.Success);
             }
             catch (Exception error)
             {

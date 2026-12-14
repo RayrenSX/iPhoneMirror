@@ -333,6 +333,13 @@
                                    Value="{Binding HorizontalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"
                                    Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
                     </Grid>
+                    <ControlTemplate.Triggers>
+                        <!-- A reserved gutter stays in layout while the scrollbar has no range. -->
+                        <Trigger Property="ScrollableHeight" Value="0">
+                            <Setter TargetName="PART_VerticalScrollBar" Property="Opacity" Value="0"/>
+                            <Setter TargetName="PART_VerticalScrollBar" Property="IsHitTestVisible" Value="False"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

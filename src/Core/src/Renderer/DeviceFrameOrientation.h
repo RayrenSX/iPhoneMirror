@@ -55,6 +55,8 @@ inline std::optional<int> landscape_sensor_turns(const media::DecodedFrame& fram
     const auto depth = ((sensor.top + sensor.bottom) * 0.5F - art.screen_y) / art.screen_height;
     const auto center = (left + right) * 0.5F;
     const auto radius = (right - left) * 0.5F;
+    const int black = frame.color.range == coremedia::ColorRange::Limited ? 16 : 0;
+    constexpr int MinimumContrast = 24;
     const auto resembles_sensor = [&](bool left_edge) {
         const auto sample = [&](float x, float y) {
             if (!left_edge) { x = 1.0F - x; y = 1.0F - y; }
@@ -66,12 +68,18 @@ inline std::optional<int> landscape_sensor_turns(const media::DecodedFrame& fram
         };
         // The inward side and at least one end must contrast with the cutout.
         // iOS can put an activity indicator immediately past the other end.
+        int brightest_sensor = black;
         for (const float offset : {-0.55F, 0.0F, 0.55F}) {
-            if (sample(depth, center + offset * radius) > 24 ||
-                sample(inner + 0.015F, center + offset * radius) < 50) return false;
+            const auto y = center + offset * radius;
+            const int sensor_luma = sample(depth, y);
+            const int reference = std::max(black, sensor_luma);
+            if (sensor_luma > black + 24 || sample(inner + 0.015F, y) - reference < MinimumContrast)
+                return false;
+            brightest_sensor = std::max(brightest_sensor, sensor_luma);
         }
-        return sample(depth, center - radius - 0.025F) >= 50 ||
-            sample(depth, center + radius + 0.025F) >= 50;
+        const int end_luma = std::max(sample(depth, center - radius - 0.025F),
+            sample(depth, center + radius + 0.025F));
+        return end_luma - brightest_sensor >= MinimumContrast;
     };
     const bool left_edge = resembles_sensor(true);
     const bool right_edge = resembles_sensor(false);
@@ -82,15 +90,16 @@ inline std::optional<int> landscape_sensor_turns(const media::DecodedFrame& fram
 class WirelessLandscapeOrientation {
 public:
     std::optional<int> observe(const media::DecodedFrame& frame,
-        const DeviceFrameArtwork& art, SensorBounds sensor) noexcept {
-        if (run_ != frame.wireless_landscape_run || sensor_ != sensor) {
+        SensorBounds sensor, std::optional<int> side, std::optional<int> physical_turns) noexcept {
+        if (run_ != frame.wireless_landscape_run || sensor_ != sensor ||
+            (physical_turns && physical_turns != physical_turns_)) {
             *this = {};
             run_ = frame.wireless_landscape_run;
             sensor_ = sensor;
+            physical_turns_ = physical_turns;
         }
         if (last_timestamp_ == frame.timestamp_100ns) return confirmed_;
         last_timestamp_ = frame.timestamp_100ns;
-        const auto side = landscape_sensor_turns(frame, art, sensor);
         if (!side || side == confirmed_) {
             candidate_.reset();
             return confirmed_;
@@ -119,7 +128,8 @@ public:
 private:
     std::uint64_t run_{};
     SensorBounds sensor_{};
-    std::int64_t last_timestamp_{};
+    std::optional<std::int64_t> last_timestamp_;
+    std::optional<int> physical_turns_;
     std::int64_t candidate_since_{};
     unsigned candidate_frames_{};
     std::optional<int> candidate_;

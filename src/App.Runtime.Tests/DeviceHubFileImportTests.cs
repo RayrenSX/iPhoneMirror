@@ -34,6 +34,9 @@ internal static partial class Program
         var ready = true;
         string? failSource = null;
         var failRefresh = false;
+        bool failDocumentDiscovery = true, sharingAvailable = true;
+        string? lastRoot = null;
+        Func<long, JsonElement>? readFile = null;
         TaskCompletionSource<JsonElement>? pending = null;
         async Task<JsonElement> Request(DeviceViewModel device, string action, object? args, CancellationToken ct)
         {
@@ -48,8 +51,23 @@ internal static partial class Program
                 return JsonSerializer.SerializeToElement(new { status = "imported" });
             }
             ct.ThrowIfCancellationRequested();
+            if (action == "read_file" && readFile is not null)
+            {
+                var offset = arguments.GetProperty("offset").GetInt64();
+                if (offset != 0 && pending is not null) return await pending.Task;
+                return readFile(offset);
+            }
+            if (action == "shared_document_apps")
+            {
+                if (failDocumentDiscovery) throw new IOException("Fixture discovery unavailable.");
+                return JsonSerializer.SerializeToElement(new
+                {
+                    apps = sharingAvailable ? new[] { new { bundleId = "test.editor", name = "Editor" } } : []
+                });
+            }
             if (action == "list_dir")
             {
+                lastRoot = arguments.GetProperty("root").GetString();
                 if (failRefresh) { failRefresh = false; throw new IOException("Fixture refresh failure."); }
                 var directory = arguments.GetProperty("path").GetString()!;
                 return JsonSerializer.SerializeToElement(new
@@ -90,6 +108,32 @@ internal static partial class Program
             KeyboardCall(window, "SetDeviceHubPanelVisible", true); Finish();
             ((RadioButton)Find<System.Windows.Controls.Primitives.UniformGrid>("PageTabs").Children[3]).IsChecked = true; Finish();
             Verify(Find<Button>("FileImport").IsVisible && Find<Button>("FileImport").IsEnabled, "Media files need a visible import button.");
+            var picker = Find<ComboBox>("FileRoot");
+            Verify(lastRoot == "media" && Find<TextBlock>("StatusText").Text.Length > 0,
+                "An optional app discovery failure must leave media browsing available with a retry hint.");
+            picker.SelectedIndex = 1; Finish();
+            Verify(lastRoot == "crashes" && !Find<Button>("FileImport").IsVisible,
+                "A discovery failure must not prevent browsing crash reports.");
+            failDocumentDiscovery = false;
+            _ = KeyboardCall(panel, "InvokeActionAsync", "refresh"); Finish();
+            Verify(picker.Items.Count == 3 && picker.SelectedIndex == 1 && lastRoot == "crashes",
+                "A retry must discover app documents without changing the selected file source.");
+            picker.SelectedIndex = 2; Finish();
+            Find<TextBox>("FilePath").Text = "/Private";
+            _ = KeyboardCall(panel, "InvokeActionAsync", "file-browse"); Finish();
+            _ = KeyboardCall(panel, "InvokeActionAsync", "refresh"); Finish();
+            Verify(lastRoot == "documents" && picker.SelectedIndex == 2 && Find<TextBox>("FilePath").Text == "/Private",
+                "Refreshing must preserve the selected application's directory.");
+            sharingAvailable = false;
+            _ = KeyboardCall(panel, "InvokeActionAsync", "refresh"); Finish();
+            Verify(picker.Items.Count == 2 && picker.SelectedIndex == 0 && lastRoot == "media" &&
+                Find<TextBox>("FilePath").Text == "/" && Find<TextBlock>("StatusText").Text.Length > 0,
+                "A removed app must not leave an obsolete file source or reuse the app path on media.");
+            Console.WriteLine("PASS shared document discovery failure, retry, refresh and app removal.");
+            Find<TextBox>("FilePath").Text = "/Folder with spaces ";
+            _ = KeyboardCall(panel, "InvokeActionAsync", "file-browse"); Finish();
+            Verify(Find<TextBox>("FilePath").Text == "/Folder with spaces ",
+                "iOS folder names must keep their trailing spaces.");
             Find<TextBox>("FilePath").Text = "/Downloads";
             _ = KeyboardCall(panel, "InvokeActionAsync", "file-browse"); Finish();
             Find<TextBox>("FilePath").Text = "/unfinished-address";
@@ -103,6 +147,52 @@ internal static partial class Program
             var menu = (ContextMenu)KeyboardCall(panel, "PopulateListMenu", Find<ListBox>("FilesList"))!;
             Verify(menu.Items.OfType<MenuItem>().Any(item => item.Tag?.ToString() == "file-import" && item.IsEnabled),
                 "The media folder context menu must offer import.");
+
+            var saveFolder = Directory.CreateDirectory(Path.Combine(output, "downloads")).FullName;
+            var savePath = Path.Combine(saveFolder, new string('a', 232) + ".mp4");
+            panel.PickDownloadPath = (_, _) => savePath;
+            void Download()
+            {
+                Find<ListBox>("FilesList").SelectedIndex = 0;
+                _ = KeyboardCall(panel, "InvokeActionAsync", "file-download"); Finish();
+            }
+            JsonElement Chunk(long offset, long size, string modified = "same") =>
+                JsonSerializer.SerializeToElement(new { offset, size, modified, data = "AQID", eof = offset + 3 == size });
+            File.WriteAllText(savePath, "original");
+            readFile = offset => Chunk(offset, 6);
+            Download();
+            Verify(File.ReadAllBytes(savePath).SequenceEqual(new byte[] { 1, 2, 3, 1, 2, 3 }) &&
+                Find<TextBlock>("StatusText").Text == LocalizationService.Format("DeviceHubPanelSaved", savePath),
+                "A valid long Windows file name must not fail because the temporary name is too long.");
+            File.WriteAllText(savePath, "original");
+            readFile = offset => Chunk(offset, 6, offset == 0 ? "before" : "after");
+            Download();
+            Verify(File.ReadAllText(savePath) == "original" &&
+                Find<TextBlock>("StatusText").Text == LocalizationService.Get("DeviceHubPanelFileChanged"),
+                "When a file changes between chunks, preserve the destination and explain why the download stopped.");
+            readFile = offset => Chunk(offset, 6);
+            using (File.Open(savePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Download();
+                Verify(Find<TextBlock>("StatusText").Text == LocalizationService.Get("DeviceHubPanelDownloadFailed"),
+                    "A locked destination needs actionable save instructions.");
+            }
+            const long largeSize = 2L * 1024 * 1024 * 1024;
+            pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            readFile = offset => Chunk(offset, largeSize);
+            _ = KeyboardCall(panel, "InvokeActionAsync", "file-download");
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(130));
+            var cancel = Find<Button>("CancelDownload");
+            Verify(cancel.IsVisible && cancel.IsEnabled &&
+                Find<TextBlock>("StatusText").Text.Contains("GB") && File.ReadAllText(savePath) == "original",
+                "Single-file downloads above 1 GiB must report progress, protect the old file and support cancellation.");
+            cancel.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            pending.SetResult(Chunk(3, largeSize)); Finish(); pending = null;
+            Verify(!cancel.IsVisible && File.ReadAllText(savePath) == "original" &&
+                !Directory.EnumerateFiles(saveFolder, "*.partial").Any() &&
+                Find<TextBlock>("StatusText").Text == LocalizationService.Get("DeviceHubCancelled"),
+                "A late response after cancellation must never replace the destination or leave partial files.");
+            Console.WriteLine("PASS long download names, complete replacement, changed and locked files, large file progress and cancellation.");
 
             panel.PickImportFiles = _ => null;
             Import(); Verify(imported.Count == 2 && Find<TextBlock>("StatusText").Text.Length == 0, "Cancelling the picker must not upload anything.");
@@ -145,7 +235,7 @@ internal static partial class Program
             panel.PickImportFiles = _ => { vm.SelectedDevice = first; return ["C:/fixtures/stale-picker.txt"]; };
             Import(); Verify(imported.Count == before + 1, "A picker opened for another device must not dispatch after selection changes.");
 
-            foreach (var culture in new[] { "zh-CN", "en-US", "zh-TW", "zh-HK", "ja-JP" })
+            foreach (var culture in new[] { "zh-CN", "en-US", "zh-TW", "zh-HK", "ja-JP", "es-ES" })
             {
                 LocalizationService.SetLanguage(culture);
                 ThemeService.Apply(AppTheme.Dark);
@@ -160,7 +250,7 @@ internal static partial class Program
             panel.Width = double.NaN;
             KeyboardCall(window, "SetDeviceHubPanelVisible", true); Finish();
             SaveWindowRender(window, Path.Combine(output, "file-import-dark.png"));
-            Console.WriteLine("PASS file imports: multi-select, open-folder routing, refresh, partial failure, read-only roots, disconnects, stale responses and five languages.");
+            Console.WriteLine("PASS file imports: multi-select, open-folder routing, refresh, partial failure, read-only roots, disconnects, stale responses and six languages.");
         }
         finally
         {

@@ -23,27 +23,37 @@ internal static partial class Program
         using var fixture = new CaptureReviewFixture();
         var vm = (MainViewModel)fixture.Vm;
         fixture.State("parallel-output-test", 811);
-        SetKeyboardField(vm, "_selectedDevice", fixture.Device("parallel-output-test"));
-        SetKeyboardField(vm, "_pendingRecordingPath", null);
-        var original = (MediaOutputCoordinator)KeyboardField(vm, "_mediaOutput");
+        var primary = (Models.DeviceViewModel)fixture.Device("parallel-output-test");
+        vm.Devices.Add(primary);
+        SetKeyboardField(vm, "_selectedDevice", primary);
+        var byDevice = (Dictionary<string, MediaOutputCoordinator>)KeyboardField(vm, "_deviceOutputs");
+        var pendingPaths = (Dictionary<string, string>)KeyboardField(vm, "_pendingRecordings");
+        var secondRecording = new ParallelOutputSession();
+        var secondStream = new ParallelOutputSession();
+        var secondOutputs = new MediaOutputCoordinator(secondRecording, secondStream);
+        byDevice["parallel-shortcut-other"] = secondOutputs;
         var recording = new ParallelOutputSession();
         var streaming = new ParallelOutputSession();
         var outputs = new MediaOutputCoordinator(recording, streaming);
-        SetKeyboardField(vm, "_mediaOutput", outputs);
+        byDevice["parallel-output-test"] = outputs;
         SetKeyboardField(vm, "_mediaOutputCapabilitiesLoaded", true);
         SetKeyboardField(vm, "_mediaOutputCapabilities", new MediaOutputCapabilities(
             true, true, true, true, true, true, true, "libx264", "unused", ""));
-        outputs.StatusChanged += (status, failed) => KeyboardCall(vm, "OnMediaOutputStatusChanged", status, failed);
+        outputs.StatusChanged += (status, failed) => KeyboardCall(vm, "OnDeviceOutputStatusChanged", "parallel-output-test", status, failed);
+        secondOutputs.StatusChanged += (status, failed) => KeyboardCall(vm, "OnDeviceOutputStatusChanged", "parallel-shortcut-other", status, failed);
         var window = new MediaOutputSettingsWindow(vm) { ShowInTaskbar = false, ShowActivated = false };
+        PlaceOnReviewScreen(window, "Mirract QA - Output");
         if (output is not null) Directory.CreateDirectory(output);
         // Load the real controls, but don't probe external components or
         // enumerate hardware: this fixture supplies output capabilities.
         window.Loaded -= (RoutedEventHandler)Delegate.CreateDelegate(typeof(RoutedEventHandler), window,
             window.GetType().GetMethod("OnLoaded", KeyboardTestMembers |
                 System.Reflection.BindingFlags.DeclaredOnly)!);
-        Task<(bool Success, string Message)> Start(MediaOutputKind kind) =>
+        Task<(bool Success, string Message)> Start(MediaOutputKind kind, string? microphone = null) =>
             (Task<(bool Success, string Message)>)KeyboardCall(vm, "StartMediaOutputAsync",
-                new MediaOutputRequest(kind, "unused", 160, 160, 20, 500))!;
+                new MediaOutputRequest(kind, kind == MediaOutputKind.Recording
+                    ? Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.mp4") : "unused", 160, 160, 20, 500,
+                    MicrophoneDevice: microphone))!;
         void Capture(string name)
         {
             AdvanceDispatcher(TimeSpan.FromMilliseconds(80)); window.UpdateLayout();
@@ -61,15 +71,15 @@ internal static partial class Program
                 throw new InvalidOperationException("Wrong recording status source."));
             var shortcutRecording = vm.StartShortcutRecordingAsync(otherDevice);
             WaitReviewTask(shortcutRecording);
-            InteractionAssert(shortcutRecording.Result.Success && recording.SessionHandle == 812 &&
+            InteractionAssert(shortcutRecording.Result.Success && secondRecording.SessionHandle == 812 &&
                 vm.IsRecordingSource(otherDevice) && vm.SelectedDevice?.Udid == "parallel-output-test" &&
-                recording.LastRequest is { Width: 972, Height: 2160, FrameRate: 30, BitrateKbps: 6000 },
+                secondRecording.LastRequest is { Width: 972, Height: 2160, FrameRate: 30, BitrateKbps: 6000 },
                 "The recording shortcut must target its preview without changing the primary selection.");
-            WaitReviewTask(vm.StopRecordingAsync());
-            SetKeyboardField(vm, "_pendingRecordingPath", null);
+            WaitReviewTask(vm.StopRecordingAsync(otherDevice));
+            pendingPaths.Clear();
             var missing = vm.StartRecordingAsync(160, 160, 30, 6000, "closed-preview");
             WaitReviewTask(missing);
-            InteractionAssert(!missing.Result.Success && !recording.IsRunning,
+            InteractionAssert(!missing.Result.Success && !secondRecording.IsRunning && !recording.IsRunning,
                 "An unavailable shortcut target must never start recording the selected phone.");
             var gate = (SemaphoreSlim)KeyboardField(vm, "_mediaOutputGate");
             gate.Wait();
@@ -81,7 +91,7 @@ internal static partial class Program
             }
             finally { gate.Release(); }
             WaitReviewTask(stale);
-            InteractionAssert(!stale.Result.Success && !recording.IsRunning,
+            InteractionAssert(!stale.Result.Success && !secondRecording.IsRunning && !recording.IsRunning,
                 "A queued recording must not follow the original device onto a replacement session.");
             window.Show();
             window.UpdateLayout();
@@ -89,6 +99,11 @@ internal static partial class Program
             var recordButton = (Button)window.FindName("StartRecordingButton");
             var streamButton = (Button)window.FindName("StartStreamingButton");
             var cameraButton = (Button)window.FindName("StartVirtualCameraButton");
+            var recordMicrophone = (ComboBox)window.FindName("RecordMicrophoneBox");
+            InteractionAssert(recordMicrophone.SelectedValue is "", "The recording microphone must default to off.");
+            const string microphoneId = "@device:recording-microphone";
+            KeyboardCall(window, "SetMicrophones", (object)new[] { new MicrophoneDevice("Test microphone", microphoneId) });
+            recordMicrophone.SelectedValue = microphoneId;
             foreach (var name in new[] { "RecordWidthBox", "RecordHeightBox", "StreamWidthBox", "StreamHeightBox" })
                 ((TextBox)window.FindName(name)).Text = "160";
             foreach (var name in new[] { "RecordFpsBox", "StreamFpsBox" }) ((TextBox)window.FindName(name)).Text = "20";
@@ -96,7 +111,43 @@ internal static partial class Program
             ((TextBox)window.FindName("StreamDestinationBox")).Text = "rtmp://127.0.0.1/live/test";
             KeyboardCall(window, "UpdateStartButtons");
             Capture("record-idle");
-            var start = Start(MediaOutputKind.Rtmp);
+            var deviceBox = (ComboBox)window.FindName("OutputDeviceBox");
+            var addressBox = (TextBox)window.FindName("StreamDestinationBox");
+            var streamingMicrophone = (ComboBox)window.FindName("MicrophoneBox");
+            var capabilities = (MediaOutputCapabilities)KeyboardField(vm, "_mediaOutputCapabilities");
+            WaitReviewTask(secondOutputs.StartAsync(812,
+                new(MediaOutputKind.Rtmp, "unused", 160, 160, 20, 500, MicrophoneDevice: "other-live"), capabilities));
+            WaitReviewTask(secondOutputs.StartAsync(812,
+                new(MediaOutputKind.Recording, "unused", 160, 160, 20, 500, MicrophoneDevice: "other-record"), capabilities));
+            deviceBox.SelectedIndex = 1;
+            InteractionAssert(Equals(streamingMicrophone.SelectedValue, "other-live") &&
+                Equals(recordMicrophone.SelectedValue, "other-record"),
+                "Switching devices must show both active microphones even when neither was enumerated.");
+            WaitReviewTask(secondOutputs.StopAsync(MediaOutputKind.Recording));
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+            InteractionAssert(recordMicrophone.Items.Count == 2 && recordMicrophone.SelectedValue is "" &&
+                Equals(streamingMicrophone.SelectedValue, "other-live"),
+                "A live-only microphone leaked into the idle recording picker.");
+            WaitReviewTask(secondOutputs.StopAsync());
+            InteractionAssert(vm.SelectedDevice?.Udid == otherDevice && addressBox.Text.Length == 0,
+                "Selecting a second device must show a separate streaming destination.");
+            addressBox.Text = "srt://127.0.0.1:9000";
+            deviceBox.SelectedIndex = 0;
+            InteractionAssert(Equals(recordMicrophone.SelectedValue, microphoneId) && streamingMicrophone.SelectedValue is "" &&
+                streamingMicrophone.Items.Count == 2, "Active microphones leaked into the other device's draft or inventory.");
+            InteractionAssert(vm.SelectedDevice?.Udid == primary.Udid && addressBox.Text == "rtmp://127.0.0.1/live/test",
+                "Switching back must restore the first device's settings.");
+            if (int.TryParse(Environment.GetEnvironmentVariable("MIRRACT_REVIEW_OUTPUT_SECONDS"), out var seconds) &&
+                seconds is > 0 and <= 60)
+            {
+                AdvanceDispatcher(TimeSpan.FromSeconds(seconds));
+                InteractionAssert(vm.SelectedDevice?.Udid == otherDevice && deviceBox.SelectedItem == vm.SelectedDevice,
+                    "Selecting the second device through the actual dropdown must change the output target.");
+                Console.WriteLine("PASS actual dropdown selection changed the output device.");
+                Capture("output-after-ui-selection");
+                deviceBox.SelectedItem = primary;
+            }
+            var start = Start(MediaOutputKind.Rtmp, microphoneId);
             WaitReviewTask(start);
             InteractionAssert(start.Result.Success && vm.CanStartRecording && !vm.CanStartStreaming,
                 "A live stream must leave the recording slot available.");
@@ -108,11 +159,15 @@ internal static partial class Program
             AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
             window.UpdateLayout();
             var recordBounds = recordButton.TransformToAncestor(window).TransformBounds(new Rect(recordButton.RenderSize));
-            start = Start(MediaOutputKind.Recording);
-            WaitReviewTask(start);
-            InteractionAssert(start.Result.Success && vm.IsRecordingMediaOutput &&
+            InteractionAssert(Equals(recordMicrophone.SelectedValue, microphoneId),
+                "Switching devices lost the recording microphone selection.");
+            recordButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(160));
+            InteractionAssert(recording.LastRequest?.MicrophoneDevice == microphoneId &&
+                streaming.LastRequest?.MicrophoneDevice == microphoneId &&
+                vm.IsRecordingMediaOutput &&
                 vm.CanStopRecording && vm.CanStopStreaming && !vm.CanStartRecording && !vm.CanStartStreaming,
-                "The VM did not retain independent live/recording state.");
+                "The recording did not route the selected microphone independently of the live stream.");
             var readOnlyWindow = new MediaOutputSettingsWindow(vm, previewOnly: true)
                 { ShowInTaskbar = false, ShowActivated = false };
             try
@@ -166,6 +221,8 @@ internal static partial class Program
             AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
             InteractionAssert(!vm.IsStreamingMediaOutput && vm.IsRecordingMediaOutput &&
                 Equals(streamButton.Content, window.FindResource("StartStreaming")), "Stopping the stream through its own button affected recording.");
+            InteractionAssert(streamingMicrophone.SelectedValue is "" && Equals(recordMicrophone.SelectedValue, microphoneId),
+                "The external stream's microphone replaced the idle draft after stop.");
             ((TextBox)window.FindName("StreamWidthBox")).Text = "160";
             streamButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
@@ -189,12 +246,12 @@ internal static partial class Program
             // A canceled auto-save must stay dismissed on repeated status
             // notifications. Explicit Save remains a separate force request.
             var dismissed = Path.Combine(Path.GetTempPath(), "dismissed-recording-fixture.mp4");
-            SetKeyboardField(vm, "_pendingRecordingPath", dismissed);
-            SetKeyboardField(window, "_lastPromptedRecordingPath", dismissed);
+            pendingPaths["parallel-output-test"] = dismissed;
+            ((HashSet<string>)KeyboardField(window, "_promptedRecordingPaths")).Add(dismissed);
             WaitReviewTask((Task)KeyboardCall(window, "PromptToSaveRecordingAsync", false)!);
             InteractionAssert(!(bool)KeyboardField(window, "_savePromptOpen"),
                 "A previously dismissed recording opened another auto-save dialog.");
-            SetKeyboardField(vm, "_pendingRecordingPath", null);
+            pendingPaths.Clear();
             // Remaining checks use the VM. Unsubscribe window save prompts
             // before FindLatest can observe unrelated user pending files.
             window.Close();
@@ -202,19 +259,45 @@ internal static partial class Program
             try
             {
                 File.WriteAllText(pending, "completed recording fixture");
-                SetKeyboardField(vm, "_pendingRecordingPath", pending);
-                InteractionAssert(vm.DiscardPendingRecording() && !File.Exists(pending) && streaming.IsRunning,
-                    "A completed recording could not be discarded while streaming continued.");
+                pendingPaths["parallel-output-test"] = pending;
+                File.WriteAllText(pending + ".finalized", "");
+                using (File.OpenRead(pending + ".finalized"))
+                    InteractionAssert(vm.DiscardPendingRecording(pending) && !File.Exists(pending) &&
+                        !pendingPaths.ContainsKey("parallel-output-test") && streaming.IsRunning,
+                        "Locked marker left a successfully discarded recording in the UI or stopped the stream.");
             }
-            finally { if (File.Exists(pending)) File.Delete(pending); }
-            SetKeyboardField(vm, "_pendingRecordingPath", null);
-            SetKeyboardField(vm, "_selectedDevice", fixture.Device("different-source"));
-            fixture.State("different-source", 812);
-            InteractionAssert(!vm.CanStartRecording, "A different selected device must not join an existing stream.");
-            SetKeyboardField(vm, "_selectedDevice", fixture.Device("parallel-output-test"));
+            finally { File.Delete(pending); File.Delete(pending + ".finalized"); }
+            pendingPaths.Clear();
             start = Start(MediaOutputKind.Recording);
             WaitReviewTask(start);
             InteractionAssert(start.Result.Success, "The recording slot did not restart.");
+            SetKeyboardField(vm, "_selectedDevice", vm.Devices.Single(d => d.Udid == otherDevice));
+            InteractionAssert(vm.CanStartRecording && vm.CanStartStreaming && !vm.CanStopMediaOutput,
+                "Selecting another device must expose its own recording and stream actions.");
+            var duplicate = Start(MediaOutputKind.Rtmp);
+            WaitReviewTask(duplicate);
+            InteractionAssert(!duplicate.Result.Success && !secondStream.IsRunning && streaming.IsRunning,
+                "Two devices must not take over the same stream key.");
+            var secondLive = vm.StartStreamingAsync(MediaOutputKind.Rtmp, "rtmp://example.invalid/live/second", "",
+                160, 160, 20, 500);
+            WaitReviewTask(secondLive);
+            var secondRecord = vm.StartRecordingAsync(160, 160, 20, 500);
+            WaitReviewTask(secondRecord);
+            InteractionAssert(secondLive.Result.Success && secondRecord.Result.Success &&
+                recording.IsRunning && streaming.IsRunning && secondRecording.SessionHandle == 813 && secondStream.SessionHandle == 813,
+                "Each mirrored device must own its own recording and live stream.");
+            var firstDestination = recording.LastRequest!.Destination;
+            var secondDestination = secondRecording.LastRequest!.Destination;
+            InteractionAssert(firstDestination != secondDestination &&
+                Path.GetFileName(secondDestination).Contains(otherDevice, StringComparison.Ordinal),
+                "Each source must receive its own named recording path.");
+            WaitReviewTask((Task)KeyboardCall(vm, "StopMediaOutputForSessionAsync", otherDevice, 813UL, false)!);
+            InteractionAssert(secondRecording.IsRunning && secondStream.IsRunning,
+                "A delayed session update must not stop outputs on the current handle.");
+            WaitReviewTask((Task)KeyboardCall(vm, "StopMediaOutputForSessionAsync", otherDevice, null, false)!);
+            InteractionAssert(!secondRecording.IsRunning && !secondStream.IsRunning && recording.IsRunning && streaming.IsRunning,
+                "Disconnecting the second device must leave the first device recording and streaming.");
+            SetKeyboardField(vm, "_selectedDevice", primary);
             WaitReviewTask(vm.StopStreamingAsync());
             InteractionAssert(vm.IsRecordingMediaOutput && !vm.CanStopStreaming,
                 "Stopping streaming stopped recording.");
@@ -227,6 +310,7 @@ internal static partial class Program
             try
             {
                 SetKeyboardField(vm, "_virtualCamera", camera);
+                SetKeyboardField(vm, "_virtualCameraSourceName", "Original iPhone");
                 SetKeyboardField(vm, "_virtualCameraCapabilities", new VirtualCameraCapabilities(true, true, true, false, false, ""));
                 var cameraWindow = new MediaOutputSettingsWindow(vm) { ShowInTaskbar = false, ShowActivated = false };
                 cameraWindow.Loaded -= (RoutedEventHandler)Delegate.CreateDelegate(typeof(RoutedEventHandler), cameraWindow,
@@ -236,16 +320,37 @@ internal static partial class Program
                     cameraWindow.Show();
                     Visuals(cameraWindow).OfType<TabControl>().First().SelectedIndex = 2;
                     WaitReviewTask(camera.StartAsync(811, 160, 160, 20, CancellationToken.None));
+                    SetKeyboardField(vm, "_selectedDevice", null);
                     KeyboardCall(vm, "NotifyMediaOutputStateChanged");
                     AdvanceDispatcher(TimeSpan.FromMilliseconds(80)); cameraWindow.UpdateLayout();
                     var action = (Button)cameraWindow.FindName("StartVirtualCameraButton");
                     InteractionAssert(action.IsVisible && action.IsEnabled && Equals(action.Content, cameraWindow.FindResource("StopVirtualCamera")),
                         "A running virtual camera did not expose its stop action in the camera tab.");
+                    InteractionAssert(FindVisualDescendants<TextBlock>(cameraWindow).Any(text =>
+                        text.IsVisible && text.Text == vm.VirtualCameraSourceText && text.Text.Contains("Original iPhone")) &&
+                        !((ComboBox)cameraWindow.FindName("VirtualCameraResolutionBox")).IsEnabled &&
+                        !((ComboBox)cameraWindow.FindName("VirtualCameraFpsBox")).IsEnabled &&
+                        vm.CanOpenPreviewMediaOutput,
+                        "The running camera must show its own source and lock its active output format.");
+                    var reopened = new MediaOutputSettingsWindow(vm, previewOnly: true)
+                        { ShowInTaskbar = false, ShowActivated = false };
+                    try
+                    {
+                        reopened.Show();
+                        InteractionAssert(((TabItem)reopened.FindName("CameraTab")).IsSelected,
+                            "Reopening output settings must return to the active virtual camera.");
+                    }
+                    finally { reopened.Close(); }
                     if (output is not null) SaveWindowRender(cameraWindow, Path.Combine(output, "camera-running.png"));
                     action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    AdvanceDispatcher(TimeSpan.FromMilliseconds(150));
-                    InteractionAssert(!camera.IsRunning && Equals(action.Content, cameraWindow.FindResource("StartVirtualCamera")),
-                        "The virtual camera did not stop from its own action.");
+                    var stopping = System.Diagnostics.Stopwatch.StartNew();
+                    bool Stopped() => !camera.IsRunning && !vm.IsMediaOutputTransitioning &&
+                        Equals(action.Content, cameraWindow.FindResource("StartVirtualCamera"));
+                    while (!Stopped() && stopping.Elapsed < TimeSpan.FromSeconds(3))
+                        AdvanceDispatcher(TimeSpan.FromMilliseconds(15));
+                    InteractionAssert(Stopped(), $"Virtual camera stop did not settle. Running={camera.IsRunning}, " +
+                        $"transitioning={vm.IsMediaOutputTransitioning}, button={action.Content}.");
+                    Console.WriteLine($"Virtual camera stopped and the UI reset in {stopping.ElapsedMilliseconds} ms.");
                 }
                 finally { cameraWindow.Close(); }
             }
@@ -253,6 +358,8 @@ internal static partial class Program
             {
                 WaitReviewTask(camera.DisposeAsync().AsTask());
                 SetKeyboardField(vm, "_virtualCamera", originalCamera);
+                SetKeyboardField(vm, "_virtualCameraSourceName", null);
+                SetKeyboardField(vm, "_selectedDevice", primary);
             }
             Console.WriteLine("Parallel output VM/UI passed: buttons, independent stops, source identity, exclusive virtual camera and source isolation.");
         }
@@ -260,8 +367,8 @@ internal static partial class Program
         {
             if (window.IsLoaded) window.Close();
             outputs.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            SetKeyboardField(vm, "_mediaOutput", original);
-            SetKeyboardField(vm, "_mediaOutputUdid", null);
+            WaitReviewTask(secondOutputs.DisposeAsync().AsTask());
+            byDevice.Clear();
         }
     }
 
@@ -287,6 +394,6 @@ internal static partial class Program
             StatusChanged?.Invoke("Stopped", false);
             return Task.CompletedTask;
         }
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync() => new(StopAsync());
     }
 }

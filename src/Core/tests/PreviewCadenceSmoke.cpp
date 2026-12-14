@@ -144,7 +144,8 @@ void report(const std::string& name, unsigned stage, double seconds,
         current.occluded - previous.occluded, current.errors - previous.errors) << std::flush;
 }
 
-void run_surface(bool composition, const RECT& work, const wchar_t* class_name, bool independent_source) {
+void run_surface(bool composition, const RECT& work, const wchar_t* class_name, bool independent_source,
+    bool slow_upload) {
     const std::string name = composition ? "DirectComposition" : "child_HWND";
     const auto instance = GetModuleHandleW(nullptr);
     constexpr int width = 320, height = 696;
@@ -183,7 +184,12 @@ void run_surface(bool composition, const RECT& work, const wchar_t* class_name, 
     std::uint64_t supplied_tick = static_cast<std::uint64_t>(-1);
     std::int64_t previous_provider_timestamp{};
     std::shared_ptr<const DecodedFrame> supplied;
+    // These callbacks all run on the renderer thread. A 22 ms upload has
+    // already spent the entire 60 Hz interval by the time Present succeeds.
+    bool awaiting_provider{};
+    std::atomic_uint64_t waits_after_slow_present{};
     const auto provider = [&]() -> std::shared_ptr<const DecodedFrame> {
+        awaiting_provider = false;
         ++counts.provider;
         if (producer) {
             const auto frame = producer->latest.load();
@@ -210,15 +216,23 @@ void run_surface(bool composition, const RECT& work, const wchar_t* class_name, 
     std::atomic_uint64_t timer_waits{};
     if (independent_source) {
         hooks.wait_for_timer = [&](HANDLE timer, DWORD timeout_ms) {
+            if (slow_upload && awaiting_provider) ++waits_after_slow_present;
             const auto result = WaitForSingleObject(timer, timeout_ms);
-            if (++timer_waits == 500 && result == WAIT_OBJECT_0) return DWORD{WAIT_TIMEOUT};
+            if (++timer_waits == 50 && result == WAIT_OBJECT_0) return DWORD{WAIT_TIMEOUT};
             return result;
         };
     }
-    hooks.before_upload = [&] { ++counts.upload; return true; };
+    hooks.before_upload = [&] {
+        if (slow_upload) std::this_thread::sleep_for(22ms);
+        ++counts.upload;
+        return true;
+    };
     hooks.after_present = [&](HRESULT result) {
         ++counts.present;
-        if (result == S_OK) ++counts.successful;
+        if (result == S_OK) {
+            ++counts.successful;
+            awaiting_provider = true;
+        }
         else if (result == DXGI_ERROR_WAS_STILL_DRAWING) ++counts.retry;
         else if (result == DXGI_STATUS_OCCLUDED) ++counts.occluded;
         else ++counts.errors;
@@ -234,6 +248,7 @@ void run_surface(bool composition, const RECT& work, const wchar_t* class_name, 
         const auto started = Clock::now();
         auto last_time = started;
         const auto initial = sample(counts);
+        const auto initial_waits = timer_waits.load();
         auto previous = initial;
         for (unsigned stage = 1; stage <= 4; ++stage) {
             const auto until = started + std::chrono::seconds(stage);
@@ -245,16 +260,19 @@ void run_surface(bool composition, const RECT& work, const wchar_t* class_name, 
             previous = current;
         }
         report(name + "_total", 4, std::chrono::duration<double>(last_time - started).count(), previous, initial);
+        if (producer) std::cout << name << " timer_waits=" << timer_waits.load() - initial_waits << '\n';
         require(previous.successful > initial.successful, name + ": no successful real presentation");
         require(previous.errors == initial.errors, name + ": unexpected presentation failure");
+        require(waits_after_slow_present.load() == 0,
+            name + ": a slow successful presentation waited an extra interval before fetching the next frame");
         require(!producer || !producer->failed.load(), name + ": independent source timer failed");
-        require(!producer || timer_waits.load() > 500,
+        require(!producer || slow_upload || timer_waits.load() > 50,
             name + ": high-resolution preview waits did not continue after a timeout");
     }
 }
 } // namespace
 
-int run_preview_cadence_smoke(bool request_timer_resolution, bool independent_source) {
+int run_preview_cadence_smoke(bool request_timer_resolution, bool independent_source, bool slow_upload) {
     const auto instance = GetModuleHandleW(nullptr);
     constexpr auto class_name = L"iPhoneMirrorPreviewCadenceSmoke";
     bool registered{};
@@ -274,8 +292,8 @@ int run_preview_cadence_smoke(bool request_timer_resolution, bool independent_so
             " cap=60 render_limit=native timer_resolution=" <<
             (request_timer_resolution ? "requested_1ms" : "unchanged") << ' ' <<
             "duration_per_surface=4s warmup=500ms (presentation submissions, not measured scanout)\n" << std::flush;
-        run_surface(false, work, class_name, independent_source);
-        run_surface(true, work, class_name, independent_source);
+        run_surface(false, work, class_name, independent_source, slow_upload);
+        run_surface(true, work, class_name, independent_source, slow_upload);
         UnregisterClassW(class_name, instance);
         std::cout << "Preview cadence smoke completed\n";
         return 0;

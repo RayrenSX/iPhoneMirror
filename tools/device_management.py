@@ -320,11 +320,17 @@ class DeviceManagement:
     async def _shared_document_apps(self, args):
         async with connected(InstallationProxyService, self.rsd) as service:
             apps = await service.browse(attributes=["CFBundleIdentifier", "CFBundleDisplayName", "CFBundleName", "UIFileSharingEnabled"])
+        if not isinstance(apps, list):
+            raise HubError("INVALID_DEVICE_RESPONSE")
         result = []
         for app in apps[:5000]:
-            if app.get("UIFileSharingEnabled") is not True:
+            if not isinstance(app, dict) or app.get("UIFileSharingEnabled") is not True:
                 continue
-            identifier = bundle_id(app.get("CFBundleIdentifier"))
+            try:
+                identifier = bundle_id(app.get("CFBundleIdentifier"))
+            except ValueError:
+                # One incomplete installation record must not hide other apps.
+                continue
             result.append({"bundleId": identifier, "name": str(app.get("CFBundleDisplayName") or app.get("CFBundleName") or identifier)[:512]})
         return {"apps": sorted(result, key=lambda item: (item["name"].casefold(), item["bundleId"]))}
 
@@ -738,6 +744,10 @@ class DeviceManagement:
                     raise ValueError("Only regular files can be deleted")
                 if expected["size"] != int(current.get("st_size", -1)) or expected["modified"] != json_value(current.get("st_mtime")):
                     raise HubError("FILE_DELETE_CHANGED")
+                # A writable parent can allow removal even when the file itself
+                # became read-only after the user opened the confirmation.
+                if expected.get("readOnly") is True or file_read_only(current):
+                    raise HubError("FILE_DELETE_FAILED")
                 # A single remove never recursively deletes a directory or retries.
                 await service.rm_single("/" + path)
             return {"status": "deleted", "path": path}

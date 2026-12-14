@@ -267,6 +267,9 @@ int main(int argc, char **argv) {
     ctx->max_pixels = 8192LL * 8192;
     ctx->err_recognition = AV_EF_EXPLODE;
     if (audio) {
+        // FFmpeg's ER AAC path gets the frame's sample rate from the context.
+        // CoreDevice negotiates raw AAC-ELD at 48 kHz without ADTS headers.
+        ctx->sample_rate = 48000;
         const uint8_t asc[] = {0xf8, 0xe6, 0x50, 0x00};
         ctx->extradata = av_mallocz(sizeof(asc) + AV_INPUT_BUFFER_PADDING_SIZE);
         if (!ctx->extradata) goto done;

@@ -12,6 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using IPhoneMirror.App.Models;
+using IPhoneMirror.App.Services.Automation;
 using IPhoneMirror.App.Windows;
 using Microsoft.Win32;
 
@@ -510,10 +511,14 @@ internal sealed partial class DeviceHubPanel
     {
         if (!_initialized || _disposed || _loadingDocumentScopes) return;
         RenewContext();
+        ResetFileDirectory();
+        UpdateConnection();
+        if (_active && _ready) await RunAsync(op => BrowseAsync(op, targetPath: ""));
+    }
+    private void ResetFileDirectory()
+    {
         FilePath.Text = "/"; _listedFilePath = ""; _fileNext = null; FilesList.ItemsSource = null;
         FilesEmpty.Visibility = Visibility.Collapsed;
-        UpdateConnection();
-        if (_active && _ready) await RefreshAsync();
     }
     private async void OnPathKeyDown(object sender, KeyEventArgs e)
     { if (e.Key == Key.Enter) { e.Handled = true; await RunAsync(op => ExecuteActionAsync(op, "file-browse")); } }
@@ -525,7 +530,8 @@ internal sealed partial class DeviceHubPanel
     }
     private async Task BrowseAsync(Operation op, bool append = false, string? targetPath = null)
     {
-        var root = Option(FileRoot); var path = (targetPath ?? FilePath.Text).Trim().Trim('/');
+        // A trailing space can distinguish two real directories on the phone.
+        var root = Option(FileRoot); var path = (targetPath ?? FilePath.Text).Trim('/');
         var sameFolder = path == _listedFilePath;
         var offset = append && sameFolder && _fileNext is int next ? next : 0;
         var retainCount = !append && sameFolder ? FilesList.Items.Count : 0;
@@ -557,6 +563,11 @@ internal sealed partial class DeviceHubPanel
         FilesEmpty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         StatusText.Text = rows.Length == 0 ? "" : F("PanelFileCount", 1, rows.Length, Text(result, "total"));
     }
+    internal Func<Window?, string, string?> PickDownloadPath { private get; set; } = (owner, fileName) =>
+    {
+        var dialog = new SaveFileDialog { FileName = fileName, OverwritePrompt = true };
+        return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
+    };
     private async Task OpenFileAsync(Operation op, HubRow? row)
     {
         if (row is null || !_ready) return;
@@ -564,17 +575,42 @@ internal sealed partial class DeviceHubPanel
         { await BrowseAsync(op, targetPath: row.Id); return; }
         if (Text(row.Data, "type") != "file") { StatusText.Text = L("PanelUnsupportedFile"); return; }
         var root = Option(FileRoot);
-        var dialog = new SaveFileDialog { FileName = Path.GetFileName(row.Title), OverwritePrompt = true };
-        if (dialog.ShowDialog(Owner) != true) { StatusText.Text = ""; return; }
+        var destination = PickDownloadPath(Owner, Path.GetFileName(row.Title));
         op.Check();
-        await DownloadAsync(op, row.Id, root, dialog.FileName);
-        StatusText.Text = F("PanelSaved", dialog.FileName);
+        if (destination is null) { StatusText.Text = ""; return; }
+        CancelDownload.Visibility = Visibility.Visible;
+        try
+        {
+            await DownloadAsync(op, row.Id, root, destination);
+            op.Check();
+            StatusText.Text = F("PanelSaved", destination);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            op.Check();
+            StatusText.Text = L("PanelDownloadFailed");
+            StatusText.SetResourceReference(TextBlock.ForegroundProperty, "ErrorBrush");
+            _viewModel.AddDiagnosticLog("Device management download: " + error);
+        }
+        finally
+        {
+            if (op.Generation == _generation) CancelDownload.Visibility = Visibility.Collapsed;
+        }
+    }
+    private void OnCancelDownloadClick(object sender, RoutedEventArgs e)
+    {
+        if (_disposed || !_busy || CancelDownload.Visibility != Visibility.Visible) return;
+        RenewContext();
+        StatusText.Text = L("Cancelled");
+        UpdateConnection();
     }
     internal Func<Window?, string, bool> ConfirmFileDeletion { private get; set; } =
         (owner, body) => owner is not null && AppPromptWindow.ConfirmDestructive(L("PanelDeleteFile"), body, L("PanelDeleteFile"), owner);
+    private bool CanDeleteFile(HubRow row) => Option(FileRoot) != "crashes" &&
+        Text(row.Data, "type") == "file" && !Flag(row.Data, "readOnly");
     private async Task DeleteFileAsync(Operation op, HubRow? row)
     {
-        if (!_ready || Option(FileRoot) == "crashes" || row is null || Text(row.Data, "type") != "file" || !FilesList.Items.Contains(row)) return;
+        if (!_ready || row is null || !CanDeleteFile(row) || !FilesList.Items.Contains(row)) return;
         var directory = _listedFilePath;
         var confirmed = ConfirmFileDeletion(Owner, L("PanelDeleteFileWarning") + "\n\n" + row.Title + "\n/" + row.Id);
         op.Check();
@@ -642,32 +678,54 @@ internal sealed partial class DeviceHubPanel
             _viewModel.AddDiagnosticLog("Device management import: " + failure);
         }
     }
-    private async Task<long> DownloadAsync(Operation op, string path, string root, string destination, long maximum = 1024L * 1024 * 1024)
+    private async Task<long> DownloadAsync(Operation op, string path, string root, string destination, long? exportBudget = null)
     {
-        var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".partial";
+        // A valid destination may already use the entire file name limit.
+        var temporary = Path.Combine(Path.GetDirectoryName(destination)!, $".{Guid.NewGuid():N}.partial");
+        var created = false;
         long offset = 0; string? identity = null;
+        long nextProgress = 0;
         try
         {
             await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
             {
+                created = true;
                 while (true)
                 {
                     var part = await op.Call("read_file", new { root, path, offset, length = 192 * 1024 });
                     var size = part.GetProperty("size").GetInt64();
                     var stamp = size + ":" + Text(part, "modified"); identity ??= stamp;
-                    if (stamp != identity || part.GetProperty("offset").GetInt64() != offset || size < 0 || size > maximum)
-                        throw new IOException("The source changed or exceeds the export limit.");
+                    if (stamp != identity) throw new AutomationException("FILE_CHANGED", "File changed between chunks.");
+                    if (part.GetProperty("offset").GetInt64() != offset || size < 0 || size > exportBudget)
+                        throw new IOException("Invalid chunk offset or export size.");
                     var bytes = Convert.FromBase64String(Text(part, "data"));
-                    if (bytes.Length > 192 * 1024 || offset + bytes.Length > size) throw new IOException("Invalid file chunk.");
+                    if (bytes.Length > 192 * 1024 || bytes.Length > size - offset) throw new IOException("Invalid file chunk.");
                     await output.WriteAsync(bytes, op.Token); offset += bytes.Length;
+                    op.Check();
+                    if (exportBudget is null && Environment.TickCount64 >= nextProgress)
+                    {
+                        StatusText.Text = F("PanelDownloading", FormatBytes(offset), FormatBytes(size));
+                        nextProgress = Environment.TickCount64 + 200;
+                    }
                     if (part.GetProperty("eof").GetBoolean())
                     { if (offset != size) throw new IOException("Incomplete file."); break; }
                     if (bytes.Length == 0) throw new IOException("File download made no progress.");
                 }
             }
-            op.Check(); File.Move(temporary, destination, overwrite: true); return offset;
+            op.Check();
+            File.Move(temporary, destination, overwrite: exportBudget is null);
+            created = false;
+            return offset;
         }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        finally
+        {
+            if (created)
+            {
+                try { File.Delete(temporary); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                { _viewModel.AddDiagnosticLog("Device management temporary file cleanup: " + error); }
+            }
+        }
     }
     private async Task ExportCrashesAsync(Operation op)
     {
@@ -780,11 +838,42 @@ internal sealed partial class DeviceHubPanel
     }
     private async Task SaveLogsAsync(Operation op)
     {
-        if (LogText.Text.Length == 0) { StatusText.Text = L("PanelNoLogMatches"); return; }
+        var snapshot = LogText.Text;
+        if (snapshot.Length == 0) { StatusText.Text = L("PanelNoLogMatches"); return; }
         var dialog = new SaveFileDialog { FileName = "iphone-syslog.txt", Filter = "Text|*.txt", OverwritePrompt = true };
         if (dialog.ShowDialog(Owner) != true) { StatusText.Text = ""; return; }
-        op.Check(); await File.WriteAllTextAsync(dialog.FileName, LogText.Text, op.Token);
+        op.Check();
+        await SaveLogSnapshotAsync(dialog.FileName, snapshot, op.Check, op.Token);
+        op.Check();
         StatusText.Text = F("PanelSaved", dialog.FileName);
+    }
+
+    internal static async Task SaveLogSnapshotAsync(string destination, string text,
+        Action checkContext, CancellationToken token)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(destination))!;
+        var temporary = Path.Combine(directory, $".syslog-{Guid.NewGuid():N}.tmp");
+        var created = false;
+        try
+        {
+            await using (var stream = new FileStream(temporary, FileMode.CreateNew,
+                FileAccess.Write, FileShare.None, 65536, useAsync: true))
+            {
+                created = true;
+                await using var writer = new StreamWriter(stream);
+                await writer.WriteAsync(text.AsMemory(), token);
+            }
+            // The source device may have changed during the write. Preserve
+            // the previous export until the entire snapshot can be published.
+            checkContext();
+            token.ThrowIfCancellationRequested();
+            File.Move(temporary, destination, overwrite: true);
+            created = false;
+        }
+        finally
+        {
+            if (created) File.Delete(temporary);
+        }
     }
     private Task StopLogsAsync(bool waitForOperation = false)
     {

@@ -15,7 +15,7 @@ public partial class MainWindow
         var device = _viewModel.SelectedDevice;
         if (_mappingClosing || _bossKeyHidden || device is null || !_viewModel.IsCapturing ||
             _viewModel.IsAudioOnlyAirPlay || _viewModel.IsVideoProtected ||
-            _viewModel.CurrentSessionHandle == 0 || _viewModel.SourceVideoWidth == 0 || _viewModel.SourceVideoHeight == 0)
+            _viewModel.CurrentSessionHandle == 0 || !HasLightweightContentDimensions)
             return result;
         MappingPreviewSurface Surface(nint window, nint owner, uint width, uint height, int rotation) =>
             new(window, owner, device.Udid, _viewModel.CurrentSessionHandle, width, height, rotation,
@@ -24,8 +24,9 @@ public partial class MainWindow
         if (MainPreviewHost.IsVisible && MainPreviewHost.WindowHandle != 0 && _windowSource is not null)
         {
             var frame = GetMainPreviewDeviceFrame();
+            var (previewWidth, previewHeight) = MainPreviewDimensions;
             result.Add(Surface(MainPreviewHost.WindowHandle, _windowSource.Handle,
-                _viewModel.SourceVideoWidth, _viewModel.SourceVideoHeight, 0) with
+                previewWidth, previewHeight, 0) with
                 { Frame = frame.Frame, FrameRotation = frame.Rotation });
         }
         var independent = _secondaryMirrors.GetWindowHandle(device.Udid);

@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import stat
 import sys
+from tempfile import TemporaryDirectory
 import uuid
 import zipfile
 
@@ -65,6 +66,19 @@ def inspect_package(value):
     return metadata
 
 
+def _read_signing_file(path, request):
+    data = path.read_bytes()
+    if request.get("protectedFiles") is True:
+        from ipaside_engine.protected_state import _crypt
+        return _crypt(data, False)
+    return data
+
+
+def _signing_path(path, request, suffixes=None):
+    overhead = 4096 if request.get("protectedFiles") is True else 0
+    return _path(path, suffixes, 8 * 1024 * 1024 + overhead)
+
+
 def _load_identity(request):
     from cryptography import x509
     from cryptography.hazmat.primitives import serialization
@@ -72,14 +86,14 @@ def _load_identity(request):
     password = request.get("certificatePassword", "")
     if not isinstance(password, str):
         raise SigningFailure("IPA_BAD_CERTIFICATE")
-    certificate = _path(request.get("certificate"), maximum=8 * 1024 * 1024).read_bytes()
     try:
+        certificate = _read_signing_file(_signing_path(request.get("certificate"), request), request)
         if request["mode"] == "p12":
             key, cert, chain = pkcs12.load_key_and_certificates(certificate, password.encode() if password else None)
         else:
             cert = (x509.load_pem_x509_certificate(certificate) if b"-----BEGIN" in certificate
                     else x509.load_der_x509_certificate(certificate))
-            raw = _path(request.get("privateKey"), maximum=8 * 1024 * 1024).read_bytes()
+            raw = _read_signing_file(_signing_path(request.get("privateKey"), request), request)
             loader = serialization.load_pem_private_key if b"-----BEGIN" in raw else serialization.load_der_private_key
             key = loader(raw, password.encode() if password else None)
             chain = []
@@ -93,13 +107,19 @@ def _load_identity(request):
         return key, cert, chain
     except SigningFailure:
         raise
-    except (ValueError, TypeError) as error:
+    except (ValueError, TypeError, OSError) as error:
         raise SigningFailure("IPA_BAD_CERTIFICATE") from error
 
 
-def _check_profile(data, certificate_der, udid, bundle_id):
-    from ipaside_engine.signer.profile import read_plist
-    profile = read_plist(data)
+def _bundle_pattern(profile):
+    return profile.get("Entitlements", {}).get("application-identifier", "").partition(".")[2]
+
+
+def _matches_bundle(pattern, bundle_id):
+    return pattern == bundle_id or pattern.endswith("*") and bundle_id.startswith(pattern[:-1])
+
+
+def _check_profile(profile, certificate_der, udid):
     expiration = profile.get("ExpirationDate")
     if not isinstance(expiration, datetime) or expiration.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
         raise SigningFailure("IPA_PROFILE_EXPIRED")
@@ -109,76 +129,144 @@ def _check_profile(data, certificate_der, udid, bundle_id):
     if not profile.get("ProvisionsAllDevices") and not any(
             str(item).replace("-", "").lower() == udid.replace("-", "").lower() for item in devices):
         raise SigningFailure("IPA_PROFILE_DEVICE_MISMATCH")
-    allowed = profile.get("Entitlements", {}).get("application-identifier", "").partition(".")[2]
-    if not allowed or not (bundle_id == allowed or allowed.endswith("*") and bundle_id.startswith(allowed[:-1])):
-        raise SigningFailure("IPA_PROFILE_BUNDLE_MISMATCH")
-    return profile
+    if not _bundle_pattern(profile):
+        raise SigningFailure("IPA_PROFILE_INVALID")
+
+
+def _device(request):
+    udid = request.get("udid")
+    if not isinstance(udid, str) or not udid.strip():
+        raise SigningFailure("IPA_DEVICE_REQUIRED")
+    return udid
+
+
+def _bundle_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", value):
+        raise SigningFailure("IPA_INVALID_BUNDLE_ID")
+    return value
+
+
+def _load_certificate_profiles(request):
+    from cryptography.hazmat.primitives import serialization
+    from ipaside_engine.signer.profile import read_plist
+    udid = _device(request)
+    if request.get("mode") not in ("p12", "pem"):
+        raise SigningFailure("IPA_INVALID_MODE")
+    key, certificate, chain = _load_identity(request)
+    certificate_der = certificate.public_bytes(serialization.Encoding.DER)
+    profiles = request.get("profiles")
+    if not isinstance(profiles, list) or not 1 <= len(profiles) <= 64:
+        raise SigningFailure("IPA_PROFILE_REQUIRED")
+    entries = []
+    for value in profiles:
+        try:
+            path = _signing_path(value, request, {".mobileprovision", ".provisionprofile"})
+            contents = _read_signing_file(path, request)
+            profile = read_plist(contents)
+            pattern = _bundle_pattern(profile)
+        except Exception as error:
+            raise SigningFailure("IPA_PROFILE_INVALID") from error
+        try:
+            _check_profile(profile, certificate_der, udid)
+            issue = None
+        except SigningFailure as error:
+            issue = error
+        entries.append((contents, pattern, issue))
+    return key, certificate, chain, entries
+
+
+def _select_profile(entries, bundle_id):
+    matches = sorted((entry for entry in entries if _matches_bundle(entry[1], bundle_id)),
+                     key=lambda entry: (entry[1].endswith("*"), -len(entry[1])))
+    for path, _, issue in matches:
+        if issue is None:
+            return path
+    if matches:
+        raise matches[0][2]
+    raise SigningFailure("IPA_PROFILE_BUNDLE_MISMATCH")
+
+
+def _set_anisette_server(request):
+    server = request.get("anisetteServer", "").strip()
+    if server:
+        from urllib.parse import urlparse
+        parsed = urlparse(server)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise SigningFailure("IPA_INVALID_ANISETTE_SERVER")
+        os.environ["IPASIDE_ANISETTE_SERVER"] = server
+    else:
+        os.environ.pop("IPASIDE_ANISETTE_SERVER", None)
+    os.environ.pop("IPASIDE_ANISETTE", None)
+
+
+def _account(request):
+    email = request.get("email")
+    if not isinstance(email, str) or "@" not in email:
+        raise SigningFailure("IPA_ACCOUNT_REQUIRED")
+    return email
+
+
+def _require_cached_account(gsa, email):
+    try:
+        gsa.load_session(email)
+    except (gsa.GsaError, OSError, ValueError, KeyError) as error:
+        raise SigningFailure("IPA_ACCOUNT_REQUIRED") from error
 
 
 def sign_package(request, workspace):
-    from cryptography.hazmat.primitives import serialization
     from ipaside_engine import signing, ipa
     metadata = inspect_package(request.get("path"))
     mode = request.get("mode")
     if mode not in ("apple_id", "p12", "pem"):
         raise SigningFailure("IPA_INVALID_MODE")
-    udid = request.get("udid")
-    if not isinstance(udid, str) or not udid.strip():
-        raise SigningFailure("IPA_DEVICE_REQUIRED")
-    bundle_id = request.get("bundleId") or metadata["bundle_id"]
-    if not isinstance(bundle_id, str) or not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", bundle_id):
-        raise SigningFailure("IPA_INVALID_BUNDLE_ID")
+    udid = _device(request)
+    bundle_id = _bundle_id(request.get("bundleId") or metadata["bundle_id"])
     remove_extensions = request.get("removeExtensions", False)
     if type(remove_extensions) is not bool:
         raise SigningFailure("IPA_INVALID_REQUEST")
-    generated = []
     extension_profiles = {}
-    try:
+    with TemporaryDirectory(dir=workspace) as directory:
+        signing_directory = Path(directory)
         if mode == "apple_id":
             from ipaside_engine import gsa, provision
-            email = request.get("email")
-            with gsa.acting_as(email):
-                account = gsa.load_session().get("email")
-                signing_directory = provision.paths.signing_dir(provision._account_slug(account))
-                generated = [signing_directory / "identity.p12", signing_directory / "profile.mobileprovision",
-                             signing_directory / "bundle.json"]
-                bundle_id = provision.team_scoped_bundle_id(bundle_id)
-                extensions = ipa.extension_identities(request["path"]) if not remove_extensions else []
-                assets = provision.ensure_signing_assets(bundle_id, udid,
-                    app_name=metadata.get("display_name") or "iPhoneMirror App",
-                    app_groups=ipa.app_group_identifiers(request["path"]),
-                    extension_bundle_ids=[identity for _, identity in extensions],
-                    original_bundle_id=metadata["bundle_id"])
+            from requests import HTTPError
+            email = _account(request)
+            _require_cached_account(gsa, email)
+            _set_anisette_server(request)
+            gsa._trace = lambda *_args, **_kwargs: None
+            try:
+                with gsa.acting_as(email):
+                    bundle_id = provision.team_scoped_bundle_id(bundle_id)
+                    extensions = ipa.extension_identities(request["path"]) if not remove_extensions else []
+                    assets = provision.ensure_signing_assets(bundle_id, udid,
+                        app_name=metadata.get("display_name") or "iPhoneMirror App",
+                        device_name=request.get("deviceName") or "Mirract device",
+                        app_groups=ipa.app_group_identifiers(request["path"]),
+                        extension_bundle_ids=[identity for _, identity in extensions],
+                        original_bundle_id=metadata["bundle_id"], output_directory=signing_directory)
+            except HTTPError as error:
+                if error.response is not None and error.response.status_code == 401:
+                    raise SigningFailure("IPA_ACCOUNT_REQUIRED") from error
+                raise
             p12_path, profile_path = Path(assets["p12_path"]), Path(assets["profile_path"])
             password = assets["p12_password"]
             extension_profiles = assets.get("extension_profiles", {})
         else:
-            key, certificate, chain = _load_identity(request)
-            raw_certificate = certificate.public_bytes(serialization.Encoding.DER)
-            profiles = request.get("profiles")
-            if not isinstance(profiles, list) or not 1 <= len(profiles) <= 64:
-                raise SigningFailure("IPA_PROFILE_REQUIRED")
-            profile_files = [_path(path, {".mobileprovision", ".provisionprofile"}, 8 * 1024 * 1024) for path in profiles]
-            from ipaside_engine.signer.profile import read_plist
-            profile_data = [(path, read_plist(path.read_bytes())) for path in profile_files]
-            def matches(profile, identifier):
-                allowed = profile.get("Entitlements", {}).get("application-identifier", "").partition(".")[2]
-                return allowed and (allowed == identifier or allowed.endswith("*") and identifier.startswith(allowed[:-1]))
-            def select(identifier):
-                candidates = [path for path, profile in profile_data if matches(profile, identifier)]
-                if not candidates:
-                    raise SigningFailure("IPA_PROFILE_BUNDLE_MISMATCH")
-                _check_profile(candidates[0].read_bytes(), raw_certificate, udid, identifier)
-                return candidates[0]
-            profile_path = select(bundle_id)
-            if not remove_extensions:
-                for _, identifier in ipa.extension_identities(request["path"]):
-                    mapped = bundle_id + identifier[len(metadata["bundle_id"]):] if identifier.startswith(metadata["bundle_id"] + ".") else identifier
-                    extension_profiles[identifier] = str(select(mapped))
+            from cryptography.hazmat.primitives import serialization
             from cryptography.hazmat.primitives.serialization import pkcs12
+            key, certificate, chain, entries = _load_certificate_profiles(request)
+            def materialize(identifier, name):
+                path = signing_directory / (name + ".mobileprovision")
+                path.write_bytes(_select_profile(entries, identifier))
+                return path
+
+            profile_path = materialize(bundle_id, "main")
+            if not remove_extensions:
+                for index, (_, identifier) in enumerate(ipa.extension_identities(request["path"])):
+                    mapped = bundle_id + identifier[len(metadata["bundle_id"]):] if identifier.startswith(metadata["bundle_id"] + ".") else identifier
+                    extension_profiles[identifier] = str(materialize(mapped, f"extension-{index}"))
             password = uuid.uuid4().hex
-            p12_path = workspace / (uuid.uuid4().hex + ".p12")
-            generated.append(p12_path)
+            p12_path = signing_directory / "identity.p12"
             p12_path.write_bytes(pkcs12.serialize_key_and_certificates(b"iPhoneMirror", key, certificate, chain,
                                   serialization.BestAvailableEncryption(password.encode())))
         output = workspace / (uuid.uuid4().hex + ".ipa")
@@ -188,9 +276,6 @@ def sign_package(request, workspace):
                          temp_folder=str(workspace))
         inspect_package(str(output))
         return {"path": str(output), "bundleId": bundle_id, "status": "signed"}
-    finally:
-        for path in generated:
-            path.unlink(missing_ok=True)
 
 
 def execute(request, workspace):
@@ -199,24 +284,29 @@ def execute(request, workspace):
         return inspect_package(request.get("path"))
     if action == "sign":
         return sign_package(request, workspace)
+    if action == "validate_identity":
+        _, _, _, entries = _load_certificate_profiles(request)
+        for _, _, issue in entries:
+            if issue is not None:
+                raise issue
+        if request.get("bundleId"):
+            _select_profile(entries, _bundle_id(request["bundleId"]))
+        return {"status": "valid"}
+    if action == "account_status":
+        from ipaside_engine import gsa
+        _set_anisette_server(request)
+        _require_cached_account(gsa, _account(request))
+        if request.get("bundleId"):
+            _bundle_id(request["bundleId"])
+        return {"status": "authenticated"}
     if action in ("login", "verify"):
         from ipaside_engine import gsa
-        email, password = request.get("email"), request.get("password")
-        if not isinstance(email, str) or "@" not in email or not isinstance(password, str) or not password:
+        email, password = _account(request), request.get("password")
+        if not isinstance(password, str) or not password:
             raise SigningFailure("IPA_ACCOUNT_REQUIRED")
         # Never allow request bodies or account tokens into diagnostic files.
         gsa._trace = lambda *_args, **_kwargs: None
-        server = request.get("anisetteServer", "").strip()
-        if server:
-            from urllib.parse import urlparse
-            if urlparse(server).scheme != "https" or not urlparse(server).hostname:
-                raise SigningFailure("IPA_INVALID_ANISETTE_SERVER")
-            os.environ["IPASIDE_ANISETTE_SERVER"] = server
-        else:
-            os.environ.pop("IPASIDE_ANISETTE_SERVER", None)
-        # The optional emulator has a different native runtime; this integration
-        # uses the upstream remote protocol and never spawns its local emulator.
-        os.environ.pop("IPASIDE_ANISETTE", None)
+        _set_anisette_server(request)
         if action == "login":
             return gsa.begin_login(email, password)
         code = request.get("code", "").strip()

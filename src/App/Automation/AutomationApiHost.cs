@@ -17,6 +17,12 @@ namespace IPhoneMirror.App.Automation;
 internal sealed partial class AutomationApiHost(AutomationService service,
     Func<string, string?, bool, CancellationToken, Task<object>>? management = null) : IAsyncDisposable
 {
+    private const string OcrRoute = "/api/v1/devices/{id}/ocr";
+    private readonly SemaphoreSlim _ocrWorkers = new(2, 2);
+    private const string ScreenshotRoute = "/api/v1/devices/{id}/screenshot";
+    private const string ControlReleaseRoute = "/api/v1/devices/{id}/control/release";
+    private const string TouchUpRoute = "/api/v1/devices/{id}/input/touch-up";
+    private const int MaxScreenshotRequests = 32;
     private WebApplication? _app;
     private int _accepting;
     private int _disposed;
@@ -58,10 +64,13 @@ internal sealed partial class AutomationApiHost(AutomationService service,
             var principal = Convert.ToHexString(expectedKey);
             var requests = new TokenBucket(settings.RequestsPerSecond, settings.RequestBurst);
             var screenshots = new TokenBucket(settings.ScreenshotsPerSecond, settings.ScreenshotsPerSecond);
+            var screenshotRequests = new SemaphoreSlim(MaxScreenshotRequests, MaxScreenshotRequests);
             var scopes = new HashSet<string>(settings.Permissions ?? [], StringComparer.Ordinal);
+            app.UseRouting();
             app.Use(async (context, next) =>
             {
                 var watch = Stopwatch.StartNew();
+                var screenshotAdmitted = false;
                 context.Response.Headers.CacheControl = "no-store";
                 try
                 {
@@ -85,14 +94,15 @@ internal sealed partial class AutomationApiHost(AutomationService service,
                             if (!_anonymous.Take()) throw new AutomationException("RATE_LIMITED", "Too many authentication failures.", 429);
                             throw new AutomationException("UNAUTHORIZED", "A valid X-API-Key header is required.", 401);
                         }
-                        var release = path.EndsWith("/control/release", StringComparison.Ordinal) ||
-                            path.EndsWith("/input/touch-up", StringComparison.Ordinal);
+                        var route = (context.GetEndpoint() as Microsoft.AspNetCore.Routing.RouteEndpoint)?.RoutePattern.RawText;
+                        var screenshot = route == OcrRoute || HttpMethods.IsGet(context.Request.Method) && route == ScreenshotRoute;
+                        var release = HttpMethods.IsPost(context.Request.Method) && route is ControlReleaseRoute or TouchUpRoute;
                         // Cleanup has a separate small budget; ordinary traffic
                         // cannot prevent a client from releasing a held contact.
-                        if (!(release ? _cleanupRequests.Take() : requests.Take()))
-                            throw new AutomationException("RATE_LIMITED", "Request budget exceeded.", 429);
-                        if (path.EndsWith("/screenshot", StringComparison.Ordinal) && !screenshots.Take())
-                            throw new AutomationException("RATE_LIMITED", "Screenshot budget exceeded.", 429);
+                        if (!(screenshot ? screenshots : release ? _cleanupRequests : requests).Take())
+                            throw new AutomationException("RATE_LIMITED", screenshot ? "Screenshot budget exceeded." : "Request budget exceeded.", 429);
+                        if (screenshot && !(screenshotAdmitted = screenshotRequests.Wait(0)))
+                            throw new AutomationException("RATE_LIMITED", "Too many screenshots are awaiting a response.", 429);
                     }
                     await next(context);
                     if (context.Response.StatusCode is 404 or 405 && !context.Response.HasStarted)
@@ -113,6 +123,7 @@ internal sealed partial class AutomationApiHost(AutomationService service,
                 }
                 finally
                 {
+                    if (screenshotAdmitted) screenshotRequests.Release();
                     DiagnosticLogger.Info("AutomationAPI", "request", ("requestId", context.TraceIdentifier),
                         ("method", context.Request.Method),
                         ("endpoint", (context.GetEndpoint() as Microsoft.AspNetCore.Routing.RouteEndpoint)?.RoutePattern.RawText),
@@ -175,7 +186,7 @@ internal sealed partial class AutomationApiHost(AutomationService service,
                 var body = await ReadAsync<AcquireRequest>(c);
                 return Results.Json(await service.AcquireAsync(id, principal, Session(c), body.DurationSeconds, c.RequestAborted));
             });
-            app.MapPost("/api/v1/devices/{id}/control/release", async (string id, HttpContext c) =>
+            app.MapPost(ControlReleaseRoute, async (string id, HttpContext c) =>
             { Permission("device.control"); await service.ReleaseAsync(id, principal, Session(c), c.RequestAborted); return Results.NoContent(); });
             foreach (var action in AutomationOpenApi.InputActions)
                 app.MapPost("/api/v1/devices/{id}/input/" + action, async (string id, HttpContext c) =>
@@ -195,8 +206,29 @@ internal sealed partial class AutomationApiHost(AutomationService service,
                 await service.ClipboardAsync(id, principal, Session(c), true, body.Text, c.RequestAborted);
                 return Results.NoContent();
             });
-            app.MapGet("/api/v1/devices/{id}/screenshot", async (string id, HttpContext c) =>
-            { Permission("screen.capture"); return Results.Bytes(await service.ScreenshotAsync(id, c.RequestAborted), "image/png"); });
+            app.MapPost(OcrRoute, async (string id, HttpContext c) =>
+            {
+                Permission("screen.capture");
+                var query = (await ReadAsync<TextRequest>(c)).Text;
+                if (string.IsNullOrWhiteSpace(query) || query.Length > 100 || query.Any(char.IsControl))
+                    throw new AutomationException("INVALID_REQUEST", "Expected a phrase of 1 to 100 characters.", 400);
+                if (!await _ocrWorkers.WaitAsync(0, c.RequestAborted))
+                    throw new AutomationException("RATE_LIMITED", "OCR is busy.", 429);
+                try
+                {
+                    var shot = await service.ScreenshotAsync(id, c.RequestAborted);
+                    var hit = await OcrWorkflow.LocatePngAsync(shot.Png, query, c.RequestAborted);
+                    return Results.Json(new { matched = hit.HasValue, x = hit?.X, y = hit?.Y, geometryVersion = shot.Geometry.Version });
+                }
+                finally { _ocrWorkers.Release(); }
+            });
+            app.MapGet(ScreenshotRoute, async (string id, HttpContext c) =>
+            {
+                Permission("screen.capture");
+                var shot = await service.ScreenshotAsync(id, c.RequestAborted);
+                c.Response.Headers[AutomationScreenshot.GeometryHeader] = shot.Geometry.Version;
+                return Results.Bytes(shot.Png, "image/png");
+            });
             try { await app.StartAsync(cancellation); }
             catch { await app.DisposeAsync(); throw; }
             _app = app;

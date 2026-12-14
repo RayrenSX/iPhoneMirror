@@ -9,13 +9,24 @@
         <ComboBox x:Name="RoutePicker" AutomationProperties.Name="{DynamicResource ProjectionAudioTitle}"
                   AutomationProperties.AutomationId="ProjectionAudioRoute"
                   SelectedIndex="{Binding ProjectionAudioRouteIndex, Mode=TwoWay}"
-                  IsEnabled="{Binding CanSelectDeviceAudio}" Margin="0,6,0,0">
+                  IsEnabled="{Binding CanChangeProjectionAudioRoute}" Margin="0,6,0,0">
             <ComboBoxItem Content="{DynamicResource ProjectionAudioWindows}"/>
             <ComboBoxItem Content="{DynamicResource ProjectionAudioDevice}"/>
         </ComboBox>
-        <TextBlock Text="{Binding ProjectionAudioRouteHint}"
+        <TextBlock x:Name="RouteHint" Text="{Binding ProjectionAudioRouteHint}"
                    Foreground="{DynamicResource MutedTextBrush}"
-                   FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                   FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap" Margin="0,5,0,0">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="{DynamicResource InterfaceDescriptionsVisibility}"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ProjectionAudioRouteHintRequiresAction}" Value="True">
+                            <Setter Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
         <StackPanel x:Name="WindowsAudioControls" Margin="0,10,0,0"
                     Visibility="{Binding ShowWindowsAudioControls, Converter={StaticResource VisibleWhen}}">
             <Grid>

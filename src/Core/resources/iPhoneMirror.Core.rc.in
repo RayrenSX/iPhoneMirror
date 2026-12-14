@@ -14,12 +14,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName", "RayrenSX\0"
-            VALUE "FileDescription", "iPhoneMirror USB Capture Core\0"
-            VALUE "FileVersion", "@IPHONEMIRROR_FILE_VERSION@\0"
+            VALUE "FileDescription", "Mirract USB Capture Core\0"
+            VALUE "FileVersion", "@IPHONEMIRROR_BASE_VERSION@.0\0"
             VALUE "InternalName", "iPhoneMirror.Core.dll\0"
             VALUE "LegalCopyright", "Copyright (c) 2026 RayrenSX\0"
             VALUE "OriginalFilename", "iPhoneMirror.Core.dll\0"
-            VALUE "ProductName", "iPhoneMirror\0"
+            VALUE "ProductName", "Mirract\0"
             VALUE "ProductVersion", "@IPHONEMIRROR_VERSION@\0"
         END
     END

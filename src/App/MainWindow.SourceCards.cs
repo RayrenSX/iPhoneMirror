@@ -36,7 +36,7 @@ public partial class MainWindow
         {
             var item = new MenuItem { Tag = field, IsCheckable = true, StaysOpenOnClick = true };
             item.SetResourceReference(HeaderedItemsControl.HeaderProperty, label);
-            item.Style = (Style)button.FindResource("SourceCardOptionMenuItem");
+            item.SetResourceReference(StyleProperty, "DeviceMenuItemStyle");
             ToolTipService.SetShowOnDisabled(item, true);
             item.Click += (_, _) =>
             {

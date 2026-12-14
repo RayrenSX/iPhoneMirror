@@ -34,6 +34,7 @@ internal sealed record KeyboardMappingEntry
     public int IntervalMs { get; init; } = 100;
     // New visual picks store normalized device space; legacy entries retain
     // their original preview-space interpretation until explicitly repicked.
+    internal string? PickLabel { get; init; }
     public bool DeviceCoordinates { get; init; }
 
     internal bool IsSwipe => Action is >= MappedTouchAction.Swipe and <= MappedTouchAction.SwipeRight;
@@ -71,6 +72,22 @@ internal sealed record KeyboardMappingEntry
     private static bool Coordinate(double value) => double.IsFinite(value) && value is >= 0 and <= 1;
 }
 
+internal sealed record GameMappingSettings
+{
+    public bool Enabled { get; init; }
+    public bool InvertY { get; init; }
+    public int StickX { get; init; } = 15;
+    public int StickY { get; init; } = 76;
+    public int StickRadius { get; init; } = 9;
+    public int LookX { get; init; } = 65;
+    public int LookY { get; init; } = 45;
+    public int LookSpeed { get; init; } = 100;
+    internal bool IsValid => StickX is >= 2 and <= 98 && StickY is >= 2 and <= 98 &&
+        StickRadius is >= 2 and <= 30 && LookX is >= 10 and <= 90 && LookY is >= 10 and <= 90 &&
+        LookSpeed is >= 20 and <= 300;
+    internal static bool UsesKey(int vk) => vk is 0x57 or 0x41 or 0x53 or 0x44 or 0x71;
+}
+
 [JsonConverter(typeof(KeyboardMappingSettingsConverter))]
 internal sealed class KeyboardMappingSettings
 {
@@ -79,11 +96,12 @@ internal sealed class KeyboardMappingSettings
     public bool SuppressOriginalKey { get; set; }
     public List<KeyboardMappingEntry> Mappings { get; set; } = [];
     [JsonIgnore] public bool HadInvalidEntries { get; set; }
-    internal bool HasActiveMappings => Enabled && Mappings.Any(entry => entry.Enabled);
+    public GameMappingSettings Game { get; set; } = new();
+    internal bool HasActiveMappings => Enabled && (Game.Enabled || Mappings.Any(entry => entry.Enabled));
 
     internal KeyboardMappingSettings Clone() => new()
     {
-        SchemaVersion = SchemaVersion, Enabled = Enabled,
+        SchemaVersion = SchemaVersion, Enabled = Enabled, Game = Game,
         SuppressOriginalKey = SuppressOriginalKey, Mappings = [.. Mappings],
         HadInvalidEntries = HadInvalidEntries,
     };
@@ -112,6 +130,16 @@ internal sealed class KeyboardMappingSettingsConverter : JsonConverter<KeyboardM
                     result.Enabled = property.Value.GetBoolean();
                 else if (property.Name.Equals(nameof(result.SuppressOriginalKey), StringComparison.OrdinalIgnoreCase))
                     result.SuppressOriginalKey = property.Value.GetBoolean();
+                else if (property.Name.Equals(nameof(result.Game), StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        if (property.Value.Deserialize<GameMappingSettings>(options) is { IsValid: true } game)
+                            result.Game = game;
+                        else result.HadInvalidEntries = true;
+                    }
+                    catch (JsonException) { result.HadInvalidEntries = true; }
+                }
                 else if (property.Name.Equals(nameof(result.Mappings), StringComparison.OrdinalIgnoreCase))
                 {
                     foreach (var item in property.Value.EnumerateArray())
@@ -165,6 +193,8 @@ internal sealed class KeyboardMappingSettingsConverter : JsonConverter<KeyboardM
         writer.WriteNumber(nameof(value.SchemaVersion), value.SchemaVersion);
         writer.WriteBoolean(nameof(value.Enabled), value.Enabled);
         writer.WriteBoolean(nameof(value.SuppressOriginalKey), value.SuppressOriginalKey);
+        writer.WritePropertyName(nameof(value.Game));
+        JsonSerializer.Serialize(writer, value.Game, options);
         writer.WritePropertyName(nameof(value.Mappings));
         JsonSerializer.Serialize(writer, value.Mappings, options);
         writer.WriteEndObject();

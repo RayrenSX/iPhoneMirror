@@ -19,7 +19,8 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
     private readonly Action? _cancelPick;
     private readonly Func<MappingPreviewSurface?>? _previewSurface;
     private KeyboardMappingEditorWindow? _editor;
-    internal bool IsEditing => _editor is not null;
+    private bool _pickingGame;
+    internal bool IsEditing => _editor is not null || _pickingGame;
     private string _statusKey = "MappingOff";
     public ObservableCollection<KeyboardMappingRow> Rows { get; } = [];
     internal KeyboardMappingWindow(KeyboardMappingSettings settings,
@@ -56,6 +57,21 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         ErrorText.Text = LocalizationService.RefreshText(ErrorText.Text);
         EnabledBox.IsChecked = _settings.Enabled;
         SuppressBox.IsChecked = _settings.SuppressOriginalKey;
+        var game = _settings.Game;
+        GameBox.IsChecked = _settings.Enabled && game.Enabled;
+        RemovePausedGame.Visibility = !_settings.Enabled && game.Enabled ? Visibility.Visible : Visibility.Collapsed;
+        var paused = _settings.Mappings.Where(m => m.Enabled).Select(m => KeyboardMappingKeys.Display(m.Key)).ToList();
+        if (game.Enabled) paused.Insert(0, "WASD / F2");
+        PausedBindings.Text = !_settings.Enabled && paused.Count > 0
+            ? LocalizationService.Format("GamePaused", string.Join(" / ", paused.Take(5)) + (paused.Count > 5 ? " …" : ""))
+            : "";
+        InvertBox.IsChecked = game.InvertY;
+        StickCenter.Text = $"X {game.StickX}%    Y {game.StickY}%";
+        LookCenter.Text = $"X {game.LookX}%    Y {game.LookY}%";
+        StickSlider.Value = game.StickRadius;
+        LookSlider.Value = game.LookSpeed;
+        StickValue.Text = $"{game.StickRadius}%";
+        LookValue.Text = $"{game.LookSpeed}%";
         Rows.Clear();
         foreach (var entry in _settings.Mappings) Rows.Add(new(entry));
         EmptyText.Visibility = Rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -73,6 +89,95 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         }
         Refresh();
         return error;
+    }
+
+    private void RemoveGameFromResume(object sender, RoutedEventArgs e)
+    {
+        if (_settings.Enabled || !_settings.Game.Enabled) return;
+        var next = _settings.Clone();
+        next.Game = next.Game with { Enabled = false };
+        Save(next, "game_mapping_disabled");
+    }
+
+    private void ChangeGame(object sender, RoutedEventArgs e)
+    {
+        var next = _settings.Clone();
+        next.Game = next.Game with
+        {
+            Enabled = sender == GameBox ? GameBox.IsChecked == true : next.Game.Enabled,
+            InvertY = InvertBox.IsChecked == true
+        };
+        if (sender == GameBox && next.Game.Enabled && !next.Enabled)
+        {
+            if (next.Mappings.Any(m => m.Enabled) || next.HadInvalidEntries)
+            {
+                Refresh();
+                ErrorText.Text = LocalizationService.Get("GameEnableFirst");
+                EnabledBox.Focus();
+                return;
+            }
+            next.Enabled = true;
+        }
+        Save(next, "game_mapping_changed");
+    }
+
+    private void GameSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (sender == StickSlider) StickValue.Text = $"{e.NewValue:0}%";
+        if (sender == LookSlider) LookValue.Text = $"{e.NewValue:0}%";
+    }
+
+    private void GameSliderCommit(object sender, RoutedEventArgs e)
+    {
+        var next = _settings.Clone();
+        next.Game = next.Game with { StickRadius = (int)StickSlider.Value, LookSpeed = (int)LookSlider.Value };
+        if (next.Game != _settings.Game) Save(next, "game_sensitivity_changed");
+    }
+
+    private void ResetGame(object sender, RoutedEventArgs e)
+    {
+        var next = _settings.Clone();
+        next.Game = new() { Enabled = next.Game.Enabled };
+        Save(next, "game_mapping_reset");
+    }
+
+    private void PickGame(object sender, RoutedEventArgs e)
+    {
+        if (_pickingGame || _editor != null) return;
+        if (_beginPick == null || _previewSurface?.Invoke() is not { } surface)
+        {
+            ErrorText.Text = LocalizationService.Get("MappingPickNoPreview");
+            return;
+        }
+        var stick = sender == PickStick;
+        var game = _settings.Game;
+        var entry = new KeyboardMappingEntry
+        {
+            X = (stick ? game.StickX : game.LookX) / 100d,
+            Y = (stick ? game.StickY : game.LookY) / 100d,
+            PickLabel = stick ? "WASD" : "F2"
+        };
+        _pickingGame = true;
+        ErrorText.Text = "";
+        Hide();
+        void Restore(KeyboardMappingEntry? result)
+        {
+            if (!_pickingGame) return;
+            _pickingGame = false;
+            RestoreAfterPick();
+            if (result == null || surface != _previewSurface?.Invoke()) return;
+            var (x, y) = result.DeviceCoordinates ? surface.ToPreview(result.X, result.Y) : (result.X, result.Y);
+            int Percent(double v) => Math.Clamp((int)Math.Round(v * 100), stick ? 2 : 10, stick ? 98 : 90);
+            var next = _settings.Clone();
+            next.Game = stick ? game with { StickX = Percent(x), StickY = Percent(y) }
+                              : game with { LookX = Percent(x), LookY = Percent(y) };
+            Save(next, "game_center_changed");
+        }
+        if (_beginPick(entry, Restore) is { } error)
+        {
+            Restore(null);
+            ErrorText.Text = error;
+        }
     }
 
     private void OnEnabledClick(object sender, RoutedEventArgs e)
@@ -125,6 +230,21 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         editor.Show();
     }
 
+    // Switching apps cancels the pick. Reopen the editor without taking
+    // focus back from the window the user just selected.
+    private void RestoreAfterPick(Window? editor = null)
+    {
+        var activate = KeyboardMappingOverlayWindow.HasAppFocus();
+        ShowActivated = activate && editor == null;
+        Show();
+        if (editor != null)
+        {
+            editor.ShowActivated = activate;
+            editor.Show();
+        }
+        if (activate) (editor ?? this).Activate();
+    }
+
     private string? BeginPick(KeyboardMappingEntry entry, Action<KeyboardMappingEntry?> completed)
     {
         if (_beginPick is null) return LocalizationService.Get("MappingPickNoPreview");
@@ -136,7 +256,7 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         {
             if (restored || editor is null || editor.IsEditorClosed || !ReferenceEquals(_editor, editor)) return;
             restored = true;
-            Show(); editor.Show(); editor.Activate();
+            RestoreAfterPick(editor);
             completed(result);
         }
         var error = _beginPick(entry, Restore);
@@ -145,6 +265,11 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
     }
     internal bool TryCloseEditor(Action resumeClose)
     {
+        if (_pickingGame)
+        {
+            _pickingGame = false;
+            _cancelPick?.Invoke();
+        }
         // WPF skips an owned window's Closing event when its owner closes.
         if (_editor is not { } editor || editor.RequestOwnerClose(resumeClose)) return true;
         // Wait until the owner's Closing event has been cancelled before

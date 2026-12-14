@@ -12,6 +12,7 @@ internal static class LocalizationService
     internal const string TraditionalChineseTaiwan = "zh-TW";
     internal const string English = "en-US";
     internal const string Japanese = "ja-JP";
+    internal const string Spanish = "es-ES";
 
     private const string DictionaryPrefix = "Localization/Strings.";
     private const string AppFontFamilyKey = "AppFontFamily";
@@ -77,8 +78,7 @@ internal static class LocalizationService
 
     private static bool ApplyLanguage(string language, bool persist, bool notify)
     {
-        if (language is not (SystemLanguage or SimplifiedChinese or
-            TraditionalChineseHongKong or TraditionalChineseTaiwan or English or Japanese))
+        if (!IsSupportedPreference(language))
             language = SystemLanguage;
 
         var cultureName = language == SystemLanguage
@@ -152,6 +152,14 @@ internal static class LocalizationService
     private static string ResolveSystemCulture() =>
         ResolveCultureName(CultureInfo.InstalledUICulture.Name);
 
+    internal static bool IsSupportedPreference(string language) =>
+        language is SystemLanguage or SimplifiedChinese or TraditionalChineseHongKong or
+            TraditionalChineseTaiwan or English or Japanese or Spanish;
+
+    internal static bool IsSpanishCulture(string cultureName) =>
+        cultureName.Equals("es", StringComparison.OrdinalIgnoreCase) ||
+        cultureName.StartsWith("es-", StringComparison.OrdinalIgnoreCase);
+
     internal static string ResolveCultureName(string cultureName)
     {
         if (cultureName.Equals(TraditionalChineseTaiwan, StringComparison.OrdinalIgnoreCase) ||
@@ -161,6 +169,8 @@ internal static class LocalizationService
             return TraditionalChineseHongKong;
         if (cultureName.StartsWith("ja", StringComparison.OrdinalIgnoreCase))
             return Japanese;
+        if (IsSpanishCulture(cultureName))
+            return Spanish;
         return cultureName.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
             ? SimplifiedChinese
             : English;

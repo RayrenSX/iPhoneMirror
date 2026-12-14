@@ -15,7 +15,7 @@ public partial class MainWindow
     private ProjectionSettingsWindow? _traySettingsWindow;
     private bool _startupServicesStarted;
     private bool _exitRequested;
-    internal bool IsTrayMode => _viewModel.IsTrayApplicationMode || (Application.Current as App)?.AutomationBackground == true;
+    internal bool IsTrayMode => _viewModel.IsTrayApplicationMode;
 
     internal void ExitApplication()
     {
@@ -84,7 +84,7 @@ public partial class MainWindow
         {
             DisposeTray();
             EnsurePreviewInteractionRecovery();
-            if ((Application.Current as App)?.AutomationBackground == true) return;
+            if (_viewModel.IsAutomationBackground) return;
             if (_viewModel.CanRestoreMainWindowFromTray) _viewModel.RestoreMainWindowFromTray();
             else _viewModel.SelectedApplicationDisplayMode = ApplicationDisplayMode.Complete;
             ShowInTaskbar = true;
@@ -105,13 +105,13 @@ public partial class MainWindow
 
     private async Task MoveActiveProjectionToTrayAsync()
     {
-        if ((Application.Current as App)?.AutomationBackground == true) return;
+        if (!_viewModel.IsInteractiveTrayMode) return;
         try
         {
             if (_mediaCastActive) ShowMediaCastPreviewWindow();
             foreach (var device in _viewModel.Devices.Where(device => !device.IsMediaCast).ToArray())
             {
-                if (!IsTrayMode || _shutdownStarted) return;
+                if (!_viewModel.IsInteractiveTrayMode || _shutdownStarted) return;
                 if (_viewModel.GetDeviceSessionHandle(device.Udid) != 0 && !_secondaryMirrors.IsOpen(device))
                     await StartTrayProjectionAsync(device);
             }
@@ -175,12 +175,12 @@ public partial class MainWindow
 
     private void QueueTrayProjection(string udid, ulong sessionHandle)
     {
-        if ((Application.Current as App)?.AutomationBackground == true) return;
+        if (!_viewModel.IsInteractiveTrayMode) return;
         // Wait for session creation/recovery to release its gate before attaching
         // a renderer, and ignore callbacks invalidated by a stop or mode change.
         Dispatcher.BeginInvoke(new Action(async () =>
         {
-            if (_shutdownStarted || !IsTrayMode ||
+            if (_shutdownStarted || !_viewModel.IsInteractiveTrayMode ||
                 _viewModel.GetDeviceSessionHandle(udid) != sessionHandle) return;
             var device = _viewModel.Devices.FirstOrDefault(item => DeviceViewModel.UdidEquals(item.Udid, udid));
             if (device is null || _secondaryMirrors.IsOpen(device)) return;

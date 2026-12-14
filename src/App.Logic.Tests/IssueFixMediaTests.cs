@@ -32,15 +32,27 @@ internal static class IssueFixMediaTests
         Require(caps.H264EncoderCandidates.Contains("libx264"), "verified runtime needs libx264");
         caps = caps with { PreferredH264Encoder = "libx264", H264EncoderCandidates = ["libx264"] };
         await RunAsync(caps);
-        await TestConcurrentSrtRecordingAsync(caps);
+        // Reserve distinct ports before either receiver releases its reservation.
+        using var firstPort = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var secondPort = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = 0;
+        Task BothStreaming(CancellationToken token)
+        {
+            if (Interlocked.Increment(ref started) == 2) ready.SetResult();
+            return ready.Task.WaitAsync(token);
+        }
+        await Task.WhenAll(
+            TestConcurrentSrtRecordingAsync(caps, firstPort, 1, 48, BothStreaming),
+            TestConcurrentSrtRecordingAsync(caps, secondPort, 2, 196, BothStreaming));
     }
 
-    private static async Task TestConcurrentSrtRecordingAsync(MediaOutputCapabilities caps)
+    private static async Task TestConcurrentSrtRecordingAsync(MediaOutputCapabilities caps, UdpClient reservation,
+        ulong device, byte luma, Func<CancellationToken, Task> bothStreaming)
     {
         Require(caps.HasSrt, "verified runtime needs SRT for the loopback integration test");
         var root = Path.Combine(Path.GetTempPath(), "iphoneMirror-parallel-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        using var reservation = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         var port = ((IPEndPoint)reservation.Client.LocalEndPoint!).Port;
         reservation.Close();
         var streamPath = Path.Combine(root, "received.ts");
@@ -62,16 +74,23 @@ internal static class IssueFixMediaTests
                 Require(!receiver.HasExited, "SRT receiver exited before listening");
                 await Task.Delay(20, timeout.Token);
             }
-            Nv12VideoFrame Frame(ulong _, uint width, uint height) => new(width, height, width,
-                Stopwatch.GetTimestamp(), new byte[checked((int)(width * height * 3 / 2))]);
+            var pixels = new byte[160 * 160 * 3 / 2];
+            Array.Fill(pixels, luma, 0, 160 * 160);
+            Array.Fill(pixels, (byte)128, 160 * 160, 160 * 160 / 2);
+            Nv12VideoFrame Frame(ulong handle, uint width, uint height)
+            {
+                Require(handle == device, "Frame requested from another device");
+                return new(width, height, width, Stopwatch.GetTimestamp(), pixels);
+            }
             await using var outputs = new MediaOutputCoordinator(
                 new MediaOutputService(Frame, (_, _) => null),
                 new MediaOutputService(Frame, (_, _) => null));
             var failures = new List<string>();
             outputs.StatusChanged += (message, failed) => { if (failed) lock (failures) failures.Add(message); };
-            await outputs.StartAsync(1, new(MediaOutputKind.Recording, recordingPath, 160, 160, 20, 500), caps, timeout.Token);
-            await outputs.StartAsync(1, new(MediaOutputKind.Srt,
+            await outputs.StartAsync(device, new(MediaOutputKind.Recording, recordingPath, 160, 160, 20, 500), caps, timeout.Token);
+            await outputs.StartAsync(device, new(MediaOutputKind.Srt,
                 $"srt://127.0.0.1:{port}?mode=caller&latency=20", 160, 160, 20, 500), caps, timeout.Token);
+            await bothStreaming(timeout.Token);
             await Task.Delay(2200, timeout.Token);
             await outputs.StopAsync(MediaOutputKind.Recording).WaitAsync(timeout.Token);
             Require(outputs.IsStreaming && !outputs.IsRecording, "real recording stop interrupted SRT");
@@ -83,10 +102,17 @@ internal static class IssueFixMediaTests
             lock (failures) Require(failures.Count == 0, string.Join("; ", failures));
             Require(File.Exists(streamPath) && new FileInfo(streamPath).Length > 0,
                 "loopback SRT receiver produced no media");
-            // Decode the received video rather than just counting socket bytes.
-            await RunFfmpegAsync(caps.FfmpegPath, ["-v", "error", "-i", streamPath,
-                "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-"]);
-            Console.WriteLine("Real FFmpeg integration passed: simultaneous MP4 + loopback SRT, independent recording stop, stream continuation and received video decode.");
+            // Decode each recording and received stream and verify its source.
+            foreach (var path in new[] { recordingPath, streamPath })
+            {
+                var raw = Path.Combine(root, "frame.yuv");
+                await RunFfmpegAsync(caps.FfmpegPath, ["-v", "error", "-i", path,
+                    "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-y", raw]);
+                var decoded = await File.ReadAllBytesAsync(raw);
+                Require(decoded.Length == pixels.Length && Math.Abs(decoded[0] - luma) <= 3,
+                    $"Wrong picture for device {device} in {Path.GetFileName(path)}");
+            }
+            Console.WriteLine($"Device {device}: concurrent MP4 and received SRT both decoded with the expected picture.");
         }
         finally
         {

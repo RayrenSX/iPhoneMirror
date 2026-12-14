@@ -2,11 +2,13 @@ using System.Windows;
 using System.Windows.Controls;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Services;
+using IPhoneMirror.App.ViewModels;
 
 namespace IPhoneMirror.App.Windows;
 
 public partial class BluetoothConnectionWindow : IPhoneMirror.UI.Controls.RoundedWindow
 {
+    private MainViewModel? _statusSource;
     private bool _searching;
     private bool _closed;
     private readonly string _targetName;
@@ -17,8 +19,13 @@ public partial class BluetoothConnectionWindow : IPhoneMirror.UI.Controls.Rounde
         Func<Task<IReadOnlyList<BluetoothClientInfo>>> refresh, Func<string, bool> unbind, bool previewOnly = false)
     { _previewOnly = previewOnly; Owner = owner; _targetName = targetName; _refresh = refresh; _unbind = unbind; InitializeComponent(); Closed += (_, _) => _closed = true; }
     internal static string? Show(Window owner, string targetName,
-        Func<Task<IReadOnlyList<BluetoothClientInfo>>> refresh, Func<string, bool> unbind)
-    { var window = new BluetoothConnectionWindow(owner, targetName, refresh, unbind); return window.ShowDialog() == true ? window.Tag as string : null; }
+        Func<Task<IReadOnlyList<BluetoothClientInfo>>> refresh, MainViewModel viewModel)
+    {
+        var window = new BluetoothConnectionWindow(owner, targetName, refresh,
+            viewModel.UnbindBluetoothControlBinding) { _statusSource = viewModel };
+        return window.ShowDialog() == true ? window.Tag as string : null;
+    }
+
     internal static void ShowDeveloperPreview(Window owner) =>
         new BluetoothConnectionWindow(owner, "iPhone",
             () => Task.FromResult<IReadOnlyList<BluetoothClientInfo>>([]), _ => false, previewOnly: true).Show();
@@ -40,7 +47,7 @@ public partial class BluetoothConnectionWindow : IPhoneMirror.UI.Controls.Rounde
             }
 
             FeedbackText.SetResourceReference(TextBlock.TextProperty, "DeviceBindingBluetoothWaitingStatus");
-            var selected = BluetoothClientBindingWindow.Show(this, _targetName, clients, null, _refresh, _unbind);
+            var selected = BluetoothClientBindingWindow.Show(this, _targetName, clients, null, _refresh, _unbind, _statusSource);
             if (_closed || string.IsNullOrWhiteSpace(selected)) return;
             Tag = selected;
             DialogResult = true;

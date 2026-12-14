@@ -12,6 +12,10 @@ public partial class MainWindow
 {
     private readonly Dictionary<string, FrameworkElement> _previewToolbarItems = [];
     private PreviewToolbarSettings _previewToolbarSettings = new();
+    private bool _openingToolbarEditor;
+
+    internal sealed record ToolbarPreviewSnapshot(ulong Session, BitmapSource? Video,
+        DeviceFrameProfile? Frame, int Rotation, BitmapSource? Artwork, Brush? ScreenMask);
 
     internal Rect ToolbarFocusRegion()
     {
@@ -28,42 +32,100 @@ public partial class MainWindow
         return bounds;
     }
 
-    internal BitmapSource? CaptureToolbarFocusScene(bool excludeToolbar = false)
+    private async Task<ToolbarPreviewSnapshot?> PrepareToolbarPreviewAsync()
     {
-        var currentOpacity = EnvironmentPanel.Opacity;
-        BitmapSource? scene;
+        if (!MainPreviewHost.IsVisible || _viewModel.SelectedDevice is not { } device) return null;
+        var session = _viewModel.CurrentSessionHandle;
+        if (!_viewModel.CanCopyDeviceScreenText(device.Udid, session)) return null;
+        var (frame, rotation) = GetMainPreviewDeviceFrame();
+        var readFrame = _viewModel.CreateDeviceScreenshotCapture(device.Udid, 1280, 1280);
         try
         {
-            if (excludeToolbar) { EnvironmentPanel.BeginAnimation(OpacityProperty, null); EnvironmentPanel.Opacity = 0; }
-            scene = PreviewToolbarSettingsWindow.CaptureFocusVisual(this);
+            return await Task.Run(() =>
+            {
+                var video = readFrame() is { } decoded ? ScreenshotService.CreateBitmap(decoded) : null;
+                var snapshotRotation = rotation;
+                if (video is not null)
+                {
+                    var orientation = video.PixelWidth > video.PixelHeight ? 1 : 0;
+                    if ((rotation & 1) != orientation) snapshotRotation = orientation;
+                }
+                BitmapSource? artwork = null;
+                Brush? mask = null;
+                if (frame is not null)
+                {
+                    artwork = BitmapSource.Create(frame.FrameWidth, frame.FrameHeight, 96, 96,
+                        PixelFormats.Pbgra32, null, frame.Pixels, frame.FrameWidth * 4);
+                    if (snapshotRotation % 4 != 0)
+                        artwork = new TransformedBitmap(artwork, new RotateTransform(snapshotRotation % 4 * 90));
+                    artwork.Freeze();
+                    mask = PhoneFrameGeometry.CreateScreenMask(frame, snapshotRotation);
+                }
+                return new ToolbarPreviewSnapshot(session, video, frame, snapshotRotation, artwork, mask);
+            });
         }
-        finally { if (excludeToolbar) EnvironmentPanel.Opacity = currentOpacity; }
-        if (scene is null || !MainPreviewHost.IsVisible || _mediaCastActive) return scene;
-        var video = _viewModel.CaptureToolbarPreviewFrame();
-        if (video is null) return scene;
-        var bounds = new Rect(MainPreviewHost.TranslatePoint(new Point(), this), MainPreviewHost.RenderSize);
-        return CompositeToolbarFocusFrame(scene, video, bounds);
+        catch (Exception error)
+        {
+            DiagnosticLogger.Exception("window", "toolbar_preview_snapshot_failed", error);
+            return null;
+        }
     }
 
-    internal static BitmapSource CompositeToolbarFocusFrame(BitmapSource scene, BitmapSource video, Rect bounds)
+    internal BitmapSource? CaptureToolbarFocusScene(ToolbarPreviewSnapshot? preview)
     {
-        var picture = PreviewCoordinateMapper.ContentRect(bounds.Width, bounds.Height,
-            (uint)video.PixelWidth, (uint)video.PixelHeight);
-        if (picture.IsEmpty) return scene;
-        picture.Offset(bounds.Left, bounds.Top);
-        var drawing = new DrawingVisual();
-        using (var context = drawing.RenderOpen())
+        var currentOpacity = EnvironmentPanel.Opacity;
+        try
         {
-            context.DrawImage(scene, new Rect(0, 0, scene.Width, scene.Height));
-            context.PushClip(new RectangleGeometry(bounds, 15, 15));
-            // HwndHost itself is absent from the WPF snapshot. Recreate its
-            // black letterbox and aspect fit instead of stretching the raw
-            // decoded frame across the entire native preview surface.
-            context.DrawRectangle(Brushes.Black, null, bounds);
-            context.DrawImage(video, picture); context.Pop();
+            EnvironmentPanel.SetCurrentValue(OpacityProperty, 0d);
+            Drawing? overlay = null;
+            if (preview is not null && preview.Session == _viewModel.CurrentSessionHandle &&
+                !_viewModel.IsVideoProtected && MainPreviewHost.IsVisible)
+            {
+                var bounds = new Rect(MainPreviewHost.TranslatePoint(new Point(), this), MainPreviewHost.RenderSize);
+                overlay = DrawToolbarPreview(preview, bounds);
+            }
+            return PreviewToolbarSettingsWindow.CaptureFocusVisual(this, overlay);
         }
-        var composite = new RenderTargetBitmap(scene.PixelWidth, scene.PixelHeight, scene.DpiX, scene.DpiY, PixelFormats.Pbgra32);
-        composite.Render(drawing); composite.Freeze(); return composite;
+        finally { EnvironmentPanel.SetCurrentValue(OpacityProperty, currentOpacity); }
+    }
+
+    private static Drawing? DrawToolbarPreview(ToolbarPreviewSnapshot preview, Rect bounds)
+    {
+        var width = (int)Math.Round(bounds.Width);
+        var height = (int)Math.Round(bounds.Height);
+        if (width < 1 || height < 1) return null;
+        var drawing = new DrawingGroup();
+        using (var context = drawing.Open())
+        {
+            if (preview.Frame is { } frame && preview.Artwork is { } artwork)
+            {
+                var outer = PhoneFrameGeometry.ArtworkBounds(frame, preview.Rotation, width, height);
+                var screen = PhoneFrameGeometry.ScreenBounds(frame, preview.Rotation, width, height);
+                outer.Offset(bounds.Left, bounds.Top);
+                screen.Offset(bounds.Left, bounds.Top);
+                context.DrawImage(artwork, outer);
+                if (preview.Video is { } video && preview.ScreenMask is { } mask)
+                {
+                    context.PushOpacityMask(mask);
+                    context.DrawImage(video, screen);
+                    context.Pop();
+                }
+            }
+            else if (preview.Video is { } video)
+            {
+                var picture = PreviewCoordinateMapper.ContentRect(bounds.Width, bounds.Height,
+                    (uint)video.PixelWidth, (uint)video.PixelHeight);
+                if (!picture.IsEmpty)
+                {
+                    picture.Offset(bounds.Left, bounds.Top);
+                    context.PushClip(new RectangleGeometry(bounds, 15, 15));
+                    context.DrawRectangle(Brushes.Black, null, bounds);
+                    context.DrawImage(video, picture);
+                    context.Pop();
+                }
+            }
+        }
+        return drawing;
     }
 
     internal BitmapSource? CaptureToolbarFocusImage(Rect bounds)
@@ -76,6 +138,23 @@ public partial class MainWindow
     private void InitializePreviewToolbar()
     {
         if (_previewToolbarItems.Count > 0) return;
+        foreach (var button in new[] { QuickScreenshotButton, SidebarQuickScreenshotButton })
+        {
+            var menu = new ContextMenu();
+            menu.SetResourceReference(StyleProperty, "DeviceContextMenuStyle");
+            Controls.ScreenshotMenu.AddActions(menu, action => _ = CaptureSelectedScreenshotAsync(action));
+            if (button == QuickScreenshotButton)
+            {
+                menu.Items.Add(new Separator());
+                var customize = new MenuItem();
+                customize.SetResourceReference(HeaderedItemsControl.HeaderProperty, "ToolbarCustomize");
+                customize.SetResourceReference(StyleProperty, "DeviceMenuItemStyle");
+                customize.Click += OnCustomizePreviewToolbar;
+                menu.Items.Add(customize);
+            }
+            button.ContextMenu = menu;
+            button.SetResourceReference(ToolTipProperty, "ScreenshotActionsHelp");
+        }
         foreach (var button in PreviewQuickActions.Children.OfType<Button>())
         {
             var id = AutomationProperties.GetAutomationId(button);
@@ -98,8 +177,22 @@ public partial class MainWindow
         PreviewToolbarScrollViewer.IconsOnly = _previewToolbarSettings.IconsOnly;
     }
 
-    private void OnCustomizePreviewToolbar(object sender, RoutedEventArgs e) => OpenToolbarEditor();
-    internal void OpenToolbarEditor(Window? owner = null)
+    private async void OnCustomizePreviewToolbar(object sender, RoutedEventArgs e)
+    {
+        if (_openingToolbarEditor) return;
+        _openingToolbarEditor = true;
+        try
+        {
+            var preview = await PrepareToolbarPreviewAsync();
+            if (IsVisible && !_shutdownStarted && WindowState != WindowState.Minimized)
+                ShowToolbarEditor(null, preview);
+        }
+        finally { _openingToolbarEditor = false; }
+    }
+
+    internal void OpenToolbarEditor(Window owner) => ShowToolbarEditor(owner, null);
+
+    private void ShowToolbarEditor(Window? owner, ToolbarPreviewSnapshot? preview)
     {
         InitializePreviewToolbar();
         var baseline = _previewToolbarSettings.Clone();
@@ -115,7 +208,7 @@ public partial class MainWindow
             if (app.SaveUpdateSettings()) return true;
             app.UpdateSettings.PreviewToolbar = previous; return false;
         }) { Owner = owner ?? this };
-        if (owner is null) dialog.ConfigureToolbarFocus(this, EnvironmentPanel);
+        if (owner is null) dialog.ConfigureToolbarFocus(this, EnvironmentPanel, preview);
         if (dialog.ShowDialog() != true) ApplyPreviewToolbar(baseline);
     }
 }

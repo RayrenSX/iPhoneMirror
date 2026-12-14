@@ -77,9 +77,9 @@ internal sealed partial class MainViewModel
     // control route is never restarted by the next polling tick.
     private void TryStartMirroringControl(DeviceCaptureState state, NativeCaptureStatus status)
     {
-        state.AutoControlStreaming = status.State == CaptureState.Streaming;
+        state.AutoControlStreaming = status.State == CaptureState.Streaming && !status.IsVideoFramePending;
         if (_disposed || state.AutoControlAttempted || state.IsStopping || !state.HasSession ||
-            status.State != CaptureState.Streaming) return;
+            !state.AutoControlStreaming) return;
         var mode = SelectedMirroringAutoControlMode.Mode;
         if (mode == ReverseControlMode.None || SetupActive || !AutomationHumanAllowed(state.Udid)) return;
         if (HasActiveMirroringControl(state.Udid))

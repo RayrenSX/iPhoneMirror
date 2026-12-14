@@ -84,6 +84,17 @@ internal sealed class AspectRatioWindowController : IDisposable
 
     internal void Reflow() => QueueResize(fitToWorkArea: false);
 
+    internal void RememberRestoredSize(bool matchOrientation)
+    {
+        if (!GetWindowRect(_handle, out var current)) return;
+        GetFrameSize(out var frameWidth, out var frameHeight);
+        var bounds = ToPixelRect(current);
+        _preferredAutomaticArea = ClientArea(bounds, frameWidth, frameHeight, GetDpiScale());
+        if (matchOrientation &&
+            (bounds.Width - frameWidth > bounds.Height - frameHeight) != (_aspectRatio > 1))
+            _ = ResizeWindowToAspect(fitToWorkArea: false);
+    }
+
     internal void BeginInteractiveResize()
     {
         _interactiveAspectRatio ??= _aspectRatio;
@@ -94,7 +105,8 @@ internal sealed class AspectRatioWindowController : IDisposable
     {
         if (_interactiveAspectRatio is not { } previous) return;
         _interactiveAspectRatio = null;
-        if (PlaceAutomaticBounds is not null && GetWindowRect(_handle, out var result))
+        if ((PlaceAutomaticBounds is not null || _preferredAutomaticArea.HasValue) &&
+            GetWindowRect(_handle, out var result))
         {
             var bounds = ToPixelRect(result);
             if (bounds.Size != _boundsBeforeInteraction.Size)
@@ -197,12 +209,12 @@ internal sealed class AspectRatioWindowController : IDisposable
             // of unexpectedly making the preview much larger or smaller.
             var currentClientWidth = Math.Max(1, current.Right - current.Left - frameWidth);
             var currentClientHeight = Math.Max(1, current.Bottom - current.Top - frameHeight);
-            if (PlaceAutomaticBounds is not null &&
+            if ((PlaceAutomaticBounds is not null || _preferredAutomaticArea.HasValue) &&
                 Math.Abs(currentClientWidth - currentClientHeight * _aspectRatio) <= Math.Max(1, _aspectRatio) &&
                 current.Left >= workArea.Left && current.Top >= workArea.Top &&
                 current.Right <= workArea.Right && current.Bottom <= workArea.Bottom)
                 return true;
-            var preferredArea = PlaceAutomaticBounds is not null && _preferredAutomaticArea is { } area
+            var preferredArea = _preferredAutomaticArea is { } area
                 ? area * dpiScale * dpiScale : (double)currentClientWidth * currentClientHeight;
             clientHeight = Math.Sqrt(preferredArea / _aspectRatio);
             clientWidth = clientHeight * _aspectRatio;

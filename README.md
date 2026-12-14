@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="src/App/Assets/iPhoneMirror.png" width="96" alt="iPhoneMirror icon">
+  <img src="src/App/Assets/mirract.png" width="96" alt="Mirract icon">
 </p>
 
-<h1 align="center">iPhoneMirror</h1>
+<h1 align="center">Mirract</h1>
 
 <p align="center">
   <strong>Mirror and control your iPhone and iPad on Windows.</strong><br>
@@ -10,8 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/RayrenSX/iPhoneMirror/releases/latest"><img src="https://img.shields.io/github/v/release/RayrenSX/iPhoneMirror?label=stable" alt="Latest stable release"></a>
-  <a href="https://github.com/RayrenSX/iPhoneMirror/releases"><img src="https://img.shields.io/github/v/release/RayrenSX/iPhoneMirror?include_prereleases&sort=semver&label=preview" alt="Latest preview release"></a>
+  <a href="docs/releases/README.md"><img src="https://img.shields.io/badge/version-1.8.5-2763CA" alt="1.8.5"></a>
   <a href="https://github.com/RayrenSX/iPhoneMirror/actions/workflows/windows-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/RayrenSX/iPhoneMirror/windows-build.yml?branch=main&label=build" alt="Windows build"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-3DA639.svg" alt="GPL-3.0-only"></a>
   <a href="https://qm.qq.com/q/3mQLkBm7gs"><img src="https://img.shields.io/badge/QQ-1050045279-12B7F5?logo=qq&amp;logoColor=white" alt="QQ group 1050045279"></a>
@@ -23,10 +22,9 @@
 
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
 
-![iPhoneMirror showing USB and AirPlay mirroring, device management, and an independent preview](docs/images/user-guide/mirroring-demo-20261125.png)
-<p align="center"><sub>USB and AirPlay mirroring, device management, and an independent preview in iPhoneMirror.</sub></p>
+![Mirract main window](docs/images/user-guide/mirract-main.jpg)
 
-iPhoneMirror is an open-source iPhone / iPad mirroring tool for Windows. Connect over USB or local-network AirPlay to bring video and system audio to your computer, then add mouse and keyboard control, independent windows, recording, or streaming as needed. Mirroring media is processed locally, with no cloud relay.
+Mirract is an open-source iPhone / iPad mirroring tool for Windows. Connect over USB or local-network AirPlay to bring video and system audio to your computer, then add mouse and keyboard control, independent windows, recording, or streaming as needed. Mirroring media is processed locally, with no cloud relay.
 
 ## Community
 
@@ -38,22 +36,17 @@ Join our QQ group to share your experience, ask questions, and discuss feature i
 
 **Windows 10 / 11 x64** · Windows ARM64 currently unsupported · .NET runtime and driver manager included
 
-Preview includes recent features and fixes and may have issues. Stable may have an older feature set; check the release notes before choosing.
+**Mirract 1.8.5** is the stable Windows x64 build. Use **Setup** for installation or extract the entire portable **ZIP** and run `iPhoneMirror.exe`.
 
-| Public channel | Latest published version | Download |
-|---|---|---|
-| Preview | [v1.8.5-pre6](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5-pre6) | [Setup](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5-pre6/iPhoneMirror-Setup-v1.8.5-pre6-x64.exe) · [ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5-pre6/iPhoneMirror-v1.8.5-pre6-win-x64.zip) |
-| Stable | [v1.8.3](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.3) | [Setup](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.3/iPhoneMirror-Setup-v1.8.3-x64.exe) · [ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.3/iPhoneMirror-v1.8.3-win-x64.zip) |
+[1.8.5 release notes](docs/en/RELEASE_NOTES.md) · [GitHub downloads](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) · [Changelog](CHANGELOG.md)
 
-Public versions verified on **2026-11-26**. **Setup (recommended)** installs the app through a wizard. For the **portable ZIP**, extract the entire archive and run `iPhoneMirror.exe`. [All releases and release notes](https://github.com/RayrenSX/iPhoneMirror/releases) · [Changelog](CHANGELOG.md)
-
-The local main build is the final preview before iPhoneMirror 1.8.5. [v1.8.5-pre7 release notes](docs/en/RELEASE_NOTES.md)
+To upgrade, use the same package type as your current installation. Settings and device profiles carry over. [Upgrade instructions](docs/en/USER_GUIDE.md#install-update-and-uninstall)
 
 > Packages are not commercially code-signed; Windows may show SmartScreen or unknown-publisher warnings. iOS updates may affect USB private-protocol and AirPlay compatibility. Check your downloaded version's release notes for available features.
 
 ## Quick start
 
-The steps and feature descriptions below cover the local [v1.8.5-pre7 preview](docs/en/RELEASE_NOTES.md). Older builds may omit some of these features. The older stable release **v1.8.3** does not include the setup wizard, key mapping, or integrated device management; on that version, start with the USB or AirPlay steps below. Choose the preview release if you need these newer features.
+The steps below cover [Mirract 1.8.5](docs/en/RELEASE_NOTES.md).
 
 ### First launch: complete the setup wizard
 
@@ -63,7 +56,7 @@ After setup, use one of the connection methods below.
 
 ### Connect over USB
 
-1. Open iPhoneMirror, connect your iPhone / iPad by USB, unlock it, and choose **Trust This Computer**.
+1. Open Mirract, connect your iPhone / iPad by USB, unlock it, and choose **Trust This Computer**.
 2. If the setup wizard has not prepared the drivers, open **Drivers** in the left sidebar and install the required drivers and Apple USB support as prompted.
 3. Select the device under **Sources** and click **Start mirroring**.
 
@@ -71,8 +64,8 @@ Use the included driver manager to install, repair, and remove drivers. **Do not
 
 ### Connect over AirPlay
 
-1. Connect the computer and iPhone / iPad to the same local network and leave iPhoneMirror running.
-2. Open **Screen Mirroring** in the phone's Control Center and select the iPhoneMirror receiver.
+1. Connect the computer and iPhone / iPad to the same local network and leave Mirract running.
+2. Open **Screen Mirroring** in the phone's Control Center and select the configured receiver. Its default name is `Mirract AirPlay`.
 
 Change the receiver name and quality under **Settings → Projection → Wireless AirPlay**. Receiver missing or screen black? See [wireless setup and firewall guidance](docs/en/USER_GUIDE.md#wireless-airplay).
 
@@ -107,6 +100,7 @@ Detailed guides are mostly in Chinese.
 
 | Your goal | Start here |
 |---|---|
+| Exchange files, copy screen text, or run a workflow | [File transfer](docs/en/USER_GUIDE.md#choose-a-file-transfer-method) · [Screenshots and OCR](docs/en/USER_GUIDE.md#screenshots-and-screen-text) · [Workflows](docs/en/USER_GUIDE.md#create-your-first-workflow) |
 | Learn workflows, requirements, and common fixes | [User guide](docs/en/USER_GUIDE.md) |
 | Configure keys, recording, streaming, or OBS | [Key mapping](docs/en/USER_GUIDE.md#key-mapping) · [Media output](docs/en/USER_GUIDE.md#recording-streaming-and-obs) |
 | Connect to the local API or explore technical docs | [HTTP API](docs/api/README.md) · [Documentation index](docs/en/README.md) |
@@ -174,15 +168,15 @@ Report security vulnerabilities [privately](https://github.com/RayrenSX/iPhoneMi
 
 ## Support development
 
-iPhoneMirror is free and open source. Donations are optional and support development and maintenance; all features remain free.
+Mirract is free and open source. Donations are optional and support development and maintenance; all features remain free.
 
-[WeChat Pay](docs/en/DONATE.md#wechat-pay) · [Alipay](docs/en/DONATE.md#alipay) · **PayPal: temporarily unavailable — account review pending.**
+[PayPal](docs/en/DONATE.md#paypal) · [WeChat Pay and Alipay](docs/en/DONATE.md#wechat-pay-and-alipay)
 
 Stars, feedback, and contributions are appreciated too.
 
 ## Community ports
 
-Thanks to the developers bringing iPhoneMirror to more platforms. These ports are independently maintained; see each project for features, downloads, and compatibility.
+Thanks to the developers bringing Mirract to more platforms. These ports are independently maintained; see each project for features, downloads, and compatibility.
 
 | Platform | Maintainer | Project |
 |---|---|---|
@@ -191,7 +185,7 @@ Thanks to the developers bringing iPhoneMirror to more platforms. These ports ar
 
 ## License and acknowledgments
 
-iPhoneMirror's original code is licensed under [GPL-3.0-only](LICENSE). Distributing modified versions requires compliance with GPLv3 source, notice, and same-license distribution obligations. Third-party components retain their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).
+Mirract's original code is licensed under [GPL-3.0-only](LICENSE). Distributing modified versions requires compliance with GPLv3 source, notice, and same-license distribution obligations. Third-party components retain their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).
 
 Thanks to [danielpaulus/quicktime_video_hack](https://github.com/danielpaulus/quicktime_video_hack) and [chotgpt/quicktime_video_hack_windows](https://github.com/chotgpt/quicktime_video_hack_windows) for protocol research references.
 

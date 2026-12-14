@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using PixelRect = System.Drawing.Rectangle;
+using IPhoneMirror.App.Controls;
 using IPhoneMirror.App.Interop;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Models;
@@ -50,11 +51,13 @@ internal static partial class Program
         {
             CaptureIndependentWindowEntries(main, app, phone, store, output);
             VerifyAutomaticWindowPlacement();
+            VerifyRotationWithRememberedBounds();
+            VerifyIndependentUsbTopInput();
             using var preview = CreateIndependentReviewPreview(usbControl: true);
             windows.Add(phone.Udid, preview);
             try
             {
-                KeyboardCall(preview, "ShowWithInitialLayout", MultiDevicePreviewManager.GetStartupLayout(phone.Udid));
+                KeyboardCall(preview, "ShowWithInitialLayout", MultiDevicePreviewManager.GetStartupLayout(phone.Udid), false);
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
                 preview.ToggleFixedWindow();
                 VerifyIndependentReviewBounds(preview);
@@ -70,11 +73,11 @@ internal static partial class Program
             finally { windows.Remove(phone.Udid); }
             using var reopened = CreateIndependentReviewPreview();
             app.RestoreUpdateSettings(store.Load());
-            KeyboardCall(reopened, "ShowWithInitialLayout", MultiDevicePreviewManager.GetStartupLayout(phone.Udid));
+            KeyboardCall(reopened, "ShowWithInitialLayout", MultiDevicePreviewManager.GetStartupLayout(phone.Udid), false);
             reopened.ToggleFixedWindow();
             VerifyIndependentReviewBounds(reopened);
             using var fixedOnly = CreateIndependentReviewPreview();
-            KeyboardCall(fixedOnly, "ShowWithInitialLayout", new IndependentWindowLayout(Fixed: true));
+            KeyboardCall(fixedOnly, "ShowWithInitialLayout", new IndependentWindowLayout(Fixed: true), false);
             InteractionAssert(UnfixGetWindowRect(fixedOnly.Handle, out var before), "Automatic layout did not provide window bounds.");
             fixedOnly.SetSourceDimensions(844, 390);
             AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
@@ -310,7 +313,8 @@ internal static partial class Program
         }
     }
 
-    private static NativePreviewWindow CreateIndependentReviewPreview(bool usbControl = false, bool managed = false)
+    private static NativePreviewWindow CreateIndependentReviewPreview(bool usbControl = false,
+        bool managed = false, Action<PreviewPointerEventArgs>? pointerInput = null)
     {
         var ctor = typeof(NativePreviewWindow).GetConstructors(KeyboardTestMembers).Single();
         var arguments = ctor.GetParameters().Select(parameter => parameter.DefaultValue).ToArray();
@@ -322,12 +326,156 @@ internal static partial class Program
             arguments[Array.FindIndex(ctor.GetParameters(), parameter => parameter.Name == "isUsbControlEnabled")] =
                 (Func<bool>)(() => true);
             arguments[Array.FindIndex(ctor.GetParameters(), parameter => parameter.Name == "pointerInput")] =
-                (Action<Controls.PreviewPointerEventArgs>)(_ => { });
+                pointerInput ?? (_ => { });
         }
         if (managed)
             arguments[Array.FindIndex(ctor.GetParameters(), parameter => parameter.Name == "managedContent")] =
                 new Border { Background = Brushes.Black };
         return (NativePreviewWindow)ctor.Invoke(arguments);
+    }
+
+    private static void VerifyIndependentUsbTopInput()
+    {
+        static nint Point(int x, int y) => (nint)((y << 16) | (x & 0xffff));
+
+        var events = new List<PreviewPointerEventArgs>();
+        using var preview = CreateIndependentReviewPreview(usbControl: true, pointerInput: events.Add);
+        KeyboardCall(preview, "ShowInitially");
+        preview.PrepareForUsbControl();
+        preview.SetSourceDimensions(844, 390);
+        AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+        var handle = preview.Handle;
+        InteractionAssert(UnfixGetWindowRect(handle, out var bounds) &&
+            bounds.Right - bounds.Left > bounds.Bottom - bounds.Top,
+            "The wired preview did not open in landscape.");
+        var center = (bounds.Right - bounds.Left) / 2;
+        var middle = (bounds.Bottom - bounds.Top) / 2;
+        var dragX = bounds.Left + center;
+        var dragY = bounds.Top + middle;
+        var top = Point(bounds.Left + center, bounds.Top + 1);
+        var corner = Point(bounds.Left + 1, bounds.Top + 1);
+        var interior = Point(dragX, dragY);
+        SetKeyboardField(preview, "_inputForegroundWindow", (Func<nint>)(() => handle));
+        InteractionAssert(WindowDragGetCursorPos(out var originalCursor), "Could not read the test cursor position.");
+        var keyState = new byte[256];
+        InteractionAssert(GetShortcutTestKeyboardState(keyState), "Could not read the thread keyboard state.");
+        var testKeys = (byte[])keyState.Clone();
+        try
+        {
+            testKeys[0x12] = 0;
+            InteractionAssert(SetShortcutTestKeyboardState(testKeys), "Could not clear Alt for the hit test.");
+            InteractionAssert(MappingSendMessage(handle, 0x84, 0, top) == 1 &&
+                MappingSendMessage(handle, 0x84, 0, corner) == 1 &&
+                MappingSendMessage(handle, 0x84, 0, interior) == 1,
+                "Wired controls must receive clicks at the top edge and corner.");
+            events.Clear();
+            var click = Point(center, 1);
+            _ = MappingSendMessage(handle, 0x201, 1, click);
+            _ = MappingSendMessage(handle, 0x202, 0, click);
+            _ = MappingSendMessage(handle, 0x203, 1, click);
+            _ = MappingSendMessage(handle, 0x202, 0, click);
+            var clicks = events.Where(input => input.Kind is PreviewPointerKind.ButtonDown or PreviewPointerKind.ButtonUp).ToArray();
+            InteractionAssert(clicks.Select(input => input.Kind).SequenceEqual(new[]
+            {
+                PreviewPointerKind.ButtonDown, PreviewPointerKind.ButtonUp,
+                PreviewPointerKind.ButtonDown, PreviewPointerKind.ButtonUp,
+            }) && clicks.All(input => input.Y == 1), "Wired control did not receive both top-edge taps.");
+            testKeys[0x12] = 0x80;
+            InteractionAssert(SetShortcutTestKeyboardState(testKeys), "Could not press Alt for the hit test.");
+            InteractionAssert(MappingSendMessage(handle, 0x84, 0, top) == 2 &&
+                MappingSendMessage(handle, 0x84, 0, corner) == 13 &&
+                MappingSendMessage(handle, 0x84, 0, interior) == 2,
+                "Alt must enable dragging from the picture and preserve corner resizing.");
+            KeyboardCall(preview, "SetFixedWindow", true, true);
+            InteractionAssert(preview.GetCurrentLayout() is { Fixed: true } &&
+                MappingSendMessage(handle, 0x84, 0, corner) == 2 &&
+                MappingSendMessage(handle, 0x84, 0, interior) == 2,
+                "Alt must allow moving a fixed window from its picture or corners without enabling resize handles.");
+
+            events.Clear();
+            InteractionAssert(MappingSetCursorPos(dragX, dragY), "Could not position the drag cursor.");
+            _ = MappingSendMessage(handle, 0xA1, 2, interior);
+            InteractionAssert(MappingSetCursorPos(dragX + 32, dragY + 20), "Could not move the drag cursor.");
+            _ = MappingSendMessage(handle, 0x200, 1, Point(center + 32, middle + 20));
+            InteractionAssert(UnfixGetWindowRect(handle, out var moved) &&
+                moved.Left == bounds.Left + 32 && moved.Top == bounds.Top + 20 &&
+                moved.Right == bounds.Right + 32 && moved.Bottom == bounds.Bottom + 20,
+                "Alt dragging did not move the window without resizing it.");
+
+            testKeys[0x12] = 0;
+            InteractionAssert(SetShortcutTestKeyboardState(testKeys), "Could not release Alt during the drag.");
+            _ = MappingSendMessage(handle, 0x105, 0x12, 0);
+            InteractionAssert(MappingSetCursorPos(dragX + 60, dragY + 40), "Could not move the cursor after releasing Alt.");
+            _ = MappingSendMessage(handle, 0x200, 1, Point(center + 28, middle + 20));
+            _ = MappingSendMessage(handle, 0x104, 0x12, 0);
+            _ = MappingSendMessage(handle, 0x105, 0x12, 0);
+            _ = MappingSendMessage(handle, 0x202, 0, Point(center + 28, middle + 20));
+            InteractionAssert(UnfixGetWindowRect(handle, out var released) && released.Equals(moved) && events.Count == 0,
+                "Releasing Alt must stop the move and keep the rest of that drag local.");
+            var movedInterior = Point(moved.Left + center, moved.Top + middle);
+            InteractionAssert(preview.GetCurrentLayout() is { Fixed: true } layout &&
+                layout.X == moved.Left && layout.Y == moved.Top &&
+                MappingSendMessage(handle, 0x84, 0, movedInterior) == 1 &&
+                MappingSendMessage(handle, 0x84, 0, Point(moved.Left + 1, moved.Top + 1)) == 1,
+                "Releasing Alt did not fix the preview at its new position and restore client hit testing.");
+            _ = MappingSendMessage(handle, 0x201, 1, Point(center, middle));
+            _ = MappingSendMessage(handle, 0x202, 0, Point(center, middle));
+            InteractionAssert(events.Select(input => input.Kind).SequenceEqual(new[]
+            {
+                PreviewPointerKind.ButtonDown, PreviewPointerKind.ButtonUp,
+            }), "The next click after Alt dragging did not return to reverse control.");
+        }
+        finally
+        {
+            _ = SetShortcutTestKeyboardState(keyState);
+            _ = MappingSetCursorPos(originalCursor.X, originalCursor.Y);
+        }
+        Console.WriteLine("PASS wired preview top-edge taps, Alt movement of a fixed window, locked size, and reverse-control recovery.");
+    }
+
+    private static void VerifyRotationWithRememberedBounds()
+    {
+        var savedPortrait = new IndependentWindowLayout(100, 100, 277, 600);
+        using (var restored = CreateIndependentReviewPreview())
+        {
+            restored.SetSourceDimensions(1125, 2436);
+            KeyboardCall(restored, "ShowWithInitialLayout", savedPortrait, true);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+            CheckSize(restored, 277, 600);
+            restored.SetSourceDimensions(2436, 1125);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+            CheckSize(restored, 600, 277);
+            restored.SetSourceDimensions(1125, 2436);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+            CheckSize(restored, 277, 600);
+        }
+        using (var savedLandscape = CreateIndependentReviewPreview())
+        {
+            KeyboardCall(savedLandscape, "ShowWithInitialLayout",
+                savedPortrait with { Width = 600, Height = 277 }, true);
+            CheckSize(savedLandscape, 277, 600);
+        }
+        using (var locked = CreateIndependentReviewPreview())
+        {
+            KeyboardCall(locked, "ShowWithInitialLayout", savedPortrait with { Fixed = true }, true);
+            locked.SetSourceDimensions(2436, 1125);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+            CheckSize(locked, 277, 600);
+        }
+        using (var custom = CreateIndependentReviewPreview())
+        {
+            KeyboardCall(custom, "ShowWithInitialLayout", savedPortrait, false);
+            custom.SetSourceDimensions(2436, 1125);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+            CheckSize(custom, 277, 600);
+        }
+
+        static void CheckSize(NativePreviewWindow window, int width, int height)
+        {
+            InteractionAssert(window.GetCurrentLayout() is { Width: int actualWidth, Height: int actualHeight } &&
+                Math.Abs(actualWidth - width) <= 2 && Math.Abs(actualHeight - height) <= 2,
+                $"Expected {width}×{height} preview bounds after source rotation, got {window.GetCurrentLayout()}.");
+        }
     }
 
     private static void VerifyAutomaticWindowPlacement()
@@ -708,7 +856,8 @@ internal static partial class Program
         {
             deviceId ??= udid;
             var window = CreateIndependentReviewPreview();
-            KeyboardCall(window, "ShowWithInitialLayout", MultiDevicePreviewManager.GetStartupLayout(deviceId));
+            KeyboardCall(window, "ShowWithInitialLayout", MultiDevicePreviewManager.GetStartupLayout(deviceId),
+                MultiDevicePreviewManager.GetLayoutMode() == IndependentWindowLayoutMode.Last);
             MultiDevicePreviewManager.TrackLayoutHistory(deviceId, window);
             return window;
         }
@@ -790,6 +939,37 @@ internal static partial class Program
             WaitReviewTask(Task.WhenAll((HashSet<Task>)KeyboardField(main, "_keyboardSends")));
             InteractionAssert(MappingFrames(packets).Any(frame => frame.TryGetProperty("usages", out var usages) &&
                 usages.EnumerateArray().Any(usage => usage.GetInt32() == 4)), "The USB bridge fixture did not receive the ordinary A key.");
+
+            KeyboardCall(main, "ConfigureIndependentAltWindowMove", preview);
+            InteractionAssert(UnfixGetWindowRect(preview.Handle, out var before) && preview.GetCurrentLayout() is { Fixed: true },
+                "The real Alt drag fixture must start with fixed window bounds.");
+            InteractionAssert(WindowDragGetCursorPos(out var originalCursor), "Could not read the desktop cursor position.");
+            var x = (before.Left + before.Right) / 2;
+            var y = (before.Top + before.Bottom) / 2;
+            try
+            {
+                SendReviewKeys([(0xA4, true)]);
+                InteractionAssert(preview.IsAltPointerMode, "The keyboard hook did not activate Alt window dragging.");
+                InteractionAssert(MappingSetCursorPos(x, y), "Could not place the cursor in the draggable preview.");
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(35));
+                MappingMouseEvent(2, 0, 0, 0, 0);
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(35));
+                InteractionAssert(MappingSetCursorPos(x + 25, y + 15), "Could not move the desktop drag cursor.");
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(60));
+                InteractionAssert(UnfixGetWindowRect(preview.Handle, out var after) &&
+                    after.Left == before.Left + 25 && after.Top == before.Top + 15 &&
+                    after.Right == before.Right + 25 && after.Bottom == before.Bottom + 15,
+                    "A real Alt and left-button drag did not move the fixed independent preview at its original size.");
+            }
+            finally
+            {
+                MappingMouseEvent(4, 0, 0, 0, 0);
+                SendReviewKeys([(0xA4, false)]);
+                _ = MappingSetCursorPos(originalCursor.X, originalCursor.Y);
+            }
+            InteractionAssert(!preview.IsAltPointerMode && preview.GetCurrentLayout() is { Fixed: true },
+                "The keyboard hook did not end Alt dragging and restore the fixed window.");
+            WaitReviewTask(Task.WhenAll((HashSet<Task>)KeyboardField(main, "_keyboardSends")));
             packets.SetLength(0);
             SendChord(allowed);
             SendChord(blocked);

@@ -1,47 +1,51 @@
-# Support iPhoneMirror / 支持项目
+# Support Mirract / 支持项目
 
-iPhoneMirror is free and open source. If it helps you, you can support its development and maintenance with an optional donation. All features remain available without donating.
+Mirract is free and open source. Optional donations support development and maintenance.
 
-iPhoneMirror 免费开源。如果项目帮到了你，欢迎自愿赞赏，支持后续开发与维护。v1.8.5-pre7 完整设置向导中的「支持作者」可直接跳过，日后也可以从「关于 → 支持作者」打开。 [首次设置说明](FIRST_RUN_SETUP.md)
+Mirract 免费开源。赞赏完全自愿，用于支持开发和维护。
 
-iPhoneMirror は無料・オープンソースです。開発と保守へのご支援は任意で、寄付の有無による機能の制限はありません。
+Mirract は無料のオープンソースソフトウェアです。任意の寄付で開発と保守を支援できます。
 
-## Payment methods / 赞赏方式
+- **English** · Under **About → Support the author** or in first-run setup, English and Japanese interfaces show PayPal first. Chinese interfaces show WeChat Pay and Alipay side by side. Use the button below the QR codes to switch.
+- **中文** · 「关于 → 支持作者」和首次设置的支持页中，中文默认并排显示微信支付和支付宝，英文和日文默认显示 PayPal。点击二维码下方的按钮即可切换。
+- **日本語** · 「情報 → 開発者を支援」や初回設定では、日本語と英語で PayPal が最初に表示されます。中国語では WeChat Pay と Alipay の QR コードが並びます。下のボタンで切り替えられます。
 
-| Method / 方式 | Status / 状态 |
-|---|---|
-| [WeChat Pay / 微信支付](#wechat-pay--微信支付) | Available / 可用 |
-| [Alipay / 支付宝](#alipay--支付宝) | Available / 可用 |
-| PayPal | Temporarily unavailable — account review pending / 暂不可用，账户正在等待审核 |
+[PayPal](#paypal) · [WeChat Pay and Alipay / 微信支付和支付宝](#wechat-pay-and-alipay--微信支付和支付宝)
 
-Scan with the corresponding payment app. On a phone, open the original image using the link below and save it, then use the payment app's scan-from-album feature if available. Check the recipient before confirming payment; the name shown on these codes is 「修仙之道上的翔（**翔）」.
+<a name="international-supporters--海外用户"></a>
 
-请使用对应支付应用扫码。手机端可点击“原图”保存，再使用支付应用的相册识码功能。付款前核对收款人，以下收款码显示的名称为「修仙之道上的翔（**翔）」。
+## PayPal
 
-### WeChat Pay / 微信支付
+Scan the QR code or open PayPal to choose a donation amount in USD.
 
-<p><img src="../src/App/Assets/Donation/wechat.png" width="280" alt="Author's WeChat Pay donation QR code / 作者微信赞赏码"></p>
+扫码或打开 PayPal 付款页，自选美元赞赏金额。
 
-[Open original image / 查看原图](../src/App/Assets/Donation/wechat.png)
+QR コードを読み取るか PayPal を開き、米ドルで寄付額を指定してください。
 
-### Alipay / 支付宝
+<img src="../src/App/Assets/Donation/paypal.png" width="200" alt="PayPal donation QR code / PayPal 赞赏二维码">
 
-<p><img src="../src/App/Assets/Donation/alipay.png" width="280" alt="Author's Alipay donation QR code / 作者支付宝赞赏码"></p>
+[Open PayPal / 打开 PayPal / PayPal を開く](https://www.paypal.com/ncp/payment/MHQNH9KXR7WNS)
 
-[Open original image / 查看原图](../src/App/Assets/Donation/alipay.png)
+<a name="wechat-pay--微信支付"></a>
+<a name="alipay--支付宝"></a>
 
-## International supporters / 海外用户
+## WeChat Pay and Alipay / 微信支付和支付宝
 
-**PayPal is temporarily unavailable while the account is awaiting review.** A payment link will be added after approval and confirmation that it can receive support. For now, use WeChat Pay or Alipay if your account supports these payments.
+Scan with the corresponding app and check the recipient before paying.
 
-**PayPal 暂不可用，账户正在等待审核。** 审核通过并确认可以收款后补充入口。目前可使用以上微信、支付宝赞赏码，能否付款取决于你的支付账户。
+请用对应的支付应用扫码，付款前核对收款人。
 
-PayPal は現在利用できません。アカウントの審査と受取機能の確認が完了した後、リンクを追加します。現在は WeChat Pay または Alipay をご利用ください。
+対応する決済アプリで読み取り、支払い前に受取人を確認してください。
 
-These personal QR codes are not a universal international checkout. / 个人收款码不等于通用的国际支付渠道。
+**Recipient / 收款人 / 受取人** · 「修仙之道上的翔（**翔）」
 
-You can also help by starring the [repository](https://github.com/RayrenSX/iPhoneMirror), reporting reproducible issues, improving documentation, or contributing translations and code. Thank you for your support.
+| WeChat Pay / 微信支付 | Alipay / 支付宝 |
+| --- | --- |
+| <img src="../src/App/Assets/Donation/wechat.png" width="240" alt="WeChat Pay donation QR code / 微信支付赞赏二维码"> | <img src="../src/App/Assets/Donation/alipay.png" width="240" alt="Alipay donation QR code / 支付宝赞赏二维码"> |
+| [WeChat Pay original / 微信支付原图](../src/App/Assets/Donation/wechat.png) | [Alipay original / 支付宝原图](../src/App/Assets/Donation/alipay.png) |
 
-也欢迎通过 Star、反馈可复现的问题、完善文档、翻译或贡献代码支持项目。感谢每一份支持。
+You can also help by starring the [repository](https://github.com/RayrenSX/iPhoneMirror), reporting reproducible issues, improving documentation, or contributing translations and code.
+
+也欢迎通过 Star、反馈可复现的问题、完善文档、翻译或贡献代码支持项目。
 
 [English README](../README.md) · [中文 README](../README.zh-CN.md) · [日本語 README](../README.ja.md)

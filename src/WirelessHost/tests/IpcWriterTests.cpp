@@ -154,7 +154,7 @@ void test_latest_pending_frame_per_device() {
 void test_explicit_playback_state_and_item_identity() {
     using namespace iPhoneMirror::wireless;
     PipeFixture fixture;
-    AirPlayCallback callback(*fixture.writer);
+    AirPlayCallback callback(*fixture.writer, nullptr);
     char url[]="https://example.invalid/item.m3u8";
     callback.videoPlay(url,1,0);
     const auto receive_command=[&](MessageType type) {
@@ -199,7 +199,7 @@ void test_explicit_playback_state_and_item_identity() {
 void test_dlna_completion_routing() {
     using namespace iPhoneMirror::wireless;
     PipeFixture fixture;
-    AirPlayCallback callback(*fixture.writer);
+    AirPlayCallback callback(*fixture.writer, nullptr);
     const auto receive_play = [&] {
         for (;;) {
             const auto message = fixture.receive();
@@ -257,7 +257,7 @@ void test_terminal_pause_does_not_reopen_item() {
     using namespace iPhoneMirror::wireless;
     for (const auto terminal : {MediaPlaybackState::Completed, MediaPlaybackState::Failed}) {
         PipeFixture fixture;
-        AirPlayCallback callback(*fixture.writer);
+        AirPlayCallback callback(*fixture.writer, nullptr);
         char url[] = "https://example.invalid/episode.mp4";
         callback.videoPlay(url, 1, 0);
         std::uint64_t command{};
@@ -307,7 +307,7 @@ void test_terminal_pause_does_not_reopen_item() {
 void test_transport_commit_is_atomic_with_controls() {
     using namespace iPhoneMirror::wireless;
     PipeFixture fixture;
-    AirPlayCallback callback(*fixture.writer);
+    AirPlayCallback callback(*fixture.writer, nullptr);
     callback.playDlnaMedia("https://example.invalid/episode.mp4", 60, 1, 0, false, 41);
     std::uint64_t command{};
     while (!command) {
@@ -361,7 +361,7 @@ void test_transport_commit_is_atomic_with_controls() {
 void test_controller_stop_commits_only_its_current_source() {
     using namespace iPhoneMirror::wireless;
     PipeFixture fixture;
-    AirPlayCallback callback(*fixture.writer);
+    AirPlayCallback callback(*fixture.writer, nullptr);
     const auto receive_play = [&] {
         for (;;) {
             const auto message = fixture.receive();

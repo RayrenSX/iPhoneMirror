@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="src/App/Assets/iPhoneMirror.png" width="96" alt="iPhoneMirror 图标">
+  <img src="src/App/Assets/mirract.png" width="96" alt="Mirract 图标">
 </p>
 
-<h1 align="center">iPhoneMirror</h1>
+<h1 align="center">Mirract</h1>
 
 <p align="center">
   <strong>在 Windows 上投屏与操作你的 iPhone、iPad。</strong><br>
@@ -10,8 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/RayrenSX/iPhoneMirror/releases/latest"><img src="https://img.shields.io/github/v/release/RayrenSX/iPhoneMirror?label=stable" alt="最新正式版"></a>
-  <a href="https://github.com/RayrenSX/iPhoneMirror/releases"><img src="https://img.shields.io/github/v/release/RayrenSX/iPhoneMirror?include_prereleases&sort=semver&label=preview" alt="最新预览版"></a>
+  <a href="docs/releases/README.md"><img src="https://img.shields.io/badge/version-1.8.5-2763CA" alt="1.8.5"></a>
   <a href="https://github.com/RayrenSX/iPhoneMirror/actions/workflows/windows-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/RayrenSX/iPhoneMirror/windows-build.yml?branch=main&label=build" alt="Windows 构建"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-3DA639.svg" alt="GPL-3.0-only"></a>
   <a href="https://qm.qq.com/q/3mQLkBm7gs"><img src="https://img.shields.io/badge/QQ-1050045279-12B7F5?logo=qq&amp;logoColor=white" alt="QQ群 1050045279"></a>
@@ -21,12 +20,11 @@
   <a href="#下载">下载</a> · <a href="#快速开始">快速开始</a> · <a href="#反控方式与使用条件">反控条件</a> · <a href="#从源码构建">源码构建</a> · <a href="docs/USER_GUIDE.md">使用教程</a> · <a href="docs/zh-CN/DONATE.md">支持项目</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <strong>简体中文</strong> · <a href="README.ja.md">日本語</a></p>
+<p align="center"><a href="README.en.md">English</a> · <strong>简体中文</strong> · <a href="README.ja.md">日本語</a></p>
 
-![iPhoneMirror 的 USB 与 AirPlay 投屏、设备管理和独立预览](docs/images/user-guide/mirroring-demo-20261125.png)
-<p align="center"><sub>iPhoneMirror 的 USB 与 AirPlay 投屏、设备管理和独立预览演示。</sub></p>
+![Mirract 主窗口](docs/images/user-guide/mirract-main.jpg)
 
-iPhoneMirror 是一款开源的 Windows iPhone / iPad 投屏工具。用数据线连接，或通过局域网 AirPlay 投屏，让手机画面与系统声音进入电脑；再按需要开启鼠标键盘控制、独立窗口、录制和直播。投屏媒体在本机处理，无云端中转。
+Mirract 是一款开源的 Windows iPhone / iPad 投屏工具。用数据线连接，或通过局域网 AirPlay 投屏，让手机画面与系统声音进入电脑；再按需要开启鼠标键盘控制、独立窗口、录制和直播。投屏媒体在本机处理，无云端中转。
 
 ## 社区交流
 
@@ -38,22 +36,17 @@ iPhoneMirror 是一款开源的 Windows iPhone / iPad 投屏工具。用数据�
 
 **Windows 10 / 11 x64** · 暂不支持 Windows ARM64 · 内置 .NET 运行时与驱动管理器
 
-预览版包含近期功能与修复，可能存在问题；正式版功能可能较旧，选择前可查看对应版本的发布说明。
+**Mirract 1.8.5** 是 Windows x64 正式版。使用 **Setup** 安装，或完整解压便携 **ZIP** 后运行 `iPhoneMirror.exe`。
 
-| 公开通道 | 最新公开版本 | 下载 |
-|---|---|---|
-| 预览版 | [v1.8.5-pre6](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5-pre6) | [Setup](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5-pre6/iPhoneMirror-Setup-v1.8.5-pre6-x64.exe) · [ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5-pre6/iPhoneMirror-v1.8.5-pre6-win-x64.zip) |
-| 正式版 | [v1.8.3](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.3) | [Setup](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.3/iPhoneMirror-Setup-v1.8.3-x64.exe) · [ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.3/iPhoneMirror-v1.8.3-win-x64.zip) |
+[1.8.5 发布说明](docs/zh-CN/RELEASE_NOTES.md) · [GitHub 下载](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) · [版本记录](docs/releases/README.md)
 
-公开版本核对日期为 **2026-11-26**。推荐下载 **Setup（安装版）**，按向导安装；**ZIP（便携版）** 需完整解压后运行 `iPhoneMirror.exe`。[全部版本与发布说明](https://github.com/RayrenSX/iPhoneMirror/releases) · [更新记录](docs/releases/README.md)
-
-本地 main 当前为 1.8.5 正式发布前的最后一个预览版。[v1.8.5-pre7 发布说明](docs/zh-CN/RELEASE_NOTES.md)
+升级时请沿用当前的安装包类型，已有设置和设备档案会保留。[升级说明](docs/USER_GUIDE.md#自动更新)
 
 > 发布包尚未进行商业代码签名，Windows 可能显示 SmartScreen 或“未知发布者”提示。iOS 更新可能影响 USB 私有协议与 AirPlay 兼容性；具体功能以所下载版本的发布说明为准。
 
 ## 快速开始
 
-以下步骤与功能说明以本地 [v1.8.5-pre7 预览版](docs/zh-CN/RELEASE_NOTES.md) 为基准。较早的版本可能缺少部分功能。较早的正式版 **v1.8.3** 不包含首次设置向导、键位映射或集成设备管理；使用该版本时，直接按下方 USB 或 AirPlay 步骤连接。需要这些新功能，请选择预览版。
+以下步骤以 [Mirract 1.8.5](docs/zh-CN/RELEASE_NOTES.md) 为基准。
 
 ### 首次启动：跟随设置向导完成配置
 
@@ -63,7 +56,7 @@ iPhoneMirror 是一款开源的 Windows iPhone / iPad 投屏工具。用数据�
 
 ### 使用数据线
 
-1. 启动 iPhoneMirror，用数据线连接 iPhone / iPad，解锁并选择“信任此电脑”。
+1. 启动 Mirract，用数据线连接 iPhone / iPad，解锁并选择“信任此电脑”。
 2. 如果设置向导尚未完成驱动准备，打开左侧“驱动”，按提示安装所需驱动和 Apple USB 支持。
 3. 在“投屏来源”中选择设备，点击“开始投屏”。
 
@@ -71,8 +64,8 @@ iPhoneMirror 是一款开源的 Windows iPhone / iPad 投屏工具。用数据�
 
 ### 使用 AirPlay
 
-1. 让电脑与 iPhone / iPad 连接到同一局域网，并保持 iPhoneMirror 运行。
-2. 在手机控制中心打开“屏幕镜像”，选择 iPhoneMirror 接收端。
+1. 让电脑与 iPhone / iPad 连接到同一局域网，并保持 Mirract 运行。
+2. 在手机控制中心打开“屏幕镜像”，选择已配置的接收端，默认名称为 `Mirract AirPlay`。
 
 接收端名称和画质可在“设置 → 投屏 → 无线 AirPlay”调整。找不到接收端或连接后黑屏？查看[无线连接与防火墙说明](docs/USER_GUIDE.md#airplay-无线投屏)。
 
@@ -105,6 +98,7 @@ iPhoneMirror 是一款开源的 Windows iPhone / iPad 投屏工具。用数据�
 
 | 你的需求 | 入口 |
 |---|---|
+| 传文件、识别文字或自动执行步骤 | [选择传输方式](docs/USER_GUIDE.md#选择文件传输方式) · [截图与文字识别](docs/USER_GUIDE.md#截图与复制画面文字) · [创建工作流](docs/USER_GUIDE.md#创建第一个工作流) |
 | 查看完整操作、兼容条件与常见问题 | [使用教程](docs/USER_GUIDE.md) |
 | 设置键位、录制、推流与 OBS | [键位映射](docs/KEYBOARD_MAPPING.md) · [媒体输出](docs/OBS_OUTPUT.md) |
 | 接入本地 API 或查阅技术资料 | [HTTP API](docs/zh-CN/AUTOMATION.md) · [文档索引](docs/README.md) |
@@ -172,15 +166,15 @@ flowchart LR
 
 ## 支持项目
 
-iPhoneMirror 免费开源。欢迎自愿赞赏，支持后续开发与维护；捐赠不影响任何功能的使用。
+Mirract 免费开源。欢迎自愿赞赏，支持后续开发与维护；捐赠不影响任何功能的使用。
 
-[微信支付](docs/zh-CN/DONATE.md#微信支付) · [支付宝](docs/zh-CN/DONATE.md#支付宝) · **PayPal：暂不可用，账户正在等待审核。**
+[微信支付和支付宝](docs/zh-CN/DONATE.md#微信支付和支付宝) · [PayPal](docs/zh-CN/DONATE.md#paypal)
 
 也感谢你的 Star、反馈和贡献。
 
 ## 社区移植
 
-感谢社区开发者把 iPhoneMirror 带到更多平台。以下版本由各自作者独立维护，功能、下载与兼容性以对应项目为准。
+感谢社区开发者把 Mirract 带到更多平台。以下版本由各自作者独立维护，功能、下载与兼容性以对应项目为准。
 
 | 平台 | 维护者 | 项目 |
 |---|---|---|
@@ -189,7 +183,7 @@ iPhoneMirror 免费开源。欢迎自愿赞赏，支持后续开发与维护；�
 
 ## 许可与致谢
 
-iPhoneMirror 自有代码采用 [GPL-3.0-only](LICENSE)。分发修改版时，请遵守 GPLv3 的源码提供、版权声明和同许可证分发要求。第三方组件遵循各自许可证，详见[第三方声明](docs/zh-CN/THIRD_PARTY_NOTICES.md)。
+Mirract 自有代码采用 [GPL-3.0-only](LICENSE)。分发修改版时，请遵守 GPLv3 的源码提供、版权声明和同许可证分发要求。第三方组件遵循各自许可证，详见[第三方声明](docs/zh-CN/THIRD_PARTY_NOTICES.md)。
 
 感谢 [danielpaulus/quicktime_video_hack](https://github.com/danielpaulus/quicktime_video_hack) 和 [chotgpt/quicktime_video_hack_windows](https://github.com/chotgpt/quicktime_video_hack_windows) 提供的协议研究参考。
 

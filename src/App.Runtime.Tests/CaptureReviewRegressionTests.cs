@@ -136,7 +136,7 @@ internal static partial class Program
         var replacement = fixture.Handle(402);
         try
         {
-            cleanup = (Task)KeyboardCall(fixture.Vm, "ReleaseFailedSessionAsync",
+            cleanup = (Task)KeyboardCall(fixture.Vm, "HandleFailedCaptureAsync",
                 state, handle, fixture.Status("Error"))!;
             InteractionAssert(!cleanup.IsCompleted, "Failed cleanup did not respect lifecycle serialization.");
             fixture.Property(state, "Handle", replacement);
@@ -301,7 +301,7 @@ internal static partial class Program
                 observerThrew = true;
                 throw new InvalidOperationException("review UI observer failure");
             };
-        var cleanup = (Task)KeyboardCall(fixture.Vm, "ReleaseFailedSessionAsync", state, handle, fixture.Status("Error"))!;
+        var cleanup = (Task)KeyboardCall(fixture.Vm, "HandleFailedCaptureAsync", state, handle, fixture.Status("Error"))!;
         try
         {
             AdvanceDispatcher(TimeSpan.FromMilliseconds(40));

@@ -19,7 +19,14 @@ public sealed partial class DirectUsbInputBridge
         if (!root.TryGetProperty("generation", out var gen) || gen.GetInt64() != pending.Generation) return;
         if (root.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.True)
             pending.Result.TrySetResult(root.TryGetProperty("text", out var text) ? text.GetString() : null);
-        else pending.Result.TrySetException(new AutomationException("CLIPBOARD_UNAVAILABLE", "The device clipboard operation failed or was cancelled.", 503));
+        else
+        {
+            var message = root.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String &&
+                code.GetString() == "CLIPBOARD_CONNECT_FAILED"
+                ? "The iPhone closed its clipboard service connection during setup. Try again after the service recovers."
+                : "The device clipboard operation failed or was cancelled.";
+            pending.Result.TrySetException(new AutomationException("CLIPBOARD_UNAVAILABLE", message, 503));
+        }
     }
 
     internal async Task<string?> AutomationClipboardAsync(string kind, string? text, Func<bool> current,
@@ -27,7 +34,11 @@ public sealed partial class DirectUsbInputBridge
     {
         if (!SupportsAutomationClipboard)
             throw new AutomationException("CAPABILITY_NOT_SUPPORTED", "The installed bridge does not support clipboard requests.", 422);
-        if (kind is not ("read_clipboard" or "write_clipboard" or "paste_text")) throw new ArgumentException(nameof(kind));
+        if (kind is "read_image" or "write_image" or "paste_image")
+        {
+            if (!SupportsClipboardImages) throw new NotSupportedException();
+        }
+        else if (kind is not ("read_clipboard" or "write_clipboard" or "paste_text")) throw new ArgumentException(nameof(kind));
         if (!await _clipboardRequestGate.WaitAsync(0, cancellation))
             throw new AutomationException("CONTROL_LOCKED", "Another clipboard request is in progress.");
         var id = Guid.NewGuid().ToString("N");
@@ -39,7 +50,7 @@ public sealed partial class DirectUsbInputBridge
         IDisposable? inputAdmission = null;
         try
         {
-            inputAdmission = kind == "read_clipboard" ? null : InputAdmission?.Invoke();
+            inputAdmission = kind is "read_clipboard" or "read_image" ? null : InputAdmission?.Invoke();
             await _sendLock.WaitAsync(cancellation);
             try
             {

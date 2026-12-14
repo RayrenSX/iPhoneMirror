@@ -31,6 +31,9 @@ internal sealed class MediaOutputCoordinator : IAsyncDisposable
 
     internal bool IsRecording => _recording.IsRunning;
     internal bool IsStreaming => _streaming.IsRunning;
+    internal ulong SessionHandle => IsRecording ? _recording.SessionHandle : _streaming.SessionHandle;
+    internal string? RecordingMicrophone { get; private set; }
+    internal string? StreamingMicrophone { get; private set; }
     internal bool IsRunning => IsRecording || IsStreaming;
     internal event Action<string, bool>? StatusChanged;
 
@@ -51,6 +54,10 @@ internal sealed class MediaOutputCoordinator : IAsyncDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!CanStart(request.Kind, sessionHandle))
                 throw new InvalidOperationException(LocalizationService.Get("MediaOutputAlreadyRunning"));
+            if (request.Kind == MediaOutputKind.Recording)
+                RecordingMicrophone = request.MicrophoneDevice;
+            else
+                StreamingMicrophone = request.MicrophoneDevice;
             await (request.Kind == MediaOutputKind.Recording ? _recording : _streaming)
                 .StartAsync(sessionHandle, request, capabilities, cancellationToken);
         }
@@ -98,8 +105,7 @@ internal sealed class MediaOutputCoordinator : IAsyncDisposable
             _disposed = true;
             _recording.StatusChanged -= OnStatusChanged;
             _streaming.StatusChanged -= OnStatusChanged;
-            try { await _recording.DisposeAsync(); }
-            finally { await _streaming.DisposeAsync(); }
+            await Task.WhenAll(_recording.DisposeAsync().AsTask(), _streaming.DisposeAsync().AsTask());
         }
         finally
         {

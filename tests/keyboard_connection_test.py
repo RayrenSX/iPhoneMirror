@@ -139,6 +139,40 @@ class KeyboardConnectionTests(unittest.IsolatedAsyncioTestCase):
         await session._send_keyboard_report([4])
         self.assertEqual((old_id, [4]), old.keys[-1])
 
+    async def test_touch_continues_on_the_old_hid_during_idle_keyboard_attach(self):
+        session = self.session()
+        await session._emit_ready()
+        old, old_id = session.hid, session.keyboard_service_id
+        new = UnregisteredKeyboardHid(0x100003002)
+        attach_started, allow_attach = asyncio.Event(), asyncio.Event()
+
+        async def register(**_):
+            attach_started.set()
+            await allow_attach.wait()
+            return 0x100003002
+
+        new.create_keyboard_service.side_effect = register
+        sm = bridge.FiveSlotStateMachine()
+        point = {'pointerId': 7, 'action': 'down', 'normalizedX': .4, 'normalizedY': .5}
+        with patch.object(bridge, 'UniversalHIDServiceService', return_value=new):
+            rotation = asyncio.create_task(session._refresh_direct_hid(idle_only=True))
+            try:
+                await asyncio.wait_for(attach_started.wait(), 1)
+                await asyncio.wait_for(session._apply_frame(sm, {}, [point]), 1)
+                self.assertEqual(old_id, session.keyboard_service_id)
+                self.assertEqual({7}, session._active_touch_ids)
+                allow_attach.set()
+                self.assertFalse(await asyncio.wait_for(rotation, 1))
+            finally:
+                allow_attach.set()
+                await asyncio.gather(rotation, return_exceptions=True)
+        self.assertIs(old, session.hid)
+        old.__aexit__.assert_not_awaited()
+        new.__aexit__.assert_awaited_once()
+        await session._apply_frame(sm, {}, [dict(point, action='up')])
+        self.assertFalse(session._active_touch_ids)
+        self.assertIsNone(sm.slot_for(7))
+
     async def test_cancelled_candidate_attach_preserves_the_old_keyboard(self):
         session = self.session()
         await session._emit_ready()

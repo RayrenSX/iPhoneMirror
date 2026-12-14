@@ -19,6 +19,11 @@ inline std::uint16_t airplay_service_port(std::wstring_view mode,
     return mode != L"media" && mirroring != 0 ? mirroring : requested;
 }
 
+inline bool publish_raop(std::wstring_view mode, bool no_mirror_audio,
+    bool audio_withdrawal_test) noexcept {
+    return mode == L"media" || !no_mirror_audio || audio_withdrawal_test;
+}
+
 // Bit 42 requests explicit H.264/HEVC codec configuration from recent iPhones.
 inline constexpr std::wstring_view MirroringFeatures = L"0x5A7FFEE6,0x400";
 inline constexpr std::wstring_view AvcOnlyMirroringFeatures = L"0x5A7FFEE6,0x0";

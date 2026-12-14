@@ -23,6 +23,7 @@ class Handler(BaseHTTPRequestHandler):
     requests = []
     leased = False
     fail_input = False
+    screenshot_geometry = None
     def log_message(self, *args): pass
     def do_GET(self): self.handle_request()
     def do_POST(self): self.handle_request()
@@ -49,13 +50,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.endswith('/status') and '/coredevice/' not in self.path:
             return self.reply({'geometry': self.geometry, 'control': {'available': True}})
         if self.path.endswith('/control/acquire'):
-            if self.leased and self.headers.get('X-Control-Session') != TOKEN:
+            if self.headers.get('X-Control-Session') != (TOKEN if self.leased else None):
                 return self.reply({'error': {'code': 'CONTROL_LOCKED', 'message': 'Owner changed'}}, 409)
             type(self).leased = True
             return self.reply({'sessionToken': TOKEN, 'expiresAt': '2099-01-01T00:00:00Z'})
         if self.path.endswith('/control/release'):
             type(self).leased = False
             return self.reply(None, 204)
+        if self.path.endswith('/ocr'):
+            return self.reply({'matched': body['text'] == 'Verify', 'x': .5, 'y': .3, 'geometryVersion': '1'})
         if self.path.endswith('/screenshot'):
             return self.reply(PNG)
         if '/input/' in self.path or self.path.endswith('/apps/launch'):
@@ -72,6 +75,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type', 'image/png' if binary else 'application/json')
         self.send_header('Content-Length', str(len(data)))
+        if binary and self.screenshot_geometry is not None:
+            self.send_header('X-Screenshot-Geometry-Version', self.screenshot_geometry)
         self.end_headers()
         self.wfile.write(data)
 
@@ -86,8 +91,17 @@ class SdkTests(unittest.TestCase):
     def tearDownClass(cls): cls.server.shutdown(); cls.server.server_close(); cls.thread.join()
     def setUp(self):
         Handler.requests, Handler.leased, Handler.fail_input = [], False, False
+        Handler.screenshot_geometry = None
         Handler.geometry = {'width': 100, 'height': 200, 'version': '1'}
         self.client = Client(KEY, self.address)
+
+    def test_ocr_lookup_without_input(self):
+        phone = self.client.device('phone-a')
+        self.assertTrue(phone.wait_for_text('Verify', 0)['matched'])
+        self.assertFalse(phone.wait_for_text('Absent', 0)['matched'])
+        with self.assertRaises(ValueError):
+            phone.wait_for_text(' ', 0)
+        self.assertEqual([r[1] for r in Handler.requests], ['/api/v1/devices/phone-a/ocr'] * 2)
 
     def test_explicit_device_auth_lease_and_fraction_bounds(self):
         self.assertEqual(self.client.devices()[0]['id'], 'phone-a')
@@ -122,12 +136,111 @@ class SdkTests(unittest.TestCase):
             with self.assertRaises(ValueError): device.tap_fraction(value, .5)
         device.release()
 
+    def test_only_explicit_acquire_can_replace_an_expired_lease(self):
+        device = self.client.device('phone-a').acquire()
+        Handler.leased = False
+        Handler.geometry = {'width': 200, 'height': 100, 'version': '2'}
+        device._renew_at = 0
+        Handler.requests.clear()
+        with self.assertRaises(MirrorError) as expired:
+            device.tap(1, 2)
+        self.assertEqual(expired.exception.code, 'CONTROL_LOCKED')
+        self.assertEqual([(r[1].split('/')[-1], r[3]) for r in Handler.requests], [('acquire', TOKEN)])
+        device.acquire()
+        self.assertEqual([r[3] for r in Handler.requests if r[1].endswith('/acquire')], [TOKEN, TOKEN, None])
+        self.assertEqual(device.control_geometry, Handler.geometry)
+        device.tap(1, 2)
+        self.assertEqual(Handler.requests[-1][2]['geometryVersion'], '2')
+        device.release()
+
+    def test_parallel_screenshots_fetch_pixels_and_geometry_in_one_request_each(self):
+        Handler.screenshot_geometry = 'frame-geometry'
+        shots = self.client.screenshots(['phone-a', 'phone-b', 'phone-a'])
+        self.assertEqual(list(shots), ['phone-a', 'phone-b'])
+        self.assertEqual({path for _, path, _, _ in Handler.requests}, {
+            '/api/v1/devices/phone-a/screenshot', '/api/v1/devices/phone-b/screenshot'})
+        self.assertEqual(len(Handler.requests), 2)
+        for shot in shots.values():
+            self.assertEqual(shot.png, PNG)
+            self.assertEqual(shot.geometry, {'width': 1, 'height': 1, 'version': 'frame-geometry', 'coordinateSpace': 'capturePixels'})
+        with self.client.device('phone-a') as phone:
+            with self.assertRaises(MirrorError) as error:
+                phone.tap(0, 0, geometry_version=shots['phone-a'].geometry['version'])
+            self.assertEqual(error.exception.code, 'GEOMETRY_CHANGED')
+            self.assertFalse(any('/input/' in path for _, path, _, _ in Handler.requests))
+
+    def test_legacy_screenshot_keeps_status_checks_after_negotiation(self):
+        phone = self.client.device('phone-a')
+        self.assertEqual(phone.screenshot().geometry, Handler.geometry)
+        Handler.requests.clear()
+        self.assertEqual(phone.screenshot().png, PNG)
+        self.assertEqual([path.rsplit('/', 1)[-1] for _, path, _, _ in Handler.requests],
+                         ['status', 'screenshot', 'status'])
+        Handler.screenshot_geometry = 'upgraded'
+        self.assertEqual(phone.screenshot().geometry['version'], 'upgraded')
+        Handler.requests.clear()
+        self.assertEqual(phone.screenshot().geometry['version'], 'upgraded')
+        self.assertEqual(len(Handler.requests), 1)
+
+    def test_release_can_retry_with_same_token_after_rate_limit(self):
+        phone = self.client.device('phone-a').acquire()
+        real_request = self.client.request
+        attempts = []
+
+        def request(method, path, body=None, *, session=None):
+            attempts.append(session)
+            if len(attempts) == 1:
+                raise MirrorError('RATE_LIMITED', 'Cleanup budget exceeded', 429)
+            return real_request(method, path, body, session=session)
+
+        self.client.request = request
+        with self.assertRaises(MirrorError) as error:
+            phone.release()
+        self.assertEqual(error.exception.status, 429)
+        with self.assertRaises(MirrorError) as pending:
+            phone.tap(1, 1)
+        self.assertEqual(pending.exception.code, 'CONTROL_LOCKED')
+        phone.release()
+        self.assertEqual(attempts, [TOKEN, TOKEN])
+        self.assertIsNone(phone.control_geometry)
+
     def test_loopback_and_credentials_only(self):
         for address in ('https://127.0.0.1:80', 'http://example.com:80', self.address + '/path', 'http://user:pass@127.0.0.1:80'):
             with self.assertRaises(ValueError): Client(KEY, address)
         with self.assertRaises(ValueError): Client('not-a-key', self.address)
         with self.assertRaises(MirrorError) as invalid: Client('c' * 64, self.address).devices()
         self.assertEqual(invalid.exception.code, 'UNAUTHORIZED')
+
+    def test_acquire_controls_overlaps_devices_and_preserves_partial_success(self):
+        entered = threading.Barrier(2, timeout=2)
+        requests = []
+
+        def request(method, path, body=None, *, session=None, binary=False):
+            requests.append((method, path, session, body, binary))
+            if path.endswith('/release'):
+                return None
+            if path.endswith('/tap'):
+                return {'status': 'dispatched'}
+            if path.endswith('/screenshot'):
+                return PNG
+            entered.wait()
+            if '/busy/' in path:
+                raise MirrorError('CONTROL_LOCKED', 'Device is busy', 409)
+            return {'sessionToken': TOKEN, 'geometry': Handler.geometry}
+
+        self.client.request = request
+        acquired = self.client.acquire_controls(['phone-a', 'busy', 'phone-a'], seconds=60)
+        self.assertEqual(set(acquired), {'phone-a', 'busy'})
+        self.assertEqual(acquired['busy'].code, 'CONTROL_LOCKED')
+        phone = acquired['phone-a']
+        self.assertEqual(phone.screenshot_png(), PNG)
+        phone.tap_fraction(.5, .5)
+        phone.release()
+        self.assertEqual(requests[2:], [
+            ('GET', '/devices/phone-a/screenshot', None, None, True),
+            ('POST', '/devices/phone-a/input/tap', TOKEN, {'x': 50, 'y': 100, 'geometryVersion': '1'}, False),
+            ('POST', '/devices/phone-a/control/release', TOKEN, None, False),
+        ])
 
     def test_mcp_stdio_actual_handshake_tools_and_png(self):
         try:
@@ -143,14 +256,16 @@ class SdkTests(unittest.TestCase):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     tools = await session.list_tools()
-                    self.assertEqual(len(tools.tools), 36)
+                    self.assertEqual(len(tools.tools), 37)
                     self.assertTrue({'install_app', 'uninstall_app', 'set_phone_setting', 'set_simulated_location',
-                        'export_crash_reports', 'poll_syslog', 'terminate_process', 'device_info'} <= {t.name for t in tools.tools})
+                        'export_crash_reports', 'poll_syslog', 'terminate_process', 'device_info', 'wait_for_text'} <= {t.name for t in tools.tools})
                     annotations = {t.name: t.annotations for t in tools.tools}
                     self.assertTrue(annotations['uninstall_app'].destructiveHint)
                     self.assertTrue(annotations['get_phone_settings'].readOnlyHint)
                     result = await session.call_tool('list_devices', {})
                     self.assertFalse(result.isError)
+                    found = await session.call_tool('wait_for_text', {'device_id': 'phone-a', 'text': 'Verify', 'timeout': 0})
+                    self.assertFalse(found.isError)
                     result = await session.call_tool('acquire_control', {'device_id': 'phone-a'})
                     self.assertFalse(result.isError)
                     result = await session.call_tool('set_phone_setting', {'device_id': 'phone-a', 'key': 'appearance', 'value': 'dark'})
@@ -164,6 +279,79 @@ class SdkTests(unittest.TestCase):
                     self.assertEqual([c.type for c in shot.content], ['image', 'text'])
                     await session.call_tool('release_control', {'device_id': 'phone-a'})
         asyncio.run(run())
+
+    def test_crash_report_pagination_stops_on_nonadvancing_responses(self):
+        device = self.client.device('phone-a')
+        for cursor in (0, -1, True, "2", 2, 201, 100001):
+            with self.subTest(cursor=cursor), tempfile.TemporaryDirectory() as directory:
+                calls = []
+                def page(path, root, offset, refresh):
+                    calls.append(offset)
+                    self.assertEqual(calls, [0])
+                    entries = [] if cursor == 2 else [
+                        {"name": "report.ips", "path": "report.ips", "type": "file", "size": 6}]
+                    return {"entries": entries, "nextOffset": cursor}
+                device.list_dir = page
+                with self.assertRaises(MirrorError) as failure:
+                    device.export_crashes(Path(directory) / 'reports')
+                self.assertEqual(failure.exception.code, 'INVALID_RESPONSE')
+
+    def test_crash_report_pagination_and_refresh(self):
+        device = self.client.device('phone-a')
+        calls = []
+        def page(path, root, offset, refresh):
+            calls.append((offset, refresh))
+            name = f'report-{offset}.ips'
+            return {"entries": [{"name": name, "path": name, "type": "file", "size": 6}],
+                    "nextOffset": 1 if offset == 0 else None}
+        device.list_dir = page
+        with tempfile.TemporaryDirectory() as directory:
+            result = device.export_crashes(Path(directory) / 'reports')
+            self.assertEqual((result['files'], result['bytes']), (2, 12))
+            self.assertEqual(calls, [(0, True), (1, False)])
+
+    def test_crash_export_skips_unreadable_page_with_valid_continuation(self):
+        device = self.client.device('phone-a')
+        def page(path, root, offset, refresh):
+            if offset == 0:
+                return {"entries": [], "total": 201, "nextOffset": 200}
+            self.assertEqual((offset, refresh), (200, False))
+            return {"entries": [{"name": "report.ips", "path": "report.ips", "type": "file", "size": 6}],
+                    "total": 201, "nextOffset": None}
+        device.list_dir = page
+        with tempfile.TemporaryDirectory() as directory:
+            result = device.export_crashes(Path(directory) / 'reports')
+            self.assertEqual((result['files'], result['bytes']), (1, 6))
+
+    def test_interrupted_download_can_retry_the_same_path(self):
+        device = self.client.device('phone-a')
+        def interrupted(path, root, offset):
+            if offset:
+                raise KeyboardInterrupt
+            return {"size": 6, "offset": 0, "data": "YWJj", "eof": False}
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'clip.mp4'
+            reader = device.read_file
+            device.read_file = interrupted
+            with self.assertRaises(KeyboardInterrupt):
+                device.download('clip.mp4', target)
+            self.assertFalse(target.exists())
+            device.read_file = reader
+            device.download('clip.mp4', target)
+            self.assertEqual(target.read_bytes(), b'abc123')
+
+    def test_malformed_chunks_do_not_leave_an_incomplete_download(self):
+        device = self.client.device('phone-a')
+        for values in ({"eof": "false"}, {"eof": False}, {"size": True}, {"offset": False},
+                       {"data": "!!!"}, {"data": None}, {"size": "3"}):
+            with self.subTest(values=values), tempfile.TemporaryDirectory() as directory:
+                target = Path(directory) / 'clip.mp4'
+                device.read_file = lambda *_: {"size": 3, "offset": 0, "data": "YWJj",
+                                               "eof": True, **values}
+                with self.assertRaises(MirrorError) as failure:
+                    device.download('clip.mp4', target)
+                self.assertEqual(failure.exception.code, 'INVALID_RESPONSE')
+                self.assertFalse(target.exists())
 
     def test_management_mutations_uploads_and_downloads(self):
         device = self.client.device('phone-a')

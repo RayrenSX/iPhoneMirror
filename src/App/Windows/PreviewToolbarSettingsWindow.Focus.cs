@@ -18,11 +18,13 @@ public partial class PreviewToolbarSettingsWindow
     private bool _focusMoving, _focusCanClose, _focusExiting;
     private bool _focusResult, _refreshingPlacement, _sceneRefreshQueued, _placementPending;
     private bool _aligningOwnerBounds;
+    private bool _focusHandoffStarted;
     private int? _ownerCornerPreference;
     private bool? _hasSourceToolbar;
     private Rect _sourceBounds, _targetBounds, _shadeBounds;
     private Matrix _targetMatrix = Matrix.Identity;
     private BitmapSource? _sceneWithoutToolbar;
+    private MainWindow.ToolbarPreviewSnapshot? _toolbarPreview;
     private readonly ScaleTransform _previewScale = new(1, 1);
     private readonly List<(DependencyObject Target, DependencyProperty Property)> _motionProperties = [];
     private int _motionVersion;
@@ -40,9 +42,10 @@ public partial class PreviewToolbarSettingsWindow
         "FocusProgress", typeof(double), typeof(PreviewToolbarSettingsWindow), new PropertyMetadata(0d));
     internal double FocusProgress => (double)GetValue(FocusProgressProperty);
 
-    internal void ConfigureToolbarFocus(Window owner, FrameworkElement toolbar)
+    internal void ConfigureToolbarFocus(Window owner, FrameworkElement toolbar, MainWindow.ToolbarPreviewSnapshot? preview = null)
     {
         _focusOwner = owner; _focusSource = toolbar;
+        _toolbarPreview = preview;
         IPhoneMirror.SharedUI.Services.WindowWorkAreaController.UseOwnerBounds(this);
         WindowStartupLocation = WindowStartupLocation.Manual;
         MinWidth = MinHeight = 0;
@@ -65,6 +68,7 @@ public partial class PreviewToolbarSettingsWindow
         {
             ++_motionVersion; StopFocusClocks();
             SceneImage.Source = FocusToolbarImage.Source = null; _sceneWithoutToolbar = null;
+            _toolbarPreview = null;
             owner.LocationChanged -= OnOwnerGeometryChanged;
             owner.SizeChanged -= OnOwnerSizeChanged;
             owner.StateChanged -= OnOwnerGeometryChanged;
@@ -114,6 +118,11 @@ public partial class PreviewToolbarSettingsWindow
         // RoundedWindow's initial text sizing is useful for dialogs. Restore
         // the owner surface before the first frame of this stage is shown.
         _ownerCornerPreference = null; AlignFocusOwner();
+        if (_focusOwner is null) return;
+
+        var handle = new WindowInteropHelper(this).Handle;
+        var disableTransitions = 1;
+        _ = FocusSetDwmAttribute(handle, 3, ref disableTransitions, sizeof(int)); // DWMWA_TRANSITIONS_FORCEDISABLED
     }
     private void OnOwnerGeometryChanged(object? sender, EventArgs e)
     {
@@ -132,11 +141,11 @@ public partial class PreviewToolbarSettingsWindow
     { base.OnDpiChanged(oldDpi, newDpi); AlignFocusOwner(); QueueSceneRefresh(); }
     private void QueueSceneRefresh()
     {
-        if (!IsLoaded || _focusCanClose || _sceneRefreshQueued) return;
+        if (!IsLoaded || _focusCanClose || _focusExiting || _sceneRefreshQueued) return;
         _sceneRefreshQueued = true;
         Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
-            if (!IsLoaded || _focusCanClose) return;
+            if (!IsLoaded || _focusCanClose || _focusExiting) return;
             if (_focusMoving) return;
             // UpdateLayout during capture can deliver the owner's final size
             // notification. It is already included in this snapshot; keep the
@@ -157,26 +166,36 @@ public partial class PreviewToolbarSettingsWindow
     private static extern bool FocusSetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")]
     private static extern int FocusSetDwmAttribute(nint window, int attribute, ref int value, int size);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern nint FocusGetWindowLongPtr(nint window, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern nint FocusSetWindowLongPtr(nint window, int index, nint value);
 
-    internal static BitmapSource? CaptureFocusVisual(FrameworkElement visual) =>
-        CaptureFocusRegion(visual, new Rect(0, 0, visual.ActualWidth, visual.ActualHeight));
-    internal static BitmapSource? CaptureFocusRegion(FrameworkElement visual, Rect region)
+    internal static BitmapSource? CaptureFocusVisual(FrameworkElement visual, Drawing? overlay = null) =>
+        CaptureFocusRegion(visual, new Rect(0, 0, visual.ActualWidth, visual.ActualHeight), overlay);
+    internal static BitmapSource? CaptureFocusRegion(FrameworkElement visual, Rect region, Drawing? overlay = null)
     {
         if (region.Width < 1 || region.Height < 1 || visual.ActualWidth < 1 || visual.ActualHeight < 1) return null;
         var dpi = VisualTreeHelper.GetDpi(visual);
         var drawing = new DrawingVisual();
         using (var context = drawing.RenderOpen())
+        {
             context.DrawRectangle(new VisualBrush(visual) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = region, Stretch = Stretch.Fill },
                 null, new Rect(region.Size));
-        var bitmap = new RenderTargetBitmap(Math.Max(1, (int)Math.Ceiling(region.Width * dpi.DpiScaleX)),
-            Math.Max(1, (int)Math.Ceiling(region.Height * dpi.DpiScaleY)), 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
+            if (overlay is not null) context.DrawDrawing(overlay);
+        }
+        var scale = overlay is null ? 1 : Math.Min(1, 2048 / Math.Max(region.Width * dpi.DpiScaleX, region.Height * dpi.DpiScaleY));
+        var dpiX = dpi.DpiScaleX * scale;
+        var dpiY = dpi.DpiScaleY * scale;
+        var bitmap = new RenderTargetBitmap(Math.Max(1, (int)Math.Ceiling(region.Width * dpiX)),
+            Math.Max(1, (int)Math.Ceiling(region.Height * dpiY)), 96 * dpiX, 96 * dpiY, PixelFormats.Pbgra32);
         bitmap.Render(drawing); bitmap.Freeze(); return bitmap;
     }
     private void CaptureOwnerScene()
     {
         if (_focusOwner is null) return;
         _focusOwner.UpdateLayout(); ++SceneCaptureCount;
-        _sceneWithoutToolbar = _focusOwner is MainWindow main ? main.CaptureToolbarFocusScene(excludeToolbar: true) : CaptureFocusVisual(_focusOwner);
+        _sceneWithoutToolbar = _focusOwner is MainWindow main ? main.CaptureToolbarFocusScene(_toolbarPreview) : CaptureFocusVisual(_focusOwner);
         SceneImage.Source = _sceneWithoutToolbar;
         SceneImage.Width = _focusOwner.ActualWidth; SceneImage.Height = _focusOwner.ActualHeight;
         CaptureToolbarImage();
@@ -419,10 +438,114 @@ public partial class PreviewToolbarSettingsWindow
     }
     private void CompleteFocusExit()
     {
-        _focusMoving = false; _focusCanClose = true;
+        _focusMoving = false;
+        if (_focusExiting && !_focusHandoffStarted && AnimateFocus &&
+            _focusOwner is { IsVisible: true, WindowState: not WindowState.Minimized } owner &&
+            _sceneWithoutToolbar is { } scene && IsVisible)
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            if (FocusGetWindowRect(handle, out var bounds))
+            {
+                _focusHandoffStarted = true;
+                var handoff = new FocusExitOverlay(owner, handle, bounds, VisualTreeHelper.GetDpi(this),
+                    BuildReturnImage(scene), CloseFocusDialog);
+                handoff.Show();
+                return;
+            }
+        }
+        CloseFocusDialog();
+    }
+    private void CloseFocusDialog()
+    {
+        if (_focusCanClose) return;
+        _focusCanClose = true;
         try { DialogResult = _focusResult; }
         catch (InvalidOperationException) { Close(); }
     }
+
+    private Image BuildReturnImage(BitmapSource scene)
+    {
+        var bounds = new Rect(EditorRoot.RenderSize);
+        var radius = _ownerCornerPreference == 2 && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) ? 8 : 0;
+        var drawing = new DrawingGroup();
+        using (var context = drawing.Open())
+        {
+            context.PushClip(new RectangleGeometry(bounds, radius, radius));
+            context.DrawRectangle(Brushes.Black, null, bounds);
+            context.DrawImage(scene, bounds);
+            if (!UsesToolbarSlide && FocusToolbarImage.Source is { } toolbar)
+                context.DrawImage(toolbar, _sourceBounds);
+            context.Pop();
+        }
+        var image = new DrawingImage(drawing);
+        image.Freeze();
+        return new Image { Source = image, Stretch = Stretch.Fill };
+    }
+
+    private sealed class FocusExitOverlay : Window
+    {
+        internal FocusExitOverlay(Window owner, nint editor, FocusWindowRect bounds, DpiScale dpi,
+            Image image, Action returnToOwner)
+        {
+            Owner = owner;
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ShowInTaskbar = ShowActivated = Focusable = IsHitTestVisible = false;
+            Topmost = owner.Topmost;
+            Left = bounds.Left / dpi.DpiScaleX;
+            Top = bounds.Top / dpi.DpiScaleY;
+            Width = (bounds.Right - bounds.Left) / dpi.DpiScaleX;
+            Height = (bounds.Bottom - bounds.Top) / dpi.DpiScaleY;
+            Content = image;
+            IPhoneMirror.SharedUI.Services.WindowWorkAreaController.UseOwnerBounds(this);
+
+            SourceInitialized += (_, _) =>
+            {
+                var handle = new WindowInteropHelper(this).Handle;
+                const int exStyle = -20;
+                const long noActivateOrHitTest = 0x08000020; // WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
+                var style = FocusGetWindowLongPtr(handle, exStyle);
+                _ = FocusSetWindowLongPtr(handle, exStyle, (nint)(style.ToInt64() | noActivateOrHitTest));
+                var disableTransitions = 1;
+                _ = FocusSetDwmAttribute(handle, 3, ref disableTransitions, sizeof(int));
+                _ = FocusSetWindowPos(handle, editor, bounds.Left, bounds.Top,
+                    bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, 0x0210); // NOOWNERZORDER | NOACTIVATE
+            };
+
+            // Keep the original stage covering this window until WPF has rendered the
+            // matching return image. The main window can then reactivate under the fade.
+            var renderTimeout = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(160) };
+            renderTimeout.Tick += (_, _) => Close();
+            void Blend(object? sender, EventArgs args)
+            {
+                CompositionTarget.Rendering -= Blend;
+                renderTimeout.Stop();
+                returnToOwner();
+                if (!IsVisible) return;
+                var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(100));
+                fade.Completed += (_, _) => Close();
+                image.BeginAnimation(OpacityProperty, fade);
+            }
+            ContentRendered += (_, _) => CompositionTarget.Rendering += Blend;
+            void OnOwnerMoved(object? sender, EventArgs args) => Close();
+            owner.LocationChanged += OnOwnerMoved;
+            owner.SizeChanged += OnOwnerMoved;
+            owner.StateChanged += OnOwnerMoved;
+            Closed += (_, _) =>
+            {
+                renderTimeout.Stop();
+                CompositionTarget.Rendering -= Blend;
+                owner.LocationChanged -= OnOwnerMoved;
+                owner.SizeChanged -= OnOwnerMoved;
+                owner.StateChanged -= OnOwnerMoved;
+                returnToOwner();
+            };
+            renderTimeout.Start();
+        }
+    }
+
     private void OnFocusClosing(object? sender, CancelEventArgs e)
     {
         if (_focusCanClose) return;

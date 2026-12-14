@@ -27,6 +27,7 @@ internal static partial class Program
         var vm = (MainViewModel)owner.DataContext;
         var results = new List<object>();
         var failures = new List<string>();
+        var expectedCombinations = SupportedUiCultures.All.Count * 2 * 2;
         var environment = new
         {
             os = Environment.OSVersion.VersionString,
@@ -52,12 +53,18 @@ internal static partial class Program
                     AccessibilityAppearance.Apply(app, 2, true);
                     var background = darkContrast ? Brushes.Black : Brushes.White;
                     var foreground = darkContrast ? Brushes.White : Brushes.Black;
-                    palette = new ResourceDictionary
-                    {
-                        ["DialogSurfaceBrush"] = background, ["TextBrush"] = foreground,
-                        ["MutedTextBrush"] = foreground,
-                    };
+                    var disabled = darkContrast ? Brushes.LightGray : Brushes.DimGray;
+                    palette = new ResourceDictionary();
+                    AccessibilityAppearance.AddContrastPalette(palette, background, foreground,
+                        foreground, background, disabled);
                     app.Resources.MergedDictionaries.Add(palette);
+                    InteractionAssert(ReferenceEquals(app.FindResource("CaptureStartPressedBrush"), foreground) &&
+                        ReferenceEquals(app.FindResource("CaptureStopPressedBrush"), foreground) &&
+                        ReferenceEquals(app.FindResource("CaptureActionTextBrush"), background) &&
+                        ReferenceEquals(app.FindResource("ButtonDisabledTextBrush"), disabled) &&
+                        ReferenceEquals(app.FindResource("SecondaryActionDisabledBrush"), background) &&
+                        ReferenceEquals(app.FindResource("SecondaryActionDisabledBorderBrush"), disabled),
+                        "Pressed and disabled buttons did not follow the contrast palette: " + id);
                     var store = new FirstRunSetupStore(Path.Combine(output, "unused-preview-checkpoint.json"));
                     window = new FirstRunSetupWindow(vm, store, previewOnly: true) { Owner = owner };
                     window.Show(); AdvanceDispatcher(TimeSpan.FromMilliseconds(100)); window.UpdateLayout();
@@ -70,6 +77,9 @@ internal static partial class Program
                     var next = (Button)window.FindName("Next");
                     next.BringIntoView(); AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
                     next.Focus(); window.UpdateLayout();
+                    InteractionAssert(ReferenceEquals(next.Background, foreground) && ReferenceEquals(next.Foreground, background) &&
+                        Visuals(next).OfType<TextBlock>().Any(label => label.IsVisible && ReferenceEquals(label.Foreground, background)),
+                        "The setup navigation label is not using the matching highlight text: " + id);
                     InteractionAssert(next.IsKeyboardFocused, "Setup navigation is not keyboard reachable: " + id);
                     var bounds = next.TransformToAncestor(window).TransformBounds(new Rect(next.RenderSize));
                     InteractionAssert(bounds.Top >= 0 && bounds.Bottom <= window.ActualHeight + 1,
@@ -84,10 +94,37 @@ internal static partial class Program
                         System.Windows.Automation.AutomationProperties.GetName(button) == (string)app.FindResource("Close"));
                     var closePeer = UIElementAutomationPeer.CreatePeerForElement(close)!;
                     ((IInvokeProvider)closePeer.GetPattern(PatternInterface.Invoke)!).Invoke();
-                    AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+                    // Invoke queues the close. Wait for both its dispatcher
+                    // turn and the focus transfer after layout.
+                    var resume = (Button)window.FindName("ContinueSetupButton");
+                    var wait = System.Diagnostics.Stopwatch.StartNew();
+                    while (window.IsVisible && !resume.IsKeyboardFocused && wait.Elapsed < TimeSpan.FromSeconds(2))
+                        AdvanceDispatcher(TimeSpan.FromMilliseconds(16));
                     InteractionAssert(window.IsVisible && ((Border)window.FindName("ExitPanel")).IsVisible,
                         "UI Automation close discarded setup progress without confirmation: " + id);
+                    InteractionAssert(ReferenceEquals(resume.Background, background) && ReferenceEquals(resume.Foreground, foreground),
+                        "The resume action is not using a readable foreground and background: " + id);
+                    InteractionAssert(resume.IsKeyboardFocused && !next.IsEnabled && !next.IsVisible && !next.Focus(),
+                        $"Closing setup must move keyboard focus to Continue and block the page underneath. " +
+                        $"Resume focused={resume.IsKeyboardFocused}, enabled={resume.IsEnabled}, next enabled={next.IsEnabled}, " +
+                        $"visible={next.IsVisible}, focus={(Keyboard.FocusedElement as FrameworkElement)?.Name}, active={window.IsActive}, {id}.");
+                    var confirm = Visuals((Border)window.FindName("ExitPanel")).OfType<Button>()
+                        .Single(button => Equals(button.Content, app.FindResource("SetupExitSave")));
+                    InteractionAssert(resume.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
+                        confirm.IsKeyboardFocused && confirm.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
+                        resume.IsKeyboardFocused, "Tab escaped the exit confirmation: " + id);
                     if (culture == "ja-JP") SaveWindowRender(window, Path.Combine(output, id + ".png"));
+                    resume.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+                    InteractionAssert(next.IsVisible && next.IsEnabled && !resume.IsVisible &&
+                        window.IsKeyboardFocusWithin, "Continuing setup did not restore keyboard navigation: " + id);
+                    next.Focus();
+                    window.Close();
+                    var escape = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window),
+                        Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                    resume.RaiseEvent(escape);
+                    InteractionAssert(escape.Handled && window.IsVisible && next.IsKeyboardFocused && !resume.IsVisible,
+                        "Esc did not return to the control focused before closing setup: " + id);
                     results.Add(new { culture, theme = theme.ToString(), contrast = darkContrast ? "black" : "white",
                         textScale = 2, actualHeadingSize = heading.FontSize, nextAutomationName = peer.GetName(),
                         keyboardTraversal = true, closeConfirmation = true });
@@ -108,7 +145,7 @@ internal static partial class Program
         {
             File.WriteAllText(Path.Combine(output, "results.json"), JsonSerializer.Serialize(new
             {
-                environment, expectedCombinations = 20, actualCombinations = results.Count, results, failures,
+                environment, expectedCombinations, actualCombinations = results.Count, results, failures,
                 limits = new[] { "Contrast palettes are injected without changing Windows settings.",
                     "UI Automation provider and keyboard tests do not certify audible Narrator output.",
                     "Actual multi-monitor DPI transitions require multiple monitors with different DPI." },
@@ -116,7 +153,7 @@ internal static partial class Program
             CloseWorkspaceTestWindow(owner); app.Shutdown();
         }
         foreach (var failure in failures) Console.Error.WriteLine(failure);
-        Console.WriteLine($"UI accessibility: {results.Count}/20 actual setup shells, {failures.Count} failures; inverse palettes, 200% title, keyboard traversal, UIA names/invoke and safe close.");
-        return failures.Count == 0 && results.Count == 20 ? 0 : 1;
+        Console.WriteLine($"UI accessibility: {results.Count}/{expectedCombinations} actual setup shells, {failures.Count} failures; inverse palettes, 200% title, keyboard traversal, UIA names/invoke and safe close.");
+        return failures.Count == 0 && results.Count == expectedCombinations ? 0 : 1;
     }
 }

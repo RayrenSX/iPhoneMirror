@@ -39,9 +39,14 @@ internal static partial class Program
                     var keyboardTarget = panel == "Devices" ? (Control)owner.FindName("DeviceListBox") : viewer;
                     InteractionAssert(keyboardTarget.Focusable, "The panel must retain keyboard scrolling support.");
                     var button = Visuals(frame).OfType<Button>().First(b => b.IsVisible && b.IsEnabled);
-                    InteractionAssert(button.FocusVisualStyle is not null,
-                        "Removing the container frame removed a button's keyboard focus indicator.");
                     InteractionAssert(button.Focus(), "Child buttons cannot receive keyboard focus.");
+                    DrainDispatcher();
+                    // IconButton draws its own focus ring inside the rounded border.
+                    var ring = button.Template.FindName("IconRoot", button) as Border;
+                    InteractionAssert(button.IsKeyboardFocused && (button.FocusVisualStyle is not null ||
+                        (ring is { BorderThickness.Left: > 0 } &&
+                            Equals(ring.BorderBrush, button.FindResource("AccentBrush")))),
+                        $"{button.Name} did not show its keyboard focus indicator.");
                     SaveWindowRender(owner, Path.Combine(output, $"{theme}-{panel}.png"));
                 }
                 foreach (var category in new[] { "Application", "Projection", "Control" })

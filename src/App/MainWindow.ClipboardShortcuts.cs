@@ -37,6 +37,11 @@ public partial class MainWindow
             if (!canSend() || !route.IsCurrent()) return;
             if (!copy)
             {
+                if (_viewModel.ImageClipboard && System.Windows.Clipboard.ContainsImage())
+                {
+                    await TransferClipboardImageAsync(route, "paste_image", canSend);
+                    return;
+                }
                 var text = await ClipboardTextReader.ReadAsync(_readClipboardText,
                     () => canSend() && route.IsCurrent());
                 if (!string.IsNullOrEmpty(text)) await route.PasteTextAsync!(text, canSend);
@@ -55,9 +60,6 @@ public partial class MainWindow
             await Task.Delay(60);
             await route.SendAsync(0, [], null);
             commandPressed = false;
-            // A repeated copy of the same phone text must still replace a
-            // newer Windows copy. The bridge's normal poll only sees changes.
-            if (canSend() && route.IsCurrent()) await route.ReadClipboardAsync!(canSend);
         }
         catch (Exception error)
         {
@@ -78,6 +80,22 @@ public partial class MainWindow
                 ResetKeyboardOwnership();
             }
             finally { sessionGate.Release(); _systemShortcutGate.Release(); }
+        }
+
+        // Copy has finished sending keyboard reports. Release the keyboard
+        // gates while the device services the clipboard read.
+        try
+        {
+            if (!commandPressed && canSend() && route.IsCurrent())
+            {
+                if (_viewModel.ImageClipboard && await TransferClipboardImageAsync(route, "read_image", canSend)) return;
+                if (canSend() && route.IsCurrent()) await route.ReadClipboardAsync!(canSend);
+            }
+        }
+        catch (Exception error)
+        {
+            _viewModel.AddDiagnosticLog(AppLog.Event("clipboard_shortcut_failed",
+                ("action", "copy"), ("device", AppLog.Device(route.Target)), ("error", AppLog.Error(error))));
         }
     }
 

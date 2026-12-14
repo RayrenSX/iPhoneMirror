@@ -77,7 +77,7 @@ $OutputDirectory = if ($OutputDirectory) {
 } else { Join-Path $Root 'outputs\releases' }
 . (Join-Path $PSScriptRoot 'DdiBundle.ps1')
 $numericVersion = ($Version -split '-', 2)[0] + '.0'
-$expectedName = "iPhoneMirror-Setup-v$Version-x64.exe"
+$expectedName = "Mirract-Setup-v$Version-x64.exe"
 $expectedPath = Join-Path $OutputDirectory $expectedName
 
 Push-Location $Root
@@ -87,6 +87,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Release build failed: $LASTEXITCODE" }
     }
     $appExecutable = Join-Path $SourceDirectory 'iPhoneMirror.exe'
+    if (Test-Path -LiteralPath (Join-Path $SourceDirectory 'tools\NekoDrop')) {
+        throw 'Installer input contains an old NekoDrop bundle. Rebuild the application payload first.'
+    }
     Assert-BundledDdi (Join-Path $SourceDirectory 'tools\ddi')
     if (-not (Test-Path -LiteralPath $appExecutable -PathType Leaf)) {
         throw "Published application is missing: $appExecutable"
@@ -154,8 +157,8 @@ try {
     }
     $setupVersion = (Get-Item -LiteralPath $expectedPath).VersionInfo.ProductVersion
     $actualSetupVersion = ($setupVersion -split '\+', 2)[0].Trim()
-    if ($actualSetupVersion -ne $numericVersion) {
-        throw "Installer product version mismatch: expected $numericVersion, got $setupVersion"
+    if ($actualSetupVersion -ne $Version) {
+        throw "Installer product version mismatch: expected $Version, got $setupVersion"
     }
     Write-Output $expectedPath
 }

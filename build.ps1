@@ -72,8 +72,8 @@ $projectVersion = [string]$appProject.Project.PropertyGroup.Version |
     Select-Object -First 1
 
 if ($TestBuild) {
-    if ($projectVersion -notmatch '^(?<base>\d+\.\d+\.\d+)-test(?<number>\d+)$') {
-        throw "Application project version must be base-testN for test builds: $projectVersion"
+    if ($projectVersion -notmatch '^(?<base>\d+\.\d+\.\d+)(?:-test(?<number>\d+))?$') {
+        throw "Application project version must be a stable version or base-testN for test builds: $projectVersion"
     }
     $baseVersion = $Matches['base']
     $currentNumber = [int]$Matches['number']
@@ -321,7 +321,7 @@ function Clear-TestOutputs {
         }
         # Versioned final release packages are kept; all other root files are
         # owned by the test publish, including old test archives and PDBs.
-        if ($item.Name -match '^iPhoneMirror(?:-Setup)?-v\d+\.\d+\.\d+-(?!test)') {
+        if ($item.Name -match '^(?:iPhoneMirror|Mirract)(?:-Setup)?-v\d+\.\d+\.\d+-(?!test)') {
             continue
         }
         Remove-Item -LiteralPath $item.FullName -Force
@@ -786,7 +786,7 @@ try {
             throw 'UxPlay runtime was published despite -OmitUxPlayRuntime.'
         }
         $optionalPublishedArtifacts = @(
-            'Assets\iPhoneMirror.ico',
+            'Assets\mirract.ico',
             'licenses\WPF-UI-LICENSE.md',
             'licenses\WPF-UI-ThirdPartyNotices.txt',
             'AppleMobileDeviceSupport64.msi'

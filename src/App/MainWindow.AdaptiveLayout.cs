@@ -222,7 +222,8 @@ public partial class MainWindow
     private double CalculateLightweightSnugWidth(double previewHeight, double currentWidth)
     {
         var fixedWidth = GetLightweightFixedWorkspaceWidth(currentWidth);
-        var picture = Math.Round(Math.Max(1, previewHeight) * _viewModel.SourceVideoWidth / _viewModel.SourceVideoHeight);
+        var (width, height) = MainPreviewDimensions;
+        var picture = Math.Round(Math.Max(1, previewHeight) * width / height);
         var maximum = GetLightweightMaximumWindowWidth();
         return Math.Clamp(fixedWidth + picture, Math.Min(LightweightMinimumWindowWidth, maximum), maximum);
     }
@@ -251,8 +252,7 @@ public partial class MainWindow
 
     private double GetCompletePreviewAspect()
     {
-        var width = _viewModel.SourceVideoWidth;
-        var height = _viewModel.SourceVideoHeight;
+        var (width, height) = MainPreviewDimensions;
         if (height == 0) return 0;
         if (!_isFullScreen && _mainPreviewFrame is { } frame && frame.Session == _viewModel.CurrentSessionHandle)
             return width > height ? (double)frame.Artwork.FrameHeight / frame.Artwork.FrameWidth
@@ -288,7 +288,8 @@ public partial class MainWindow
         var currentHeight = (current.Bottom - current.Top) / scale;
         var frameHeight = Math.Max(0, currentHeight - PreviewPanel.ActualHeight);
         var fixedWidth = GetLightweightFixedWorkspaceWidth((current.Right - current.Left) / scale);
-        var aspect = (double)_viewModel.SourceVideoWidth / _viewModel.SourceVideoHeight;
+        var (sourceWidth, sourceHeight) = MainPreviewDimensions;
+        var aspect = (double)sourceWidth / sourceHeight;
         var maximumWidth = MaxWidth;
         var maximumHeight = MaxHeight;
         if (TryGetLightweightWorkArea(out var workArea, out _))
@@ -317,7 +318,8 @@ public partial class MainWindow
         var currentWidth = (current.Right - current.Left) / scale;
         var currentHeight = (current.Bottom - current.Top) / scale;
         var requestedWidth = (proposed.Right - proposed.Left) / scale;
-        var aspect = (double)_viewModel.SourceVideoWidth / _viewModel.SourceVideoHeight;
+        var (sourceWidth, sourceHeight) = MainPreviewDimensions;
+        var aspect = (double)sourceWidth / sourceHeight;
         if (_horizontalProjectionResize is not { } start || start.Scale != scale || start.Aspect != aspect)
         {
             start = (currentWidth, currentHeight, scale, aspect);

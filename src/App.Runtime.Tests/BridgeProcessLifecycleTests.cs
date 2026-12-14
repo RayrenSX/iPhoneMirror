@@ -62,8 +62,13 @@ internal static partial class Program
                 pathlib.Path(__file__).with_name('child.pid').write_text(str(child.pid))
             reported = udid.replace('-', '').lower() if udid.startswith('0000812') else udid
             if udid.startswith('00008121-'): reported = reported[:-1] + '0'
-            print(json.dumps({'event':'ready', 'protocol':2, 'udid':reported, 'transport':'usb',
-                              'rateHz':120, 'gateOpen':True, 'authMode':'direct', 'generation':1}), flush=True)
+            transport = 'wireless' if '--wireless' in sys.argv else 'usb'
+            auth = 'mediastream' if '--coredevice-projection' in sys.argv or udid == 'unexpected-stream' else 'direct'
+            if udid.startswith('indigo-'): auth = 'indigo'
+            capabilities = ['iphoneMirror.usb_keyboard.v1'] if udid == 'indigo-keys' else []
+            print(json.dumps({'event':'ready', 'protocol':2, 'udid':reported, 'transport':transport,
+                              'rateHz':120, 'gateOpen':True, 'authMode':auth, 'generation':1,
+                              'capabilities':capabilities}), flush=True)
             if udid == 'stubborn-device': time.sleep(60)
             if udid == 'orphan-device': sys.exit(0)
             sys.stdin.buffer.read()
@@ -85,6 +90,34 @@ internal static partial class Program
             if (bridge.IsReady || bridge.LastErrorCode != "device_identity_mismatch")
                 throw new InvalidOperationException("A different Apple device opened the control session.");
             await bridge.StopAsync();
+            foreach (var (name, supported) in new[] { ("indigo-keys", true), ("indigo-old", false) })
+            {
+                await bridge.StartAsync(python, script, name, ct: deadline.Token);
+                InteractionAssert(bridge.IsReady && bridge.AuthMode == "indigo" &&
+                    bridge.SupportsPhysicalKeyboard == supported && !bridge.SupportsNativeKeyboardVisibility,
+                    "Indigo keyboard capability must follow each ready event and never leak across connections.");
+                await bridge.StopAsync();
+            }
+            foreach (var (wireless, allowScreenStream, authMode) in new[]
+                { (true, false, "direct"), (true, true, "mediastream"), (true, false, "direct"), (false, false, "direct") })
+            {
+                await bridge.StartAsync(python, script, "test-device", wireless: wireless,
+                    ct: deadline.Token, allowScreenStream: allowScreenStream);
+                if (!bridge.IsReady || bridge.AuthMode != authMode)
+                    throw new InvalidOperationException("The restarted bridge received the wrong camera compatibility option.");
+                await bridge.StopAsync();
+            }
+            foreach (var wireless in new[] { false, true })
+            {
+                try
+                {
+                    await bridge.StartAsync(python, script, "unexpected-stream", wireless: wireless, ct: deadline.Token);
+                }
+                catch (InvalidOperationException) when (bridge.LastErrorCode == "bridge_screen_stream_not_allowed") { }
+                if (bridge.IsReady || bridge.GateOpen || bridge.LastErrorCode != "bridge_screen_stream_not_allowed")
+                    throw new InvalidOperationException("Ordinary control accepted a bridge using a screen authorization stream.");
+                await bridge.StopAsync();
+            }
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 await bridge.StartAsync(python, script, "noisy-device", ct: deadline.Token);

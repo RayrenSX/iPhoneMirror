@@ -145,6 +145,26 @@ class AutomationClipboardTests(unittest.IsolatedAsyncioTestCase):
         session.ipc.read_messages = messages
         await asyncio.wait_for(session._serve(), 3)
 
+    async def test_handshake_failure_returns_a_distinct_clipboard_result(self):
+        session, events = self.session()
+
+        async def read():
+            raise bridge.PasteboardHandshakeError('service closed')
+
+        async def no_restart(**_):
+            return False
+
+        async def messages():
+            yield {'kind': 'read_clipboard', 'requestId': 'setup'}
+            result = await events.result('setup')
+            self.assertFalse(result['success'])
+            self.assertEqual('CLIPBOARD_CONNECT_FAILED', result['code'])
+
+        session._read_device_pasteboard = read
+        session._restart_failed_pasteboard = no_restart
+        session.ipc.read_messages = messages
+        await asyncio.wait_for(session._serve(), 3)
+
 
 if __name__ == '__main__':
     unittest.main()

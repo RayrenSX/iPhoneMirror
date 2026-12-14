@@ -145,9 +145,17 @@ internal static partial class Program
                     Close(stages[0].ActualWidth, stages[2].ActualWidth, "equal progress columns");
                     var previous = Find<Button>("Previous");
                     var next = Find<Button>("Next");
-                    Close(previous.ActualWidth, next.ActualWidth, "equal navigation widths");
                     var skip = Find<Button>("Skip");
-                    if (skip.IsVisible) Close(Center(skip), Center(footer), "centered skip action");
+                    if (previous.IsVisible)
+                    {
+                        Close(previous.ActualWidth, next.ActualWidth, "equal navigation widths");
+                        if (skip.IsVisible) Close(Center(skip), Center(footer), "centered skip action");
+                    }
+                    else
+                    {
+                        Close(skip.ActualWidth, next.ActualWidth, "equal welcome action widths");
+                        Close((Center(skip) + Center(next)) / 2, Center(footer), "balanced welcome actions");
+                    }
                     var body = Find<StackPanel>("Body");
                     if (step == SetupStep.Environment)
                     {

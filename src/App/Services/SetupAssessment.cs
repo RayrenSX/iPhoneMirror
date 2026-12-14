@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Updater;
 
 namespace IPhoneMirror.App.Services;
@@ -74,7 +75,7 @@ internal sealed class SetupAssessment
         foreach (var step in new[] { SetupStep.Preferences, SetupStep.ApplicationMode, SetupStep.Appearance })
         {
             var valid = settings.Settings is { } s && step switch {
-                SetupStep.Preferences => new[] { "system", "zh-CN", "zh-TW", "zh-HK", "en-US", "ja-JP" }.Contains(s.Language),
+                SetupStep.Preferences => LocalizationService.IsSupportedPreference(s.Language),
                 SetupStep.ApplicationMode => Enum.IsDefined(s.ApplicationDisplayMode),
                 _ => Enum.IsDefined(s.Theme) };
             await Add(step.ToString(), "SetupCheck" + step, step, 0, _ => Value(settings.Error is not null

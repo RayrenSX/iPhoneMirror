@@ -7,6 +7,8 @@ namespace IPhoneMirror.App.Services;
 
 internal sealed record CompactLaunchOptions(bool Enabled, string? DeviceId, bool AutomationBackground = false)
 {
+    internal bool IsCompactProjection => Enabled && !AutomationBackground;
+
     internal static CompactLaunchOptions Parse(IReadOnlyList<string> arguments)
     {
         var enabled = false;
@@ -57,7 +59,7 @@ internal sealed record CompactLaunchOptions(bool Enabled, string? DeviceId, bool
         if (string.IsNullOrEmpty(desktop)) throw new DirectoryNotFoundException("Desktop directory is unavailable.");
         var safeName = new string(displayName.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)
             .Take(60).ToArray()).Trim().TrimEnd('.');
-        var stem = "iPhoneMirror - " + (safeName.Length == 0 ? "iPhone" : safeName);
+        var stem = "Mirract - " + (safeName.Length == 0 ? "iPhone" : safeName);
         var destination = Path.Combine(desktop, stem + ".lnk");
         for (var suffix = 2; File.Exists(destination); ++suffix)
             destination = Path.Combine(desktop, $"{stem} ({suffix}).lnk");
