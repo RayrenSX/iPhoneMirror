@@ -300,6 +300,34 @@ internal sealed class GitHubReleaseClient : IDisposable
     // Components follow the latest public application release, including previews.
     // Resolve the list before selecting its ZIP: a missing new component must not
     // silently send the user back to a stale release or embedded URL.
+    internal async Task<ReleaseInfo> ResolveFrameReleaseAsync(ComponentDescriptor package,
+        bool allowMirrorFallback, CancellationToken cancellationToken)
+    {
+        // Each release republishes the component. Older apps can only load the
+        // exact provider ABI, runtime files and models in their embedded manifest.
+        var sourceVersion = SemanticVersion.Parse(package.ReleaseTag);
+        var pinned = new ReleaseAsset(package.Name, new Uri(package.Url), package.Size, package.Sha256);
+        try
+        {
+            var release = await GetLatestCoreAsync(new UpdateSettings
+            {
+                NotifyStableReleases = true, NotifyPrereleaseReleases = true,
+                AllowMirrorFallback = allowMirrorFallback,
+            }, ReleaseAssetRequirement.Application, cancellationToken);
+            if (release?.FrameAsset is { } asset && release.Version >= sourceVersion &&
+                asset.Name == pinned.Name && asset.Size == pinned.Size &&
+                string.Equals(asset.Sha256, pinned.Sha256, StringComparison.OrdinalIgnoreCase))
+                return release with { InstallerAsset = null, ZipAsset = asset };
+        }
+        catch (Exception error) when (error is HttpRequestException or InvalidDataException)
+        {
+            DiagnosticLogger.ExceptionOnce("frame-release", "components", "frame_release_lookup_failed", error);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ReleaseInfo(package.ReleaseTag, "FrameGeneration", string.Empty,
+            DateTimeOffset.MinValue, sourceVersion, sourceVersion.IsPrerelease, null, pinned, null);
+    }
+
     internal async Task<ReleaseInfo> GetLatestUxPlayAsync(bool allowMirrorFallback,
         CancellationToken cancellationToken)
     {

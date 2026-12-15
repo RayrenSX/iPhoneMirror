@@ -25,6 +25,7 @@ internal sealed record ReleaseInfo(
     internal IReadOnlyDictionary<string, string> LocalizedNotes { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
     internal ReleaseAsset? UxPlayAsset { get; init; }
+    internal ReleaseAsset? FrameAsset { get; init; }
 
     internal ReleaseAsset? PreferredAsset => InstallerAsset ?? ZipAsset;
 
@@ -95,6 +96,11 @@ internal static class ReleaseParser
                 published, version, prerelease, installer, zip, checksum)
             {
                 LocalizedNotes = translatedNotes,
+                FrameAsset = assets.FirstOrDefault(asset =>
+                    asset.Name.StartsWith("Mirract-FrameGeneration-v", StringComparison.Ordinal) &&
+                    asset.Name.EndsWith("-x64.zip", StringComparison.Ordinal) &&
+                    asset.DownloadUri.AbsoluteUri ==
+                        $"https://github.com/RayrenSX/iPhoneMirror/releases/download/{tag}/{asset.Name}"),
                 UxPlayAsset = assets.FirstOrDefault(asset =>
                     IsUxPlayAssetName(asset.Name, tag) &&
                     asset.DownloadUri.AbsoluteUri ==

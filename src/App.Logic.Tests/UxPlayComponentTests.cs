@@ -359,6 +359,33 @@ internal static class UxPlayComponentTests
         Check(UxPlayComponent.ReadInstalledDescriptor(cache)?.Version == "3.0.0",
             "Cancelled discovery leaves the installed component unchanged");
 
+        var frameName = "Mirract-FrameGeneration-v1.0.0-x64.zip";
+        var frame = older with
+        {
+            Name = frameName, Release = "v1.2.3",
+            Url = $"https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.2.3/{frameName}"
+        };
+        var currentFrame = frame with
+        {
+            Release = "v4.0.0-pre2", Url = frame.Url.Replace("/v1.2.3/", "/v4.0.0-pre2/")
+        };
+        json = JsonSerializer.Serialize(new[] { Release(currentFrame), Release(ignoredDraft, draft: true) });
+        var resolved = await client.ResolveFrameReleaseAsync(frame, true, CancellationToken.None);
+        Check(resolved.TagName == currentFrame.ReleaseTag && resolved.ZipAsset?.DownloadUri.AbsoluteUri == currentFrame.Url,
+            "Frame downloads follow the newest compatible application release.");
+        foreach (var incompatible in new[] { currentFrame with { Sha256 = new string('0', 64) },
+            currentFrame with { Size = frame.Size + 1 }, currentFrame with { Url = frame.Url }, latest })
+        {
+            json = JsonSerializer.Serialize(new[] { Release(incompatible) });
+            resolved = await client.ResolveFrameReleaseAsync(frame, true, CancellationToken.None);
+            Check(resolved.ZipAsset?.DownloadUri.AbsoluteUri == frame.Url && resolved.ZipAsset.Sha256 == frame.Sha256,
+                "Missing, mismatched or unrelated frame assets must retain the verified source.");
+        }
+        json = "[]";
+        resolved = await client.ResolveFrameReleaseAsync(frame, false, CancellationToken.None);
+        Check(resolved.TagName == frame.ReleaseTag, "An empty release list must preserve the pinned download URL.");
+        Console.WriteLine("PASS compatible frame package discovery and pinned fallback.");
+
         File.WriteAllText(Path.Combine(cache, "installed-component.dat"), "{}");
         Check(UxPlayComponent.ReadInstalledDescriptor(cache) is null, "Invalid persisted metadata cannot make a component ready");
         var unsafeArchive = Path.Combine(root, "latest-unsafe.zip");

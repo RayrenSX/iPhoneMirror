@@ -174,20 +174,17 @@ jobs:
           ./scripts/build_coredevice_decoder.ps1 -MsysRoot $env:MSYS2_ROOT
           ./build.ps1 -Configuration Release -Version $env:RELEASE_VERSION -PrepareUxPlayComponent
 
-      - name: Verify the pinned optional frame package on its hosting release
+      - name: Reuse the verified GPU package for each app release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           $frames = Get-Content config/frame-components.json -Raw | ConvertFrom-Json
-          if ($frames.Release -ceq $env:RELEASE_TAG) {
-            $dir = 'outputs/iPhoneMirror-main/Components'
-            gh release download $env:RELEASE_TAG --pattern $frames.Name --dir $dir
-            if ($LASTEXITCODE) { throw 'Stage the pinned frame ZIP on the release draft first.' }
-            python tools/verify_frame_generation.py (Join-Path $dir $frames.Name)
-            if ($LASTEXITCODE) { throw 'Invalid frame package.' }
-          }
+          $dir = 'outputs/iPhoneMirror-main/Components'
+          gh release download $frames.Release --pattern $frames.Name --dir $dir
+          if ($LASTEXITCODE) { throw 'The pinned frame package is unavailable on its source release.' }
+          python tools/verify_frame_generation.py (Join-Path $dir $frames.Name)
+          if ($LASTEXITCODE) { throw 'Invalid frame package.' }
 
       - name: Package release assets
         shell: pwsh
@@ -228,7 +225,7 @@ jobs:
             "Mirract-UxPlay-v$env:RELEASE_VERSION-win-x64.zip"
           )
           $frames = Get-Content config/frame-components.json -Raw | ConvertFrom-Json
-          if ($frames.Release -ceq $env:RELEASE_TAG) { $expectedNames += $frames.Name }
+          $expectedNames += $frames.Name
           $descriptions = @{
             $expectedNames[0] = 'Windows x64 installer with in-place upgrades and uninstall.'
             $expectedNames[1] = 'Portable build. Extract the entire ZIP before running.'
@@ -394,7 +391,7 @@ jobs:
             "Mirract-UxPlay-v$env:RELEASE_VERSION-win-x64.zip"
           )
           $frames = Get-Content config/frame-components.json -Raw | ConvertFrom-Json
-          if ($frames.Release -ceq $env:RELEASE_TAG) { $expectedNames += $frames.Name }
+          $expectedNames += $frames.Name
           $assets = @($expectedNames | ForEach-Object {
             $path = Join-Path outputs/releases $_
             if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
@@ -428,7 +425,7 @@ jobs:
             "Mirract-UxPlay-v$env:RELEASE_VERSION-win-x64.zip"
           )
           $frames = Get-Content config/frame-components.json -Raw | ConvertFrom-Json
-          if ($frames.Release -ceq $env:RELEASE_TAG) { $expectedNames += $frames.Name }
+          $expectedNames += $frames.Name
           $localAssets = @($expectedNames | ForEach-Object {
             $path = Join-Path $env:GITHUB_WORKSPACE "outputs/releases/$_"
             $item = Get-Item -LiteralPath $path
@@ -792,7 +789,7 @@ jobs:
             "Mirract-UxPlay-v$env:RELEASE_VERSION-win-x64.zip"
           )
           $frames = Get-Content config/frame-components.json -Raw | ConvertFrom-Json
-          if ($frames.Release -ceq $env:RELEASE_TAG) { $expectedNames += $frames.Name }
+          $expectedNames += $frames.Name
           $localAssets = @($expectedNames | ForEach-Object {
             $path = Join-Path $env:GITHUB_WORKSPACE "outputs/releases/$_"
             $item = Get-Item -LiteralPath $path
@@ -1026,9 +1023,7 @@ jobs:
             --json isDraft,isPrerelease,url,assets
           if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect the completed draft.' }
           $release = $json | ConvertFrom-Json
-          $frames = Get-Content config/frame-components.json -Raw | ConvertFrom-Json
-          $count = if ($frames.Release -ceq $env:RELEASE_TAG) { 6 } else { 5 }
-          if (-not $release.isDraft -or $release.isPrerelease -or @($release.assets).Count -ne $count) {
+          if (-not $release.isDraft -or $release.isPrerelease -or @($release.assets).Count -ne 6) {
             throw 'Release must remain a draft with all verified assets.'
           }
           "Draft ready for manual editing: $($release.url)" >> $env:GITHUB_STEP_SUMMARY

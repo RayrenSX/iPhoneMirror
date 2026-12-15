@@ -24,7 +24,7 @@ The app and Setup embed only the descriptor in `config/frame-components.json`. K
 1. Run `./build.ps1 -PrepareFrameGeneration -NoPublish -SkipTests -OmitUxPlayRuntime` to prepare SDKs, models and providers.
 2. Run `python tools/package_frame_generation.py --version 1.0.0 --release v1.8.6-pre2` with a new component version whenever the files change. This writes the ZIP to `outputs/iPhoneMirror-main/Components` and updates the descriptor.
 3. Run `python tools/verify_frame_generation.py <ZIP>` to verify a local archive. After publication, omit the path to test public downloads and verify each file. Compatible builds can also install a matching ZIP next to the executable or in the sibling `Components` directory.
-4. Stage the frame ZIP on the hosting GitHub release draft. The release workflow downloads and verifies the ZIP and includes it in the checksums. Later application versions reuse the published URL until the component version changes.
+4. Stage the frame ZIP on the hosting GitHub release draft. The release workflow downloads and verifies the ZIP and includes it in the checksums. Every subsequent release includes the same ZIP alongside UxPlay. The client checks the verified cache first. For a new download it prefers the newest app release with the expected file name, size and SHA-256, and keeps the original source URL as a fallback.
 
 ## Validation
 

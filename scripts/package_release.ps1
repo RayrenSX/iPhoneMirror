@@ -977,19 +977,24 @@ try {
             Name = [IO.Path]::GetFileName($SbomAsset)
         }
     }
-    # Only the hosting application release carries the independently versioned component.
+    # Reuse the exact pinned bytes so an app upgrade does not invalidate the local cache.
     $frames = Get-Content -LiteralPath (Join-Path $Root 'config/frame-components.json') -Raw | ConvertFrom-Json
-    $framePath = $null
-    if ($frames.Release -ceq "v$Version") {
-        $framePath = Join-Path $Root "outputs/iPhoneMirror-main/Components/$($frames.Name)"
-        if ($frames.Name -cne "Mirract-FrameGeneration-v$($frames.Version)-x64.zip" -or
-            $frames.Url -cne "https://github.com/RayrenSX/iPhoneMirror/releases/download/v$Version/$($frames.Name)" -or
-            (Get-Item -LiteralPath $framePath).Length -ne $frames.Size -or
-            (Get-FileHash -LiteralPath $framePath).Hash -ine $frames.Sha256) {
-            throw 'Frame generation package does not match its pinned metadata.'
-        }
-        $assets += [PSCustomObject]@{ Path = $framePath; Name = $frames.Name }
+    $framePath = Join-Path $Root "outputs/iPhoneMirror-main/Components/$($frames.Name)"
+    if ($frames.Name -cne "Mirract-FrameGeneration-v$($frames.Version)-x64.zip" -or
+        $frames.Url -cne "https://github.com/RayrenSX/iPhoneMirror/releases/download/$($frames.Release)/$($frames.Name)") {
+        throw 'Unexpected frame generation download metadata.'
     }
+    $stagedFrames = Join-Path $StagingRoot $frames.Name
+    if (Test-Path -LiteralPath $framePath -PathType Leaf) {
+        Copy-Item -LiteralPath $framePath -Destination $stagedFrames
+    } else {
+        Invoke-WebRequest -Uri $frames.Url -OutFile $stagedFrames -UseBasicParsing
+    }
+    if ((Get-Item -LiteralPath $stagedFrames).Length -ne $frames.Size -or
+        (Get-FileHash -LiteralPath $stagedFrames).Hash -ine $frames.Sha256) {
+        throw 'Frame generation package does not match its pinned metadata.'
+    }
+    $assets += [PSCustomObject]@{ Path = $stagedFrames; Name = $frames.Name }
     $checksumLines = foreach ($asset in $assets) {
         $hash = (Get-FileHash -LiteralPath $asset.Path -Algorithm SHA256).Hash.ToLowerInvariant()
         "$hash  $($asset.Name)"
@@ -1010,11 +1015,7 @@ try {
     if ($GenerateSbom) {
         $publishAssets += [PSCustomObject]@{ Staged = $StagedSbomAsset; Final = $SbomAsset }
     }
-    if ($framePath) {
-        $stagedFrames = Join-Path $StagingRoot $frames.Name
-        Copy-Item -LiteralPath $framePath -Destination $stagedFrames
-        $publishAssets += [PSCustomObject]@{ Staged = $stagedFrames; Final = Join-Path $ReleaseRoot $frames.Name }
-    }
+    $publishAssets += [PSCustomObject]@{ Staged = $stagedFrames; Final = Join-Path $ReleaseRoot $frames.Name }
     $publishAssets += [PSCustomObject]@{ Staged = $StagedChecksum; Final = $ChecksumPath }
     $removePaths = @($LegacyLatestArchivePath)
     if (-not $GenerateSbom) { $removePaths += $SbomAsset }

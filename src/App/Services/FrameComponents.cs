@@ -46,11 +46,8 @@ internal static class FrameComponents
         {
             if (offlinePackage is null)
             {
-                ComponentCache.EnsureNoLinks(Path.Combine(cacheRoot, "Downloads", Package.ReleaseTag));
-                var asset = new ReleaseAsset(Package.Name, new Uri(Package.Url), Package.Size, Package.Sha256);
-                var version = SemanticVersion.Parse(Package.Version);
-                var release = new ReleaseInfo(Package.ReleaseTag, "FrameGeneration", string.Empty,
-                    DateTimeOffset.MinValue, version, version.IsPrerelease, null, asset, null);
+                var release = await client.ResolveFrameReleaseAsync(Package, allowMirrors, token);
+                ComponentCache.EnsureNoLinks(Path.Combine(cacheRoot, "Downloads", release.TagName));
                 var result = await client.DownloadAsync(release, progress, token, allowMirrors,
                     preferInstaller: false, stopOnOfficialNotFound: true);
                 downloaded = result.Path;
