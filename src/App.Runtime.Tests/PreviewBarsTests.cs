@@ -89,7 +89,7 @@ internal static partial class Program
             var originalDescriptions = vm.HideInterfaceDescriptions;
             try
             {
-                // Adjacent widths exercise the remainder of the four-way split at fractional DPI.
+                // Adjacent widths exercise the remainder of the status row at fractional DPI.
                 vm.HideInterfaceDescriptions = false;
                 foreach (var width in Enumerable.Range(1650, 7))
                 {
@@ -115,7 +115,7 @@ internal static partial class Program
                         item.TransformToAncestor(statistics).TransformBounds(new Rect(item.RenderSize))).ToArray();
                     var health = usbHealth.TransformToAncestor(statistics).TransformBounds(new Rect(usbHealth.RenderSize));
                     var heat = temperature.TransformToAncestor(statistics).TransformBounds(new Rect(temperature.RenderSize));
-                    InteractionAssert(metrics.Length == 4 && metrics.Max(bounds => bounds.Top) - metrics.Min(bounds => bounds.Top) < 1 &&
+                    InteractionAssert(metrics.Length == 5 && metrics.Max(bounds => bounds.Top) - metrics.Min(bounds => bounds.Top) < 1 &&
                         usbHealth.IsVisible && usbHealth.Text.Contains("48", StringComparison.Ordinal) &&
                         temperature.IsVisible && heat.Left >= health.Right && Math.Abs(heat.Top - health.Top) <= 1 &&
                         health.Left >= metrics[^1].Right && health.Top >= metrics[^1].Top - 1 && health.Bottom <= metrics[^1].Bottom + 1,

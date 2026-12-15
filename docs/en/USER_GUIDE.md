@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [简体中文使用指南](../USER_GUIDE.md)
 
-This guide covers Mirract 1.8.5 and the 1.8.6-pre1 preview. [Release notes](RELEASE_NOTES.md)
+This guide covers Mirract 1.8.5 and the 1.8.6-pre2 preview. [Release notes](RELEASE_NOTES.md)
 
 [USB setup](#usb-mirroring) · [AirPlay](#wireless-airplay) · [Control](#reverse-control) · [Workflows](#create-your-first-workflow) · [Screenshots](#screenshots-and-screen-text) · [File transfer](#choose-a-file-transfer-method) · [Troubleshooting](#troubleshooting)
 
@@ -235,7 +235,11 @@ When control is ready, you can still choose to install dropped IPA files with Ne
 
 ## Independent windows and full screen
 
-Open an independent window for the selected device. The context menu includes rotation, mute, topmost, position locking, borders, opacity, and reverse control. `F11` or `Alt+Enter` toggles full screen. `Esc` exits.
+Choose **Preview window** to move the selected device's picture into a separate window. The same button changes to **Back to main window**. Click it again or use the button in the main preview area to bring the picture back while mirroring continues. `Ctrl+Shift+P` also switches between the two windows.
+
+With reverse control off and the window unlocked, drag the picture to move the window or drag an edge to resize it. With reverse control on, hold `Alt` and drag the picture. This also moves a locked window without resizing or unlocking it. Wired and wireless control still send gestures at the top of the picture to the phone.
+
+The context menu includes rotation, mute, topmost, position locking, borders, opacity, and reverse control. `F11` or `Alt+Enter` toggles full screen. `Esc` exits.
 
 **Settings → Projection → Independent window startup layout** lets you restore the last per-device layout, place windows automatically, save the current layout as a preset, or enter a custom position and size. The selection applies when the window next opens.
 
@@ -249,7 +253,7 @@ Enable the device frame under **Settings → App** for the main preview or indep
 
 ### Show the iPad Dock
 
-In **Settings → Control → Configure shortcuts → System navigation**, assign a shortcut to **Show Dock (iPad)** and save it. With wired or wireless control active, open an app on the iPad, focus its preview and press the shortcut. Mirract swipes up a short distance from the bottom center and pauses to reveal the Dock. After rotating the iPad, wait for the preview orientation to settle. In 1.8.6-pre1 the shortcut is ignored on all iPhones, including Duo.
+In **Settings → Control → Configure shortcuts → System navigation**, assign a shortcut to **Show Dock (iPad)** and save it. With wired or wireless control active, open an app on the iPad, focus its preview and press the shortcut. Mirract swipes up a short distance from the bottom center and pauses to reveal the Dock. After rotating the iPad, wait for the preview orientation to settle. In 1.8.6-pre2 the shortcut is ignored on all iPhones, including Duo.
 
 ### Go back with the right mouse button
 

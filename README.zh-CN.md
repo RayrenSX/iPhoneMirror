@@ -36,7 +36,7 @@ Mirract 是一款开源的 Windows iPhone / iPad 投屏工具。用数据线连�
 
 **Windows 10 / 11 x64** · 暂不支持 Windows ARM64 · 内置 .NET 运行时与驱动管理器
 
-**[试用 1.8.6-pre1 预览版](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre1)** · 点击机身按键、按设备设置反控方式，或用快捷键调出 iPad 程序坞。[预览版说明](docs/releases/v1.8.6-pre1.zh-CN.md)
+**[试用 1.8.6-pre2 预览版](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre2)** · 在投屏设置中一键下载 GPU 补帧组件，再按一次独立窗口按钮即可返回主窗口。[预览版说明](docs/releases/v1.8.6-pre2.zh-CN.md)
 
 **Mirract 1.8.5** 是 Windows x64 正式版。使用 **Setup** 安装，或完整解压便携 **ZIP** 后运行 `iPhoneMirror.exe`。
 
@@ -52,8 +52,6 @@ Mirract 是一款开源的 Windows iPhone / iPad 投屏工具。用数据线连�
 升级时请沿用当前的安装包类型，已有设置和设备档案会保留。[升级说明](docs/USER_GUIDE.md#自动更新)
 
 > 发布包尚未进行商业代码签名，Windows 可能显示 SmartScreen 或“未知发布者”提示。iOS 更新可能影响 USB 私有协议与 AirPlay 兼容性；具体功能以所下载版本的发布说明为准。
-
-提供「一键下载补帧组件」的版本可使用[独立补帧包 1.0.0-test1](docs/releases/frames-v1.0.0-test1.zh-CN.md)。此包不会更新主程序。
 
 ## 快速开始
 

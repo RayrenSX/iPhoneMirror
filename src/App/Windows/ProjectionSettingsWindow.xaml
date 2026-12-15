@@ -220,7 +220,7 @@
                         </Style>
                     </Border.Style>
                     <StackPanel>
-                        <TextBlock Text="{DynamicResource PictureSettingsTitle}" Style="{StaticResource ControlSectionTitle}"/>
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource PictureSettingsHeader}"/>
                         <StackPanel Visibility="{Binding VideoSettingsVisibility}">
                             <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource VideoSettingsAutomaticHelp}"
                                                 Foreground="{DynamicResource MutedTextBrush}"
@@ -247,29 +247,17 @@
                                 <ComboBox Grid.Row="1" Grid.Column="2" AutomationProperties.Name="{DynamicResource TargetFrameRate}"
                                     x:Name="FrameRateComboBox"
                                     ItemsSource="{Binding FrameRates}"
-                                    IsEnabled="{Binding CanChangeVideoPipeline}"
                                     ItemStringFormat="{}{0} fps"
+                                    Style="{StaticResource PreviewFrameRateLimit}"
                                     SelectedItem="{Binding SelectedFrameRate, Mode=TwoWay}"/>
                             </Grid>
-                            <StackPanel>
-                                    <TextBlock Text="{DynamicResource DecoderPreferenceLabel}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
-                                    <ComboBox AutomationProperties.Name="{DynamicResource DecoderPreferenceLabel}"
-                                        ItemsSource="{Binding DecoderPreferences}"
-                                        DisplayMemberPath="Label"
-                                        IsEnabled="{Binding CanChangeDecoderPipeline}"
-                                        SelectedItem="{Binding SelectedDecoderPreference, Mode=TwoWay}"/>
-                                    <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource VideoPipelinePreferenceHelp}"
-                                        Foreground="{DynamicResource MutedTextBrush}"
-                                        FontSize="{DynamicResource CaptionFontSize}"
-                                        TextWrapping="Wrap"
-                                        Margin="0,6,0,0"/>
-                                </StackPanel>
-                            <StackPanel Margin="0,10,0,0">
-                                <Button Margin="0,8,0,0"
-                                    Content="{DynamicResource MoreImageSettingsButton}"
-                                    Command="{Binding MoreImageSettingsCommand}"
-                                    Style="{StaticResource SettingsActionButton}"/>
-                            </StackPanel>
+                            <TextBlock Text="{DynamicResource DecoderPreferenceLabel}" Style="{StaticResource DetailLabel}" Margin="0,12,0,5"/>
+                            <ComboBox AutomationProperties.Name="{DynamicResource DecoderPreferenceLabel}"
+                                      ItemsSource="{Binding DecoderPreferences}" DisplayMemberPath="Label"
+                                      IsEnabled="{Binding CanChangeDecoderPipeline}"
+                                      SelectedItem="{Binding SelectedDecoderPreference, Mode=TwoWay}"/>
+                            <TextBlock Text="{DynamicResource VideoPipelinePreferenceHelp}" Style="{StaticResource SettingsDescription}"/>
+                            <controls:FrameInterpolationSettings x:Name="InterpolationSettings" Margin="0,16,0,0"/>
                             <TextBlock Text="{Binding SettingsStatus}" Visibility="{Binding VideoSettingsFeedbackVisibility}"
                                 Foreground="{DynamicResource MutedTextBrush}"
                                 FontSize="{DynamicResource CaptionFontSize}"
@@ -391,7 +379,7 @@
                                     Style="{StaticResource SettingsActionButton}" Margin="0,0,4,4"/>
                             <Button Content="{DynamicResource FullScreenPreview}" Click="OnFullScreenClick"
                                     Style="{StaticResource SettingsActionButton}" Margin="4,0,0,4"/>
-                            <Button Content="{DynamicResource SeparateWindow}" Click="OnSeparateWindowClick"
+                            <Button Content="{Binding PreviewWindowActionText}" Click="OnSeparateWindowClick"
                                     Style="{StaticResource SettingsActionButton}" Margin="0,4,4,0"/>
                             <Button Content="{DynamicResource Screenshot}" Click="OnScreenshotClick"
                                     Style="{StaticResource SettingsActionButton}" Margin="4,4,0,0"/>
@@ -472,18 +460,23 @@
                         </CheckBox>
                         <TextBlock Text="{DynamicResource ImageHelp}" Visibility="{DynamicResource InterfaceDescriptionsVisibility}"
                             Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap" Margin="0,6,0,0"/>
-                        <UniformGrid Columns="2" Margin="0,8,0,0" IsEnabled="{Binding CanTransferClipboard}" ToolTip="{DynamicResource ImageHelp}">
-                            <Button Margin="0,0,4,0" Style="{StaticResource CompactButton}" HorizontalAlignment="Stretch"
+                        <Grid Margin="0,8,0,0" IsEnabled="{Binding CanTransferClipboard}" ToolTip="{DynamicResource ImageHelp}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Style="{StaticResource CompactButton}" HorizontalAlignment="Stretch"
                                 MinHeight="40" Click="OnClipboardTransfer"
                                 AutomationProperties.AutomationId="PushImageButton">
                                 <TextBlock Text="{DynamicResource PushImage}" TextAlignment="Center" TextWrapping="Wrap"/>
                             </Button>
-                            <Button Margin="4,0,0,0" Style="{StaticResource CompactButton}" HorizontalAlignment="Stretch"
+                            <Button Grid.Column="2" Style="{StaticResource CompactButton}" HorizontalAlignment="Stretch"
                                 MinHeight="40" Click="OnClipboardTransfer"
                                 AutomationProperties.AutomationId="PullImageButton" x:Name="PullImage">
                                 <TextBlock Text="{DynamicResource PullImage}" TextAlignment="Center" TextWrapping="Wrap"/>
                             </Button>
-                        </UniformGrid>
+                        </Grid>
                         <TextBlock x:Name="ImageTransferStatus" Text="{Binding ClipboardMessage, Mode=OneWay}" Style="{StaticResource OptionalSettingsMessage}"/>
                     </StackPanel>
                 </Border>

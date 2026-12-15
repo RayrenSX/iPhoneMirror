@@ -3,6 +3,22 @@
 All notable changes to Mirract, formerly iPhoneMirror, are documented here. The project follows
 [Semantic Versioning](https://semver.org/) for published releases.
 
+## [1.8.6-pre2] - 2026-12-15
+
+### Notes
+
+**Mirract 1.8.6-pre2** is a Windows x64 preview. The stable channel stays on 1.8.5.
+
+### Added
+
+- Enable GPU interpolation in Projection settings and select **Download interpolation components**. One optional 84.31 MiB download installs RIFE 4.22 Lite, RIFE 4.26, NVIDIA DLSS and AMD FSR 3.1. Verified components stay available across app updates.
+- Auto uses RIFE Lite. Choose a GPU and set a custom target or a multiplier. DLSS and FSR are experimental and run at 2× on compatible hardware. Interpolation only affects the local preview and can increase latency.
+- The status bar shows input and preview frame rates separately.
+
+### Fixed
+
+- Select the independent window button again or press Ctrl+Shift+P to return to the main preview without restarting mirroring. Drag an unlocked preview to move it. Use Alt-drag when control is active or the window is locked. The top center remains available for phone input.
+
 ## [frames-v1.0.0-test1] - 2026-12-15
 
 [GPU interpolation component 1.0.0-test1](docs/releases/frames-v1.0.0-test1.md)

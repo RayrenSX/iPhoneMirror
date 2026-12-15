@@ -115,7 +115,7 @@ internal static partial class Program
                         "Driver status overlaps the capture action in the compact header.");
                     var groups = ((Panel)window.FindName("StatisticsItems")).Children.OfType<StackPanel>()
                         .Where(item => item.IsVisible).Select(Bounds).ToArray();
-                    InteractionAssert(groups.Length == 4 && groups.Max(b => b.Top) - groups.Min(b => b.Top) < 1,
+                    InteractionAssert(groups.Length == 5 && groups.Max(b => b.Top) - groups.Min(b => b.Top) < 1,
                         "Narrow complete mode wrapped the status bar.");
                     if (width == 800)
                         SaveWindowRender(window, Path.Combine(output, $"narrow-left-{showLeft}-right-{showRight}.png"));

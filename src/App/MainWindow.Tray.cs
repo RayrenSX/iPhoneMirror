@@ -151,7 +151,7 @@ public partial class MainWindow
         if (_traySettingsWindow is not null) { _traySettingsWindow.Activate(); return; }
         var window = new ProjectionSettingsWindow(_viewModel,
             () => _viewModel.RefreshAsync(forceDeviceEnumeration: true),
-            ToggleActiveFullScreenAsync, OpenPreviewWindowAsync, CaptureScreenshotAsync,
+            ToggleActiveFullScreenAsync, TogglePreviewWindowAsync, CaptureScreenshotAsync,
             OnMediaOutputSettingsRequested)
         { WindowStartupLocation = WindowStartupLocation.CenterScreen };
         _secondaryMirrors.ConfigurePhoneFrameSettings(window);

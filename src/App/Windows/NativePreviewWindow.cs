@@ -379,6 +379,7 @@ internal sealed class NativePreviewWindow : IDisposable
         FrameButtons.GetFrame = () => _phoneFrameEnabled && !IsAltPointerMode && _capturedMouseButtons == 0 &&
             UsesWindowPointerControl && IsPointerInputActive && ActiveDeviceFrame is { } frame
                 ? (frame, DeviceFrameRotation) : (null, 0);
+        FrameButtons.GetWindowRotation = () => _rotation;
         FrameButtons.GetResizeHit = point =>
         {
             if (_freezeFixedBounds) return 0;

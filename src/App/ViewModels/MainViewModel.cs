@@ -52,6 +52,30 @@ internal sealed class UsbProjectionModeOption(UsbProjectionMode mode, string lab
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
+internal sealed class PreviewAdapterOption(uint key, string name) : INotifyPropertyChanged
+{
+    public uint Key { get; } = key;
+    // Bit mask from im_get_preview_adapter_capabilities in CoreApi.h.
+    internal uint Capabilities { get; set; }
+    internal bool IsNvidia => (Capabilities & 1) != 0;
+    internal bool Supports(int engine) => Key == 0 || engine switch
+    {
+        11 => (Capabilities & 2) != 0,
+        12 => (Capabilities & 4) != 0,
+        _ => true
+    };
+    public bool IsCompatible { get; private set; } = true;
+    internal void UpdateCompatibility(int engine)
+    {
+        if (IsCompatible == Supports(engine)) return;
+        IsCompatible = Supports(engine);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsCompatible)));
+    }
+    public string Label => Key == 0 ? LocalizationService.Get("InterpolationSystemGpu") : name;
+    internal void NotifyLanguageChanged() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Label)));
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
 internal sealed class DecoderPreferenceOption(
     DecoderPreference preference, string labelResourceKey) : INotifyPropertyChanged
 {
@@ -85,6 +109,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         uint RenderWidth,
         uint RenderHeight,
         int FrameRate,
+        PreviewInterpolationOptions Interpolation,
         bool PlayAudio,
         double Volume,
         ProjectionAudioBuffer AudioBuffer,
@@ -185,6 +210,9 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     private uint _sourceVideoWidth;
     private uint _sourceVideoHeight;
     private string _fpsDisplay = NoStatistic;
+    private string _previewFpsDisplay = NoStatistic;
+    internal Func<nint>? MainPreviewHandle { get; init; }
+    public string PreviewFpsDisplay { get => _previewFpsDisplay; private set => Set(ref _previewFpsDisplay, value); }
     private string _latencyDisplay = NoStatistic;
     private string _audioDisplay = NoStatistic;
     private string _protectedAudioDisplay = string.Empty;
@@ -1160,6 +1188,241 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         }
     }
 
+    private IReadOnlyList<PreviewAdapterOption>? _previewAdapters;
+    public IReadOnlyList<PreviewAdapterOption> PreviewAdapters => _previewAdapters ??=
+        [new(0, string.Empty), .. NativeCore.GetPreviewAdapters().Select(gpu => new PreviewAdapterOption(gpu.Key, gpu.Name))];
+
+    private Task? _adapterProbe;
+    // Visibility changes can run on the UI thread without a synchronization
+    // context. Keep the post-probe property notifications on the dispatcher.
+    internal Task ProbeInterpolationAdaptersAsync() => _adapterProbe ??=
+        Application.Current.Dispatcher.InvokeAsync(ProbeAsync).Task.Unwrap();
+
+    private async Task ProbeAsync()
+    {
+        if (_disposed) return;
+        var adapters = PreviewAdapters.Where(a => a.Key != 0).ToArray();
+        var capabilities = await Task.Run(() => adapters.Select(a => NativeCore.GetPreviewAdapterCapabilities(a.Key)).ToArray());
+        if (_disposed) return;
+        for (var i = 0; i < adapters.Length; i++) adapters[i].Capabilities = capabilities[i];
+        _adaptersReady = true;
+        UpdateAdapterCompatibility();
+        OnPropertyChanged(nameof(HasNvidiaAdapter));
+        OnPropertyChanged(nameof(HasDlss));
+        OnPropertyChanged(nameof(HasFsr));
+        OnPropertyChanged(nameof(DlssLabel));
+        OnPropertyChanged(nameof(FsrLabel));
+        NotifyPreviewRate();
+    }
+
+    private bool _adaptersReady;
+    private void UpdateAdapterCompatibility()
+    {
+        if (_previewAdapters is null) return;
+        foreach (var adapter in _previewAdapters)
+            adapter.UpdateCompatibility(CurrentDeviceSession?.InterpolationMode ?? 0);
+    }
+
+    public PreviewAdapterOption? SelectedInterpolationAdapter
+    {
+        get => PreviewAdapters.FirstOrDefault(gpu => gpu.Key == CurrentDeviceSession?.InterpolationAdapter)
+            ?? PreviewAdapters[0];
+        set
+        {
+            if (value is null || CurrentDeviceSession is not { } state || value.Key == state.InterpolationAdapter) return;
+            if (!value.Supports(state.InterpolationMode))
+            {
+                OnPropertyChanged(nameof(SelectedInterpolationAdapter));
+                return;
+            }
+            ChangeInterpolation(state, adapter: value.Key);
+        }
+    }
+
+    public bool HasNvidiaAdapter => PreviewAdapters.Any(gpu => gpu.IsNvidia);
+
+    private uint _activeInterpolationMode;
+    public bool HasRifeLite => _framesReady;
+    public bool HasRife => _framesReady;
+    public bool HasDlss => PreviewAdapters.Any(a => a.Key != 0 && a.Supports(11)) && _framesReady;
+    public bool HasFsr => PreviewAdapters.Any(a => a.Key != 0 && a.Supports(12)) && _framesReady;
+    private string EngineLabel(string key, bool installed, bool supported = true, bool nvidia = false)
+    {
+        var label = LocalizationService.Get(key);
+        if (!installed) return LocalizationService.Format("InterpolationMissingFormat", label);
+        if (!_adaptersReady || supported) return label;
+        return LocalizationService.Format(nvidia && !HasNvidiaAdapter
+            ? "InterpolationNeedsNvidiaFormat" : "InterpolationUnsupportedFormat", label);
+    }
+    public string RifeLiteLabel => EngineLabel("InterpolationRifeLite", HasRifeLite);
+    public string RifeLabel => EngineLabel("InterpolationRife", HasRife);
+    public string DlssLabel => EngineLabel("InterpolationDlss", _framesReady, HasDlss, true);
+    public string FsrLabel => EngineLabel("InterpolationFsr", _framesReady, HasFsr);
+
+    internal string InterpolationStatus => !InterpolationEnabled ? string.Empty : _activeInterpolationMode switch
+    {
+        5 => LocalizationService.Format("InterpolationActiveFormat", LocalizationService.Get("InterpolationRifeLite")),
+        6 => LocalizationService.Format("InterpolationActiveFormat", LocalizationService.Get("InterpolationRife")),
+        11 => LocalizationService.Format("InterpolationActiveFormat", LocalizationService.Get("InterpolationDlss")),
+        12 => LocalizationService.Format("InterpolationActiveFormat", LocalizationService.Get("InterpolationFsr")),
+        9 => LocalizationService.Get("InterpolationSdrRequired"),
+        10 => LocalizationService.Get("InterpolationOverloaded"),
+        _ when InterpolationMode == 3 && (!_framesReady || (_adaptersReady && !HasDlss)) => DlssLabel,
+        _ when InterpolationMode == 4 && (!_framesReady || (_adaptersReady && !HasFsr)) => FsrLabel,
+        _ when InterpolationMode == 2 && !HasRife => RifeLabel,
+        _ when InterpolationMode == 1 && !HasRifeLite => RifeLiteLabel,
+        _ when InterpolationMode == 0 && !HasRifeLite => LocalizationService.Get("InterpolationMissingRuntime"),
+        8 when InterpolationMode == 3 => LocalizationService.Get("InterpolationDlssError"),
+        8 when InterpolationMode == 4 => LocalizationService.Get("InterpolationFsrError"),
+        8 => LocalizationService.Get("InterpolationUnavailable"),
+        0 when CurrentDeviceSession?.HasSession == true => LocalizationService.Get("InterpolationWaiting"),
+        _ => string.Empty
+    };
+
+    private bool InterpolationFailed => InterpolationEnabled && _activeInterpolationMode is 8 or 9 or 10;
+    public string InterpolationWarning => InterpolationFailed ? InterpolationStatus : string.Empty;
+    public Visibility InterpolationWarningVisibility => InterpolationFailed ? Visibility.Visible : Visibility.Collapsed;
+    public string PreviewRateHint => string.IsNullOrEmpty(InterpolationStatus)
+        ? LocalizationService.Get("PreviewRateHelp")
+        : $"{LocalizationService.Get("PreviewRateHelp")}\n{InterpolationStatus}";
+
+    private void NotifyPreviewRate()
+    {
+        OnPropertyChanged(nameof(PreviewRateHint));
+        OnPropertyChanged(nameof(InterpolationWarning));
+        OnPropertyChanged(nameof(InterpolationWarningVisibility));
+        OnPropertyChanged(nameof(TargetFpsDisplay));
+    }
+
+    private void UpdatePreviewRate(double fps, uint mode, uint target)
+    {
+        PreviewFpsDisplay = double.IsFinite(fps) && fps >= 0 ? $"{fps:F1}" : NoStatistic;
+        UpdateInterpolationStatus(InterpolationEnabled ? mode : 0);
+        UpdateInterpolationTarget(InterpolationEnabled && InterpolationRateLocked ? (int)target : 0);
+    }
+
+    private void UpdateInterpolationStatus(uint mode)
+    {
+        if (_activeInterpolationMode == mode) return;
+        _activeInterpolationMode = mode;
+        NotifyPreviewRate();
+    }
+
+    public int InterpolationMode
+    {
+        // The UI indices stay contiguous. IDs 1–4 and 7 belonged to retired providers.
+        get => CurrentDeviceSession?.InterpolationMode switch { 5 => 1, 6 => 2, 11 => 3, 12 => 4, _ => 0 };
+        set
+        {
+            if (value is < 0 or > 4 || CurrentDeviceSession is not { } state || value == InterpolationMode) return;
+            var engine = value switch { 1 => 5, 2 => 6, 3 => 11, 4 => 12, _ => 0 };
+            if ((engine == 11 && !HasDlss) || (engine == 12 && !HasFsr))
+            {
+                OnPropertyChanged(nameof(InterpolationMode));
+                return;
+            }
+            // Persist Auto as zero. The renderer chooses the fastest compatible adapter.
+            var compatible = SelectedInterpolationAdapter?.Supports(engine) == true;
+            ChangeInterpolation(state, mode: engine, adapter: compatible ? null : 0U);
+        }
+    }
+
+    public bool InterpolationEnabled
+    {
+        get => CurrentDeviceSession?.InterpolationEnabled == true;
+        set
+        {
+            if (CurrentDeviceSession is { } state && state.InterpolationEnabled != value)
+                ChangeInterpolation(state, enabled: value);
+        }
+    }
+
+    private int _liveInterpolationTarget;
+    public bool CanChooseInterpolationRate => InterpolationMode is not (3 or 4);
+    public int InterpolationRateIndex
+    {
+        get => !CanChooseInterpolationRate ? 1 : Math.Max(0, (CurrentDeviceSession?.InterpolationMultiplier ?? 0) - 1);
+        set
+        {
+            if (CanChooseInterpolationRate && value is >= 0 and <= 3 && CurrentDeviceSession is { } state && value != InterpolationRateIndex)
+                ChangeInterpolation(state, multiplier: value == 0 ? 0 : value + 1);
+        }
+    }
+
+    public bool InterpolationRateLocked => InterpolationRateIndex > 0;
+
+    private void UpdateInterpolationTarget(int target)
+    {
+        if (_liveInterpolationTarget == target) return;
+        _liveInterpolationTarget = target;
+        OnPropertyChanged(nameof(TargetFpsDisplay));
+    }
+
+    public string InterpolationTarget
+    {
+        get => (CurrentDeviceSession?.InterpolationFps ?? 120).ToString(CultureInfo.InvariantCulture);
+        set
+        {
+            if (CurrentDeviceSession is not { } state) return;
+            if (InterpolationRateLocked) return;
+            if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var fps) ||
+                fps is < 1 or > 1000)
+            {
+                SetSettingsStatus("InterpolationInvalidRate");
+                OnPropertyChanged();
+                return;
+            }
+            ChangeInterpolation(state, fps: fps);
+        }
+    }
+
+    private void ChangeInterpolation(DeviceCaptureState state, bool? enabled = null, int? fps = null,
+        int? mode = null, uint? adapter = null, int? multiplier = null)
+    {
+        if (!CanChangeDecoderPipeline || state.IsStarting || state.IsStopping)
+        {
+            NotifyInterpolationSettings();
+            return;
+        }
+        var previous = (state.InterpolationEnabled, state.InterpolationFps,
+            state.InterpolationMode, state.InterpolationAdapter, state.InterpolationMultiplier);
+        var oldOptions = _framesReady ? state.PreviewInterpolation : default;
+        state.InterpolationEnabled = enabled ?? state.InterpolationEnabled;
+        state.InterpolationFps = fps ?? state.InterpolationFps;
+        state.InterpolationMode = mode ?? state.InterpolationMode;
+        state.InterpolationMultiplier = multiplier ?? state.InterpolationMultiplier;
+        state.InterpolationAdapter = adapter ?? state.InterpolationAdapter;
+        var options = _framesReady ? state.PreviewInterpolation : default;
+        var handle = state.HasSession && options != oldOptions ? state.Handle : null;
+        var applied = handle is null ? (Success: true, Message: string.Empty)
+            : _core.SetDeviceInterpolation(handle, options);
+        if (!applied.Success || !PersistDeviceVideoPreferences(state))
+        {
+            (state.InterpolationEnabled, state.InterpolationFps,
+                state.InterpolationMode, state.InterpolationAdapter, state.InterpolationMultiplier) = previous;
+            if (!applied.Success) SetRawSettingsStatus(applied.Message);
+            else if (handle is not null) _core.SetDeviceInterpolation(handle, oldOptions);
+        }
+        else SetRawSettingsStatus(string.Empty);
+        NotifyInterpolationSettings();
+    }
+
+    private void NotifyInterpolationSettings()
+    {
+        UpdateAdapterCompatibility();
+        _activeInterpolationMode = 0;
+        NotifyPreviewRate();
+        UpdateInterpolationTarget(0);
+        OnPropertyChanged(nameof(CanChooseInterpolationRate));
+        OnPropertyChanged(nameof(InterpolationRateIndex));
+        OnPropertyChanged(nameof(InterpolationRateLocked));
+        OnPropertyChanged(nameof(InterpolationMode));
+        OnPropertyChanged(nameof(SelectedInterpolationAdapter));
+        OnPropertyChanged(nameof(InterpolationEnabled));
+        OnPropertyChanged(nameof(InterpolationTarget));
+        OnPropertyChanged(nameof(TargetFpsDisplay));
+    }
+
     public int SelectedFrameRate
     {
         get => _selectedFrameRate;
@@ -1553,12 +1816,19 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         ? LocalizationService.Get("MediaCastOriginalResolution")
         : LocalizationService.Format("RenderLimitFormat", SelectedResolutionPreset is { Width: 0, Height: 0 }
             ? LocalizationService.Get("ResolutionNativeShort") : SelectedResolutionPreset.Label);
+    private int EffectivePreviewRate => CurrentDeviceSession is { InterpolationEnabled: true } state
+        && _framesReady && !InterpolationFailed
+        ? state.PreviewInterpolation.Multiplier > 0 ? _liveInterpolationTarget : state.InterpolationFps
+        : SelectedFrameRate;
     public string TargetFpsDisplay => IsAudioOnlyAirPlay
         ? LocalizationService.Get("WirelessMusicNoVideo")
         : IsMediaCastSelected
         ? LocalizationService.Format("MediaCastFpsCapabilityFormat",
             MediaCastReceiverController.AdvertisedFrameRate)
-        : LocalizationService.Format("TargetFpsFormat", SelectedFrameRate);
+        : _framesReady && InterpolationEnabled && !InterpolationFailed
+            ? LocalizationService.Format("PreviewTargetFormat", EffectivePreviewRate > 0
+                ? EffectivePreviewRate.ToString(CultureInfo.InvariantCulture) : $"{InterpolationRateIndex + 1}×")
+            : LocalizationService.Format("TargetFpsFormat", SelectedFrameRate);
     public string LogText { get => _logText; private set => Set(ref _logText, value); }
     public string LogPathDisplay => _logReader.Path;
 
@@ -1805,6 +2075,8 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             if (!_disposed && !_deferDeviceCardRefresh) RefreshDeviceCards();
         };
         _reverseBindings.ProfilesChanged += QueueDeviceCardRefresh;
+        if (Directory.Exists(_frameCacheRoot) && Application.Current is { } application)
+            _ = application.Dispatcher.InvokeAsync(() => LoadFrameComponentsAsync(download: false));
     }
 
     internal bool BluetoothControlIsConnected => _bluetoothControlConnected;
@@ -5507,6 +5779,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(BluetoothDeviceOrientationDisplay));
         Resolution = NoStatistic;
         FpsDisplay = NoStatistic;
+        UpdatePreviewRate(-1, 0, 0);
         LatencyDisplay = NoStatistic;
         AudioDisplay = NoStatistic;
     }
@@ -5660,9 +5933,9 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                 NativeCore.SelectPreviewSession(state.Handle);
                 OnPropertyChanged(nameof(CurrentSessionHandle));
                 CaptureStatus = result.Message;
-                if (preference.Success)
-                    SetSettingsStatus("AppliedRenderFormat", SelectedResolutionPreset, SelectedFrameRate);
-                else SetRawSettingsStatus(preference.Message);
+                if (!preference.Success) SetRawSettingsStatus(preference.Message);
+                else if (InterpolationEnabled) SetRawSettingsStatus(string.Empty);
+                else SetSettingsStatus("AppliedRenderFormat", SelectedResolutionPreset, SelectedFrameRate);
             }
             AddUiLog(result.Success
                 ? LocalizationService.Get("StartRequested")
@@ -6333,6 +6606,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
 
     private void ApplyMediaCastStatistics()
     {
+        UpdatePreviewRate(-1, 0, 0);
         Resolution = _mediaCastWidth > 0 && _mediaCastHeight > 0
             ? $"{_mediaCastWidth}×{_mediaCastHeight}" : NoStatistic;
         if (_sourceVideoWidth != _mediaCastWidth || _sourceVideoHeight != _mediaCastHeight)
@@ -6784,6 +7058,12 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             ObserveMirroringVideo(currentState, status);
         }
         var captureActive = IsActiveCaptureState(status.State);
+        if (captureActive && !audioOnlyAirPlay && !protectedVideo && !IsMediaCastSelected)
+        {
+            var sample = NativeCore.PreviewRate(CurrentSessionHandle, MainPreviewHandle?.Invoke() ?? 0);
+            UpdatePreviewRate(sample.Fps, sample.Mode, sample.Target);
+        }
+        else UpdatePreviewRate(-1, 0, 0);
         IsCapturing = captureActive;
         if (!captureActive && status.State is CaptureState.Idle or CaptureState.Stopped or CaptureState.Error)
             _activeCaptureUdid = null;
@@ -7432,6 +7712,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             state.RenderWidth,
             state.RenderHeight,
             state.FrameRate,
+            _framesReady ? state.PreviewInterpolation : default,
             state.PlayAudio,
             state.Volume,
             state.AudioBuffer,
@@ -7466,6 +7747,8 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         var adjustments = device.IsWireless ? (Success: true, Message: string.Empty) :
             _core.SetDeviceImageAdjustments(created.Handle!, settings.Brightness, settings.Contrast,
                 settings.Saturation, settings.Gamma);
+        if (adjustments.Success && settings.Interpolation.Fps != 0)
+            adjustments = _core.SetDeviceInterpolation(created.Handle!, settings.Interpolation);
         if (adjustments.Success && (settings.AudioBuffer != ProjectionAudioBuffer.Default ||
             settings.SyncAudioPreview || settings.AudioOnDevice))
             adjustments = InvokeDeviceSetting(() => _core.SetDeviceAudioPlaybackPreferences(created.Handle!,
@@ -7526,6 +7809,8 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
 
     private void RestoreSelectedVideoControls(DeviceCaptureState? state)
     {
+        PreviewFpsDisplay = NoStatistic;
+        NotifyInterpolationSettings();
         var frameRate = state?.FrameRate ?? 60;
         if (_selectedFrameRate != frameRate)
         {
@@ -7617,6 +7902,13 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         foreach (var mode in ControlInputModes) mode.NotifyLanguageChanged();
         foreach (var mode in UsbProjectionModes) mode.NotifyLanguageChanged();
         foreach (var preference in DecoderPreferences) preference.NotifyLanguageChanged();
+        _previewAdapters?.FirstOrDefault()?.NotifyLanguageChanged();
+        NotifyFrameDownload();
+        OnPropertyChanged(nameof(RifeLiteLabel));
+        OnPropertyChanged(nameof(RifeLabel));
+        OnPropertyChanged(nameof(DlssLabel));
+        OnPropertyChanged(nameof(FsrLabel));
+        NotifyPreviewRate();
         foreach (var direction in BluetoothMouseDirections)
             direction.NotifyLanguageChanged();
 
@@ -7653,6 +7945,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(WiredControlActionText));
         OnPropertyChanged(nameof(WirelessControlActionText));
         OnPropertyChanged(nameof(ProjectionPictureActionText));
+        OnPropertyChanged(nameof(PreviewWindowActionText));
         OnPropertyChanged(nameof(BluetoothDeviceOrientationDisplay));
         if (_lastEnvironment is { } environment) UpdateEnvironmentStatus(environment);
         else
@@ -8998,6 +9291,8 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ClipboardTarget)));
         if (name is nameof(CanUseVisualPreviewTools) or nameof(IsVirtualCameraOutputRunning))
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanOpenPreviewMediaOutput)));
+        if (name == nameof(CanUseVisualPreviewTools))
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanTogglePreviewWindow)));
     }
     private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
     {

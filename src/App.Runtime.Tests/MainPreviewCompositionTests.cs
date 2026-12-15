@@ -15,7 +15,7 @@ namespace IPhoneMirror.App.Runtime.Tests;
 internal static partial class Program
 {
     private static int RunMainPreviewCompositionTests(bool highDpi = false, bool livePhone = false,
-        bool rotationOnly = false, bool toolbarVideoOnly = false, string? toolbarVideoOutput = null)
+        bool rotationOnly = false, bool toolbarVideoOnly = false, string? toolbarVideoOutput = null, string? rateOutput = null, bool liveRate = false, bool sourceOnly = false)
     {
         var previousContext = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
@@ -23,6 +23,13 @@ internal static partial class Program
         var app = new App { IsUiPreviewMode = true, ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.InitializeComponent();
         IPhoneMirror.SharedUI.Services.WindowWorkAreaController.EnableForApplication();
+        if (liveRate)
+        {
+            SetKeyboardField(app, "_settingsStore", new UpdateSettingsStore(System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(), $"preview-rate-{Guid.NewGuid():N}.json")));
+            app.UpdateSettings.UsbAutoMirroring = false;
+            app.UpdateSettings.UsbAutoPreview = false;
+        }
         SetApplicationDisplayMode(app, ApplicationDisplayMode.Complete);
         app.UpdateSettings.MirroringAutoControlMode = ReverseControlMode.None;
         app.UpdateSettings.MainPreviewPhoneFrame = false;
@@ -80,9 +87,24 @@ internal static partial class Program
         void VerifyStageLayout()
         {
             Settle();
+            var edge = previewStage.BorderThickness;
+            var dpi = VisualTreeHelper.GetDpi(previewStage);
+            var start = previewStage.PointToScreen(new Point());
+            var end = previewStage.PointToScreen(new Point(previewStage.ActualWidth, previewStage.ActualHeight));
+            var left = Math.Round(edge.Left * dpi.DpiScaleX);
+            var right = Math.Round(edge.Right * dpi.DpiScaleX);
+            var top = Math.Round(edge.Top * dpi.DpiScaleY);
+            var bottom = Math.Round(edge.Bottom * dpi.DpiScaleY);
+            InteractionAssert(PreviewStyleGetWindowRect(host.WindowHandle, out var native) &&
+                native.Top == Math.Round(start.Y) + top && native.Bottom == Math.Round(end.Y) - bottom &&
+                native.Left >= Math.Round(start.X) + left && native.Right <= Math.Round(end.X) - right,
+                $"Native preview {native.Left},{native.Top}..{native.Right},{native.Bottom} must fit inside the stage " +
+                $"{start}..{end} with borders {left},{top},{right},{bottom} px.");
             var aspect = (double)vm.SourceVideoWidth / vm.SourceVideoHeight;
-            var expectedWidth = Math.Min(viewport.ActualWidth, viewport.ActualHeight * aspect);
-            var expectedHeight = Math.Min(viewport.ActualHeight, viewport.ActualWidth / aspect);
+            var horizontal = (left + right) / dpi.DpiScaleX;
+            var vertical = (top + bottom) / dpi.DpiScaleY;
+            var expectedWidth = Math.Min(viewport.ActualWidth, (viewport.ActualHeight - vertical) * aspect + horizontal);
+            var expectedHeight = Math.Min(viewport.ActualHeight, (viewport.ActualWidth - horizontal) / aspect + vertical);
             var bounds = panel.TransformToAncestor(viewport).TransformBounds(new Rect(panel.RenderSize));
             InteractionAssert(previewStage.IsVisible &&
                 Math.Abs(bounds.Width - expectedWidth) <= 1 && Math.Abs(bounds.Height - expectedHeight) <= 1 &&
@@ -93,7 +115,7 @@ internal static partial class Program
             var panelBounds = panel.TransformToAncestor(center).TransformBounds(new Rect(panel.RenderSize));
             InteractionAssert(viewport.Margin.Top == 0 && viewport.Margin.Bottom == 0 &&
                 Math.Abs(stageBounds.Top - panelBounds.Top) <= 1 && Math.Abs(stageBounds.Bottom - panelBounds.Bottom) <= 1,
-                $"The stage leaves vertical padding around the fitted picture: stage={stageBounds}, picture={panelBounds}.");
+                $"The outer panel and stage must align vertically: stage={stageBounds}, panel={panelBounds}.");
             var workspaceLeft = workspace.TranslatePoint(new Point(), rootLayout).X;
             InteractionAssert(Math.Abs(workspaceLeft) <= 1 && Math.Abs(rootLayout.ActualWidth - workspace.ActualWidth) <= 1,
                 $"Complete workspace does not fill the content area: left={workspaceLeft}, width={workspace.ActualWidth}, available={rootLayout.ActualWidth}.");
@@ -147,9 +169,7 @@ internal static partial class Program
 
         void VerifyCompletePicture(string stage, Color backdrop, DeviceCornerProfile? profile = null, bool square = false)
         {
-            // The fitted video shares its top and bottom with the stage. Use
-            // one backing color to sample its antialiasing independently of
-            // the stage's own rounded outline.
+            // Isolate the video contour from the stage's own rounded outline.
             previewStage.Background = Brushes.Transparent;
             previewStage.BorderBrush = Brushes.Transparent;
             try { VerifyPicture(stage, backdrop, profile, square); }
@@ -468,6 +488,106 @@ internal static partial class Program
             var panelType = KeyboardField(main, "_leftWorkspacePanel").GetType();
             KeyboardCall(main, "SetLeftWorkspacePanel", Enum.Parse(panelType, "Devices"));
             FinishWorkspaceReveal(main);
+            if (liveRate)
+            {
+                center.ClearValue(Panel.BackgroundProperty);
+                static void WaitFor(Func<bool> ready, string error, int timeout)
+                {
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    while (!ready() && clock.ElapsedMilliseconds < timeout)
+                        AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+                    InteractionAssert(ready(), error);
+                }
+                main.Width = 1330;
+                main.Height = 860;
+                WaitFor(() => vm.Devices.Any(d => !d.IsWireless && d.ProductType == "iPad13,16"),
+                    "No connected USB iPad Air 5.", 50000);
+                vm.SelectedDevice = vm.Devices.Single(d => !d.IsWireless && d.ProductType == "iPad13,16");
+                var state = (DeviceCaptureState)KeyboardCall(vm, "GetOrCreateDeviceState", vm.SelectedDevice)!;
+                state.UsbProjectionMode = UsbProjectionMode.AirPlay;
+                state.FrameRate = sourceOnly ? 60 : 120;
+                state.PlayAudio = false;
+                state.InterpolationEnabled = false;
+                state.RenderWidth = state.RenderHeight = 0;
+                InteractionAssert(vm.StartCommand.CanExecute(null), "USB projection unavailable.");
+                vm.StartCommand.Execute(null);
+                WaitFor(() => vm.IsCapturing && vm.HasMirroringVideo && host.IsVisible &&
+                    vm.CurrentSessionHandle != 0, "USB preview unavailable.", 55000);
+                var handle = sessions.Get(vm.SelectedDevice.Udid)!.Handle!;
+                var surface = host.WindowHandle;
+                Settle();
+                Console.WriteLine($"Live USB {vm.SourceVideoWidth}x{vm.SourceVideoHeight} viewport {host.ActualWidth}x{host.ActualHeight}");
+                if (sourceOnly)
+                {
+                    // No GPU generation. Measure the same live USB session before and after the
+                    // decoder has seen a sustained run of healthy frames and a new keyframe.
+                    for (var pass = 0; pass < 3; pass++)
+                    {
+                        var first = core.GetDeviceSessionStatus(handle);
+                        var clock = System.Diagnostics.Stopwatch.StartNew();
+                        double presented = 0;
+                        for (int i = 0; i < 10; ++i)
+                        {
+                            AdvanceDispatcher(TimeSpan.FromSeconds(1));
+                            var status = core.GetDeviceSessionStatus(handle);
+                            var sample = NativeCore.PreviewRate(handle.RawHandle, surface);
+                            InteractionAssert(sample.Mode == 0 && sample.Target == 0 && status.State == CaptureState.Streaming,
+                                "Source test must stay connected without interpolation.");
+                            presented += Math.Max(0, sample.Fps);
+                            Console.WriteLine($"input={status.Fps:F1} preview={sample.Fps:F1} decode={status.LatencyMs:F1}");
+                        }
+                        var last = core.GetDeviceSessionStatus(handle);
+                        var sourceRate = (last.VideoFrames - first.VideoFrames) / clock.Elapsed.TotalSeconds;
+                        Console.WriteLine($"SOURCE window={pass} input={sourceRate:F2} preview={presented/10:F2}");
+                        if (pass > 0)
+                        {
+                            InteractionAssert(sourceRate >= 58,
+                                "Expected a moving 60 Hz source. Open preview-motion.html?fps=60 on the USB iPad.");
+                            InteractionAssert(presented / 10 >= Math.Min(sourceRate, 60) * .98,
+                                "The live preview fell behind the iPad at the 60 Hz render cap.");
+                        }
+                    }
+                    return 0;
+                }
+                var probe = vm.ProbeInterpolationAdaptersAsync();
+                WaitFor(() => probe.IsCompletedSuccessfully, "Adapter query failed.", 15000);
+                bool gained = true;
+                foreach (uint mode in new uint[] { 0, 11, 12, 5, 6, 0 })
+                {
+                    if ((mode == 11 && !vm.HasDlss) || (mode == 12 && !vm.HasFsr) ||
+                        (mode == 5 && !vm.HasRifeLite) || (mode == 6 && !vm.HasRife)) continue;
+                    vm.SelectedInterpolationAdapter = vm.PreviewAdapters[0];
+                    vm.InterpolationMode = mode switch { 11 => 3, 12 => 4, 5 => 1, 6 => 2, _ => 0 };
+                    vm.InterpolationRateIndex = 1;
+                    vm.InterpolationEnabled = mode != 0;
+                    InteractionAssert(state.PreviewInterpolation.Mode == mode, "Could not apply live mode.");
+                    var timer = System.Diagnostics.Stopwatch.StartNew();
+                    while (mode != 0 && NativeCore.PreviewRate(handle.RawHandle, surface).Mode != mode &&
+                        timer.Elapsed.TotalSeconds < 10) AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(1500));
+                    var start = core.GetDeviceSessionStatus(handle);
+                    timer.Restart();
+                    double total = 0;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        AdvanceDispatcher(TimeSpan.FromMilliseconds(1000));
+                        var status = core.GetDeviceSessionStatus(handle);
+                        var rate = NativeCore.PreviewRate(handle.RawHandle, surface);
+                        total += rate.Fps;
+                        Console.WriteLine($"mode={mode}/{rate.Mode} input={status.Fps:F1} preview={rate.Fps:F1} target={rate.Target} latency={status.LatencyMs:F1}");
+                    }
+                    var elapsed = timer.Elapsed.TotalSeconds;
+                    var end = core.GetDeviceSessionStatus(handle);
+                    double input = (end.VideoFrames - start.VideoFrames) / elapsed;
+                    Console.WriteLine($"LIVE engine={mode} input={input:F1} preview={total/8:F1}");
+                    if (mode != 0) gained &= NativeCore.PreviewRate(handle.RawHandle, surface).Mode == mode &&
+                        input >= 15 && total / 8 > input * 1.1;
+                    InteractionAssert(end.State == CaptureState.Streaming && end.VideoFrames > start.VideoFrames && total > 0,
+                        "Live USB source or renderer stalled.");
+                }
+                InteractionAssert(gained, "An available engine did not sustain more frames than the live moving input.");
+                return 0;
+            }
             if (livePhone)
             {
                 var timeout = System.Diagnostics.Stopwatch.StartNew();
@@ -522,6 +642,61 @@ internal static partial class Program
                 Console.WriteLine("PASS: active session shows waiting status before the first frame in Complete, Lightweight and fullscreen.");
             }
             Settle();
+            if (rateOutput is not null)
+            {
+                System.IO.Directory.CreateDirectory(rateOutput);
+                // Use normal workspace colors here instead of the geometry probe's green backdrop.
+                center.ClearValue(Panel.BackgroundProperty);
+                vm.HideInterfaceDescriptions = false;
+                main.Width = 1590;
+                Settle();
+                var state = sessions.Get(udid)!;
+                state.InterpolationEnabled = true;
+                state.InterpolationMode = 5;
+                state.InterpolationFps = 90;
+                KeyboardCall(vm, "NotifyInterpolationSettings");
+                InteractionAssert(core.SetDeviceInterpolation(session!, state.PreviewInterpolation).Success,
+                    "Could not start RIFE Lite for the preview rate test.");
+                var metric = (TextBlock)main.FindName("PreviewRateValue");
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var activeSince = TimeSpan.Zero;
+                var count = 0;
+                while (clock.Elapsed.TotalSeconds < 35)
+                {
+                    nv12.AsSpan(0, lumaLength).Fill((byte)(110 + count++ % 64));
+                    core.PushExternalFrame(session!, 1, width, height, nv12);
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
+                    var reading = NativeCore.PreviewRate(vm.CurrentSessionHandle, host.WindowHandle);
+                    if (reading.Mode is 8 or 9 or 10) throw new InvalidOperationException($"Preview provider failed ({reading.Mode}).");
+                    if (reading.Mode == 5 && activeSince == TimeSpan.Zero) activeSince = clock.Elapsed;
+                    if (activeSince == TimeSpan.Zero || (clock.Elapsed - activeSince).TotalSeconds < 2.5) continue;
+                    var status = core.GetDeviceSessionStatus(session!);
+                    KeyboardCall(vm, "ApplyCaptureStatus", status);
+                    main.UpdateLayout();
+                    InteractionAssert(reading.Target == 90 && reading.Fps > 0 && metric.IsVisible &&
+                        metric.Text == vm.PreviewFpsDisplay && double.TryParse(metric.Text, out var fps) && fps > 0 &&
+                        ((TextBlock)main.FindName("PreviewRateDescription")).Text.Contains("90") &&
+                        vm.FpsDisplay == $"{status.Fps:F1}" && NativeCore.PreviewRate(vm.CurrentSessionHandle, hwnd).Fps < 0,
+                        "Preview metric is missing or reads the wrong renderer.");
+                    Console.WriteLine($"PASS status bar input={vm.FpsDisplay} preview={metric.Text} target={reading.Target} engine={reading.Mode}");
+                    SaveWindowRender(main, System.IO.Path.Combine(rateOutput, "streaming.png"));
+                    vm.HideInterfaceDescriptions = true;
+                    main.UpdateLayout();
+                    InteractionAssert(metric.IsVisible && ((TextBlock)main.FindName("PreviewRateDescription")).Visibility == Visibility.Collapsed,
+                        "Compact mode hid the measured rate or retained an extra description.");
+                    SaveWindowRender(main, System.IO.Path.Combine(rateOutput, "compact.png"));
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(2200));
+                    KeyboardCall(vm, "ApplyCaptureStatus", core.GetDeviceSessionStatus(session!));
+                    main.UpdateLayout();
+                    InteractionAssert(metric.Text == $"{0:F1}", "Idle preview must settle at zero.");
+                    KeyboardCall(vm, "ApplyCaptureStatus", new NativeCaptureStatus { State = CaptureState.Stopped });
+                    main.UpdateLayout();
+                    InteractionAssert(metric.Text == "—", "Stopped preview must clear the rate.");
+                    Console.WriteLine("PASS idle, stop and window isolation.");
+                    return 0;
+                }
+                throw new InvalidOperationException("The preview rate test timed out.");
+            }
             if (toolbarVideoOnly)
             {
                 VerifyToolbarFocusPreview(main, vm, host, luminance =>
@@ -533,8 +708,32 @@ internal static partial class Program
             }
             if (rotationOnly)
             {
+                VerifyStageLayout();
                 VerifyRotationBeforeStatusPoll(ApplicationDisplayMode.Complete);
                 VerifyRotationBeforeStatusPoll(ApplicationDisplayMode.Lightweight);
+                vm.SelectedApplicationDisplayMode = ApplicationDisplayMode.Complete;
+                SetKeyboardField(vm, "_selectedDevice", DeviceViewModel.FromNative(new NativeDeviceInfo
+                {
+                    Udid = udid, Name = "Landscape iPad", ProductType = "iPad13,1", State = ConnectionState.Ready,
+                }, DeviceAppearance.Unknown));
+                KeyboardCall(vm, "NotifySelectedDeviceProperties");
+                var tablet = new byte[2360 * 1640 * 3 / 2];
+                tablet.AsSpan(0, 2360 * 1640).Fill(235);
+                tablet.AsSpan(2360 * 1640).Fill(128);
+                core.PushExternalFrame(session!, 1, 2360, 1640, tablet);
+                KeyboardCall(vm, "ApplyCaptureStatus", core.GetDeviceSessionStatus(session!));
+                KeyboardCall(main, "SynchronizeMainPreviewHost");
+                VerifyStageLayout();
+                InteractionAssert(host.FrameDimensions == (2360, 1640), "Landscape iPad frame was not presented.");
+                KeyboardCall(main, "MaximizeWindow", (object?)null);
+                VerifyStageLayout();
+                KeyboardCall(main, "ToggleFullScreen");
+                Settle();
+                InteractionAssert(!previewStage.IsVisible && panel.BorderThickness == default,
+                    "The stage border must disappear in fullscreen.");
+                KeyboardCall(main, "ToggleFullScreen");
+                VerifyStageLayout();
+                Console.WriteLine("PASS landscape iPad fits inside the normal and maximized preview borders.");
                 return 0;
             }
 

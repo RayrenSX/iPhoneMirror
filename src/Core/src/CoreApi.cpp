@@ -10,6 +10,7 @@
 #include "Logging.h"
 #include "Media/SdrBgraConverter.h"
 #include "Renderer/D3D11PreviewRenderer.h"
+#include "Renderer/FrameGenerator.h"
 #include "Transport/LibUsb0Readiness.h"
 #include "Transport/Socket.h"
 
@@ -59,6 +60,7 @@ struct MultiSessionContext {
     std::shared_ptr<iPhoneMirror::capture::ICaptureSession> capture;
     std::unordered_map<HWND, std::unique_ptr<iPhoneMirror::renderer::D3D11PreviewRenderer>> renderers;
     iPhoneMirror::capture::CapturePreferences preferences;
+    std::uint32_t interpolation_fps{}, interpolation_mode{}, interpolation_adapter{}, interpolation_multiplier{};
     float corner_radius{0.1784F};
     float corner_exponent{2.36F};
     std::string wired_device_identity;
@@ -1947,6 +1949,8 @@ std::int32_t IM_CALL im_session_attach_preview(iPhoneMirror::SessionHandle handl
             renderer->set_render_size_limit(context->preferences.render_max_width,
                 context->preferences.render_max_height);
             renderer->set_max_fps(context->preferences.target_fps);
+            renderer->set_interpolation(context->interpolation_fps,
+                context->interpolation_mode, context->interpolation_adapter, context->interpolation_multiplier);
             renderer->set_corner_profile(context->corner_radius, context->corner_exponent);
             renderer->set_color_output_preference(
                 context->preferences.color_output_preference);
@@ -2001,6 +2005,88 @@ std::int32_t IM_CALL im_session_set_video_preferences(iPhoneMirror::SessionHandl
         renderer->set_render_size_limit(width, height);
         renderer->set_max_fps(fps);
     }
+    return static_cast<std::int32_t>(iPhoneMirror::Result::Ok);
+}
+
+std::int32_t IM_CALL im_set_frame_runtime(const wchar_t* directory) {
+    try { return iPhoneMirror::renderer::detail::set_frame_runtime(directory) ? 0 : -1; }
+    catch (...) { return -1; }
+}
+
+std::uint32_t IM_CALL im_get_preview_adapter_capabilities(std::uint32_t key) {
+    try {
+        return iPhoneMirror::renderer::D3D11PreviewRenderer::adapter_capabilities(key);
+    } catch (...) { return 0; }
+}
+
+std::int32_t IM_CALL im_get_preview_adapter(
+    std::uint32_t index, std::uint32_t* key, wchar_t* name, std::uint32_t capacity) {
+    if (!key || !name || capacity < 128) return static_cast<std::int32_t>(iPhoneMirror::Result::InvalidArgument);
+    try {
+        return iPhoneMirror::renderer::D3D11PreviewRenderer::adapter_info(index, *key, name, capacity)
+            ? 0 : static_cast<std::int32_t>(iPhoneMirror::Result::DeviceNotFound);
+    } catch (...) {
+        return static_cast<std::int32_t>(iPhoneMirror::Result::InternalError);
+    }
+}
+
+double IM_CALL im_session_preview_rate(iPhoneMirror::SessionHandle handle,
+    void* hwnd, std::uint32_t* mode, std::uint32_t* target) {
+    if (mode) *mode = 0;
+    if (target) *target = 0;
+    auto context = find_multi_session(handle);
+    if (!context || !hwnd) return -1.0;
+    std::scoped_lock lock(context->renderers_mutex);
+    const auto found = context->renderers.find(static_cast<HWND>(hwnd));
+    if (found == context->renderers.end() || !found->second) return -1.0;
+    const auto& preview = *found->second;
+    if (mode) *mode = preview.active_interpolation_mode();
+    if (target) *target = preview.interpolation_target();
+    return preview.preview_fps();
+}
+
+std::uint32_t IM_CALL im_session_interpolation_mode(iPhoneMirror::SessionHandle handle) {
+    auto context = find_multi_session(handle);
+    if (!context) return 0;
+    std::scoped_lock lock(context->renderers_mutex);
+    std::uint32_t mode{};
+    for (const auto& [_, renderer] : context->renderers) {
+        const auto active = renderer->active_interpolation_mode();
+        if (active && (!mode || active < mode)) mode = active;
+    }
+    return mode;
+}
+
+std::int32_t IM_CALL im_session_set_interpolation(
+    iPhoneMirror::SessionHandle handle, std::uint32_t fps, std::uint32_t mode, std::uint32_t adapter) {
+    return im_session_set_interpolation_ex(handle, fps, mode, adapter, 0);
+}
+
+std::uint32_t IM_CALL im_session_interpolation_target(iPhoneMirror::SessionHandle handle) {
+    auto context = find_multi_session(handle);
+    if (!context) return 0;
+    std::scoped_lock lock(context->renderers_mutex);
+    for (const auto& [_, renderer] : context->renderers) {
+        if (auto target = renderer->interpolation_target()) return target;
+    }
+    return 0;
+}
+
+std::int32_t IM_CALL im_session_set_interpolation_ex(iPhoneMirror::SessionHandle handle,
+    std::uint32_t fps, std::uint32_t mode, std::uint32_t adapter, std::uint32_t multiplier) {
+    if (fps > 1000 || (mode && mode != 11 && mode != 12 && (mode < 5 || mode > 6)) || multiplier == 1 || multiplier > 4)
+        return fail(iPhoneMirror::Result::InvalidArgument, L"Invalid interpolation settings");
+    auto context = find_multi_session(handle);
+    if (!context) return fail(iPhoneMirror::Result::InvalidArgument, L"Unknown session handle");
+    std::shared_lock lifecycle(context->lifecycle_mutex);
+    if (!context->capture || context->stopped)
+        return fail(iPhoneMirror::Result::InvalidArgument, L"Session is stopped");
+    std::scoped_lock lock(context->renderers_mutex);
+    context->interpolation_fps = fps;
+    context->interpolation_mode = mode;
+    context->interpolation_adapter = adapter;
+    context->interpolation_multiplier = multiplier;
+    for (auto& [_, renderer] : context->renderers) renderer->set_interpolation(fps, mode, adapter, multiplier);
     return static_cast<std::int32_t>(iPhoneMirror::Result::Ok);
 }
 

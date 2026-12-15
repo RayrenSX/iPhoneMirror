@@ -42,6 +42,7 @@ public partial class MainWindow
         }
         Register("Resolution", ResolutionMetric, "ResolutionLabel", SymbolRegular.FullScreenMaximize20, "px");
         Register("FrameRate", FrameRateMetric, "FrameRateLabel", SymbolRegular.TopSpeed20, "fps");
+        Register("PreviewRate", PreviewRateMetric, "PreviewRateLabel", SymbolRegular.Window20, "fps");
         Register("Latency", LatencyMetric, "LatencyLabel", SymbolRegular.Timer20, "ms");
         Register("Audio", AudioMetric, "AudioLabel", SymbolRegular.Speaker220, "kHz · ch");
         Register("Battery", BatteryMetric, "StatusBarBattery", SymbolRegular.Battery720);

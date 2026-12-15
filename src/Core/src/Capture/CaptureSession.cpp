@@ -1823,7 +1823,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                             active_decoder_preference, true);
                     video_decoder->configure(format, 60, 1);
                     bundled_frame_buffers.reset();
-                    if (bundled_native_stream && media::BundledH264Decoder::has_single_cpu_budget()) {
+                    if (bundled_native_stream) {
                         // Published frames may outlive the decoder during a
                         // format change. Give the new format its own spare.
                         bundled_frame_buffers = std::make_shared<media::Nv12FrameBufferPool>();
@@ -1912,7 +1912,9 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                                 std::chrono::duration<double, std::milli>(queue_age).count(),
                                 video_skipped_presentation_count));
                         }
-                        if (throughput_mode) bundled_cadence.reset();
+                        // A single large IDR may take longer than one display interval.
+                        // Escalate an active low-delay decoder only for sustained pressure.
+                        if (throughput_mode && !using_reduced_bundled_buffer) bundled_cadence.reset();
                     }
 
                     std::vector<media::DecodedFrame> decoded_frames;
@@ -1961,6 +1963,8 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                                     std::make_unique<media::MediaFoundationVideoDecoder>(
                                         requested_preference, true);
                                 replacement->configure(format, 60, 1);
+                                if (bundled_frame_buffers)
+                                    replacement->set_bundled_h264_frame_buffer_pool(bundled_frame_buffers);
                                 const bool applied = detail::trial_and_commit_decoder(
                                     decoder_switch_, requested, replacement,
                                     [&](auto& candidate) {
@@ -2039,7 +2043,8 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                     }
 
                     if (bundled_native_stream && video_decoder->can_adjust_bundled_h264_buffer()) {
-                        bundled_cadence.observe(timestamp_100ns, decode_started - pending.received_at);
+                        bundled_cadence.observe(timestamp_100ns, decode_started - pending.received_at,
+                            using_reduced_bundled_buffer);
                         const auto reduce_buffer = bundled_cadence.reduce_buffer();
                         if (!decoded_by_replacement && requested_generation == applied_decoder_generation &&
                             reduce_buffer != using_reduced_bundled_buffer &&

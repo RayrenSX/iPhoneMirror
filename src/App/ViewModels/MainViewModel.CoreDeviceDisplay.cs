@@ -143,6 +143,11 @@ internal sealed partial class MainViewModel
                 var adjustments = _core.SetDeviceImageAdjustments(handle,
                     settings.Brightness, settings.Contrast, settings.Saturation, settings.Gamma);
                 if (!adjustments.Success) throw new InvalidOperationException(adjustments.Message);
+                if (settings.Interpolation.Fps != 0)
+                {
+                    var interpolation = _core.SetDeviceInterpolation(handle, settings.Interpolation);
+                    if (!interpolation.Success) throw new InvalidOperationException(interpolation.Message);
+                }
                 if (settings.AudioBuffer != ProjectionAudioBuffer.Default || settings.SyncAudioPreview)
                     _core.SetDeviceAudioPlaybackPreferences(handle, (uint)settings.AudioBuffer,
                         settings.SyncAudioPreview, deviceOutput: false);

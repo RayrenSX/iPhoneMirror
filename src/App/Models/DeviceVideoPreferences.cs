@@ -12,18 +12,33 @@ internal sealed record DeviceVideoPreferences(uint Width, uint Height, int Frame
         get => _usbProjectionMode;
         init => _usbProjectionMode = Enum.IsDefined(value) ? value : UsbProjectionMode.AirPlay;
     }
+    public bool InterpolationEnabled { get; init; }
+    public int InterpolationFps { get; init; } = 120;
+    public int InterpolationMultiplier { get; init; }
+    public int InterpolationMode { get; init; }
+    public uint InterpolationAdapter { get; init; }
     public bool SyncAudioPreview { get; init; }
     public ProjectionAudioBuffer AudioBuffer { get; init; }
     internal bool IsValid => Width <= 8192 && Height <= 8192 && (Width == 0) == (Height == 0) &&
         FrameRate is 24 or 30 or 60 or 120 && Enum.IsDefined(Decoder) && Enum.IsDefined(UsbProjectionMode);
     internal static DeviceVideoPreferences From(DeviceCaptureState state) =>
         new(state.RenderWidth, state.RenderHeight, state.FrameRate, state.DecoderPreference)
-        { UsbProjectionMode = state.UsbProjectionMode, SyncAudioPreview = state.SyncAudioPreview, AudioBuffer = state.AudioBuffer };
+        {
+            UsbProjectionMode = state.UsbProjectionMode, SyncAudioPreview = state.SyncAudioPreview,
+            AudioBuffer = state.AudioBuffer, InterpolationEnabled = state.InterpolationEnabled,
+            InterpolationFps = state.InterpolationFps, InterpolationMode = state.InterpolationMode,
+            InterpolationMultiplier = state.InterpolationMultiplier, InterpolationAdapter = state.InterpolationAdapter
+        };
     internal void Apply(DeviceCaptureState state)
     {
         if (!IsValid) return;
         state.RenderWidth = Width; state.RenderHeight = Height; state.FrameRate = FrameRate; state.DecoderPreference = Decoder;
         state.UsbProjectionMode = UsbProjectionMode;
+        state.InterpolationEnabled = InterpolationEnabled && InterpolationFps is >= 1 and <= 1000;
+        state.InterpolationFps = InterpolationFps is >= 1 and <= 1000 ? InterpolationFps : 120;
+        state.InterpolationMode = InterpolationMode is 5 or 6 or 11 or 12 ? InterpolationMode : 0;
+        state.InterpolationMultiplier = InterpolationMultiplier is >= 2 and <= 4 ? InterpolationMultiplier : 0;
+        state.InterpolationAdapter = InterpolationAdapter;
         state.SyncAudioPreview = SyncAudioPreview;
         state.AudioBuffer = Enum.IsDefined(AudioBuffer) ? AudioBuffer : default;
     }

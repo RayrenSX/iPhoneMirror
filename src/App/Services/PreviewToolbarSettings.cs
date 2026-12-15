@@ -11,7 +11,7 @@ internal sealed class PreviewToolbarSettings
     internal static readonly string[] AvailableItems = ["WirelessControlButton", "UsbControlButton", "BluetoothControlButton",
         "QuickMediaOutputButton", "QuickImageSettingsButton", "QuickPreviewWindowButton", "QuickScreenshotButton",
         "QuickCopyScreenTextButton", "QuickSendPreviewFilesButton", "QuickFullScreenButton"];
-    internal static readonly string[] StatusItems = ["Resolution", "FrameRate", "Latency", "Audio", "Battery", "Temperature"];
+    internal static readonly string[] StatusItems = ["Resolution", "FrameRate", "PreviewRate", "Latency", "Audio", "Battery", "Temperature"];
     internal bool IsStatusBar { get; init; }
     internal static PreviewToolbarSettings StatusDefaults() => new() { IsStatusBar = true, Items = StatusItems.ToList() };
     public List<string> Items { get; set; } = DefaultItems.ToList();

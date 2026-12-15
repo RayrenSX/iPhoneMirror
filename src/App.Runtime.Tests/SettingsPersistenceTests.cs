@@ -161,6 +161,9 @@ internal static partial class Program
                     "C migration must survive save and repeated reload.");
 
             SetKeyboardField(app, "_settingsStore", blockedStore);
+            vm.InterpolationEnabled = true;
+            InteractionAssert(!state.InterpolationEnabled && vm.SettingsStatus == LocalizationService.Get("SetupSaveFailed"),
+                "A failed interpolation save must leave the preview at its original rate.");
             var previousRate = state.FrameRate;
             var nextRate = previousRate == 30 ? 60 : 30;
             vm.SelectedFrameRate = nextRate;
@@ -265,6 +268,14 @@ internal static partial class Program
         {
             core.PushExternalFrame(handle, 1, 64, 96, new byte[64 * 96 * 3 / 2]);
             var before = core.GetDeviceSessionStatus(handle);
+            vm.InterpolationEnabled = true;
+            vm.InterpolationTarget = "165";
+            InteractionAssert(state.PreviewInterpolation.Fps == 165 && state.Handle == handle &&
+                core.GetDeviceSessionStatus(handle).VideoFrames == before.VideoFrames,
+                "Live interpolation must apply without restarting the capture session.");
+            vm.InterpolationEnabled = false;
+            InteractionAssert(state.PreviewInterpolation.Fps == 0 && state.Handle == handle,
+                "Disabling interpolation should preserve the native session.");
             var selectedRate = state.FrameRate == 60 ? 30 : 60;
             gate.Wait();
             gateHeld = true;

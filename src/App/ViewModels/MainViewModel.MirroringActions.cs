@@ -10,6 +10,17 @@ internal sealed partial class MainViewModel
     public string ProjectionPictureActionText => LocalizationService.Get(
         HasMirroringVideo ? "IndependentWindowImageSettings" : "MirroringActionStartFirst");
 
+    private bool _canReturnToMainPreview;
+    public string PreviewWindowActionText => LocalizationService.Get(
+        _canReturnToMainPreview ? "ReturnToMainPreview" : "SeparateWindow");
+    public bool CanTogglePreviewWindow => _canReturnToMainPreview || CanUseVisualPreviewTools;
+
+    internal void SetCanReturnToMainPreview(bool available)
+    {
+        if (Set(ref _canReturnToMainPreview, available, nameof(PreviewWindowActionText)))
+            OnPropertyChanged(nameof(CanTogglePreviewWindow));
+    }
+
     private static bool IsMirroringVideoAvailable(DeviceCaptureState? state) =>
         IsSessionPresentable(state) && state is { HasMirroringVideo: true, VideoProtected: false };
 

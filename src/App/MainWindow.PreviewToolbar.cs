@@ -209,7 +209,8 @@ public partial class MainWindow
         var baseline = (statusBar ? _previewStatusSettings : _previewToolbarSettings).Clone();
         Action<PreviewToolbarSettings> apply = statusBar ? ApplyPreviewStatusBar : ApplyPreviewToolbar;
         var catalog = statusBar ? StatusBarCatalog() : _previewToolbarItems.Where(x => x.Value is Button).Select(x =>
-            new ToolbarAction(x.Key, AutomationProperties.GetName(x.Value),
+            new ToolbarAction(x.Key, x.Value == QuickPreviewWindowButton
+                ? Localization.LocalizationService.Get("SeparateWindow") : AutomationProperties.GetName(x.Value),
                 ((StackPanel)((Button)x.Value).Content).Children.OfType<Controls.ThemedSymbolIcon>().FirstOrDefault()?.Symbol
                     ?? Wpf.Ui.Controls.SymbolRegular.Apps24)).ToList();
         var dialog = new PreviewToolbarSettingsWindow(baseline, catalog, apply, draft =>

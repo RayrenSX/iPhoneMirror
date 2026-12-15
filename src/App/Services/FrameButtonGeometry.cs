@@ -4,7 +4,26 @@ namespace IPhoneMirror.App.Services;
 
 internal enum FrameKey { Mute, VolumeUp, VolumeDown, LockScreen }
 internal enum FrameEdge { Top, Right, Bottom, Left }
-internal readonly record struct FrameButton(FrameKey Key, FrameEdge Edge, Rect Bounds);
+internal readonly record struct FrameButton(FrameKey Key, FrameEdge Edge, Rect Bounds)
+{
+    // Key describes the on-screen action. Indigo can emulate a physical
+    // rocker position, which iPadOS then interprets in the device orientation.
+    internal FrameKey DeviceKey { get; init; } = Key;
+
+    // Only always-dynamic iPads. Older models can use fixed buttons and
+    // some share their artwork with newer models, so check the actual target.
+    // https://support.apple.com/102354
+    internal FrameKey KeyForTransport(string transport, string? productType) =>
+        transport is "WiredDirect" or "WirelessDirect" && productType is
+            "iPad13,16" or "iPad13,17" or "iPad13,18" or "iPad13,19" or
+            "iPad14,1" or "iPad14,2" or "iPad14,3" or "iPad14,4" or "iPad14,5" or "iPad14,6" or
+            "iPad14,8" or "iPad14,9" or "iPad14,10" or "iPad14,11" or
+            "iPad15,3" or "iPad15,4" or "iPad15,5" or "iPad15,6" or "iPad15,7" or "iPad15,8" or
+            "iPad16,1" or "iPad16,2" or "iPad16,3" or "iPad16,4" or "iPad16,5" or "iPad16,6" or
+            "iPad16,8" or "iPad16,9" or "iPad16,10" or "iPad16,11" or
+            "iPad17,1" or "iPad17,2" or "iPad17,3" or "iPad17,4"
+            ? DeviceKey : Key;
+}
 
 internal static class FrameButtonGeometry
 {
@@ -89,7 +108,7 @@ internal static class FrameButtonGeometry
     }
 
     internal static FrameButton? Hit(DeviceFrameProfile frame, int turns, int width, int height,
-        double x, double y, double scale)
+        double x, double y, double scale, int windowTurns = 0)
     {
         var outer = PhoneFrameGeometry.ArtworkBounds(frame, turns, width, height);
         if (outer.IsEmpty || x < -8 * scale || y < 0 || x >= width || y >= height ||
@@ -107,7 +126,14 @@ internal static class FrameButtonGeometry
             if (vertical
                 ? y >= bounds.Top && y < bounds.Bottom && x >= bounds.Left - 8 * scale && x < bounds.Right + 6 * scale
                 : x >= bounds.Left && x < bounds.Right && y >= bounds.Top - 7 * scale && y < bounds.Bottom + 7 * scale)
-                return new(DisplayedKey(frame, button, turns), edge, bounds);
+            {
+                var key = DisplayedKey(frame, button, turns);
+                // The renderer adds the independent window's manual rotation
+                // to the device orientation. Only the latter affects iPadOS.
+                var deviceKey = frame.Id.StartsWith("ipad", StringComparison.Ordinal)
+                    ? RotateVolumeKey(key, button.Edge, turns - windowTurns) : key;
+                return new(key, edge, bounds) { DeviceKey = deviceKey };
+            }
         }
         return null;
     }
@@ -116,18 +142,22 @@ internal static class FrameButtonGeometry
     // Resolve after rotation so the hint and the captured click agree.
     private static FrameKey DisplayedKey(DeviceFrameProfile frame, FrameButton button, int turns)
     {
-        if (button.Key is not (FrameKey.VolumeUp or FrameKey.VolumeDown) ||
-            !(frame.Id.StartsWith("ipad", StringComparison.Ordinal) ||
-              frame.Id.StartsWith("iphone-duo", StringComparison.Ordinal))) return button.Key;
+        return frame.Id.StartsWith("ipad", StringComparison.Ordinal) ||
+            frame.Id.StartsWith("iphone-duo", StringComparison.Ordinal)
+            ? RotateVolumeKey(button.Key, button.Edge, turns) : button.Key;
+    }
 
+    private static FrameKey RotateVolumeKey(FrameKey key, FrameEdge portraitEdge, int turns)
+    {
+        if (key is not (FrameKey.VolumeUp or FrameKey.VolumeDown)) return key;
         var swap = (turns & 3) switch
         {
-            1 => button.Edge == FrameEdge.Top,
+            1 => portraitEdge == FrameEdge.Top,
             2 => true,
-            3 => button.Edge != FrameEdge.Top,
+            3 => portraitEdge != FrameEdge.Top,
             _ => false,
         };
-        if (!swap) return button.Key;
-        return button.Key == FrameKey.VolumeUp ? FrameKey.VolumeDown : FrameKey.VolumeUp;
+        if (!swap) return key;
+        return key == FrameKey.VolumeUp ? FrameKey.VolumeDown : FrameKey.VolumeUp;
     }
 }

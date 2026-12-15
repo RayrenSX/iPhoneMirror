@@ -60,6 +60,15 @@ internal sealed class MultiDevicePreviewManager : IDisposable
 
     internal bool IsOpen(DeviceViewModel? device) => device is not null &&
         _windows.ContainsKey(device.Udid);
+
+    internal bool ClosePreview(DeviceViewModel device)
+    {
+        if (!_windows.TryGetValue(device.Udid, out var window)) return false;
+        // The normal Closed handler owns removal, layout history and session lifetime.
+        window.Dispose();
+        return true;
+    }
+
     internal bool HasAnyOpen => _windows.Count != 0;
     internal event Action? PhoneFrameChanged;
 

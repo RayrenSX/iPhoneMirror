@@ -36,7 +36,7 @@ Join our QQ group to share your experience, ask questions, and discuss feature i
 
 **Windows 10 / 11 x64** · Windows ARM64 currently unsupported · .NET runtime and driver manager included
 
-**[Try 1.8.6-pre1](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre1)** · Click device frame buttons, choose a control mode per device and show the iPad Dock with a shortcut. [Preview notes](docs/releases/v1.8.6-pre1.md)
+**[Try 1.8.6-pre2](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre2)** · Download optional GPU interpolation in Projection settings. Toggle the independent window to return to the main preview. [Preview notes](docs/releases/v1.8.6-pre2.md)
 
 **Mirract 1.8.5** is the stable Windows x64 build. Use **Setup** for installation or extract the entire portable **ZIP** and run `iPhoneMirror.exe`.
 
@@ -47,8 +47,6 @@ Join our QQ group to share your experience, ask questions, and discuss feature i
 To upgrade, use the same package type as your current installation. Settings and device profiles carry over. [Upgrade instructions](docs/en/USER_GUIDE.md#install-update-and-uninstall)
 
 > Packages are not commercially code-signed; Windows may show SmartScreen or unknown-publisher warnings. iOS updates may affect USB private-protocol and AirPlay compatibility. Check your downloaded version's release notes for available features.
-
-[Optional GPU interpolation package 1.0.0-test1](docs/releases/frames-v1.0.0-test1.md) for builds with the interpolation download button. It does not update the app.
 
 ## Quick start
 

@@ -104,7 +104,7 @@ internal static partial class Program
                             $"{key}: description visibility does not follow the preference.");
                 }
             }
-            var names = new[] { "DeviceUnlockDescription", "ResolutionDescription", "FrameRateDescription", "LatencyDescription", "AudioDescription", "ProjectionPhoneFrameDescription" };
+            var names = new[] { "DeviceUnlockDescription", "ResolutionDescription", "FrameRateDescription", "PreviewRateDescription", "LatencyDescription", "AudioDescription", "ProjectionPhoneFrameDescription" };
             void AssertDescriptions(bool hidden)
             {
                 DrainDispatcher(); owner.UpdateLayout();
@@ -160,6 +160,27 @@ internal static partial class Program
                     "Hiding output descriptions must retain the virtual camera waiting status.");
                 foreach (var surface in new DependencyObject[] { owner, projection! })
                 {
+                    var settings = (FrameworkElement)((FrameworkElement)surface).FindName("InterpolationSettings");
+                    var interpolationToggle = (CheckBox)settings.FindName("EnableInterpolation");
+                    var options = (StackPanel)settings.FindName("InterpolationOptions");
+                    var binding = interpolationToggle.GetBindingExpression(CheckBox.IsCheckedProperty)!.ParentBinding;
+                    interpolationToggle.ClearValue(CheckBox.IsCheckedProperty);
+                    interpolationToggle.IsChecked = false;
+                    settings.UpdateLayout();
+                    InteractionAssert(options.Visibility == Visibility.Collapsed && options.DesiredSize.Height == 0,
+                        "Disabled interpolation must leave no space for options.");
+                    interpolationToggle.IsChecked = true;
+                    settings.UpdateLayout();
+                    InteractionAssert(options.Visibility == Visibility.Visible, "Enabled interpolation must reveal options.");
+                    var download = (Button)settings.FindName("DownloadFrames");
+                    var downloadHelp = (TextBlock)settings.FindName("DownloadDescription");
+                    InteractionAssert(download.Visibility == Visibility.Visible &&
+                        downloadHelp.Visibility == (hidden ? Visibility.Collapsed : Visibility.Visible) &&
+                        (!hidden || downloadHelp.DesiredSize.Height == 0) && downloadHelp.Text.Contains("MiB"),
+                        "Both windows must retain the frame download action and collapse only its description.");
+                    AssertResourceDescriptions(surface, new[] { "FrameInterpolationHelp", "InterpolationAutoHelp", "InterpolationCustomHelp" }, hidden);
+                    AssertResourceDescriptions(surface, new[] { "FrameInterpolationLabel", "InterpolationTargetLabel", "InterpolationAdapterLabel", "InterpolationModeLabel" }, hidden: false);
+                    interpolationToggle.SetBinding(CheckBox.IsCheckedProperty, binding);
                     var capabilities = (TextBlock)((FrameworkElement)surface).FindName("SelectedControlCapabilitiesText");
                     InteractionAssert(capabilities.Visibility == (hidden ? Visibility.Collapsed : Visibility.Visible) &&
                         (!hidden || capabilities.DesiredSize.Height == 0),
@@ -248,7 +269,7 @@ internal static partial class Program
             var values = Visuals(owner.FindName("StatisticsItems") as DependencyObject ?? owner)
                 .OfType<TextBlock>().ToDictionary(t => t, System.Windows.Automation.AutomationProperties.GetAutomationId);
             TextBlock Value(string id) => values.Single(pair => pair.Value == id).Key;
-            var metrics = new[] { Value("ResolutionValue"), Value("FrameRateValue"), Value("LatencyValue"), Value("AudioValue") };
+            var metrics = new[] { Value("ResolutionValue"), Value("FrameRateValue"), Value("PreviewRateValue"), Value("LatencyValue"), Value("AudioValue") };
             InteractionAssert(metrics.All(metric => metric.Text == "—"), "Idle statistics must share the same placeholder.");
             var captureStatus = new NativeCaptureStatus
             {
@@ -256,8 +277,9 @@ internal static partial class Program
                 LatencyMs = 1.8, AudioSampleRate = 48000, AudioChannels = 2, Message = string.Empty,
             };
             KeyboardCall(vm, "ApplyCaptureStatus", captureStatus);
+            KeyboardCall(vm, "UpdatePreviewRate", 117.4, 5U, 120U);
             owner.UpdateLayout();
-            InteractionAssert(metrics.Select(metric => metric.Text).SequenceEqual(new[] { "1082×2340", $"{58.7:F1}", $"{1.8:F1}", "48 · 2" }),
+            InteractionAssert(metrics.Select(metric => metric.Text).SequenceEqual(new[] { "1082×2340", $"{58.7:F1}", $"{117.4:F1}", $"{1.8:F1}", "48 · 2" }),
                 "Active statistics must show values without repeating units.");
             SaveWindowRender(owner, Path.Combine(output, "statistics-active.png"));
             captureStatus.State = CaptureState.Stopped;
@@ -266,8 +288,8 @@ internal static partial class Program
             InteractionAssert(metrics.All(metric => metric.Text == "—"), "Stopped capture must not retain old statistics.");
             KeyboardCall(vm, "ResetPreviewState");
             owner.UpdateLayout();
-            InteractionAssert(metrics.All(metric => metric.Text == "—"), "Stopping capture must reset all four statistics.");
-            Console.WriteLine("PASS: all four statistics share the idle/reset placeholder and show unitless capture values.");
+            InteractionAssert(metrics.All(metric => metric.Text == "—"), "Stopping capture must reset all five statistics.");
+            Console.WriteLine("PASS: all five statistics share the idle/reset placeholder and show unitless capture values.");
             Console.WriteLine("PASS: main/settings/child-window descriptions and driver header toggle live; labels retained; resize, legacy/clone/persistence, both themes, full screen and save-failure rollback/retry.");
             return 0;
         }

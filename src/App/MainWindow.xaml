@@ -1318,14 +1318,14 @@
                             </Button>
                             <Button x:Name="SidebarQuickPreviewWindowButton" Click="OnPreviewWindowClick"
                                     Style="{StaticResource MirroringActionButton}"
-                                    IsEnabled="{Binding CanUseVisualPreviewTools}"
-                                    ToolTip="{DynamicResource SeparateWindow}"
-                                    AutomationProperties.Name="{DynamicResource SeparateWindow}"
+                                    IsEnabled="{Binding CanTogglePreviewWindow}"
+                                    ToolTip="{Binding PreviewWindowActionText}"
+                                    AutomationProperties.Name="{Binding PreviewWindowActionText}"
                                     AutomationProperties.AutomationId="SidebarQuickPreviewWindowButton">
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                     <controls:ThemedSymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="WindowNew20" FontSize="18" Width="24" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{DynamicResource SeparateWindow}" Grid.Column="1" Margin="10,0,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding PreviewWindowActionText}" Grid.Column="1" Margin="10,0,0,0" TextWrapping="Wrap"/>
                                 </Grid>
                             </Button>
                             <Border Style="{StaticResource MirroringActionSeparator}"/>
@@ -1496,13 +1496,13 @@
                             </Button>
                             <Button x:Name="QuickPreviewWindowButton" Click="OnPreviewWindowClick"
                                     Style="{StaticResource PreviewToolButton}"
-                                    IsEnabled="{Binding CanUseVisualPreviewTools}"
-                                    ToolTip="{DynamicResource SeparateWindow}"
-                                    AutomationProperties.Name="{DynamicResource SeparateWindow}"
+                                    IsEnabled="{Binding CanTogglePreviewWindow}"
+                                    ToolTip="{Binding PreviewWindowActionText}"
+                                    AutomationProperties.Name="{Binding PreviewWindowActionText}"
                                     AutomationProperties.AutomationId="QuickPreviewWindowButton">
                                 <StackPanel Orientation="Horizontal">
                                     <controls:ThemedSymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="WindowNew20" FontSize="14"/>
-                                    <TextBlock Text="{DynamicResource SeparateWindow}" Margin="6,0,0,0"/>
+                                    <TextBlock Text="{Binding PreviewWindowActionText}" Margin="6,0,0,0"/>
                                 </StackPanel>
                             </Button>
                             <Button x:Name="QuickScreenshotButton" Click="OnScreenshotClick"
@@ -1963,7 +1963,7 @@
                         <Grid x:Name="IndependentPreviewSurface"
                               AutomationProperties.AutomationId="IndependentPreviewSurface"
                               Background="{DynamicResource PreviewChromeBrush}"
-                              Panel.ZIndex="3" IsHitTestVisible="False"
+                              Panel.ZIndex="3"
                               Visibility="Collapsed">
                             <StackPanel HorizontalAlignment="Center"
                                         VerticalAlignment="Center" MaxWidth="440">
@@ -1983,6 +1983,11 @@
                                            FontSize="{DynamicResource FontSize21}" FontWeight="SemiBold"
                                            TextAlignment="Center" TextWrapping="Wrap"
                                            Margin="0,20,0,0"/>
+                                <Button x:Name="ReturnToMainPreviewButton" Click="OnReturnToMainPreviewClick"
+                                        AutomationProperties.AutomationId="ReturnToMainPreviewButton"
+                                        Content="{DynamicResource ReturnToMainPreview}"
+                                        Style="{StaticResource PrimaryButton}" HorizontalAlignment="Center"
+                                        Margin="0,16,0,0"/>
                             </StackPanel>
                         </Grid>
                         <Grid x:Name="MediaCastSurface" Visibility="Collapsed"
@@ -2162,6 +2167,7 @@
                                         <Condition Binding="{Binding Visibility, ElementName=StatisticsViewport}" Value="Collapsed"/>
                                         <Condition Binding="{Binding UsbWarningVisibility}" Value="Collapsed"/>
                                         <Condition Binding="{Binding CaptureWarningVisibility}" Value="Collapsed"/>
+                                        <Condition Binding="{Binding InterpolationWarningVisibility}" Value="Collapsed"/>
                                         <Condition Binding="{Binding MediaOutputStatusVisibility}" Value="Collapsed"/>
                                     </MultiDataTrigger.Conditions>
                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -2209,6 +2215,9 @@
                             <TextBlock Text="{Binding UsbWarningText}" Margin="13,0,13,10" TextWrapping="Wrap"
                                        Foreground="{DynamicResource ErrorBrush}" FontWeight="SemiBold"
                                        Visibility="{Binding UsbWarningVisibility}" AutomationProperties.LiveSetting="Assertive"/>
+                            <TextBlock x:Name="InterpolationWarningText" Margin="13,0,13,10" TextWrapping="Wrap"
+                                       Text="{Binding InterpolationWarning}" Visibility="{Binding InterpolationWarningVisibility}"
+                                       AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource ErrorBrush}"/>
                             <TextBlock x:Name="CaptureWarningText" Margin="13,0,13,10"
                                    Text="{Binding CaptureStatus}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource MutedTextBrush}"
@@ -2228,7 +2237,14 @@
                             <TextBlock Style="{StaticResource StatLabel}" TextTrimming="CharacterEllipsis"><Run Text="{DynamicResource FrameRateLabel}"/><Run Text=" / fps"/></TextBlock>
                             <TextBlock TextWrapping="NoWrap" Text="{Binding FpsDisplay}" Style="{StaticResource StatValue}"
                                        AutomationProperties.AutomationId="FrameRateValue"/>
-                            <TextBlock x:Name="FrameRateDescription" Text="{Binding TargetFpsDisplay}" Style="{StaticResource InterfaceDescription}"/>
+                            <TextBlock x:Name="FrameRateDescription" Text="{DynamicResource InputRateDescription}" Style="{StaticResource InterfaceDescription}"/>
+                        </StackPanel>
+                        <StackPanel x:Name="PreviewRateMetric" Margin="13" ToolTip="{Binding PreviewRateHint}">
+                            <TextBlock Style="{StaticResource StatLabel}" TextTrimming="CharacterEllipsis"><Run Text="{DynamicResource PreviewRateLabel}"/><Run Text=" / fps"/></TextBlock>
+                            <TextBlock x:Name="PreviewRateValue" TextWrapping="NoWrap" Text="{Binding PreviewFpsDisplay}" Style="{StaticResource StatValue}"
+                                       AutomationProperties.Name="{DynamicResource PreviewRateLabel}"
+                                       AutomationProperties.AutomationId="PreviewRateValue"/>
+                            <TextBlock x:Name="PreviewRateDescription" Text="{Binding TargetFpsDisplay}" Style="{StaticResource InterfaceDescription}"/>
                         </StackPanel>
                         <StackPanel x:Name="LatencyMetric" Margin="13">
                             <TextBlock Style="{StaticResource StatLabel}" TextTrimming="CharacterEllipsis"><Run Text="{DynamicResource LatencyLabel}"/><Run Text=" / ms"/></TextBlock>
@@ -2698,7 +2714,7 @@
                                         </Style>
                                     </Border.Style>
                                     <StackPanel>
-                                        <TextBlock Text="{DynamicResource PictureSettingsTitle}" Style="{StaticResource ControlSectionTitle}"/>
+                                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource PictureSettingsHeader}"/>
                                         <StackPanel Visibility="{Binding VideoSettingsVisibility}">
                                             <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource VideoSettingsAutomaticHelp}"
                                                 Foreground="{DynamicResource MutedTextBrush}"
@@ -2725,29 +2741,17 @@
                                                 <ComboBox Grid.Row="1" Grid.Column="2" AutomationProperties.Name="{DynamicResource TargetFrameRate}"
                                                     x:Name="FrameRateComboBox"
                                                     ItemsSource="{Binding FrameRates}"
-                                                    IsEnabled="{Binding CanChangeVideoPipeline}"
                                                     ItemStringFormat="{}{0} fps"
+                                                    Style="{StaticResource PreviewFrameRateLimit}"
                                                     SelectedItem="{Binding SelectedFrameRate, Mode=TwoWay}"/>
                                             </Grid>
-                                            <StackPanel>
-                                                    <TextBlock Text="{DynamicResource DecoderPreferenceLabel}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
-                                                    <ComboBox AutomationProperties.Name="{DynamicResource DecoderPreferenceLabel}"
-                                                        ItemsSource="{Binding DecoderPreferences}"
-                                                        DisplayMemberPath="Label"
-                                                        IsEnabled="{Binding CanChangeDecoderPipeline}"
-                                                        SelectedItem="{Binding SelectedDecoderPreference, Mode=TwoWay}"/>
-                                                    <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource VideoPipelinePreferenceHelp}"
-                                                        Foreground="{DynamicResource MutedTextBrush}"
-                                                        FontSize="{DynamicResource CaptionFontSize}"
-                                                        TextWrapping="Wrap"
-                                                        Margin="0,6,0,0"/>
-                                                </StackPanel>
-                                            <StackPanel Margin="0,10,0,0">
-                                                <Button Margin="0,8,0,0"
-                                                    Content="{DynamicResource MoreImageSettingsButton}"
-                                                    Command="{Binding MoreImageSettingsCommand}"
-                                                    Style="{StaticResource SettingsActionButton}"/>
-                                            </StackPanel>
+                                            <TextBlock Text="{DynamicResource DecoderPreferenceLabel}" Style="{StaticResource DetailLabel}" Margin="0,12,0,5"/>
+                                            <ComboBox AutomationProperties.Name="{DynamicResource DecoderPreferenceLabel}"
+                                                      ItemsSource="{Binding DecoderPreferences}" DisplayMemberPath="Label"
+                                                      IsEnabled="{Binding CanChangeDecoderPipeline}"
+                                                      SelectedItem="{Binding SelectedDecoderPreference, Mode=TwoWay}"/>
+                                            <TextBlock Text="{DynamicResource VideoPipelinePreferenceHelp}" Style="{StaticResource SettingsDescription}"/>
+                                            <controls:FrameInterpolationSettings x:Name="InterpolationSettings" Margin="0,16,0,0"/>
                                             <TextBlock Text="{Binding SettingsStatus}" Visibility="{Binding VideoSettingsFeedbackVisibility}"
                                                 Foreground="{DynamicResource MutedTextBrush}"
                                                 FontSize="{DynamicResource CaptionFontSize}"
@@ -2949,18 +2953,23 @@
                                         </CheckBox>
                                         <TextBlock Text="{DynamicResource ImageHelp}" Visibility="{DynamicResource InterfaceDescriptionsVisibility}"
                                             Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap" Margin="0,6,0,0"/>
-                                        <UniformGrid Columns="2" Margin="0,8,0,0" IsEnabled="{Binding CanTransferClipboard}" ToolTip="{DynamicResource ImageHelp}">
-                                            <Button Margin="0,0,4,0" Style="{StaticResource CompactButton}" HorizontalAlignment="Stretch"
+                                        <Grid Margin="0,8,0,0" IsEnabled="{Binding CanTransferClipboard}" ToolTip="{DynamicResource ImageHelp}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Button Style="{StaticResource CompactButton}" HorizontalAlignment="Stretch"
                                                 MinHeight="40" Click="OnClipboardTransfer"
                                                 AutomationProperties.AutomationId="PushImageButton">
                                                 <TextBlock Text="{DynamicResource PushImage}" TextAlignment="Center" TextWrapping="Wrap"/>
                                             </Button>
-                                            <Button Margin="4,0,0,0" Style="{StaticResource CompactButton}" HorizontalAlignment="Stretch"
+                                            <Button Grid.Column="2" Style="{StaticResource CompactButton}" HorizontalAlignment="Stretch"
                                                 MinHeight="40" Click="OnClipboardTransfer"
                                                 AutomationProperties.AutomationId="PullImageButton" x:Name="PullImage">
                                                 <TextBlock Text="{DynamicResource PullImage}" TextAlignment="Center" TextWrapping="Wrap"/>
                                             </Button>
-                                        </UniformGrid>
+                                        </Grid>
                                         <TextBlock x:Name="ImageTransferStatus" Text="{Binding ClipboardMessage, Mode=OneWay}" Style="{StaticResource OptionalSettingsMessage}"/>
                                     </StackPanel>
                                 </Border>

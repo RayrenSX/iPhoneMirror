@@ -34,6 +34,14 @@ internal sealed class DeviceCaptureState
     internal uint RenderWidth { get; set; }
     internal uint RenderHeight { get; set; }
     internal int FrameRate { get; set; } = 60;
+    internal bool InterpolationEnabled { get; set; }
+    internal int InterpolationFps { get; set; } = 120;
+    internal int InterpolationMultiplier { get; set; }
+    internal int InterpolationMode { get; set; }
+    internal uint InterpolationAdapter { get; set; }
+    internal PreviewInterpolationOptions PreviewInterpolation => InterpolationEnabled
+        ? new((uint)InterpolationFps, (uint)InterpolationMode, InterpolationAdapter,
+            InterpolationMode is 11 or 12 ? 2U : (uint)InterpolationMultiplier) : default;
     internal bool PlayAudio { get; set; } = true;
     internal bool AudioOnDevice { get; set; }
     internal bool SyncAudioPreview { get; set; }

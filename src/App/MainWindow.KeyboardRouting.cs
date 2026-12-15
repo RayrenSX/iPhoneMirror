@@ -82,7 +82,8 @@ public partial class MainWindow
         Local(0x74, 0, "RefreshDevices", () => _ = _viewModel.RefreshAsync(forceDeviceEnumeration: true));
         Local(0x52, KeyboardShortcut.Control, "RefreshPreview", RefreshPreview);
         Local(0x50, KeyboardShortcut.Control | KeyboardShortcut.Shift, "PreviewWindow",
-            () => OnPreviewWindowClick(this, new RoutedEventArgs()));
+            () => _ = TogglePreviewWindowAsync(), () => IsLocalShortcutForeground || _viewModel.IsMediaCastSelected,
+            mediaPreview: true);
         Local(0x4C, KeyboardShortcut.Control, "Diagnostics", () =>
         {
             if (Application.Current is App app) app.ShowAboutWindow(this, _viewModel, showDiagnostics: true);

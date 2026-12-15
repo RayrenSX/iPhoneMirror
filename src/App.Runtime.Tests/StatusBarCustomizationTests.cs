@@ -40,10 +40,15 @@ internal static partial class Program
                 State = CaptureState.Streaming, Width = 2360, Height = 1640, Fps = 59.9,
                 LatencyMs = 3.7, AudioSampleRate = 48000, AudioChannels = 2, Message = string.Empty
             });
+            KeyboardCall(vm, "UpdatePreviewRate", 117.4, 5U, 120U);
+            var rate = (TextBlock)main.FindName("PreviewRateValue");
             SetKeyboardField(vm, "_batteryDevice", "status-fixture");
             SetKeyboardField(vm, "_batterySample", new UsbBatterySample(48, false, 36.5));
             KeyboardCall(vm, "NotifyUsbHealthProperties");
             Settle();
+            InteractionAssert(rate.IsVisible && rate.Text == $"{117.4:F1}" && vm.FpsDisplay == $"{59.9:F1}",
+                "The preview and input rates must come from separate readings.");
+            SaveWindowRender(main, Path.Combine(output, "preview-rate.png"));
             var source = main.ToolbarFocusRegion(true);
             InteractionAssert(!source.IsEmpty && source.Top > main.ActualHeight / 2, "Status bar has no bottom origin.");
             var editor = new PreviewToolbarSettingsWindow(baseline, main.StatusBarCatalog(), main.ApplyPreviewStatusBar, _ => true)
@@ -79,7 +84,7 @@ internal static partial class Program
                 var item = (FrameworkElement)list.ItemContainerGenerator.ContainerFromIndex(index);
                 return item.TranslatePoint(new Point(item.ActualWidth / 2, item.ActualHeight / 2), list);
             }
-            editor.BeginToolbarDrag("Battery", Center(4));
+            editor.BeginToolbarDrag("Battery", Center(baseline.Items.IndexOf("Battery")));
             editor.UpdateToolbarDrag(new Point(0, Center(0).Y));
             editor.EndToolbarDrag(cancel: false);
             Settle();
@@ -87,18 +92,21 @@ internal static partial class Program
                 Bounds("SelectionTools").Top >= Bounds("PreviewList").Bottom - 2 &&
                 Bounds("SelectionTools").Bottom <= editor.ActualHeight,
                 "Reordering the bottom row did not preserve the selection below it.");
+            editor.SetItemVisible("PreviewRate", false);
             editor.SetItemVisible("Temperature", false);
             KeyboardCall(editor, "OnLibrary", editor, new RoutedEventArgs());
             Settle();
             InteractionAssert(battery.IsVisible && !temperature.IsVisible && Bounds("SettingsPanel").Bottom < target.Top,
                 "The library obscured the row or hiding temperature also removed battery.");
             SaveWindowRender(editor, Path.Combine(output, "library.png"));
+            InteractionAssert(!rate.IsVisible, "Hiding the preview rate left a value on the bar.");
+            editor.SetItemVisible("PreviewRate", true);
             editor.SetItemVisible("Temperature", true);
             var mode = (CheckBox)editor.FindName("IconsOnlyCheck");
             mode.IsChecked = true;
             mode.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Settle();
-            InteractionAssert(battery.Text == "48%" && temperature.Text.Contains("°C") &&
+            InteractionAssert(rate.IsVisible && rate.Text == $"{117.4:F1}" && battery.Text == "48%" && temperature.Text.Contains("°C") &&
                 ((FrameworkElement)main.FindName("TemperatureMetric")).IsVisible, "Icon mode lost live readings.");
             SaveWindowRender(main, Path.Combine(output, "icons.png"));
             KeyboardCall(editor, "OnCancel", editor, new RoutedEventArgs());
@@ -113,7 +121,7 @@ internal static partial class Program
             main.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
             {
                 var modal = app.Windows.OfType<PreviewToolbarSettingsWindow>().Single();
-                modal.MoveItem("Latency", -2);
+                modal.MoveItem("Latency", -3);
                 modal.SetItemVisible("Battery", false);
                 KeyboardCall(modal, "OnDone", modal, new RoutedEventArgs());
             });
@@ -122,7 +130,7 @@ internal static partial class Program
             store.Save(app.UpdateSettings);
             var restored = store.Load().Clone();
             InteractionAssert(restored.PreviewStatusBar is { IsStatusBar: true } saved && saved.Items[0] == "Latency" &&
-                !saved.Items.Contains("Battery") && restored.PreviewToolbar!.Items.SequenceEqual(["QuickScreenshotButton"]) &&
+                saved.Items.Contains("PreviewRate") && !saved.Items.Contains("Battery") && restored.PreviewToolbar!.Items.SequenceEqual(["QuickScreenshotButton"]) &&
                 row.Children[0] == main.FindName("LatencyMetric") && temperature.IsVisible && !battery.IsVisible,
                 "Saving a custom status bar lost its order, broke USB visibility or affected the top toolbar.");
             var invalid = JsonSerializer.Deserialize<UpdateSettings>(
@@ -162,7 +170,7 @@ internal static partial class Program
             KeyboardCall(hidden, "OnReset", hidden, new RoutedEventArgs());
             Settle();
             InteractionAssert(hidden.Draft.Items.SequenceEqual(PreviewToolbarSettings.StatusItems) &&
-                battery.IsVisible && temperature.IsVisible, "Reset did not restore all six metrics.");
+                battery.IsVisible && temperature.IsVisible, "Reset did not restore all seven metrics.");
             hidden.FocusAnimationEnabled = false;
             KeyboardCall(hidden, "OnCancel", hidden, new RoutedEventArgs());
             Console.WriteLine("PASS status customization: lower zoom, drag, library, independent USB fields, icons, cancel, persistence, empty slide and reset.");

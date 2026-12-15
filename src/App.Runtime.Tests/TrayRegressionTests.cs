@@ -81,7 +81,9 @@ internal static partial class Program
                 SetKeyboardField(main, "_mediaCastActive", true);
                 KeyboardCall(main, "ShowMediaCastPreviewWindow");
                 var mediaWindow = (IDisposable)KeyboardField(main, "_mediaCastPreviewWindow");
-                InteractionAssert(!main.IsVisible, "Media projection showed the main workspace.");
+                WaitReviewTask((Task)KeyboardCall(main, "TogglePreviewWindowAsync")!);
+                InteractionAssert(!main.IsVisible && ReferenceEquals(mediaWindow, KeyboardField(main, "_mediaCastPreviewWindow")) &&
+                    requests == before, "The tray action must keep the independent window and playback active.");
                 if (closeWindow) mediaWindow.Dispose();
                 else KeyboardCall(vm, "RequestMediaCastStop", false);
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(120));
@@ -195,7 +197,13 @@ internal static partial class Program
             if (releaseList) ReleaseRequests++;
             var content = releaseList
                 ? ReturnUpdate
-                    ? """[{"tag_name":"v999.0.0","name":"Test update","body":"Test","draft":false,"prerelease":false,"published_at":"2026-10-01T00:00:00Z","assets":[]}]"""
+                    ? """
+                      [{"tag_name":"v999.0.0","name":"Test update","body":"Test","draft":false,"prerelease":false,
+                        "published_at":"2026-10-01T00:00:00Z","assets":[
+                          {"name":"Mirract-win-x64.zip","browser_download_url":"https://github.com/RayrenSX/iPhoneMirror/releases/download/v999.0.0/Mirract-win-x64.zip"},
+                          {"name":"Mirract-Setup-win-x64.exe","browser_download_url":"https://github.com/RayrenSX/iPhoneMirror/releases/download/v999.0.0/Mirract-Setup-win-x64.exe"}
+                        ]}]
+                      """
                     : "[]"
                 : "# Test update\nOffline tray regression fixture.";
             return Task.FromResult(new HttpResponseMessage(Fail ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK)

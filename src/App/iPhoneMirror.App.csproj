@@ -25,7 +25,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>iPhoneMirror</AssemblyName>
     <RootNamespace>IPhoneMirror.App</RootNamespace>
-    <Version>1.8.6-pre1</Version>
+    <Version>1.8.6-pre2</Version>
     <AssemblyVersion>1.8.6.0</AssemblyVersion>
     <FileVersion>1.8.6.0</FileVersion>
     <Authors>RayrenSX</Authors>
@@ -171,6 +171,7 @@
     <EmbeddedResource Include="Assets\Donation\wechat.png" LogicalName="IPhoneMirror.App.Donation.wechat.png" />
     <EmbeddedResource Include="Assets\Donation\alipay.png" LogicalName="IPhoneMirror.App.Donation.alipay.png" />
     <EmbeddedResource Include="Assets\Donation\paypal.png" LogicalName="IPhoneMirror.App.Donation.paypal.png" />
+    <EmbeddedResource Include="..\..\config\frame-components.json" LogicalName="IPhoneMirror.App.Components.FrameGeneration.json" />
     <Content Include="native\iPhoneMirror.Core.dll" Condition="Exists('native\iPhoneMirror.Core.dll')">
       <Link>iPhoneMirror.Core.dll</Link>
       <TargetPath>iPhoneMirror.Core.dll</TargetPath>

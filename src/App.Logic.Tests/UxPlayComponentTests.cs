@@ -88,7 +88,7 @@ internal static class UxPlayComponentTests
             Check(UxPlayComponent.FindInstalledExecutable(descriptor, cache) is null, "unlisted DLLs are rejected");
             File.Delete(injectedFile);
 
-            using (var cacheLock = await UxPlayComponent.AcquireCacheLockAsync(cache, CancellationToken.None))
+            using (var cacheLock = await ComponentCache.AcquireCacheLockAsync(cache, CancellationToken.None))
             using (var waitingCancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(250)))
             {
                 try
@@ -138,7 +138,7 @@ internal static class UxPlayComponentTests
 
             foreach (var path in new[] { "../outside.exe", "/absolute", "bin/x:ads", "bin\\x.dll", "bin/NUL.txt", "bin/.. /x", "bin/file." })
             {
-                try { UxPlayComponent.ValidateRelativePath(path); throw new Exception("Unsafe path accepted: " + path); }
+                try { ComponentCache.ValidateRelativePath(path); throw new Exception("Unsafe path accepted: " + path); }
                 catch (InvalidDataException) { }
             }
             // The ZIP has an unsafe path while the trusted descriptor still expects safe names.
@@ -159,6 +159,7 @@ internal static class UxPlayComponentTests
             var release = ReleaseParser.ParseLatest("""
                 [{"tag_name":"v1.2.3","name":"test","draft":false,"prerelease":false,"assets":[
                 {"name":"iPhoneMirror-UxPlay-v1.2.3-win-x64.zip","browser_download_url":"https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.2.3/iPhoneMirror-UxPlay-v1.2.3-win-x64.zip","size":20},
+                {"name":"Mirract-FrameGeneration-v1.0.0-win-x64.zip","browser_download_url":"https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.2.3/Mirract-FrameGeneration-v1.0.0-win-x64.zip","size":40},
                 {"name":"iPhoneMirror-v1.2.3-win-x64.zip","browser_download_url":"https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.2.3/iPhoneMirror-v1.2.3-win-x64.zip","size":30}]}]
                 """, true, false);
             Check(release?.ZipAsset?.Name == "iPhoneMirror-v1.2.3-win-x64.zip", "updater never installs a component as the application");

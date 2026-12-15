@@ -467,6 +467,24 @@ IM_API void IM_CALL im_session_detach_preview(iPhoneMirror::SessionHandle handle
 IM_API std::int32_t IM_CALL im_session_set_video_preferences(
     iPhoneMirror::SessionHandle handle, std::uint32_t max_width,
     std::uint32_t max_height, std::uint32_t max_fps);
+// Local preview only. Zero disables GPU interpolation, 1..1000 sets the output clock.
+// Modes: 0 auto, 5 RIFE Lite, 6 RIFE, 11 DLSS-G and 12 FSR FG (fixed 2x). Adapter 0 prefers the Windows high-performance GPU.
+// Status also returns 8 for unavailable, 9 for unsupported format, 10 for overload.
+// Key readings by preview HWND so detached windows cannot change the main status bar.
+IM_API double IM_CALL im_session_preview_rate(iPhoneMirror::SessionHandle handle,
+    void* hwnd, std::uint32_t* mode, std::uint32_t* target);
+IM_API std::uint32_t IM_CALL im_session_interpolation_mode(iPhoneMirror::SessionHandle handle);
+IM_API std::int32_t IM_CALL im_session_set_interpolation(
+    iPhoneMirror::SessionHandle handle, std::uint32_t fps, std::uint32_t mode, std::uint32_t adapter);
+// Multiplier 0 uses the custom rate. 2, 3 and 4 track the decoded cadence.
+IM_API std::int32_t IM_CALL im_session_set_interpolation_ex(iPhoneMirror::SessionHandle handle,
+    std::uint32_t fps, std::uint32_t mode, std::uint32_t adapter, std::uint32_t multiplier);
+IM_API std::uint32_t IM_CALL im_session_interpolation_target(iPhoneMirror::SessionHandle handle);
+// Bit 0: NVIDIA GPU, bit 1: NGX frame generation, bit 2: FidelityFX FG 3.1.
+IM_API std::int32_t IM_CALL im_set_frame_runtime(const wchar_t* directory);
+IM_API std::uint32_t IM_CALL im_get_preview_adapter_capabilities(std::uint32_t key);
+IM_API std::int32_t IM_CALL im_get_preview_adapter(
+    std::uint32_t index, std::uint32_t* key, wchar_t* name, std::uint32_t capacity);
 IM_API std::int32_t IM_CALL im_session_set_image_adjustments(
     iPhoneMirror::SessionHandle handle, float brightness, float contrast,
     float saturation, float gamma);

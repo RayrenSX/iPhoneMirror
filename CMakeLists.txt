@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(iPhoneMirror VERSION 1.8.6 LANGUAGES CXX)
 
-set(IPHONEMIRROR_VERSION "${PROJECT_VERSION}-pre1" CACHE STRING
+set(IPHONEMIRROR_VERSION "${PROJECT_VERSION}-pre2" CACHE STRING
     "Product version embedded in native binaries")
 string(REGEX REPLACE "^([0-9]+\\.[0-9]+\\.[0-9]+)(-.*)?$" "\\1" IPHONEMIRROR_BASE_VERSION "${IPHONEMIRROR_VERSION}")
 string(REPLACE "." "," IPHONEMIRROR_FILE_VERSION "${IPHONEMIRROR_BASE_VERSION}")

@@ -1,0 +1,180 @@
+<UserControl x:Class="IPhoneMirror.App.Controls.FrameInterpolationSettings"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsEnabled="{Binding CanChangeDecoderPipeline}">
+    <StackPanel>
+        <Border Height="1" Background="{DynamicResource BorderSoftBrush}" Margin="0,0,0,10"/>
+        <CheckBox x:Name="EnableInterpolation" MinHeight="30" Padding="0"
+                  AutomationProperties.AutomationId="EnableInterpolation"
+                  AutomationProperties.Name="{DynamicResource FrameInterpolationLabel}"
+                  IsChecked="{Binding InterpolationEnabled, Mode=TwoWay}">
+            <TextBlock Text="{DynamicResource FrameInterpolationLabel}" Style="{DynamicResource ControlSectionTitle}"
+                       VerticalAlignment="Center"/>
+        </CheckBox>
+        <StackPanel x:Name="InterpolationOptions">
+            <StackPanel.Style>
+                <Style TargetType="StackPanel">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsChecked, ElementName=EnableInterpolation}" Value="True">
+                            <Setter Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </StackPanel.Style>
+            <TextBlock Text="{DynamicResource FrameInterpolationHelp}" Style="{StaticResource SettingsDescription}"/>
+            <StackPanel x:Name="FrameDownloadPanel" Visibility="{Binding FrameDownloadVisibility}">
+                <Button x:Name="DownloadFrames" Content="{Binding FrameDownloadAction}" Click="DownloadFramesClick"
+                        Style="{DynamicResource SettingsActionButton}" Margin="0,8,0,0"
+                        AutomationProperties.AutomationId="DownloadFrameComponents"/>
+                <TextBlock x:Name="DownloadStatus" Text="{Binding FrameDownloadStatus}" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Margin" Value="0,6,0,0"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding FrameDownloadStatus}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock x:Name="DownloadDescription" Text="{Binding FrameDownloadDescription}"
+                           Style="{StaticResource SettingsDescription}"/>
+            </StackPanel>
+            <TextBlock Text="{DynamicResource InterpolationModeLabel}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
+            <ComboBox x:Name="Mode" AutomationProperties.Name="{DynamicResource InterpolationModeLabel}"
+                      SelectedIndex="{Binding InterpolationMode, Mode=TwoWay}">
+                <ComboBoxItem Content="{DynamicResource InterpolationAuto}"/>
+                <ComboBoxItem Content="{Binding RifeLiteLabel}" IsEnabled="{Binding HasRifeLite}"/>
+                <ComboBoxItem Content="{Binding RifeLabel}" IsEnabled="{Binding HasRife}"/>
+                <ComboBoxItem Content="{Binding DlssLabel}" IsEnabled="{Binding HasDlss}"/>
+                <ComboBoxItem Content="{Binding FsrLabel}" IsEnabled="{Binding HasFsr}"/>
+            </ComboBox>
+            <TextBlock x:Name="ModeDescription">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsDescription}">
+                        <Setter Property="Text" Value="{DynamicResource InterpolationAutoHelp}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding InterpolationMode}" Value="1">
+                                <Setter Property="Text" Value="{DynamicResource InterpolationRifeLiteHelp}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding InterpolationMode}" Value="2">
+                                <Setter Property="Text" Value="{DynamicResource InterpolationRifeHelp}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding InterpolationMode}" Value="3">
+                                <Setter Property="Text" Value="{DynamicResource InterpolationDlssHelp}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding InterpolationMode}" Value="4">
+                                <Setter Property="Text" Value="{DynamicResource InterpolationFsrHelp}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <TextBlock Text="{DynamicResource InterpolationAdapterLabel}" Style="{StaticResource DetailLabel}" Margin="0,9,0,5"/>
+            <ComboBox x:Name="Adapter" AutomationProperties.Name="{DynamicResource InterpolationAdapterLabel}"
+                      ItemsSource="{Binding PreviewAdapters}" DisplayMemberPath="Label"
+                      ToolTip="{Binding SelectedInterpolationAdapter.Label}"
+                      SelectedItem="{Binding SelectedInterpolationAdapter, Mode=TwoWay}">
+                <ComboBox.ItemContainerStyle>
+                    <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                        <Setter Property="IsEnabled" Value="{Binding IsCompatible}"/>
+                    </Style>
+                </ComboBox.ItemContainerStyle>
+            </ComboBox>
+            <Grid Margin="0,10,0,5">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="RateLabel" Text="{DynamicResource InterpolationTargetLabel}"
+                           Style="{StaticResource DetailLabel}" Margin="0" VerticalAlignment="Center"/>
+                <Border Grid.Column="1" CornerRadius="6" Padding="10,4" Background="{DynamicResource ControlHoverBrush}"
+                        VerticalAlignment="Center" HorizontalAlignment="Right">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CanChooseInterpolationRate}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock x:Name="FixedRate" Text="{DynamicResource InterpolationFixedDouble}" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
+                </Border>
+            </Grid>
+            <StackPanel>
+                <Border Background="{DynamicResource ControlHoverBrush}" CornerRadius="11">
+                    <ListBox x:Name="RatePolicy" IsEnabled="{Binding CanChooseInterpolationRate}"
+                             ItemContainerStyle="{DynamicResource RatePolicyTabItem}"
+                             Background="Transparent" BorderThickness="0" Padding="0"
+                             AutomationProperties.Name="{DynamicResource InterpolationTargetLabel}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                             SelectedIndex="{Binding InterpolationRateIndex, Mode=TwoWay}">
+                        <ListBox.Style>
+                            <Style TargetType="ListBox">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding CanChooseInterpolationRate}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ListBox.Style>
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate><UniformGrid Rows="1" Columns="4"/></ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBoxItem Content="{DynamicResource InterpolationCustom}"/>
+                        <ListBoxItem Content="2×"/>
+                        <ListBoxItem Content="3×"/>
+                        <ListBoxItem Content="4×"/>
+                    </ListBox>
+                </Border>
+                <Grid x:Name="CustomRate" Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="112"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding InterpolationRateLocked}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
+                    <TextBlock Text="{DynamicResource InterpolationFpsLabel}" Style="{StaticResource DetailLabel}"
+                               Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBox Grid.Column="1" x:Name="TargetRate" Padding="12,0,37,0" MaxLength="4" IsReadOnly="{Binding InterpolationRateLocked}"
+                             AutomationProperties.AutomationId="InterpolationTarget"
+                             AutomationProperties.Name="{DynamicResource InterpolationFpsLabel}"
+                             Style="{DynamicResource ReceiverTextBox}"
+                             Text="{Binding InterpolationTarget, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                             PreviewKeyDown="TargetRateKeyDown"/>
+                    <TextBlock Grid.Column="1" Text="fps" Margin="0,0,12,0" IsHitTestVisible="False"
+                               Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Grid>
+            </StackPanel>
+            <TextBlock x:Name="RateDescription">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsDescription}">
+                        <Setter Property="Text" Value="{DynamicResource InterpolationCustomHelp}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding InterpolationRateLocked}" Value="True">
+                                <Setter Property="Text" Value="{DynamicResource InterpolationFixedHelp}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding CanChooseInterpolationRate}" Value="False">
+                                <Setter Property="Text" Value="{DynamicResource InterpolationDoubleHelp}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

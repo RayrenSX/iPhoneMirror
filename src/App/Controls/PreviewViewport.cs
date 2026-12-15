@@ -38,6 +38,20 @@ internal sealed class PreviewViewport : Decorator
         set => SetValue(FitHeightProperty, value);
     }
 
+    internal static Size FrameInsets(Border frame)
+    {
+        var edge = frame.BorderThickness;
+        var padding = frame.Padding;
+        var dpi = VisualTreeHelper.GetDpi(frame);
+        // Border rounds each edge independently before arranging its child.
+        double Sides(double first, double second, double scale) => frame.UseLayoutRounding
+            ? (Math.Round(first * scale) + Math.Round(second * scale)) / scale
+            : first + second;
+        return new Size(
+            Sides(edge.Left, edge.Right, dpi.DpiScaleX) + padding.Left + padding.Right,
+            Sides(edge.Top, edge.Bottom, dpi.DpiScaleY) + padding.Top + padding.Bottom);
+    }
+
     protected override Size ArrangeOverride(Size arrangeSize)
     {
         if (Child is FrameworkElement content)
@@ -46,16 +60,13 @@ internal sealed class PreviewViewport : Decorator
             var height = arrangeSize.Height;
             if (FittedAspect > 0 && content is Border frame)
             {
-                var inset = frame.BorderThickness;
-                var padding = frame.Padding;
-                var horizontal = inset.Left + inset.Right + padding.Left + padding.Right;
-                var vertical = inset.Top + inset.Bottom + padding.Top + padding.Bottom;
+                var inset = FrameInsets(frame);
                 var dpi = VisualTreeHelper.GetDpi(this);
-                var fittedWidth = Math.Max(0, height - vertical) * FittedAspect + horizontal;
+                var fittedWidth = Math.Max(0, height - inset.Height) * FittedAspect + inset.Width;
                 width = Math.Min(width, Math.Round(fittedWidth * dpi.DpiScaleX) / dpi.DpiScaleX);
                 if (FitHeight)
                 {
-                    var fittedHeight = Math.Max(0, width - horizontal) / FittedAspect + vertical;
+                    var fittedHeight = Math.Max(0, width - inset.Width) / FittedAspect + inset.Height;
                     height = Math.Min(height, Math.Round(fittedHeight * dpi.DpiScaleY) / dpi.DpiScaleY);
                 }
             }

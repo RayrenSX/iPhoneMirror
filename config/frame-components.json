@@ -1,9 +1,9 @@
 {
   "Schema": 1,
-  "Version": "1.0.0-test1",
-  "Release": "frames-v1.0.0-test1",
-  "Name": "Mirract-FrameGeneration-v1.0.0-test1-win-x64.zip",
-  "Url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/frames-v1.0.0-test1/Mirract-FrameGeneration-v1.0.0-test1-win-x64.zip",
+  "Version": "1.0.0",
+  "Release": "v1.8.6-pre2",
+  "Name": "Mirract-FrameGeneration-v1.0.0-x64.zip",
+  "Url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-FrameGeneration-v1.0.0-x64.zip",
   "Size": 88409277,
   "Sha256": "b9eed24415dc166f09866de162b8dd2e14e22add363f85c25a3945eccbac70e4",
   "Files": [

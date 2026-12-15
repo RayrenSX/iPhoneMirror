@@ -2,7 +2,7 @@
 
 [文档索引](README.md) · [English development guide](en/DEVELOPMENT.md)
 
-本文以本地 `main` 的 Mirract v1.8.6-pre1 构建流程为准。[1.8.6-pre1 发布说明](releases/v1.8.6-pre1.zh-CN.md)
+本文以本地 `main` 的 Mirract v1.8.6-pre2 构建流程为准。[1.8.6-pre2 发布说明](releases/v1.8.6-pre2.zh-CN.md)
 以下命令均从仓库根目录运行。模块关系见[架构说明](ARCHITECTURE.md)，文档入口见[索引](README.md)。
 
 ## 环境与依赖
@@ -100,9 +100,9 @@ schema `1`，而 `ready` 的应用协议号为 `2`，二者含义不同。
 主程序和安装程序只嵌入 `config/frame-components.json` 清单。保留该清单即可在升级后复用已校验的用户缓存。仅在更新补帧组件时运行以下步骤。
 
 1. 执行 `./build.ps1 -PrepareFrameGeneration -NoPublish -SkipTests -OmitUxPlayRuntime` 准备 SDK、模型及提供程序。
-2. 执行 `python tools/package_frame_generation.py --version 1.0.0-test1`。文件有变化时使用新的组件版本号。脚本会将 ZIP 放到 `outputs/iPhoneMirror-main/Components` 并更新清单。
+2. 执行 `python tools/package_frame_generation.py --version 1.0.0 --release v1.8.6-pre2`。文件有变化时使用新的组件版本号。脚本会将 ZIP 放到 `outputs/iPhoneMirror-main/Components` 并更新清单。
 3. 运行 `python tools/verify_frame_generation.py <ZIP>` 校验本地包。发布后省略 ZIP 路径即可测试公开下载和全部文件的校验值。支持补帧的测试版可从程序同目录或相邻的 `Components` 目录安装匹配的 ZIP。
-4. 发布前将清单指定的 ZIP 上传到对应的独立组件标签 `frames-v<组件版本>`，验证清单中的 URL 与 SHA-256。不要将组件 ZIP 放入应用发布目录。
+4. 将补帧 ZIP 预先上传到托管版本的 GitHub 草稿。发布工作流在打包时下载并核验这个 ZIP，将其列入校验文件。组件版本保持不变时，后续应用版本沿用已发布的地址。
 
 ## 测试入口与覆盖范围
 
@@ -213,7 +213,7 @@ UI smoke、`Test-WiredRecoveryDevice.ps1`、`Test-WiredControlUia.ps1` 和
 
 ## 打包与版本
 
-1.8.6-pre1 的主程序和驱动管理器使用产品版本 `1.8.6-pre1`，程序集和文件版本使用 `1.8.6.0`。原生核心在常规构建中读取同一个产品版本。用 Windows 文件属性核对交付目录内的三个组件。
+1.8.6-pre2 的主程序和驱动管理器使用产品版本 `1.8.6-pre2`，程序集和文件版本使用 `1.8.6.0`。原生核心在常规构建中读取同一个产品版本。用 Windows 文件属性核对交付目录内的三个组件。
 
 ```powershell
 # 默认从主程序项目读取版本，并要求驱动管理器版本一致

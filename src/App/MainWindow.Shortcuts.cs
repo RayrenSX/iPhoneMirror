@@ -12,7 +12,10 @@ public partial class MainWindow
     private static readonly TouchGesture SwipeBackGesture = new(Guid.NewGuid(), MappedTouchAction.Swipe,
         0.002, 0.5, 0.7, 0.5, 240);
 
-    private bool IsIPadControlTarget(string? target)
+    private bool IsIPadControlTarget(string? target) =>
+        ControlTargetProductType(target)?.StartsWith("iPad", StringComparison.OrdinalIgnoreCase) == true;
+
+    private string? ControlTargetProductType(string? target)
     {
         // An independent preview can control a different device from the
         // current selection in the main window.
@@ -20,7 +23,7 @@ public partial class MainWindow
             Models.DeviceViewModel.UdidEquals(candidate.Udid, target));
         if (device is null && Models.DeviceViewModel.UdidEquals(
                 _viewModel.SelectedDevice?.Udid, target)) device = _viewModel.SelectedDevice;
-        return device?.ProductType.StartsWith("iPad", StringComparison.OrdinalIgnoreCase) == true;
+        return device?.ProductType;
     }
 
     private bool MatchesSwipeBackMouseBinding(byte button) =>

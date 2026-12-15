@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mirract Motion Test</title>
+<style>
+  body { margin: 0; background: #0c1527; overflow: hidden }
+  canvas { width: 100vw; height: 100dvh; display: block }
+</style>
+<canvas width="1440" height="860" aria-label="Tap to cycle 44, 60 and 30 fps"></canvas>
+<script>
+  // Open in Safari for --preview-rate-live-ipad or use ?fps=60 for
+  // --preview-source-live-ipad with generation disabled. Each row moves
+  // at a different speed, even when Safari skips a requestAnimationFrame.
+  const canvas = document.querySelector("canvas");
+  const ctx = canvas.getContext("2d");
+  const colors = ["#4ee2be", "#8baeff", "#efa778", "#ea7291"];
+  const requestedRate = Number(new URLSearchParams(location.search).get("fps"));
+  let rate = [30, 44, 60].includes(requestedRate) ? requestedRate : 44;
+  let start = performance.now(), frames = 0, tick = -1;
+
+  function draw(now) {
+    requestAnimationFrame(draw);
+    const elapsed = (now - start) / 1000;
+    const next = Math.floor(elapsed * rate);
+    if (next === tick || elapsed <= 0) return;
+    tick = next;
+    frames++;
+    ctx.fillStyle = "#0c1527";
+    ctx.fillRect(0, 0, 1440, 860);
+    ctx.fillStyle = "white";
+    ctx.font = "bold 42px system-ui";
+    ctx.fillText("Mirract    /    Motion test", 65, 85);
+    ctx.font = "28px monospace";
+    ctx.fillStyle = "#96b6db";
+    ctx.fillText("TARGET " + rate + " FPS    FRAME " + String(frames).padStart(6, "0"), 867, 81);
+    colors.forEach((color, row) => {
+      const y = 140 + 153 * row;
+      const offset = tick * (3 + 4 * row);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(60, y, 1320, 132);
+      ctx.clip();
+      ctx.fillStyle = "#172844";
+      ctx.fillRect(0, y, 1440, 132);
+      for (let i = -1; i < 10; i++) {
+        const x = i * 164 + offset % 164;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.roundRect(x, y + 15, 131, 102, 18);
+        ctx.fill();
+        ctx.fillStyle = "#142039";
+        ctx.font = "bold 42px monospace";
+        const id = (100 + i - Math.floor(offset / 164) % 100) % 100;
+        ctx.fillText(String(id).padStart(2, "0"), x + 37, y + 65);
+        for (let m = 0; m < 7; m++) ctx.fillRect(x + 26 + m * 12, y + 81, 4, 9);
+      }
+      ctx.restore();
+    });
+    ctx.fillStyle = colors[0];
+    ctx.fillRect(60, 776, 1320 * (tick % (rate * 5)) / (rate * 5), 6);
+    ctx.font = "24px monospace";
+    ctx.fillStyle = "white";
+    ctx.fillText("LOOP   /   " + (frames / elapsed).toFixed(1) + " FPS      " +
+      new Date().toISOString().slice(11, 23) + "      TAP TO CHANGE RATE", 60, 830);
+  }
+  canvas.onclick = () => {
+    rate = rate === 44 ? 60 : rate === 60 ? 30 : 44;
+    frames = 0;
+    tick = -1;
+    start = performance.now();
+  };
+  requestAnimationFrame(draw);
+</script>
+</html>

@@ -9,6 +9,10 @@
 #include <memory>
 #include <vector>
 
+#ifdef IPHONEMIRROR_PREVIEW_TEST_HOOKS
+struct ID3D11RenderTargetView;
+#endif
+
 namespace iPhoneMirror::renderer {
 
 namespace detail {
@@ -58,6 +62,7 @@ struct PreviewTestHooks {
     std::function<bool()> before_upload;
     std::function<HRESULT()> before_present;
     std::function<void(HRESULT)> after_present;
+    std::function<void(float, ID3D11RenderTargetView*)> inspect_interpolation;
     // Runs after the initial swap chain is bound but before its worker starts.
     std::function<void()> after_initialize;
     std::function<DWORD(HANDLE, DWORD)> wait_for_timer;
@@ -92,6 +97,15 @@ public:
     // prevents the previous iPhone's last frame from remaining visible after
     // the user selects another device.
     void clear() noexcept;
+    // Zero restores the normal low-latency preview cap.
+    // 0 auto, 5 RIFE Lite, 6 RIFE, 11 DLSS-G and 12 FSR FG (fixed 2x). No local synthesis fallback.
+    [[nodiscard]] std::uint32_t active_interpolation_mode() const noexcept;
+    void set_interpolation(std::uint32_t fps, std::uint32_t mode, std::uint32_t adapter, std::uint32_t multiplier = 0) noexcept;
+    std::uint32_t interpolation_target() const noexcept;
+    // Successful local video submissions per second, or -1 before the first sample.
+    [[nodiscard]] double preview_fps() const noexcept;
+    static std::uint32_t adapter_capabilities(std::uint32_t key);
+    static bool adapter_info(std::uint32_t index, std::uint32_t& key, wchar_t* name, std::uint32_t capacity);
     void set_max_fps(std::uint32_t fps) noexcept;
     // Limits the local GPU intermediate render texture while leaving the
     // decoded/USB source untouched. (0,0) uses native source resolution.

@@ -43,6 +43,13 @@ internal static partial class Program
                 }
                 var hit = FrameButtonGeometry.Hit(frame, turns, 940, 870, point.X, point.Y, 1.5);
                 InteractionAssert(hit?.Key == expected, $"{frame.Id} rotation {turns}: expected {expected}, got {hit?.Key}.");
+                if (frame.Id.StartsWith("ipad"))
+                {
+                    InteractionAssert(hit?.DeviceKey == button.Key, $"{frame.Id}: physical key drifted at {turns}.");
+                    var manual = FrameButtonGeometry.Hit(frame, turns, 940, 870, point.X, point.Y, 1.5, turns & 3);
+                    InteractionAssert(manual?.Key == expected && manual?.DeviceKey == expected,
+                        $"{frame.Id}: rotating only the window must leave iPadOS in portrait.");
+                }
                 if (hit?.Edge == FrameEdge.Left && point.X >= 5)
                     InteractionAssert(FrameButtonGeometry.Hit(frame, turns, 940, 870, point.X - 5, point.Y, 1.5)?.Key == expected,
                         "The left edge must be reachable slightly outside the key.");
@@ -61,7 +68,7 @@ internal static partial class Program
         input.GetFrame = () => (phone, 0);
         int clicks = 0;
         bool available = true;
-        input.CaptureAction = key => available && key == FrameKey.VolumeUp ? () => clicks++ : null;
+        input.CaptureAction = button => available && button.Key == FrameKey.VolumeUp ? () => clicks++ : null;
         InteractionAssert(ScreenTextFeedbackWindow.TryReadPreviewBounds(hwnd, null, out var client), "No independent window.");
         var outer = PhoneFrameGeometry.ArtworkBounds(phone, 0, (int)client.Width, (int)client.Height);
         var r = phone.Buttons.Single(b => b.Key == FrameKey.VolumeUp).Bounds;
@@ -188,7 +195,7 @@ internal static partial class Program
             var input = new FrameButtonInput
             {
                 GetFrame = () => (phone, 0),
-                CaptureAction = key => enabled && key == FrameKey.VolumeUp ? () => clicks++ : null,
+                CaptureAction = button => enabled && button.Key == FrameKey.VolumeUp ? () => clicks++ : null,
             };
             bool Mouse(int message, int offset = 0, int flags = 0)
             {
@@ -220,9 +227,37 @@ internal static partial class Program
                 };
                 foreach (var allowed in new[] { false, true })
                 {
-                    WaitShortcutTask((Task)KeyboardCall(main, "SendFrameButtonAsync", button.Key, route, (Func<bool>)(() => allowed))!);
+                    WaitShortcutTask((Task)KeyboardCall(main, "SendFrameButtonAsync", button, route, (Func<bool>)(() => allowed))!);
                     InteractionAssert(allowed ? events.SequenceEqual([(code, "down"), (code, "up")]) : events.Count == 0,
                         $"Unexpected {button.Key} sequence.");
+                }
+            }
+
+            // Air 5, lock button on the left. Right (+) is the second
+            // physical key. Indigo's first key would lower volume here.
+            var vm = (ViewModels.MainViewModel)KeyboardField(main, "_viewModel");
+            ((HashSet<string>)KeyboardField(main, "_deviceProfileGuidanceShown")).Add(route.Target);
+            vm.Devices.Add(Models.DeviceViewModel.FromNative(
+                new Interop.NativeDeviceInfo { Udid = route.Target, ProductType = "iPad13,16" }, DeviceAppearance.Unknown));
+            var air = DeviceFrameCatalog.Find("iPad13,16")!;
+            foreach (var (column, hint, usage) in new[] { (285, FrameKey.VolumeDown, 0xE9), (411, FrameKey.VolumeUp, 0xEA) })
+            {
+                var hit = FrameButtonGeometry.Hit(air, 3, 2640, 1920, column, 27, 1)!.Value;
+                var rotated = FrameButtonGeometry.Hit(air, 3, 2640, 1920, column, 27, 1, windowTurns: 2)!.Value;
+                InteractionAssert(rotated.Key == hint && rotated.DeviceKey == hint,
+                    "An opposite landscape device with a half-turned window needs no compensation.");
+                InteractionAssert(hit.Key == hint && hit.KeyForTransport("BluetoothDirect", "iPad13,16") == hint &&
+                    hit.KeyForTransport("WiredDirect", "iPad13,1") == hint &&
+                    hit.KeyForTransport("WiredDirect", "iPad13,4") == hint &&
+                    hit.KeyForTransport("WiredDirect", "iPad14,3") != hint,
+                    "Keep Bluetooth and fixed-position iPads separate from dynamic iPads sharing the same artwork.");
+                foreach (var transport in new[] { "WiredDirect", "WirelessDirect" })
+                {
+                    events.Clear();
+                    WaitShortcutTask((Task)KeyboardCall(main, "SendFrameButtonAsync", hit,
+                        route with { Transport = transport }, (Func<bool>)(() => true))!);
+                    InteractionAssert(events.SequenceEqual([((ushort)usage, "down"), ((ushort)usage, "up")]),
+                        $"Air 5 {transport} {hint} must pulse physical usage {usage:X} once.");
                 }
             }
         }

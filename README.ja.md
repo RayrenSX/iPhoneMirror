@@ -36,7 +36,7 @@ QQ グループで使用体験の共有、質問、機能の提案について�
 
 **Windows 10 / 11 x64** · Windows ARM64 は現在未対応 · .NET ランタイムとドライバー管理ツールを同梱
 
-**[1.8.6-pre1 プレビュー版を試す](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre1)** · 端末フレームのボタン、端末別の操作方式、iPad の Dock ショートカットに対応しました。[変更点](docs/releases/v1.8.6-pre1.ja-JP.md)
+**[1.8.6-pre2 プレビュー版を試す](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre2)** · GPU フレーム補間を追加し、独立ウィンドウからメイン画面に戻れるようにしました。[変更点](docs/releases/v1.8.6-pre2.ja-JP.md)
 
 **Mirract 1.8.5** は Windows x64 向けの正式版です。**Setup** でインストールするか、ポータブル版の **ZIP** をすべて展開して `iPhoneMirror.exe` を実行します。
 
@@ -47,8 +47,6 @@ QQ グループで使用体験の共有、質問、機能の提案について�
 更新時は現在お使いの形式に合わせて Setup または ZIP を選んでください。設定と端末プロファイルを引き継げます。
 
 > 公開パッケージには商用コード署名がないため、Windows が SmartScreen や「不明な発行元」の警告を表示する場合があります。iOS 更新により、非公開の USB プロトコルや AirPlay の互換性が変わる可能性があります。利用できる機能は、ダウンロードしたバージョンのリリースノートをご確認ください。
-
-補間ダウンロードボタンがあるバージョンでは、[補間コンポーネント 1.0.0-test1](docs/releases/frames-v1.0.0-test1.ja-JP.md) を利用できます。アプリ本体は更新されません。
 
 ## クイックスタート
 

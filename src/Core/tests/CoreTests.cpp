@@ -23,6 +23,7 @@
 #include "Device/AppleUsbDiscovery.h"
 #include "Device/DeviceManager.h"
 #include "Renderer/D3D11PreviewRenderer.h"
+#include "Renderer/FrameInterpolation.h"
 #include "Logging.h"
 #include "IpcProtocol.h"
 #include "iPhoneMirror/CoreApi.h"
@@ -1073,10 +1074,19 @@ void test_bundled_decoder_cadence() {
     for (int i = 0; i < 45; ++i) cadence.observe(pts += 333'333, 0ms);
     check(cadence.reduce_buffer(), "reduced buffering can be selected again");
     cadence.observe(pts += 333'333, 40ms);
-    check(!cadence.reduce_buffer(), "decoder backlog restores throughput immediately");
+    cadence.observe(pts += 166'667, 24ms);
+    cadence.observe(pts += 166'667, 11ms);
+    check(cadence.reduce_buffer(), "a transient keyframe spike does not increase buffering");
+    for (int i = 0; i < 4; ++i) cadence.observe(pts += 166'667, 16ms);
+    check(!cadence.reduce_buffer(), "sustained decoder backlog restores throughput");
+    for (int i = 0; i < 11; ++i) cadence.observe(pts += 166'667, 1ms, true);
+    check(!cadence.reduce_buffer(), "a partial recovery still allows a switch to parallel decoding");
+    cadence.observe(pts += 166'667, 1ms, true);
+    check(cadence.reduce_buffer(), "a cleared backlog avoids rebuilding the active decoder at the next IDR");
+    cadence.observe(pts += 166'667, 80ms, true);
+    check(!cadence.reduce_buffer(), "severe pressure restores throughput immediately");
     for (int i = 0; i < 45; ++i) cadence.observe(pts += 166'667, 0ms);
     check(cadence.reduce_buffer(), "a healthy 60 Hz source can leave throughput mode");
-
     using iPhoneMirror::capture::detail::BundledDecoderLoad;
     BundledDecoderLoad load;
     const auto time = BundledDecoderLoad::Clock::time_point{};
@@ -1425,6 +1435,51 @@ void test_session_protocol() {
         "an independent STOP still ends the session");
     check(phone_audio.stop_messages().size() == 2,
         "a phone-only route preserves the original USB shutdown controls");
+}
+
+void test_interpolation_clock() {
+    iPhoneMirror::renderer::detail::SourceRate rate;
+    std::int64_t timestamp = 1;
+    for (int hz : {24, 30, 60, 120, 30}) {
+        for (int i = 0; i < 12; ++i) rate.push(timestamp += 10000000 / hz);
+        rate.push(timestamp += 20000000 / hz);
+        check(rate.target(2) == unsigned(hz * 2) && rate.target(4) == unsigned(hz * 4),
+            "Fixed multiplier tracks source rate across changes and one dropped frame");
+    }
+    using namespace std::chrono_literals;
+    iPhoneMirror::renderer::detail::SourceRate variable;
+    for (int i = 0; i <= 88; ++i)
+        variable.push(1 + (i * 60LL / 44) * 10'000'000 / 60);
+    check(variable.measured_target(2) == 88, "44 fps over a 60 Hz transport has an 88 fps target");
+    for (bool vendor : {true, false}) {
+        using iPhoneMirror::renderer::detail::inference_size;
+        const auto [w,h] = inference_size(1295, 900, vendor, 2, 120);
+        check(w * h <= (vendor ? 960U * 540U : 640U * 384U) &&
+            std::abs(double(w) / h - 1295.0 / 900) < 0.01, "Bound inference work without stretching iPad frames");
+        check(inference_size(320, 480, vendor, 2, 120) == std::pair{320U, 480U}, "Small previews remain native");
+    }
+    iPhoneMirror::renderer::detail::InterpolationClock clock;
+    auto now = std::chrono::steady_clock::now();
+    clock.push(now, 0, 120);
+    check(clock.phase(now, 120) == 1, "no interpolation before the second frame");
+    now += 16667us;
+    clock.push(now, 166667, 120);
+    check(std::abs(clock.phase(now, 120) - 0.5F) < 0.001F &&
+        clock.phase(now + 8333us, 120) == 1, "60 to 120 presents a midpoint and the endpoint");
+    now += 200ms;
+    clock.push(now, 2166667, 144);
+    check(clock.phase(now, 144) == 1, "do not interpolate through an idle gap");
+    now += 16667us;
+    clock.push(now, 2333334, 144);
+    check(std::abs(clock.phase(now, 144) - 60.0F / 144) < 0.001F &&
+        std::abs(clock.phase(now + 6944us, 144) - 120.0F / 144) < 0.001F,
+        "non-integer target ratios retain fractional time");
+    now += 16667us;
+    clock.push(now, 1, 144);
+    check(clock.phase(now, 144) == 1, "a timestamp reset cannot interpolate across streams");
+    now += 16667us;
+    clock.push(now, 166668, 30);
+    check(clock.phase(now, 30) == 1, "a lower target only caps the preview");
 }
 
 void test_preview_frame_identity() {
@@ -3884,7 +3939,7 @@ void test_sdr_bgra_converter(bool benchmark = false);
 int run_wasapi_underrun_smoke();
 int run_preview_static_frame_smoke(bool retry_only = false);
 int run_preview_cadence_smoke(bool request_timer_resolution = false, bool independent_source = false,
-    bool slow_upload = false);
+    bool slow_upload = false, unsigned interpolation_fps = 0, bool landscape = false);
 int run_preview_handoff_smoke();
 int run_preview_ownership_smoke();
 
@@ -4028,6 +4083,10 @@ int main(int argc, char** argv) {
         return run_wasapi_underrun_smoke();
     if (argc == 2 && std::string_view(argv[1]) == "--preview-static-frame-only")
         return run_preview_static_frame_smoke();
+    if (argc == 2 && std::string_view(argv[1]) == "--preview-landscape-interpolation-only")
+        return run_preview_cadence_smoke(false, false, false, 88, true);
+    if (argc == 2 && std::string_view(argv[1]) == "--preview-interpolation-only")
+        return run_preview_cadence_smoke(false, false, false, 144);
     if (argc == 2 && std::string_view(argv[1]) == "--preview-cadence-only")
         return run_preview_cadence_smoke();
     if (argc == 2 && std::string_view(argv[1]) == "--preview-cadence-timer-only")
@@ -4088,6 +4147,7 @@ int main(int argc, char** argv) {
         test_upstream_capture_fixtures();
         test_session_protocol();
         test_preview_frame_identity();
+        test_interpolation_clock();
         test_preview_audio_sync();
         test_usb_projection_modes();
         test_usb_diagnostic_display_override();

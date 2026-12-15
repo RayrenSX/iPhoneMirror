@@ -20,7 +20,8 @@ internal sealed class FrameButtonInput
     private Press? _press;
     private bool _releasing;
     internal Func<(DeviceFrameProfile? Frame, int Rotation)>? GetFrame { get; set; }
-    internal Func<FrameKey, Action?>? CaptureAction { get; set; }
+    internal Func<int>? GetWindowRotation { get; set; }
+    internal Func<FrameButton, Action?>? CaptureAction { get; set; }
     internal Action? FocusPreview { get; set; }
     internal Func<nint, nint>? GetResizeHit { get; set; }
 
@@ -67,8 +68,9 @@ internal sealed class FrameButtonInput
         double scale = GetDpiForWindow(hwnd) / 96.0;
         if (screen) { x -= client.Left; y -= client.Top; }
         if (x < 0 && GetAncestor(hwnd, 2) == hwnd) return null;
-        var hit = FrameButtonGeometry.Hit(frame, turns, (int)client.Width, (int)client.Height, x, y, scale);
-        if (hit is not { } button || CaptureAction?.Invoke(button.Key) is null) return null;
+        var hit = FrameButtonGeometry.Hit(frame, turns, (int)client.Width, (int)client.Height, x, y, scale,
+            GetWindowRotation?.Invoke() ?? 0);
+        if (hit is not { } button || CaptureAction?.Invoke(button) is null) return null;
         if (show && _hover != button)
         {
             Hide();
@@ -144,7 +146,7 @@ internal sealed class FrameButtonInput
         if (message != MouseMove)
         {
             FocusPreview?.Invoke();
-            if (CaptureAction?.Invoke(button.Key) is { } send)
+            if (CaptureAction?.Invoke(button) is { } send)
             {
                 var cursor = new PixelPoint { X = (int)point.X, Y = (int)point.Y };
                 MapWindowPoints(hwnd, 0, ref cursor, 1);

@@ -84,7 +84,7 @@ public partial class MainWindow
         return (frame.Artwork, rotation >= 0 && (rotation & 1) == expected ? rotation : expected);
     }
 
-    private Action? CaptureFrameButton(nint window, FrameKey key)
+    private Action? CaptureFrameButton(nint window, FrameButton button)
     {
         var target = ActiveInputDeviceUdid;
         if (!_viewModel.FrameButtonsEnabled || _shutdownStarted || _shortcutSettingsWindow != null ||
@@ -93,12 +93,14 @@ public partial class MainWindow
         if (route is null || !route.IsCurrent() || (route.Transport == "BluetoothDirect"
             ? !_viewModel.CanSendWorkflowBluetoothShortcut(false, false) : route.SendButtonAsync is null)) return null;
         var guard = CapturePointerSendGuard(window);
-        return () => _ = SendFrameButtonAsync(key, route, guard);
+        return () => _ = SendFrameButtonAsync(button, route, guard);
     }
 
-    private async Task SendFrameButtonAsync(FrameKey key, DirectKeyboardRoute route, Func<bool> guard)
+    private async Task SendFrameButtonAsync(FrameButton hit, DirectKeyboardRoute route, Func<bool> guard)
     {
         bool Current() => guard() && route.IsCurrent();
+        var key = hit.Key == hit.DeviceKey ? hit.Key :
+            hit.KeyForTransport(route.Transport, ControlTargetProductType(route.Target));
         var button = key switch
         {
             FrameKey.VolumeUp => GetIndigoButton(BluetoothShortcutAction.VolumeUp)!.Value,

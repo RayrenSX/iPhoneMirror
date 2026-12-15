@@ -38,7 +38,7 @@ internal static partial class Program
                 ["SidebarWirelessControlButton"] = "CanToggleWirelessControl", ["SidebarUsbControlButton"] = "CanToggleWiredControl",
                 ["SidebarBluetoothControlButton"] = "CanToggleBluetoothControl", ["SidebarQuickMediaOutputButton"] = "CanOpenPreviewMediaOutput",
                 ["SidebarQuickImageSettingsButton"] = "HasMirroringVideo",
-                ["SidebarQuickPreviewWindowButton"] = "CanUseVisualPreviewTools", ["SidebarQuickScreenshotButton"] = "CanUseVisualPreviewTools",
+                ["SidebarQuickPreviewWindowButton"] = "CanTogglePreviewWindow", ["SidebarQuickScreenshotButton"] = "CanUseVisualPreviewTools",
                 ["SidebarCopyScreenTextButton"] = "CanUseVisualPreviewTools", ["SidebarSendPreviewFilesButton"] = "CanUseVisualPreviewTools",
                 ["SidebarQuickRefreshButton"] = "CanUseVisualPreviewTools", ["SidebarQuickFullScreenButton"] = "CanUseVisualPreviewTools",
             };

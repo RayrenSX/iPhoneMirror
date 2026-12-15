@@ -386,7 +386,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         InitializePreviewWindowsHotkeys();
         _themeControlReady = true;
         _workspaceControlsReady = true;
-        _viewModel = new MainViewModel(deviceBindings);
+        _viewModel = new MainViewModel(deviceBindings) { MainPreviewHandle = () => MainPreviewHost.WindowHandle };
         _bluetoothWindowMouseEnabled = _viewModel.ShowDesktopPointer;
         InitializeAutomation();
         MainPreviewHost.PointerInput += OnControlPointerInput;
@@ -420,6 +420,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _secondaryMirrors.KeyboardFocusChanged += OnIndependentKeyboardFocusChanged;
         _secondaryMirrors.PreviewCreated += ConfigurePreviewClickThrough;
         _secondaryMirrors.PreviewCreated += ConfigureIndependentAltWindowMove;
+        _secondaryMirrors.PreviewCreated += _ => QueueMainPreviewHostSync();
         _secondaryMirrors.PreviewCreated += preview =>
             preview.FrameButtons.CaptureAction = key => CaptureFrameButton(preview.Handle, key);
         _secondaryMirrors.PreviewCreated += preview => preview.TrySwipeBackRightClick = TryHandleIndependentSwipeBack;
@@ -6294,7 +6295,27 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     }
 
     private async void OnPreviewWindowClick(object sender, RoutedEventArgs e) =>
-        await OpenPreviewWindowAsync();
+        await TogglePreviewWindowAsync();
+
+    private bool CanRestorePreviewToWorkspace => !IsTrayMode && !_compactPreviewActive;
+
+    private bool ReturnToMainPreview()
+    {
+        if (!CanRestorePreviewToWorkspace) return false;
+        if (_viewModel.IsMediaCastSelected)
+        {
+            if (_mediaCastPreviewWindow is not { } media) return false;
+            media.Dispose();
+        }
+        else if (_viewModel.SelectedDevice is not { } device || !_secondaryMirrors.ClosePreview(device))
+            return false;
+
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        return true;
+    }
+
+    private void OnReturnToMainPreviewClick(object sender, RoutedEventArgs e) => ReturnToMainPreview();
 
     private async void OnStartBluetoothControlClick(object sender, RoutedEventArgs e)
     {
@@ -6358,10 +6379,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
-    private async Task OpenPreviewWindowAsync()
+    private async Task TogglePreviewWindowAsync()
     {
         try
         {
+            if (ReturnToMainPreview()) return;
             if (_mediaCastActive && _viewModel.IsMediaCastSelected)
             {
                 _viewModel.AddDiagnosticLog(AppLog.Event("preview_window_open_begin",
@@ -6379,7 +6401,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 ("device", AppLog.Device(device.Udid))));
             var result = await _secondaryMirrors.ShowAsync(device);
             if (!result.Success) throw new InvalidOperationException(result.Message);
-            QueueMainPreviewHostSync();
             _secondaryMirrors.UpdateDevice(device,
                 _viewModel.SourceVideoWidth, _viewModel.SourceVideoHeight);
             _viewModel.AddUiLog(LocalizationService.Get("PreviewWindowOpened"));
@@ -6423,7 +6444,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                 return Task.CompletedTask;
             },
             ToggleActiveFullScreenAsync,
-            OpenPreviewWindowAsync,
+            TogglePreviewWindowAsync,
             CaptureScreenshotAsync,
             () => OnMediaOutputSettingsRequested(udid, sessionHandle))
         {
@@ -6602,7 +6623,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         if (_viewModel.SetupActive) return;
         if (e.PropertyName == nameof(MainViewModel.IsTrayApplicationMode))
+        {
             Dispatcher.BeginInvoke(ApplyTrayMode);
+            QueueMainPreviewHostSync();
+        }
         if (e.PropertyName is nameof(MainViewModel.IsLightweightApplicationMode) or
             nameof(MainViewModel.IsCapturing) or
             nameof(MainViewModel.IsMediaCasting) or
@@ -7180,8 +7204,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var rounded = _viewModel.MainPreviewRoundedCorners;
         CompletePreviewStage.CornerRadius = new CornerRadius(rounded ? 16 : 0);
         var (width, height) = MainPreviewDimensions;
-        var sideInset = width > height ? 1 : 8;
-        PreviewViewportSlot.Margin = showStage ? new Thickness(sideInset, 0, sideInset, 0) : new Thickness(0);
+        // Keep the portrait inset at 8 DIPs including the stage border.
+        PreviewViewportSlot.Margin = showStage && width <= height ? new Thickness(7, 0, 7, 0) : default;
         PreviewViewportSlot.FitHeight = showStage;
         RefreshCompletePreviewFit();
 
@@ -7197,7 +7221,11 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         var compactFrame = showStage || (_viewModel.IsLightweightApplicationMode &&
             (nativeVideoVisible || (_mediaCastActive && _viewModel.IsMediaCastSelected)));
-        PreviewPanel.BorderThickness = new Thickness(compactFrame ? 0 : 1);
+        // Match the stage's stroke on all four sides. WPF rounds each border
+        // edge separately at fractional DPI, unlike the viewport margin.
+        PreviewPanel.BorderThickness = showStage
+            ? CompletePreviewStage.BorderThickness
+            : new Thickness(compactFrame ? 0 : 1);
         PreviewPanel.CornerRadius = new CornerRadius(compactFrame || !rounded ? 0 : 16);
         if (nativeVideoVisible || compactFrame)
         {
@@ -7440,8 +7468,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         var mediaOnMain = _mediaCastActive && _mediaCastPreviewWindow is null &&
             _viewModel.IsMediaCastSelected;
-        var independentOnMain = !mediaOnMain && !_viewModel.IsMediaCastSelected &&
-            _secondaryMirrors.IsOpen(_viewModel.SelectedDevice);
+        var independentOnMain = _viewModel.IsMediaCastSelected
+            ? _mediaCastActive && _mediaCastPreviewWindow is not null
+            : _secondaryMirrors.IsOpen(_viewModel.SelectedDevice);
+        _viewModel.SetCanReturnToMainPreview(independentOnMain && CanRestorePreviewToWorkspace);
         MediaCastSurface.Visibility = mediaOnMain
             ? Visibility.Visible : Visibility.Collapsed;
         IndependentPreviewSurface.Visibility = independentOnMain

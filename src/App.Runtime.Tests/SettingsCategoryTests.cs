@@ -17,7 +17,7 @@ namespace IPhoneMirror.App.Runtime.Tests;
 
 internal static partial class Program
 {
-    private static int RunSettingsCategoryTests(string output)
+    private static int RunSettingsCategoryTests(string output, bool publicFrames = false)
     {
         Directory.CreateDirectory(output);
         RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
@@ -110,6 +110,9 @@ internal static partial class Program
                     $"Manual text transfer was disabled with image copying off in {name}");
                 var a = left.TranslatePoint(new Point(), pane);
                 var b = right.TranslatePoint(new Point(), pane);
+                InteractionAssert(Math.Abs(a.X) <= 1 && Math.Abs(b.X + right.ActualWidth - pane.ViewportWidth) <= 1 &&
+                    Math.Abs(b.X - a.X - left.ActualWidth - 8) <= 1,
+                    $"{name} clipboard row extends from {a.X} to {b.X + right.ActualWidth} in {pane.ViewportWidth} DIP.");
                 InteractionAssert(Math.Abs(a.Y - b.Y) < 1 && a.X + left.ActualWidth < b.X &&
                     Math.Abs(left.ActualWidth - right.ActualWidth) <= 1 && left.ActualWidth > 80 &&
                     Math.Abs(left.ActualHeight - right.ActualHeight) <= 1 && left.ActualHeight >= 40,
@@ -350,6 +353,259 @@ internal static partial class Program
                 () => Task.CompletedTask, () => Task.CompletedTask, () => { });
             frameManager.ConfigurePhoneFrameSettings(frameSettings);
             frameSettings.Show();
+            var videoState = (DeviceCaptureState)KeyboardCall(vm, "GetOrCreateDeviceState", device)!;
+            var mainInterpolation = Find<IPhoneMirror.App.Controls.FrameInterpolationSettings>("InterpolationSettings");
+            var floatingInterpolation = (IPhoneMirror.App.Controls.FrameInterpolationSettings)frameSettings.FindName("InterpolationSettings");
+            var interpolationToggle = (CheckBox)mainInterpolation.FindName("EnableInterpolation");
+            var rate = (TextBox)floatingInterpolation.FindName("TargetRate");
+            var limit = Find<ComboBox>("FrameRateComboBox");
+            app.IsUiPreviewMode = false;
+            try
+            {
+                InteractionAssert(interpolationToggle.IsChecked == false && rate.IsEnabled && limit.IsEnabled,
+                    "Interpolation must be opt-in.");
+                interpolationToggle.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+                DrainDispatcher();
+                InteractionAssert(rate.IsEnabled && !limit.IsEnabled && rate.Text == "120",
+                    "Interpolation should override the local limit in both settings windows.");
+                foreach (var panel in new[] { mainInterpolation, floatingInterpolation })
+                {
+                    var action = (Button)panel.FindName("DownloadFrames");
+                    var install = (StackPanel)panel.FindName("FrameDownloadPanel");
+                    InteractionAssert(install.Visibility == (vm.HasRifeLite ? Visibility.Collapsed : Visibility.Visible) &&
+                        action.Content as string == vm.FrameDownloadAction, "Inconsistent component installation state.");
+                }
+                if (!vm.HasRifeLite)
+                {
+                    Select("Projection");
+                    var frameScroll = Find<ScrollViewer>("ProjectionSettingsScrollViewer");
+                    frameScroll.ScrollToVerticalOffset(frameScroll.VerticalOffset + mainInterpolation.TranslatePoint(default, frameScroll).Y - 16);
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(120));
+                    SaveWindowRender(window, Path.Combine(output, "generation-download.png"));
+                    var origin = mainInterpolation.TranslatePoint(default, window);
+                    File.WriteAllText(Path.Combine(output, "generation-download.bounds"),
+                        $"{(int)origin.X} {(int)origin.Y} {(int)mainInterpolation.ActualWidth} {(int)mainInterpolation.ActualHeight}");
+                    foreach (var panel in new[] { mainInterpolation, floatingInterpolation })
+                    {
+                        var action = (Button)panel.FindName("DownloadFrames");
+                        var help = (TextBlock)panel.FindName("DownloadDescription");
+                        InteractionAssert(action.IsEnabled && action.Content as string == LocalizationService.Get("FrameDownloadButton")
+                            && help.Visibility == (vm.HideInterfaceDescriptions ? Visibility.Collapsed : Visibility.Visible),
+                            "Download button or help did not match the initial settings.");
+                    }
+                }
+                if (publicFrames)
+                {
+                    InteractionAssert(!vm.HasRifeLite && FrameComponents.OfflinePackage() is null &&
+                        !Directory.Exists(Path.Combine(output, "components")), "Public UI test needs a fresh cache and no ZIP.");
+                    app.UpdateSettings.AllowMirrorFallback = true;
+                }
+                if (!vm.HasRifeLite && (publicFrames || FrameComponents.OfflinePackage() is not null))
+                {
+                    SetKeyboardField(vm, "_frameCacheRoot", Path.GetFullPath(Path.Combine(output, "components")));
+                    ((Button)floatingInterpolation.FindName("DownloadFrames")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    InteractionAssert(vm.FrameDownloadAction == LocalizationService.Get("Cancel"),
+                        "The shared action must support cancellation during installation.");
+                    for (var attempt = 0; attempt < (publicFrames ? 12000 : 1200) && vm.FrameDownloadAction == LocalizationService.Get("Cancel"); attempt++)
+                        AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+                    DrainDispatcher();
+                    InteractionAssert(vm.HasRifeLite && vm.HasRife && new[] { mainInterpolation, floatingInterpolation }
+                        .All(panel => ((StackPanel)panel.FindName("FrameDownloadPanel")).Visibility == Visibility.Collapsed),
+                        "One click must install both RIFE models and hide both download panels. " + vm.FrameDownloadStatus);
+                    if (publicFrames)
+                        InteractionAssert(FrameComponents.FindInstalled(Path.GetFullPath(Path.Combine(output, "components"))) is not null,
+                            "Public component did not pass disk verification.");
+                    Console.WriteLine("PASS install from standalone settings updates both windows.");
+                }
+                void EditRate(string text)
+                {
+                    rate.SetCurrentValue(TextBox.TextProperty, text);
+                    rate.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+                    DrainDispatcher();
+                }
+                Select("Projection");
+                var probe = vm.ProbeInterpolationAdaptersAsync();
+                for (var i = 0; i < 200 && !probe.IsCompleted; ++i) AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+                InteractionAssert(probe.IsCompletedSuccessfully, "GPU discovery failed or did not complete.");
+                var ratePolicy = (ListBox)mainInterpolation.FindName("RatePolicy");
+                var initialWidth = ratePolicy.ActualWidth;
+                InteractionAssert(initialWidth > 0, "Rate policy is not laid out.");
+                var originalVisibility = vm.HideInterfaceDescriptions;
+                foreach (var index in new[] { 1, 2, 3, 0 })
+                {
+                    ratePolicy.SetCurrentValue(ListBox.SelectedIndexProperty, index);
+                    DrainDispatcher();
+                    InteractionAssert(Math.Abs(ratePolicy.ActualWidth - initialWidth) <= 1,
+                        "Switching rates moved the multiplier buttons.");
+                    var multiplier = index == 0 ? 0 : index + 1;
+                    if (index != 0) KeyboardCall(vm, "UpdateInterpolationTarget", 60 * multiplier);
+                    foreach (var hidden in new[] { true, false })
+                    {
+                        vm.HideInterfaceDescriptions = hidden;
+                        DrainDispatcher();
+                        foreach (var panel in new[] { mainInterpolation, floatingInterpolation })
+                        {
+                            var help = (TextBlock)panel.FindName("RateDescription");
+                            InteractionAssert(help.Visibility == (hidden ? Visibility.Collapsed : Visibility.Visible) &&
+                                help.Text == LocalizationService.Get(index == 0 ? "InterpolationCustomHelp" : "InterpolationFixedHelp"),
+                                "Rate policy help must follow the policy and visibility preference.");
+                        }
+                    }
+                    InteractionAssert(rate.IsReadOnly == (index != 0) && rate.Text == "120" &&
+                        ((Grid)floatingInterpolation.FindName("CustomRate")).Visibility == (index == 0 ? Visibility.Visible : Visibility.Collapsed) &&
+                        videoState.PreviewInterpolation.Multiplier == multiplier &&
+                        store.Load().DeviceVideoPreferences[device.Udid].InterpolationMultiplier == multiplier,
+                        "Fixed rate policy must persist, show its live target and preserve the custom rate.");
+                }
+                vm.HideInterfaceDescriptions = originalVisibility;
+                var modeSelector = (ComboBox)floatingInterpolation.FindName("Mode");
+                var gpuSelector = (ComboBox)mainInterpolation.FindName("Adapter");
+                InteractionAssert(gpuSelector.Items.Count >= 1 && modeSelector.Items.Count == 5, "Missing GPU or mode options.");
+                gpuSelector.SetCurrentValue(ComboBox.SelectedIndexProperty, gpuSelector.Items.Count - 1);
+                var gpu = ((PreviewAdapterOption)gpuSelector.SelectedItem).Key;
+                Console.WriteLine("GPU choices: " + string.Join(", ", vm.PreviewAdapters.Select(adapter => $"{adapter.Label} capabilities={adapter.Capabilities}")));
+                var previousDescriptions = vm.HideInterfaceDescriptions;
+                foreach (var mode in new[] { 1, 2, 0, 2 })
+                {
+                    modeSelector.SetCurrentValue(ComboBox.SelectedIndexProperty, mode);
+                    vm.HideInterfaceDescriptions = mode is 0 or 2;
+                    DrainDispatcher();
+                    var descriptions = new[] { "InterpolationAutoHelp", "InterpolationRifeLiteHelp", "InterpolationRifeHelp" };
+                    foreach (var panel in new[] { mainInterpolation, floatingInterpolation })
+                    {
+                        var description = (TextBlock)panel.FindName("ModeDescription");
+                        InteractionAssert(description.Text == LocalizationService.Get(descriptions[mode]) &&
+                            description.Visibility == (vm.HideInterfaceDescriptions ? Visibility.Collapsed : Visibility.Visible),
+                            "Conditional mode help must follow the mode and description preference.");
+                    }
+                }
+                InteractionAssert(((ComboBoxItem)modeSelector.Items[3]).IsEnabled == vm.HasDlss &&
+                    ((ComboBoxItem)modeSelector.Items[4]).IsEnabled == vm.HasFsr,
+                    "NVIDIA mode availability must match the installed GPUs.");
+                EditRate("143");
+                foreach (var mode in new[] { 3, 4 })
+                {
+                    if (!((ComboBoxItem)modeSelector.Items[mode]).IsEnabled) continue;
+                    var engine = mode == 3 ? 11 : 12;
+                    var incompatible = vm.PreviewAdapters.FirstOrDefault(a => !a.Supports(engine));
+                    if (incompatible != null) vm.SelectedInterpolationAdapter = incompatible;
+                    modeSelector.SetCurrentValue(ComboBox.SelectedIndexProperty, mode);
+                    DrainDispatcher();
+                    if (incompatible != null)
+                        InteractionAssert(vm.SelectedInterpolationAdapter?.Key == 0,
+                            "Selecting a new engine must release an incompatible adapter.");
+                    var copy = new DeviceCaptureState { Udid = device.Udid };
+                    store.Load().DeviceVideoPreferences[device.Udid].Apply(copy);
+                    InteractionAssert(copy.PreviewInterpolation.Mode == engine && copy.PreviewInterpolation.Multiplier == 2 &&
+                        copy.InterpolationFps == 143 && copy.InterpolationMultiplier == 0 &&
+                        vm.SelectedInterpolationAdapter?.Supports(engine) == true, "Incorrect SDK settings.");
+                    var compatible = vm.PreviewAdapters.First(a => a.Key != 0 && a.Supports(engine));
+                    vm.SelectedInterpolationAdapter = compatible;
+                    DrainDispatcher();
+                    InteractionAssert(gpuSelector.SelectedItem == compatible, "Explicit GPU selection failed.");
+                    gpuSelector.SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
+                    DrainDispatcher();
+                    InteractionAssert(vm.InterpolationMode == mode && videoState.InterpolationAdapter == 0 &&
+                        store.Load().DeviceVideoPreferences[device.Udid].InterpolationMode == engine,
+                        "Selecting Auto GPU lost the selected provider.");
+                    foreach (var adapter in vm.PreviewAdapters.Where(a => !a.Supports(engine)))
+                    {
+                        InteractionAssert(!adapter.IsCompatible, "An unsupported GPU is selectable.");
+                        vm.SelectedInterpolationAdapter = adapter;
+                        InteractionAssert(vm.InterpolationMode == mode && videoState.InterpolationAdapter == 0,
+                            "An incompatible GPU replaced the selected engine.");
+                    }
+                    foreach (var hidden in new[] { false, true })
+                    {
+                        vm.HideInterfaceDescriptions = hidden;
+                        KeyboardCall(vm, "UpdateInterpolationTarget", 120);
+                        KeyboardCall(vm, "UpdateInterpolationStatus", hidden ? 8U : (uint)engine);
+                        DrainDispatcher();
+                        foreach (var panel in new[] { mainInterpolation, floatingInterpolation })
+                        {
+                            var help = (TextBlock)panel.FindName("ModeDescription");
+                            var rateHelp = (TextBlock)panel.FindName("RateDescription");
+                            InteractionAssert(panel.FindName("ActiveMode") == null, "Live readings belong below the preview.");
+                            var policy = (ListBox)panel.FindName("RatePolicy");
+                            var key = mode == 3 ? "InterpolationDlss" : "InterpolationFsr";
+                            var fixedRate = (TextBlock)panel.FindName("FixedRate");
+                            var label = (TextBlock)panel.FindName("RateLabel");
+                            double Center(TextBlock text) => text.TranslatePoint(new Point(0, text.ActualHeight / 2), panel).Y;
+                            InteractionAssert(label.ActualHeight > 0 && fixedRate.ActualHeight > 0 &&
+                                Math.Abs(Center(label) - Center(fixedRate)) <= 1, "Fixed 2x label is vertically misaligned.");
+                            InteractionAssert(fixedRate.Visibility == Visibility.Visible &&
+                                policy.Visibility == Visibility.Collapsed && !policy.IsEnabled && policy.SelectedIndex == 1 && rate.IsReadOnly &&
+                                ((Grid)panel.FindName("CustomRate")).Visibility == Visibility.Collapsed && rate.Text == "143" && help.Text == LocalizationService.Get(key + "Help") &&
+                                rateHelp.Text == LocalizationService.Get("InterpolationDoubleHelp") &&
+                                help.Visibility == (hidden ? Visibility.Collapsed : Visibility.Visible) &&
+                                rateHelp.Visibility == help.Visibility &&
+                                vm.InterpolationWarningVisibility == (hidden ? Visibility.Visible : Visibility.Collapsed) &&
+                                vm.InterpolationStatus == (hidden ? LocalizationService.Get(key + "Error") :
+                                    LocalizationService.Format("InterpolationActiveFormat", LocalizationService.Get(key))),
+                                "SDK descriptions, fixed rate or status did not follow the selected engine.");
+                        }
+                    }
+                    modeSelector.SetCurrentValue(ComboBox.SelectedIndexProperty, 2);
+                    DrainDispatcher();
+                    InteractionAssert(ratePolicy.IsEnabled && !rate.IsReadOnly && rate.Text == "143",
+                        "Switching back to RIFE must restore the custom rate.");
+                }
+                modeSelector.SetCurrentValue(ComboBox.SelectedIndexProperty, 1);
+                vm.HideInterfaceDescriptions = false;
+                EditRate("144");
+                Select("Projection");
+                var generationScroll = Find<ScrollViewer>("ProjectionSettingsScrollViewer");
+                generationScroll.ScrollToVerticalOffset(generationScroll.VerticalOffset + mainInterpolation.TranslatePoint(default, generationScroll).Y - 16);
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(120));
+                SaveWindowRender(window, Path.Combine(output, "generation-custom.png"));
+                if (vm.HasDlss || vm.HasFsr) modeSelector.SetCurrentValue(ComboBox.SelectedIndexProperty, vm.HasDlss ? 3 : 4);
+                Select("Projection");
+                VerifyPairs(window, "Projection", "gpu");
+                var videoPage = Find<ScrollViewer>("ProjectionSettingsScrollViewer");
+                videoPage.ScrollToVerticalOffset(videoPage.VerticalOffset +
+                    mainInterpolation.TranslatePoint(default, videoPage).Y - 16);
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(120));
+                var panelOrigin = mainInterpolation.TranslatePoint(default, window);
+                SaveWindowRender(window, Path.Combine(output, "generation.png"));
+                File.WriteAllText(Path.Combine(output, "generation.bounds"),
+                    $"{(int)panelOrigin.X} {(int)panelOrigin.Y} {(int)mainInterpolation.ActualWidth} {(int)mainInterpolation.ActualHeight}");
+                Select("Application");
+                vm.HideInterfaceDescriptions = previousDescriptions;
+                modeSelector.SetCurrentValue(ComboBox.SelectedIndexProperty, 2);
+                gpuSelector.SetCurrentValue(ComboBox.SelectedIndexProperty, gpuSelector.Items.Count - 1);
+                DrainDispatcher();
+                EditRate("143");
+                var saved = store.Load().DeviceVideoPreferences[device.Udid];
+                var restored = new DeviceCaptureState { Udid = device.Udid };
+                foreach (var oldMode in new[] { 1, 2, 3, 4, 7 })
+                {
+                    (saved with { InterpolationMode = oldMode }).Apply(restored);
+                    InteractionAssert(restored.InterpolationMode == 0 && restored.InterpolationFps == 143,
+                        "Retired engine IDs must migrate to auto without discarding the target.");
+                }
+                saved.Apply(restored);
+                InteractionAssert(restored.PreviewInterpolation == new PreviewInterpolationOptions(143, 6, gpu) &&
+                    videoState.PreviewInterpolation == restored.PreviewInterpolation &&
+                    ((TextBox)mainInterpolation.FindName("TargetRate")).Text == "143",
+                    "A custom target must persist and update both previews.");
+                foreach (var invalid in new[] { "0", "1001", "x", "" })
+                {
+                    EditRate(invalid);
+                    InteractionAssert(videoState.PreviewInterpolation.Fps == 143 &&
+                        vm.SettingsStatus == LocalizationService.Get("InterpolationInvalidRate"),
+                        "Invalid frame rate replaced the saved rate or failed to report an error.");
+                }
+                interpolationToggle.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+                DrainDispatcher();
+                InteractionAssert(videoState.PreviewInterpolation.Fps == 0 && limit.IsEnabled &&
+                    rate.IsEnabled && store.Load().DeviceVideoPreferences[device.Udid] is
+                        { InterpolationEnabled: false, InterpolationFps: 143 },
+                    "Turning interpolation off should restore the normal cap and remember the target.");
+                gpuSelector.SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
+                modeSelector.SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
+                Console.WriteLine("PASS GPU interpolation, custom target, validation and persistence in both settings windows.");
+            }
+            finally { app.IsUiPreviewMode = true; }
             ((RadioButton)frameSettings.FindName("ControlSettingsTab")).IsChecked = true;
             frameSettings.UpdateLayout();
             AdvanceDispatcher(TimeSpan.FromMilliseconds(300));

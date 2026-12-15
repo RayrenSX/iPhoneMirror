@@ -12,7 +12,7 @@ using System.Text.Json;
 using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Updater;
 
-internal static class ComponentDownloadNetworkTests
+internal static partial class ComponentDownloadNetworkTests
 {
     private sealed class ProgressSink(Action<UpdateDownloadProgress> action) : IProgress<UpdateDownloadProgress>
     { public void Report(UpdateDownloadProgress value) => action(value); }

@@ -26,13 +26,16 @@ def sha256(path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", required=True)
+    parser.add_argument("--release", required=True, help="Application release tag hosting the ZIP")
     parser.add_argument("--output", type=Path, default=ROOT / "outputs/iPhoneMirror-main/Components")
     args = parser.parse_args()
     if not re.fullmatch(r"\d+\.\d+\.\d+(-[a-zA-Z0-9]+)?", args.version):
         parser.error("Invalid component version")
     files = {name: SOURCE / name for name in BASE}
-    name = f"Mirract-FrameGeneration-v{args.version}-win-x64.zip"
-    tag = "frames-v" + args.version
+    name = f"Mirract-FrameGeneration-v{args.version}-x64.zip"
+    tag = args.release
+    if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+(-[a-zA-Z0-9]+)?", tag):
+        parser.error("Invalid application release tag")
     args.output.mkdir(parents=True, exist_ok=True)
     target = args.output / name
     manifest = ROOT / "config/frame-components.json"

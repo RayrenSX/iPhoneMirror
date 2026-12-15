@@ -30,6 +30,9 @@ internal static partial class Program
         {
             if (args is ["--windows-hotkey-capture", var hotkeyCaptureOutput]) return RunWindowsHotkeyCaptureTests(hotkeyCaptureOutput);
             if (args is ["--workspace-fullscreen"]) return RunWorkspaceFullScreenTests();
+            if (args is ["--preview-source-live-ipad"]) return RunMainPreviewCompositionTests(livePhone: true, liveRate: true, sourceOnly: true);
+            if (args is ["--preview-rate-live-ipad"]) return RunMainPreviewCompositionTests(livePhone: true, liveRate: true);
+            if (args is ["--preview-rate", var rateOutput]) return RunMainPreviewCompositionTests(rateOutput: rateOutput);
             if (args is ["--main-preview-composition"]) return RunMainPreviewCompositionTests();
             if (args is ["--main-preview-rotation"]) return RunMainPreviewCompositionTests(rotationOnly: true);
             if (args is ["--main-preview-composition-high-dpi"]) return RunMainPreviewCompositionTests(highDpi: true);
@@ -132,6 +135,16 @@ internal static partial class Program
                 return RunPreviewResizeRedrawTests();
             if (args is ["--preview-resize-containment"])
                 return RunPreviewResizeContainmentTests();
+            if (args is ["--frame-components-public", var framePublicOutput, var route] && route is "direct" or "auto")
+            {
+                ComponentDownloadNetworkTests.RunPublicFramesAsync(framePublicOutput, route == "auto").GetAwaiter().GetResult();
+                return 0;
+            }
+            if (args is ["--frame-components", var framesZip, var framesOutput])
+            {
+                ComponentDownloadNetworkTests.RunFramesAsync(framesZip, framesOutput).GetAwaiter().GetResult();
+                return 0;
+            }
             if (args is ["--interface-descriptions", var descriptionsOutput])
                 return RunInterfaceDescriptionsTests(descriptionsOutput);
             if (args is ["--workspace-scroll-focus", var focusOutput])
@@ -149,6 +162,8 @@ internal static partial class Program
                 return RunWirelessBackendSelectionTests(wirelessSelectionOutput);
             if (args is ["--setting-shortcuts", var settingShortcutsOutput])
                 return RunSettingShortcutTests(settingShortcutsOutput);
+            if (args is ["--preview-window-toggle", var toggleOutput])
+                return RunPreviewWindowToggleTests(toggleOutput);
             if (args is ["--independent-window-review", var independentReviewOutput])
                 return RunIndependentWindowReview(independentReviewOutput);
             if (args is ["--device-control-settings", var controlSettingsOutput]) return RunDeviceControlPreferencesTests(controlSettingsOutput);
@@ -158,6 +173,8 @@ internal static partial class Program
                 TestDeviceSettingsRecovery(deviceSettingsRecoveryOutput);
                 return 0;
             }
+            if (args is ["--settings-public-frames", var publicSettingsOutput])
+                return RunSettingsCategoryTests(publicSettingsOutput, publicFrames: true);
             if (args is ["--settings-categories", var settingsOutput])
                 return RunSettingsCategoryTests(settingsOutput);
             if (args is ["--proxy-settings", var proxySettingsOutput]) return RunProxySettingsTests(proxySettingsOutput);

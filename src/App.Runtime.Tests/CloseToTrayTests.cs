@@ -136,12 +136,14 @@ internal static partial class Program
             editor = (KeyboardMappingEditorWindow)KeyboardField(manager, "_editor");
             editor.Wizard.Duration = "1200";
             main.Close();
-            AdvanceDispatcher(TimeSpan.FromMilliseconds(60));
+            WaitReviewTask(main.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded).Task);
             InteractionAssert(!main.IsVisible && vm.CanRestoreMainWindowFromTray &&
                 !editor.IsEditorClosed && editor.Wizard.IsDirty && editor.Wizard.Duration == "1200" &&
                 ((Border)editor.FindName("DiscardPanel")).Visibility != Visibility.Visible &&
                 !(bool)KeyboardField(main, "_shutdownStarted"),
-                $"Closing {mode} prompted to discard, lost the mapping draft or started shutdown.");
+                $"Closing {mode}: visible={main.IsVisible}, restorable={vm.CanRestoreMainWindowFromTray}, " +
+                $"editorClosed={editor.IsEditorClosed}, dirty={editor.Wizard.IsDirty}, duration={editor.Wizard.Duration}, " +
+                $"discard={((Border)editor.FindName("DiscardPanel")).Visibility}, shutdown={KeyboardField(main, "_shutdownStarted")}.");
             vm.RestoreMainWindowFromTray();
             AdvanceDispatcher(TimeSpan.FromMilliseconds(160));
             InteractionAssert(main.IsVisible && vm.SelectedApplicationDisplayMode == mode &&

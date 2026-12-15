@@ -22,6 +22,7 @@ set(IPHONEMIRROR_CORE_SOURCES
     src/Media/ScreenContentGeometry.cpp
     src/Audio/WasapiRenderer.cpp
     src/Renderer/D3D11PreviewRenderer.cpp
+    src/Renderer/FrameGenerator.cpp
 )
 
 add_library(iPhoneMirror.Core SHARED ${IPHONEMIRROR_CORE_SOURCES})
@@ -63,6 +64,7 @@ target_link_libraries(iPhoneMirror.Core PRIVATE
     mfuuid
     wmcodecdspuuid
     d3d11
+    d3d12
     d3dcompiler
     dcomp
     dxgi
@@ -172,6 +174,7 @@ if(IPHONEMIRROR_BUILD_TESTS)
         tests/PreviewOwnershipSmoke.cpp
         tests/WasapiUnderrunSmoke.cpp
         src/Renderer/D3D11PreviewRenderer.cpp
+        src/Renderer/FrameGenerator.cpp
         src/Protocol/Plist.cpp
         src/Protocol/QuickTimePacket.cpp
         src/Protocol/QuickTimeSession.cpp
@@ -209,7 +212,7 @@ if(IPHONEMIRROR_BUILD_TESTS)
         iPhoneMirror.Core
         "${PROJECT_SOURCE_DIR}/third_party/libusb/lib/x64/libusb-1.0.lib"
         "${PROJECT_SOURCE_DIR}/third_party/libusb-win32/lib/x64/libusb0-dynamic.lib"
-        mfplat mf mfuuid wmcodecdspuuid d3d11 dxgi dcomp d3dcompiler dwmapi
+        mfplat mf mfuuid wmcodecdspuuid d3d11 d3d12 dxgi dcomp d3dcompiler dwmapi
         ole32 advapi32 setupapi cfgmgr32 avrt winhttp shell32
         ws2_32
         bcrypt

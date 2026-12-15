@@ -275,20 +275,17 @@ public partial class MainWindow
 
     private double GetCompletePreviewMinimumWindowWidth(NativeRect current, int proposedHeight, double scale)
     {
-        var border = PreviewPanel.BorderThickness;
-        var padding = PreviewPanel.Padding;
-        var horizontalFrame = border.Left + border.Right + padding.Left + padding.Right;
-        var verticalFrame = border.Top + border.Bottom + padding.Top + padding.Bottom;
+        var inset = Controls.PreviewViewport.FrameInsets(PreviewPanel);
         var heightChange = (proposedHeight - (current.Bottom - current.Top)) / scale;
         // Use the slot's available height. The fitted landscape panel may be
         // shorter than its slot before the window starts changing size.
         var currentHeight = PreviewViewportSlot.FitHeight ? PreviewViewportSlot.ActualHeight : PreviewPanel.ActualHeight;
-        var pictureHeight = Math.Max(0, currentHeight - verticalFrame + heightChange);
-        var pictureWidth = Math.Min(Math.Max(0, PreviewPanel.ActualWidth - horizontalFrame),
+        var pictureHeight = Math.Max(0, currentHeight - inset.Height + heightChange);
+        var pictureWidth = Math.Min(Math.Max(0, PreviewPanel.ActualWidth - inset.Width),
             pictureHeight * GetCompletePreviewAspect());
         // Preserve the displayed picture, including a landscape picture that
         // is already width-limited. Only its surrounding black space can go.
-        _completeResizePreviewWidth = horizontalFrame + pictureWidth;
+        _completeResizePreviewWidth = inset.Width + pictureWidth;
         var chrome = (current.Right - current.Left) / scale - PreviewViewportSlot.ActualWidth;
         var maximum = Math.Min(MaxWidth,
             IPhoneMirror.SharedUI.Services.WindowWorkAreaController.GetAvailableSize(this).Width);

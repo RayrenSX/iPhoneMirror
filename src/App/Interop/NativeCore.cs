@@ -4,6 +4,8 @@ using IPhoneMirror.App.Services;
 
 namespace IPhoneMirror.App.Interop;
 
+internal readonly record struct PreviewInterpolationOptions(uint Fps, uint Mode, uint Adapter, uint Multiplier = 0);
+
 internal enum NativeResult : int
 {
     Ok = 0,
@@ -493,6 +495,16 @@ internal sealed partial class NativeCore : IDisposable
     private static extern int im_session_attach_preview(ulong handle, nint hwnd);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern void im_session_detach_preview(ulong handle, nint hwnd);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern double im_session_preview_rate(ulong handle, nint hwnd, out uint mode, out uint target);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int im_session_set_interpolation_ex(ulong handle, uint fps, uint mode, uint adapter, uint multiplier);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int im_get_preview_adapter(uint index, out uint key, System.Text.StringBuilder name, uint capacity);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int im_set_frame_runtime([MarshalAs(UnmanagedType.LPWStr)] string directory);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint im_get_preview_adapter_capabilities(uint key);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int im_session_set_video_preferences(ulong handle, uint width, uint height, uint fps);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
@@ -1128,6 +1140,64 @@ internal sealed partial class NativeCore : IDisposable
             return false;
         }
         finally { if (added) handle.DangerousRelease(); }
+    }
+
+    internal static (double Fps, uint Mode, uint Target) PreviewRate(ulong handle, nint window)
+    {
+        if (handle == 0 || window == 0) return (-1, 0, 0);
+        try
+        {
+            var fps = im_session_preview_rate(handle, window, out var mode, out var target);
+            return (fps, mode, target);
+        }
+        catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException)
+        {
+            return (-1, 0, 0);
+        }
+    }
+
+    internal static uint GetPreviewAdapterCapabilities(uint key)
+    {
+        try { return im_get_preview_adapter_capabilities(key); }
+        catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException or BadImageFormatException)
+        {
+            DiagnosticLogger.ExceptionOnce("native-preview-capabilities", "native", "preview_capabilities_unavailable", error);
+            return 0;
+        }
+    }
+
+    internal static IReadOnlyList<(uint Key, string Name)> GetPreviewAdapters()
+    {
+        var adapters = new List<(uint, string)>();
+        try
+        {
+            var name = new System.Text.StringBuilder(128);
+            for (uint index = 0; index < 32; index++)
+            {
+                if (im_get_preview_adapter(index, out var key, name, 128) != 0) break;
+                adapters.Add((key, name.ToString()));
+            }
+        }
+        catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException or BadImageFormatException)
+        {
+            DiagnosticLogger.ExceptionOnce("native-preview-adapters", "native", "preview_adapters_unavailable", error);
+        }
+        return adapters;
+    }
+
+    public (bool Success, string Message) SetDeviceInterpolation(NativeSessionHandle handle, PreviewInterpolationOptions options)
+    {
+        try
+        {
+            if (!handle.IsClosed && !handle.IsInvalid && im_session_set_interpolation_ex(
+                handle.RawHandle, options.Fps, options.Mode, options.Adapter, options.Multiplier) == 0)
+                return (true, string.Empty);
+            return (false, LocalizationService.Get("VideoPreferencesUpdateFailed"));
+        }
+        catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException)
+        {
+            return (false, LocalizationService.Get("VideoPreferencesUnsupported"));
+        }
     }
 
     public (bool Success, string Message) SetDeviceVideoPreferences(NativeSessionHandle handle,
