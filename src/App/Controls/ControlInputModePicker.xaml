@@ -16,7 +16,8 @@
                     AutomationProperties.Name="{DynamicResource ControlInputCompareTitle}"/>
         </Grid>
         <Border Background="{DynamicResource ControlFillBrush}" CornerRadius="12"
-                Padding="3" Margin="0,8,0,0" UseLayoutRounding="True">
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                Padding="2" Margin="0,8,0,0" UseLayoutRounding="True">
             <ListBox ItemsSource="{Binding ControlInputModes}" IsEnabled="{Binding CanChooseControlInput}"
                      SelectedItem="{Binding SelectedControlInputMode, Mode=TwoWay}"
                      ItemContainerStyle="{DynamicResource ControlInputTabItem}"

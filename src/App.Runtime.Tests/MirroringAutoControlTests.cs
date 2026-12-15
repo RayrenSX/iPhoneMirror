@@ -273,9 +273,15 @@ internal static partial class Program
             Select(Phone(wired.Udid, "26.6"));
             InteractionAssert(!picker.IsEnabled && status.IsVisible, "Older OS versions must explain the disabled choices.");
             var frame = (Border)picker.Parent;
-            InteractionAssert(frame.BorderThickness == new Thickness(0) &&
-                !FindVisualDescendants<Border>(picker).Any(b => b.BorderThickness != new Thickness(0)),
-                "Disabled input modes must not paint an extra outline around the frame or selected segment.");
+            void CheckPickerOutline()
+            {
+                InteractionAssert(frame.BorderThickness == new Thickness(1) &&
+                    frame.BorderBrush is System.Windows.Media.SolidColorBrush { Color.A: > 0 } brush &&
+                    brush.Color == ((System.Windows.Media.SolidColorBrush)frame.FindResource("BorderBrush")).Color &&
+                    !FindVisualDescendants<Border>(picker).Any(b => b.BorderThickness != new Thickness(0)),
+                    "Input modes must have one themed outer border and no extra segment outlines.");
+            }
+            CheckPickerOutline();
             SaveWindowRender(window, Path.Combine(output, "control-input-disabled.png"));
             Select(air);
             InteractionAssert(picker.IsEnabled && picker.SelectedIndex == 0 &&
@@ -363,10 +369,12 @@ internal static partial class Program
                 !store.Load().ControlInputModes.ContainsKey(key) &&
                 store.Load().ControlInputModes[other.Udid] == ControlInputMode.Indigo,
                 "Reverting one preference changed another phone or left a pending restart.");
+            CheckPickerOutline();
             SaveWindowRender(window, Path.Combine(output, "control-input-default.png"));
             ApplyTheme(typeof(App).Assembly, AppTheme.Dark);
             AdvanceDispatcher(TimeSpan.FromMilliseconds(150));
             CheckDescriptions(true, offline: false);
+            CheckPickerOutline();
             SaveWindowRender(window, Path.Combine(output, "control-input-dark.png"));
             CheckDescriptions(false, offline: false);
             SaveWindowRender(window, Path.Combine(output, "control-input-descriptions.png"));
