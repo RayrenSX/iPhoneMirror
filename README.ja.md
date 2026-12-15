@@ -36,17 +36,18 @@ QQ グループで使用体験の共有、質問、機能の提案について�
 
 **Windows 10 / 11 x64** · Windows ARM64 は現在未対応 · .NET ランタイムとドライバー管理ツールを同梱
 
-**[1.8.6-pre2 プレビュー版を試す](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre2)** · GPU フレーム補間を追加し、独立ウィンドウからメイン画面に戻れるようにしました。[変更点](docs/releases/v1.8.6-pre2.ja-JP.md)
+| バージョン | インストーラー | ポータブル版 | 検証 | 変更点 |
+| --- | :---: | :---: | :---: | :---: |
+| **安定版（推奨）**<br>[1.8.5](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) | **[EXE をダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe)**<br>194.1 MiB | **[ZIP をダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip)**<br>304.0 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt) | [リリースノート](docs/releases/v1.8.5.ja-JP.md) |
+| **プレビュー版**<br>[1.8.6-pre2](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre2) | **[EXE をダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-Setup-v1.8.6-pre2-x64.exe)**<br>194.3 MiB | **[ZIP をダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-v1.8.6-pre2-win-x64.zip)**<br>304.4 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/SHA256SUMS.txt) | [リリースノート](docs/releases/v1.8.6-pre2.ja-JP.md) |
 
-**Mirract 1.8.5** は Windows x64 向けの正式版です。**Setup** でインストールするか、ポータブル版の **ZIP** をすべて展開して `iPhoneMirror.exe` を実行します。
+- **初めての方** — 安定版の EXE をおすすめします。ポータブル版は ZIP をすべて展開し、`iPhoneMirror.exe` を実行してください。
+- **プレビュー版** — 投影設定から GPU フレーム補間を追加できます。独立ウィンドウのボタンをもう一度押すとメイン画面に戻れます。
+- **更新する場合** — 現在と同じ形式を選ぶと、設定と端末プロファイルを引き継げます。
 
-[インストーラー（EXE）](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe) · [ポータブル版（ZIP）](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip) · [SHA-256 チェックサム](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt)
+[すべてのバージョン](https://github.com/RayrenSX/iPhoneMirror/releases) · [リリース履歴](docs/releases/README.md)
 
-[1.8.5 リリースノート](docs/releases/v1.8.5.ja-JP.md) · [GitHub ダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) · [リリース履歴](docs/releases/README.md)
-
-更新時は現在お使いの形式に合わせて Setup または ZIP を選んでください。設定と端末プロファイルを引き継げます。
-
-> 公開パッケージには商用コード署名がないため、Windows が SmartScreen や「不明な発行元」の警告を表示する場合があります。iOS 更新により、非公開の USB プロトコルや AirPlay の互換性が変わる可能性があります。利用できる機能は、ダウンロードしたバージョンのリリースノートをご確認ください。
+> 公開パッケージには商用コード署名がないため、Windows が SmartScreen や「不明な発行元」の警告を表示する場合があります。iOS 更新により USB や AirPlay の互換性が変わる場合があります。各バージョンのリリースノートをご確認ください。
 
 ## クイックスタート
 

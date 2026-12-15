@@ -36,17 +36,18 @@ Join our QQ group to share your experience, ask questions, and discuss feature i
 
 **Windows 10 / 11 x64** · Windows ARM64 currently unsupported · .NET runtime and driver manager included
 
-**[Try 1.8.6-pre2](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre2)** · Download optional GPU interpolation in Projection settings. Toggle the independent window to return to the main preview. [Preview notes](docs/releases/v1.8.6-pre2.md)
+| Version | Installer | Portable | Verify | Changes |
+| --- | :---: | :---: | :---: | :---: |
+| **Stable (recommended)**<br>[1.8.5](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) | **[Download EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe)**<br>194.1 MiB | **[Download ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip)**<br>304.0 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt) | [Release notes](docs/releases/v1.8.5.md) |
+| **Preview**<br>[1.8.6-pre2](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre2) | **[Download EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-Setup-v1.8.6-pre2-x64.exe)**<br>194.3 MiB | **[Download ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-v1.8.6-pre2-win-x64.zip)**<br>304.4 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/SHA256SUMS.txt) | [Release notes](docs/releases/v1.8.6-pre2.md) |
 
-**Mirract 1.8.5** is the stable Windows x64 build. Use **Setup** for installation or extract the entire portable **ZIP** and run `iPhoneMirror.exe`.
+- **First install** — Choose the stable EXE. For the portable version, extract the entire ZIP and run `iPhoneMirror.exe`.
+- **Preview** — Try optional GPU interpolation in Projection settings. Click the independent window button again to return to the main preview.
+- **[Upgrading](docs/en/USER_GUIDE.md#install-update-and-uninstall)** — Keep the same package type to retain your settings and device profiles.
 
-[Download Setup (EXE)](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe) · [Download portable ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip) · [SHA-256 checksums](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt)
+[All releases](https://github.com/RayrenSX/iPhoneMirror/releases) · [Changelog](CHANGELOG.md)
 
-[1.8.5 release notes](docs/en/RELEASE_NOTES.md) · [GitHub downloads](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) · [Changelog](CHANGELOG.md)
-
-To upgrade, use the same package type as your current installation. Settings and device profiles carry over. [Upgrade instructions](docs/en/USER_GUIDE.md#install-update-and-uninstall)
-
-> Packages are not commercially code-signed; Windows may show SmartScreen or unknown-publisher warnings. iOS updates may affect USB private-protocol and AirPlay compatibility. Check your downloaded version's release notes for available features.
+> Windows may show a SmartScreen or unknown-publisher warning because the packages lack a commercial code signature. iOS updates may affect USB and AirPlay compatibility. Check the release notes for your version.
 
 ## Quick start
 

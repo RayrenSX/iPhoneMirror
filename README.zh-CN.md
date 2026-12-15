@@ -36,22 +36,18 @@ Mirract 是一款开源的 Windows iPhone / iPad 投屏工具。用数据线连�
 
 **Windows 10 / 11 x64** · 暂不支持 Windows ARM64 · 内置 .NET 运行时与驱动管理器
 
-**[试用 1.8.6-pre2 预览版](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre2)** · 在投屏设置中一键下载 GPU 补帧组件，再按一次独立窗口按钮即可返回主窗口。[预览版说明](docs/releases/v1.8.6-pre2.zh-CN.md)
+| 版本 | 安装版 | 便携版 | 校验 | 更新内容 |
+| --- | :---: | :---: | :---: | :---: |
+| **稳定版（推荐）**<br>[1.8.5](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) | **[下载 EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe)** · [镜像](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe)<br>194.1 MiB | **[下载 ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip)** · [镜像](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip)<br>304.0 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt) | [发布说明](docs/releases/v1.8.5.zh-CN.md) |
+| **预览版**<br>[1.8.6-pre2](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre2) | **[下载 EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-Setup-v1.8.6-pre2-x64.exe)** · [镜像](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-Setup-v1.8.6-pre2-x64.exe)<br>194.3 MiB | **[下载 ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-v1.8.6-pre2-win-x64.zip)** · [镜像](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-v1.8.6-pre2-win-x64.zip)<br>304.4 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/SHA256SUMS.txt) | [发布说明](docs/releases/v1.8.6-pre2.zh-CN.md) |
 
-**Mirract 1.8.5** 是 Windows x64 正式版。使用 **Setup** 安装，或完整解压便携 **ZIP** 后运行 `iPhoneMirror.exe`。
+- **首次使用** — 推荐下载稳定版 EXE。使用便携版时，请完整解压 ZIP，再运行 `iPhoneMirror.exe`。
+- **预览版新功能** — 在投屏设置中一键下载 GPU 补帧组件。再次点击独立窗口按钮即可返回主窗口。
+- **[升级已有版本](docs/USER_GUIDE.md#自动更新)** — 沿用当前安装包类型，保留设置和设备档案。
 
-| Windows x64 | 加速下载（第三方镜像） | GitHub 原站 |
-| --- | --- | --- |
-| 安装版 | [下载安装包 EXE](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe) | [安装包 EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe) |
-| 便携版 | [下载便携包 ZIP](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip) | [便携包 ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip) |
+[全部版本](https://github.com/RayrenSX/iPhoneMirror/releases) · [Gitee 发行页](https://gitee.com/RayrenSX/Mirract/releases) · [版本记录](docs/releases/README.md)
 
-两种下载方式提供相同的完整文件。使用镜像时，请在运行前核对 [Gitee 发布页](https://gitee.com/RayrenSX/Mirract/releases/tag/v1.8.5) 或 [GitHub 校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt) 中的 SHA-256。
-
-[1.8.5 发布说明](docs/zh-CN/RELEASE_NOTES.md) · [GitHub 下载](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) · [版本记录](docs/releases/README.md)
-
-升级时请沿用当前的安装包类型，已有设置和设备档案会保留。[升级说明](docs/USER_GUIDE.md#自动更新)
-
-> 发布包尚未进行商业代码签名，Windows 可能显示 SmartScreen 或“未知发布者”提示。iOS 更新可能影响 USB 私有协议与 AirPlay 兼容性；具体功能以所下载版本的发布说明为准。
+> 镜像由第三方提供，请在运行前核对表中对应版本的 SHA-256。发布包尚未进行商业代码签名，Windows 可能显示 SmartScreen 或“未知发布者”提示。iOS 更新可能影响 USB 和 AirPlay 兼容性，具体功能请查看对应版本的发布说明。
 
 ## 快速开始
 
