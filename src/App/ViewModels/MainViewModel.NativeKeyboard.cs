@@ -11,14 +11,17 @@ internal sealed partial class MainViewModel
     private RelayCommand? _toggleNativeKeyboardCommand;
 
     public bool ShowNativeKeyboard => (Application.Current as App)?.UpdateSettings.ShowNativeKeyboard ?? true;
+    private bool SelectedInputIsIndigo => SelectedDevice is { } device &&
+        GetReadyUsbControlBridge(device.Udid)?.AuthMode == "indigo";
     public string NativeKeyboardButtonText => LocalizationService.Get(
-        ShowNativeKeyboard ? "NativeKeyboardShown" : "NativeKeyboardHidden");
+        SelectedInputIsIndigo ? "ControlInputKeyboardDisabled" :
+            ShowNativeKeyboard ? "NativeKeyboardShown" : "NativeKeyboardHidden");
     public string NativeKeyboardStatus => _nativeKeyboardStatusKey is null
         ? string.Empty : LocalizationService.Get(_nativeKeyboardStatusKey);
     public bool NativeKeyboardHasError => _nativeKeyboardStatusKey is
         "NativeKeyboardUnavailable" or "NativeKeyboardApplyFailed" or
         "NativeKeyboardSaveFailed" or "NativeKeyboardRollbackFailed";
-    public bool CanChangeNativeKeyboard => !_disposed && !_nativeKeyboardChanging &&
+    public bool CanChangeNativeKeyboard => !_disposed && !_nativeKeyboardChanging && !SelectedInputIsIndigo &&
         !_deviceControls.Values.Any(control => control.Starting || control.Stopping ||
             control.WiredRecoveryInProgress || control.WiredFinalRetryInProgress ||
             (control.WiredEnabled && !control.WiredConnected) ||
@@ -51,6 +54,7 @@ internal sealed partial class MainViewModel
         OnPropertyChanged(nameof(NativeKeyboardHasError));
         OnPropertyChanged(nameof(CanChangeNativeKeyboard));
         _toggleNativeKeyboardCommand?.NotifyCanExecuteChanged();
+        _reconnectControlCommand?.NotifyCanExecuteChanged();
     }
 
     private sealed record NativeKeyboardTarget(DeviceControlSession Control,

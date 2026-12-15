@@ -41,7 +41,7 @@ public partial class MainWindow
         var bindingGeneration = _keyboardShortcutGeneration;
         // Capture the connection at button/key down. The same device may
         // reconnect while either the dispatcher or the system shortcut gate is busy.
-        var route = _viewModel.CaptureSwipeBackRoute(target,
+        var route = _viewModel.CaptureNavigationRoute(target,
             () => canSend() && bindingGeneration == Volatile.Read(ref _keyboardShortcutGeneration));
         if (route is null) return;
 
@@ -57,7 +57,7 @@ public partial class MainWindow
         Func<VideoFrame?>? readFrame = null;
         if (_viewModel.CanCopyDeviceScreenText(route.Target, session))
         {
-            tap = _viewModel.CaptureSwipeBackRoute(route.Target,
+            tap = _viewModel.CaptureNavigationRoute(route.Target,
                 () => route.IsCurrent() && _viewModel.CanCopyDeviceScreenText(route.Target, session), edgeSwipe: false);
             var needsOrientation = tablet && _viewModel.UsesIndigoTouch(route.Target);
             var captureFrame = _viewModel.CreateDeviceScreenshotCapture(route.Target, 960, 960,

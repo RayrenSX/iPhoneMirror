@@ -17,8 +17,13 @@ public partial class MainWindow
     internal sealed record ToolbarPreviewSnapshot(ulong Session, BitmapSource? Video,
         DeviceFrameProfile? Frame, int Rotation, BitmapSource? Artwork, Brush? ScreenMask);
 
-    internal Rect ToolbarFocusRegion()
+    internal Rect ToolbarFocusRegion(bool statusBar = false)
     {
+        if (statusBar)
+        {
+            if (!StatsPanel.IsVisible || StatisticsViewport.ActualHeight <= 0) return Rect.Empty;
+            return StatsPanel.TransformToAncestor(this).TransformBounds(new Rect(StatsPanel.RenderSize));
+        }
         if (!EnvironmentPanel.IsVisible) return Rect.Empty;
         var bounds = Rect.Empty;
         var viewport = PreviewToolbarScrollViewer.TransformToAncestor(this).TransformBounds(new Rect(PreviewToolbarScrollViewer.RenderSize));
@@ -71,12 +76,13 @@ public partial class MainWindow
         }
     }
 
-    internal BitmapSource? CaptureToolbarFocusScene(ToolbarPreviewSnapshot? preview)
+    internal BitmapSource? CaptureToolbarFocusScene(ToolbarPreviewSnapshot? preview, bool statusBar)
     {
-        var currentOpacity = EnvironmentPanel.Opacity;
+        var panel = statusBar ? StatsPanel : EnvironmentPanel;
+        var currentOpacity = panel.Opacity;
         try
         {
-            EnvironmentPanel.SetCurrentValue(OpacityProperty, 0d);
+            panel.SetCurrentValue(OpacityProperty, 0d);
             Drawing? overlay = null;
             if (preview is not null && preview.Session == _viewModel.CurrentSessionHandle &&
                 !_viewModel.IsVideoProtected && MainPreviewHost.IsVisible)
@@ -86,7 +92,7 @@ public partial class MainWindow
             }
             return PreviewToolbarSettingsWindow.CaptureFocusVisual(this, overlay);
         }
-        finally { EnvironmentPanel.SetCurrentValue(OpacityProperty, currentOpacity); }
+        finally { panel.SetCurrentValue(OpacityProperty, currentOpacity); }
     }
 
     private static Drawing? DrawToolbarPreview(ToolbarPreviewSnapshot preview, Rect bounds)
@@ -128,11 +134,12 @@ public partial class MainWindow
         return drawing;
     }
 
-    internal BitmapSource? CaptureToolbarFocusImage(Rect bounds)
+    internal BitmapSource? CaptureToolbarFocusImage(Rect bounds, bool statusBar)
     {
-        if (!EnvironmentPanel.IsVisible) return null;
-        var origin = TranslatePoint(bounds.TopLeft, EnvironmentPanel);
-        return PreviewToolbarSettingsWindow.CaptureFocusRegion(EnvironmentPanel, new Rect(origin, bounds.Size));
+        var panel = statusBar ? StatsPanel : EnvironmentPanel;
+        if (!panel.IsVisible) return null;
+        var origin = TranslatePoint(bounds.TopLeft, panel);
+        return PreviewToolbarSettingsWindow.CaptureFocusRegion(panel, new Rect(origin, bounds.Size));
     }
 
     private void InitializePreviewToolbar()
@@ -177,7 +184,10 @@ public partial class MainWindow
         PreviewToolbarScrollViewer.IconsOnly = _previewToolbarSettings.IconsOnly;
     }
 
-    private async void OnCustomizePreviewToolbar(object sender, RoutedEventArgs e)
+    private async void OnCustomizePreviewToolbar(object sender, RoutedEventArgs e) => await CustomizePreviewBarAsync(false);
+    private async void OnCustomizePreviewStatusBar(object sender, RoutedEventArgs e) => await CustomizePreviewBarAsync(true);
+
+    private async Task CustomizePreviewBarAsync(bool statusBar)
     {
         if (_openingToolbarEditor) return;
         _openingToolbarEditor = true;
@@ -185,30 +195,37 @@ public partial class MainWindow
         {
             var preview = await PrepareToolbarPreviewAsync();
             if (IsVisible && !_shutdownStarted && WindowState != WindowState.Minimized)
-                ShowToolbarEditor(null, preview);
+                ShowToolbarEditor(null, preview, statusBar);
         }
         finally { _openingToolbarEditor = false; }
     }
 
-    internal void OpenToolbarEditor(Window owner) => ShowToolbarEditor(owner, null);
+    internal void OpenToolbarEditor(Window owner, bool statusBar = false) => ShowToolbarEditor(owner, null, statusBar);
 
-    private void ShowToolbarEditor(Window? owner, ToolbarPreviewSnapshot? preview)
+    private void ShowToolbarEditor(Window? owner, ToolbarPreviewSnapshot? preview, bool statusBar)
     {
         InitializePreviewToolbar();
-        var baseline = _previewToolbarSettings.Clone();
-        var catalog = _previewToolbarItems.Where(x => x.Value is Button).Select(x =>
+        InitializePreviewStatusBar();
+        var baseline = (statusBar ? _previewStatusSettings : _previewToolbarSettings).Clone();
+        Action<PreviewToolbarSettings> apply = statusBar ? ApplyPreviewStatusBar : ApplyPreviewToolbar;
+        var catalog = statusBar ? StatusBarCatalog() : _previewToolbarItems.Where(x => x.Value is Button).Select(x =>
             new ToolbarAction(x.Key, AutomationProperties.GetName(x.Value),
                 ((StackPanel)((Button)x.Value).Content).Children.OfType<Controls.ThemedSymbolIcon>().FirstOrDefault()?.Symbol
                     ?? Wpf.Ui.Controls.SymbolRegular.Apps24)).ToList();
-        var dialog = new PreviewToolbarSettingsWindow(baseline, catalog, ApplyPreviewToolbar, draft =>
+        var dialog = new PreviewToolbarSettingsWindow(baseline, catalog, apply, draft =>
         {
             if (Application.Current is not App app) return false;
-            var previous = app.UpdateSettings.PreviewToolbar;
-            app.UpdateSettings.PreviewToolbar = draft.Normalize();
+            var previous = statusBar ? app.UpdateSettings.PreviewStatusBar : app.UpdateSettings.PreviewToolbar;
+            void SetLayout(PreviewToolbarSettings? layout)
+            {
+                if (statusBar) app.UpdateSettings.PreviewStatusBar = layout;
+                else app.UpdateSettings.PreviewToolbar = layout;
+            }
+            SetLayout(draft.Normalize());
             if (app.SaveUpdateSettings()) return true;
-            app.UpdateSettings.PreviewToolbar = previous; return false;
+            SetLayout(previous); return false;
         }) { Owner = owner ?? this };
-        if (owner is null) dialog.ConfigureToolbarFocus(this, EnvironmentPanel, preview);
-        if (dialog.ShowDialog() != true) ApplyPreviewToolbar(baseline);
+        if (owner is null) dialog.ConfigureToolbarFocus(this, statusBar ? StatsPanel : EnvironmentPanel, preview);
+        if (dialog.ShowDialog() != true) apply(baseline);
     }
 }

@@ -1,0 +1,50 @@
+<chrome:RoundedWindow x:Class="IPhoneMirror.App.Windows.ControlInputModeInfoWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:animations="clr-namespace:IPhoneMirror.UI.Animations"
+        xmlns:chrome="clr-namespace:IPhoneMirror.UI.Controls"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Title="{DynamicResource ControlInputCompareTitle}" Width="808" Height="594"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Foreground="{DynamicResource TextBrush}"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent">
+    <Grid Style="{StaticResource SubWindowPageRoot}" animations:PageTransition.IsEnabled="True">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid Style="{StaticResource SubWindowHeader}" animations:WindowDragBehavior.IsEnabled="True">
+            <StackPanel Margin="0,0,48,0">
+                <TextBlock Text="{DynamicResource ControlInputCompareTitle}" Style="{StaticResource SubWindowTitle}"/>
+                <TextBlock Text="{Binding Hint}" Style="{StaticResource SubWindowSubtitle}"/>
+            </StackPanel>
+            <Button Style="{StaticResource SubWindowCloseButton}" Click="OnCloseClick">
+                <ui:SymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Dismiss20" FontSize="18"/>
+            </Button>
+        </Grid>
+        <ScrollViewer Grid.Row="1" Margin="0,14,0,12" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <Border Background="{DynamicResource ControlFillBrush}" BorderBrush="{DynamicResource BorderSoftBrush}"
+                        BorderThickness="1" CornerRadius="12" Padding="5">
+                    <Grid x:Name="Comparison">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.05*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="1.2*"/>
+                        </Grid.ColumnDefinitions>
+                    </Grid>
+                </Border>
+                <TextBlock Text="{DynamicResource ControlInputCompareScope}" Style="{StaticResource SubWindowSubtitle}"
+                           Margin="4,10,4,0"/>
+                <TextBlock Text="{DynamicResource ControlInputCompareLockNote}" Style="{StaticResource SubWindowSubtitle}"
+                           Margin="4,4,4,0"/>
+            </StackPanel>
+        </ScrollViewer>
+        <Button Grid.Row="2" Content="{DynamicResource Close}" MinWidth="112" Style="{StaticResource PrimaryButton}"
+                HorizontalAlignment="Right" IsDefault="True" IsCancel="True" Click="OnCloseClick"/>
+    </Grid>
+</chrome:RoundedWindow>

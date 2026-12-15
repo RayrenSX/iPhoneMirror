@@ -38,10 +38,23 @@ public partial class MainWindow
                 (action != BluetoothShortcutAction.SwipeBack ||
                     (_keyboardRouter.Mode != KeyboardInputMode.None && _viewModel.IsUsbControlTarget(ActiveInputDeviceUdid))) &&
                 (IsGlobalControlShortcut(action) || IsControlKeyboardForeground);
-            bindings.Add(new(shortcut, action.ToString(), Available,
-                action == BluetoothShortcutAction.SwipeBack
-                    ? () => QueueSwipeBackShortcut(Available)
-                    : () => QueueKeyboardShortcut(() => HandleConfiguredShortcut(action), Available)));
+            void Queue()
+            {
+                if (action == BluetoothShortcutAction.SwipeBack) QueueSwipeBackShortcut(Available);
+                else if (IsGlobalControlShortcut(action))
+                    QueueKeyboardShortcut(() => HandleConfiguredShortcut(action), Available);
+                else if (CaptureSystemShortcut(action) is { } send)
+                    QueueKeyboardShortcut(() => _ = send(), Available);
+            }
+            if (action == BluetoothShortcutAction.Dock)
+            {
+                // Re-evaluate the focused preview on each press. Reserve the chord on
+                // other devices so it cannot fall through as a key, tap or mapping.
+                bindings.Add(new(shortcut, action.ToString(),
+                    () => Available() && IsIPadControlTarget(ActiveInputDeviceUdid), Queue));
+                bindings.Add(new(shortcut, "IgnoreUnsupportedShortcut", Available, static () => { }));
+            }
+            else bindings.Add(new(shortcut, action.ToString(), Available, Queue));
         }
         ConfigureSettingShortcutBindings(bindings);
         // User-configured actions keep precedence. Clipboard commands belong

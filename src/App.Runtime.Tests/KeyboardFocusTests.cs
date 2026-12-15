@@ -132,10 +132,11 @@ internal static partial class Program
                     TestStandaloneNativePreviewWheel(window, device, packets, mode);
                     continue;
                 }
-                TestIsolatedKeyboardFocusRoute(window, other, udid, packets, mode != "Bluetooth");
+                WithSimulatedKeyboardFocus(window, () =>
+                    TestKeyboardFocusRoute(window, other, udid, packets, mode != "Bluetooth"));
                 TestFullScreenKeyEditorGuard(window, udid, mode);
                 if (shortcutReview)
-                    TestShortcutReview(window, other, udid, packets, mode);
+                    WithSimulatedKeyboardFocus(window, () => TestShortcutReview(window, other, udid, packets, mode));
                 if (initializeHiddenHandle && mode == "Bluetooth")
                     TestIndependentBluetoothPointer(window, other, device);
                 if (initializeHiddenHandle && mode != "Bluetooth")
@@ -166,8 +167,7 @@ internal static partial class Program
         }
     }
 
-    private static void TestIsolatedKeyboardFocusRoute(MainWindow window, Window other,
-        string udid, MemoryStream packets, bool verifyPackets)
+    private static void WithSimulatedKeyboardFocus(MainWindow window, Action run)
     {
         // This fixture supplies foreground snapshots and drives the production
         // handlers explicitly. Unrelated desktop activation must not race those
@@ -189,9 +189,12 @@ internal static partial class Program
         // settings-editor scenario even though no native focus is simulated here.
         SetKeyboardField(window, "_keyboardFocusedWindow", (Func<nint>)(() =>
             ((Func<nint>)KeyboardField(window, "_keyboardForegroundWindow"))()));
-        try { TestKeyboardFocusRoute(window, other, udid, packets, verifyPackets); }
+        var previousKeyState = KeyboardField(window, "_isPhysicalKeyboardKeyDown");
+        SetKeyboardField(window, "_isPhysicalKeyboardKeyDown", (Func<int, bool>)(_ => false));
+        try { run(); }
         finally
         {
+            SetKeyboardField(window, "_isPhysicalKeyboardKeyDown", previousKeyState);
             SetKeyboardField(window, "_keyboardFocusedWindow", previousFocusedWindow);
             window.Activated += activated;
             window.Deactivated += deactivated;

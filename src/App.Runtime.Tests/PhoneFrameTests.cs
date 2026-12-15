@@ -99,6 +99,7 @@ internal static partial class Program
                 var manualChoice = DeviceFrameCatalog.Resolve(frame.ProductTypes[0], DeviceAppearance.Unknown with { SelectedColorId = color.Id },
                     (uint)frame.ScreenWidth, (uint)frame.ScreenHeight);
                 var colorFrame = manualChoice.Profile!;
+                VerifyFrameButtons(colorFrame);
                 InteractionAssert(colorFrame.FrameWidth > 0 && colorFrame.FrameHeight > 0 && colorFrame.ScreenX >= 0 &&
                     colorFrame.ScreenY >= 0 && colorFrame.ScreenX + colorFrame.ScreenWidth <= colorFrame.FrameWidth &&
                     colorFrame.ScreenY + colorFrame.ScreenHeight <= colorFrame.FrameHeight, "Invalid per-finish screen geometry.");
@@ -278,6 +279,14 @@ internal static partial class Program
             (939u, 1335u, "iphone-duo-inner") })
         {
             var selected = DeviceFrameCatalog.Resolve("iPhone19,4", DeviceAppearance.Unknown, width, height);
+            var detected = DeviceFrameCatalog.Resolve("iPhone19,4", new("1", "2", "2"), width, height);
+            InteractionAssert(detected.Detected && detected.Profile?.Id == asset + "-star-white",
+                "Duo enclosure code 2 must select Star White on both screens.");
+            var blue = DeviceFrameCatalog.Resolve("iPhone19,4", new("1", "", "9"), width, height);
+            InteractionAssert(blue.Detected && blue.Profile?.Id == asset, "Duo housing code 9 selects Night Sky.");
+            var manual = DeviceFrameCatalog.Resolve("iPhone19,4", new("1", "9", "9", "star-white"), width, height);
+            InteractionAssert(manual.Manual && manual.Profile?.Id == asset + "-star-white",
+                "An explicit finish must take precedence over hardware metadata.");
             InteractionAssert(selected.Profile?.Id == asset, "Duo must switch its own inner/outer artwork with the captured panel, including downscaled landscape video.");
             var white = DeviceFrameCatalog.Resolve("iPhone19,4", DeviceAppearance.Unknown with { SelectedColorId = "star-white" }, width, height);
             InteractionAssert(white.Profile?.Id == asset + "-star-white", "Duo panel changes must preserve the selected finish.");
@@ -380,6 +389,26 @@ internal static partial class Program
         InteractionAssert(bindings.Unbind(created.Profile!.Id, DeviceIdentityType.AirPlay) &&
             cache.ForProjection(wireless, bindings) == DeviceAppearance.Unknown,
             "An unbound AirPlay device must stop borrowing the cached finish.");
+
+        const string duo = "iPhone19,4";
+        const string duoWired = "00008150-aabbcc0000000002";
+        var duoFingerprint = new DeviceFingerprint(ProductType: duo);
+        var profile = bindings.CreateProfileFromIdentity("Duo fixture", DeviceIdentityType.Wired, duoWired, duoFingerprint);
+        InteractionAssert(profile.Success && profile.Profile is not null &&
+            bindings.Bind(profile.Profile.Id, DeviceIdentityType.AirPlay, wirelessId, "Duo fixture",
+                duoFingerprint, userConfirmed: true).Success, "Cannot bind the Duo color fixture.");
+        var airplay = IPhoneMirror.App.Models.DeviceViewModel.FromNative(
+            new IPhoneMirror.App.Interop.NativeDeviceInfo { Udid = wirelessId, ProductType = duo },
+            new DeviceAppearance("1", "unknown", "0"));
+        cache.Remember(duoWired, duo, new("1", "2", "2"));
+        cache.Remember(duoWired, duo, new("1", "0", " UNKNOWN "));
+        var retained = cache.ForProjection(airplay, bindings);
+        InteractionAssert(DeviceFrameCatalog.Resolve(duo, retained, 2880, 2026).Profile?.Id == "iphone-duo-inner-star-white" &&
+            DeviceFrameCatalog.Resolve(duo, retained, 1980, 2880).Profile?.Id == "iphone-duo-star-white",
+            "Placeholder color values must not replace a bound Duo's Star White finish.");
+        cache.Remember(duoWired, duo, new("1", "9", "0"));
+        InteractionAssert(DeviceFrameCatalog.Resolve(duo, cache.ForProjection(airplay, bindings)).ColorId == "night-sky",
+            "New valid housing metadata must still replace cached Duo colors.");
     }
 
     private static void TestGlobalPhoneFramePersistence(string output)

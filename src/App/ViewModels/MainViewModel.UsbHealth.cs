@@ -36,7 +36,17 @@ internal sealed partial class MainViewModel
     }
 
     public Visibility UsbHealthVisibility => _batteryDevice is null ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility UsbHealthReadingVisibility => _batterySample is null ? Visibility.Collapsed : UsbHealthVisibility;
+    public Visibility UsbHealthPendingVisibility => _batterySample is null ? UsbHealthVisibility : Visibility.Collapsed;
     public Visibility UsbWarningVisibility => UsbWarningText.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+    private string ChargingSuffix => _batterySample?.Charging == true ? " · " + LocalizationService.Get("UsbBatteryCharging") : "";
+    public string UsbBatteryLevelText => (_batterySample?.Percent is int level
+        ? LocalizationService.Format("UsbBatteryLevelFormat", level) : LocalizationService.Get("UsbBatteryUnknown")) + ChargingSuffix;
+    public string UsbBatteryTemperatureText => _batterySample?.Celsius is double degrees
+        ? LocalizationService.Format("UsbBatteryTempFormat", degrees) : LocalizationService.Get("UsbBatteryTempUnknown");
+    public string UsbBatteryLevelValue => _batterySample?.Percent is int level ? $"{level}%" + ChargingSuffix : UsbBatteryLevelText;
+    public string UsbBatteryTemperatureValue => _batterySample?.Celsius is double degrees ? $"{degrees:0.#} °C" : UsbBatteryTemperatureText;
 
     public string UsbHealthText
     {
@@ -44,17 +54,10 @@ internal sealed partial class MainViewModel
         {
             if (!UsbHealthEnabled) return LocalizationService.Get("UsbHealthOff");
             if (_batteryDevice is null) return LocalizationService.Get("UsbHealthSelect");
-            if (_batterySample is not { } reading)
+            if (_batterySample is null)
                 return LocalizationService.Get(_batteryLastRead is null || _batteryRequest is not null
                     ? "UsbHealthLoading" : "UsbHealthUnavailable");
-            var power = reading.Percent is int level
-                ? LocalizationService.Format("UsbBatteryLevelFormat", level)
-                : LocalizationService.Get("UsbBatteryUnknown");
-            if (reading.Charging == true) power += " · " + LocalizationService.Get("UsbBatteryCharging");
-            var temperature = reading.Celsius is double degrees
-                ? LocalizationService.Format("UsbBatteryTempFormat", degrees)
-                : LocalizationService.Get("UsbBatteryTempUnknown");
-            return power + "   |   " + temperature;
+            return UsbBatteryLevelText + "   |   " + UsbBatteryTemperatureText;
         }
     }
 
@@ -76,6 +79,12 @@ internal sealed partial class MainViewModel
         RefreshUsbHealthCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(UsbHealthText));
         OnPropertyChanged(nameof(UsbHealthVisibility));
+        OnPropertyChanged(nameof(UsbHealthReadingVisibility));
+        OnPropertyChanged(nameof(UsbHealthPendingVisibility));
+        OnPropertyChanged(nameof(UsbBatteryLevelText));
+        OnPropertyChanged(nameof(UsbBatteryTemperatureText));
+        OnPropertyChanged(nameof(UsbBatteryLevelValue));
+        OnPropertyChanged(nameof(UsbBatteryTemperatureValue));
         OnPropertyChanged(nameof(UsbWarningText));
         OnPropertyChanged(nameof(UsbWarningVisibility));
     }

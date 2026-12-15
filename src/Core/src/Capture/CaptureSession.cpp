@@ -629,6 +629,15 @@ void end_usb_device_discovery() noexcept {
 
 namespace detail {
 
+bool BundledDecoderLoad::apply(media::MediaFoundationVideoDecoder& decoder, Clock::duration queue_age,
+    Clock::time_point now, bool keyframe, bool presenting_backlog) noexcept {
+    const bool throughput = observe(queue_age, now, keyframe);
+    // A recovery IDR can supersede this entire prefix. Publish the pictures we
+    // finish before that happens. Reference reconstruction stays unchanged.
+    decoder.set_bundled_h264_output_limited(output_limited() && !presenting_backlog);
+    return throughput;
+}
+
 std::optional<std::uint32_t> first_video_random_access_sample(const coremedia::SampleBuffer& sample,
     const std::optional<coremedia::FormatDescription>& format) noexcept {
     if (!format || !format->is_video()) return std::nullopt;
@@ -872,6 +881,20 @@ std::optional<detail::VideoDimensions> detail::read_usb_diagnostic_display_overr
     return result;
 }
 
+static bool fixed_landscape_canvas(std::wstring_view model, std::uint32_t width, std::uint32_t height) noexcept {
+    if (width <= height || height == 0) return false;
+    if (model == L"iPad14,1") return true;
+    if (model == L"iPad14,2") return width == 2266 && height == 1488;
+    if (model != L"iPad16,3") return false;
+
+    // A scaled or codec-aligned M4 panel can still have the same reference
+    // orientation. Use the 1% panel aspect tolerance from ScreenContentGeometry
+    // to exclude other formats such as a 16:9 video.
+    constexpr auto panel = devices::find_apple_display(L"iPad16,3");
+    return std::abs(static_cast<double>(height) * panel->height /
+        (static_cast<double>(width) * panel->width) - 1.0) <= 0.01;
+}
+
 detail::AppliedVideoOrientation detail::apply_video_input_metadata(
     media::DecodedFrame& frame, const std::optional<VideoInputMetadata>& metadata,
     bool native_airplay, std::chrono::steady_clock::time_point fallback_received_at,
@@ -884,15 +907,11 @@ detail::AppliedVideoOrientation detail::apply_video_input_metadata(
     const bool orientation_unavailable = native_airplay && !rotation;
     const auto direction = orientation_unavailable ? last_native_direction : rotation;
     auto pixel_turns = direction;
-    // The iPad14,1 in #109 encodes a fixed landscape canvas with the
-    // portrait Dock on the right. Its canvas needs one clockwise turn
-    // before applying the SpringBoard direction. The iPad15,7 native USB
-    // trace uses a portrait canvas and already matches that reference.
-    // Limit the cellular sibling to the same full-size landscape canvas.
-    // A portrait stream already uses the expected reference orientation.
-    const bool mini_landscape = (product_type == L"iPad14,1" && frame.width > frame.height) ||
-        (product_type == L"iPad14,2" && frame.width == 2266 && frame.height == 1488);
-    if (native_airplay && mini_landscape && direction)
+    // SpringBoard directions are relative to portrait. The iPad mini in
+    // #109 encodes the portrait Dock on the right. Use that same reference
+    // for the iPad Pro M4's native 2420x1668 stream so direction 3 leaves
+    // the landscape pixels in place. Keep the physical direction for artwork.
+    if (native_airplay && direction && fixed_landscape_canvas(product_type, frame.width, frame.height))
         pixel_turns = (*direction + 1U) % 4U;
     const bool portrait_input = frame.height > frame.width;
     if (pixel_turns && !media::detail::rotate_decoded_frame(frame, *pixel_turns, rotation_scratch))
@@ -1878,18 +1897,14 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
 
                     if (bundled_native_stream) {
                         const auto queue_age = decode_started - pending.received_at;
-                        const bool was_reduced = bundled_load.reduced();
                         const bool was_output_limited = bundled_load.output_limited();
-                        const bool reduced = bundled_load.observe(queue_age, decode_started,
-                            was_reduced && media::detail::is_random_access_sample(format, encoded_sample));
+                        const bool keyframe = bundled_load.throughput_mode() &&
+                            media::detail::is_random_access_sample(format, encoded_sample);
+                        const bool throughput_mode = bundled_load.apply(*video_decoder, queue_age, decode_started,
+                            keyframe, presenting_backlog);
                         const bool output_limited = bundled_load.output_limited();
                         const bool recovering = pending.recovery_sample_index &&
                             sample_index == *pending.recovery_sample_index;
-                        if (reduced != was_reduced || recovering) {
-                            logging::write(std::format("video_worker ffmpeg_deblocking mode={} queue_ms={:.3f}",
-                                reduced ? "keyframes" : "full",
-                                std::chrono::duration<double, std::milli>(queue_age).count()));
-                        }
                         if (output_limited != was_output_limited || recovering) {
                             logging::write(std::format(
                                 "video_worker ffmpeg_presentation mode={} queue_ms={:.3f} skipped={}",
@@ -1897,11 +1912,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                                 std::chrono::duration<double, std::milli>(queue_age).count(),
                                 video_skipped_presentation_count));
                         }
-                        video_decoder->set_bundled_h264_reduced_deblocking(reduced);
-                        // A recovery IDR can supersede this entire prefix.
-                        // Publish the pictures we finish before that happens.
-                        video_decoder->set_bundled_h264_output_limited(output_limited && !presenting_backlog);
-                        if (reduced) bundled_cadence.reset();
+                        if (throughput_mode) bundled_cadence.reset();
                     }
 
                     std::vector<media::DecodedFrame> decoded_frames;
@@ -2151,14 +2162,18 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                             native_frame ? 1U : 0U};
                         if (reported_geometry != geometry) {
                             reported_geometry = geometry;
+                            const auto physical = decoded_frame.device_orientation_turns;
+                            const int offset = native_frame && physical && orientation_result.pixel_turns
+                                ? static_cast<int>((rotation_turns + 4U - *physical) % 4U) : -1;
                             logging::write(std::format(
-                                "usb_geometry requested={}x{} encoded={}x{} decoded={}x{} rotated={}x{} display={}x{} rotation_turns={} native_airplay={} timestamp={}",
+                                "usb_geometry requested={}x{} encoded={}x{} decoded={}x{} rotated={}x{} display={}x{} rotation_turns={} native_airplay={} timestamp={} device_turns={} canvas_offset_turns={}",
                                 active_display_request.width, active_display_request.height,
                                 format.width, format.height, decoded_width, decoded_height,
                                 rotated_width, rotated_height, decoded_frame.width, decoded_frame.height,
                                 rotation_turns == std::numeric_limits<std::uint32_t>::max()
                                     ? -1 : static_cast<int>(rotation_turns),
-                                native_frame, decoded_frame.timestamp_100ns));
+                                native_frame, decoded_frame.timestamp_100ns,
+                                physical ? static_cast<int>(*physical) : -1, offset));
                         }
                         if (orientation_result.pixel_turns && reported_rotation != orientation_result.pixel_turns) {
                             reported_rotation = orientation_result.pixel_turns;

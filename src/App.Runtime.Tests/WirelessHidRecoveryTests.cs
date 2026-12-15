@@ -18,7 +18,8 @@ internal static partial class Program
         app.InitializeComponent();
         try
         {
-            foreach (var scenario in new[] { "direct", "mediastream", "stopping", "disabled", "stale", "not-ready", "rebound", "wrong-device" })
+            foreach (var scenario in new[] { "direct", "indigo", "mediastream", "unexpected-stream",
+                                             "stopping", "disabled", "stale", "not-ready", "rebound", "wrong-device" })
             {
                 var vm = new MainViewModel();
                 var bindings = new DeviceBindingManager(Path.Combine(Path.GetFullPath(output), $"{scenario}-{Guid.NewGuid():N}.json"));
@@ -37,6 +38,8 @@ internal static partial class Program
                 SetKeyboardField(host, "_started", 1);
                 SetKeyboardField(transport, "_requestedUdid", id);
                 SetKeyboardField(transport, "_requestedWireless", true);
+                SetKeyboardField(host, "<AllowsScreenStream>k__BackingField", scenario == "mediastream");
+                SetKeyboardField(transport, "_allowsScreenStream", host.AllowsScreenStream);
                 transport.OnEvent += e => KeyboardCall(host, "OnBridgeEvent", e);
                 control.AppleUdid = id;
                 control.Binding = resolver.ResolveControlBinding(device, ReverseControlMode.Wireless);
@@ -49,7 +52,12 @@ internal static partial class Program
                 {
                     @event = "ready", protocol = CoreDeviceTouchProtocol.ProtocolVersion, udid = id,
                     transport = "wireless", generation = 2, gateOpen = true,
-                    authMode = scenario == "mediastream" ? "mediastream" : "direct"
+                    authMode = scenario switch
+                    {
+                        "mediastream" or "unexpected-stream" => "mediastream",
+                        "indigo" => "indigo",
+                        _ => "direct"
+                    }
                 }));
                 try
                 {
@@ -65,7 +73,10 @@ internal static partial class Program
                     if (scenario == "not-ready") KeyboardCall(host, "Raise", "ready", null, null, null);
                     else EmitReady();
                     DrainDispatcher();
-                    var recovered = scenario is "direct" or "mediastream";
+                    var recovered = scenario is "direct" or "indigo" or "mediastream";
+                    if (scenario == "unexpected-stream")
+                        InteractionAssert(!host.IsReady && host.LastErrorCode == "bridge_screen_stream_not_allowed",
+                            "Wireless recovery accepted an unrequested screen stream.");
                     InteractionAssert(control.InputEnabled == recovered &&
                         control.Router.Owns(id, ReverseControlMode.Wireless) == recovered,
                         $"Wireless recovery admission failed for {scenario}.");
@@ -73,8 +84,12 @@ internal static partial class Program
                     {
                         InteractionAssert(ReferenceEquals(control.WirelessBridge, host) &&
                             control.ControlStatus.Current?.Stage == ControlStage.Ready &&
-                            control.Status == LocalizationService.Get(scenario == "direct"
-                                ? "ReverseControlWirelessEnabledDirect" : "ReverseControlWirelessEnabled"),
+                            control.Status == LocalizationService.Get(scenario switch
+                            {
+                                "direct" => "ReverseControlWirelessEnabledDirect",
+                                "indigo" => "ReverseControlWirelessEnabledIndigo",
+                                _ => "ReverseControlWirelessEnabled"
+                            }),
                             "Inline recovery replaced its owner or retained the disconnected status.");
                         var generation = control.Router.Generation;
                         EmitReady();

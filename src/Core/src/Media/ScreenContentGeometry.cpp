@@ -153,6 +153,56 @@ bool supported_inner_edges(const DecodedFrame& frame, const Layout& layout,
     return true;
 }
 
+// A wide movie can have black bars INSIDE the physical screen as well as
+// the padding outside it. Only accept sustained, full-width content near
+// the centre. Never use the movie's own aspect as the screen rectangle.
+bool supports_letterbox(const DecodedFrame& frame, const Layout& layout,
+    const ScreenContentRect& rect) noexcept {
+    if (rect.width != frame.width || rect.height >= frame.height) return false;
+    // A dark movie can have dim edges yet a well-lit centre. The side
+    // bands need separation from black, the middle still needs real detail.
+    const auto edge_min = layout.black_max + (layout.component == 1 ? 6U : 24U);
+    unsigned above{}, below{};
+    for (unsigned y = rect.height / 4; y < rect.height * 3 / 4; ++y) {
+        const auto* row = frame.nv12.data() + (rect.y + y) * layout.stride;
+        bool left{}, right{};
+        for (unsigned x = 0; x < rect.width / 32; ++x) {
+            left |= sample(row, x, layout) >= edge_min;
+            right |= sample(row, rect.width - x - 1, layout) >= edge_min;
+            if (left && right) break;
+        }
+        if (!left || !right) continue;
+        unsigned occupied{};
+        for (unsigned i = 0; i < 32; ++i)
+            occupied += sample(row, (2 * i + 1) * rect.width / 64, layout) >= layout.signal_min;
+        if (occupied >= 10) ++(y < rect.height / 2 ? above : below);
+    }
+    return above * 12 >= rect.height && below * 12 >= rect.height;
+}
+
+// When a Duo keeps the same landscape width, player controls can be the
+// only bright areas at the sides. Require several lit rows on BOTH sides,
+// well outside the corresponding portrait panel. They need not line up.
+bool supports_landscape_continuity(const DecodedFrame& frame, const Layout& layout,
+    const ScreenContentRect& rect) noexcept {
+    const auto band = (rect.width - rect.height) / 4U;
+    const auto min_columns = std::max(3U, rect.width / 100U);
+    const auto min_rows = std::max(4U, rect.height / 50U);
+    for (auto start : {0U, rect.width - band}) {
+        unsigned rows{};
+        for (auto y = rect.y; y < rect.y + rect.height; ++y) {
+            const auto* row = frame.nv12.data() + y * layout.stride;
+            unsigned lit{};
+            for (auto x = start; x < start + band; ++x) {
+                if (sample(row, x, layout) >= layout.signal_min && ++lit >= min_columns) break;
+            }
+            if (lit >= min_columns && ++rows >= min_rows) break;
+        }
+        if (rows < min_rows) return false;
+    }
+    return true;
+}
+
 std::array<ScreenContentRect, 2> candidates(std::uint32_t canvas,
     std::uint32_t reference_short, std::uint32_t reference_long) noexcept {
     const auto ideal_short = static_cast<double>(canvas) * reference_short / reference_long;
@@ -184,9 +234,10 @@ bool copy_crop(DecodedFrame& frame, const Layout& layout, const ScreenContentRec
 
 } // namespace
 
-void ScreenContentGeometry::configure(std::uint32_t width, std::uint32_t height) noexcept {
+void ScreenContentGeometry::configure(std::uint32_t width, std::uint32_t height, Source source) noexcept {
     const auto short_edge = std::min(width, height), long_edge = std::max(width, height);
-    if (short_edge == panel_short_ && long_edge == panel_long_) return;
+    if (short_edge == panel_short_ && long_edge == panel_long_ && source == source_) return;
+    source_ = source;
     panel_short_ = short_edge;
     panel_long_ = long_edge;
     reset();
@@ -201,6 +252,7 @@ void ScreenContentGeometry::clear_candidate() noexcept {
 
 void ScreenContentGeometry::reset() noexcept {
     reference_short_ = reference_long_ = reference_count_ = 0;
+    reference_landscape_ = stable_landscape_ = false;
     reference_ready_ = false;
     last_received_ = {};
     clear_candidate();
@@ -228,9 +280,13 @@ std::optional<ScreenContentRect> ScreenContentGeometry::process(DecodedFrame& fr
             clear_candidate();
             const auto short_edge = std::min(frame.width, frame.height);
             const auto long_edge = std::max(frame.width, frame.height);
-            const auto ratio_error = std::abs(static_cast<double>(short_edge) * panel_long_ /
-                (static_cast<double>(long_edge) * panel_short_) - 1.0);
-            if (ratio_error > 0.01) {
+            const auto ratio = static_cast<double>(short_edge) / long_edge;
+            // Use the same disjoint Duo bands as the input bridge. An
+            // ambiguous frame cannot be a new movie aperture reference.
+            const bool matches_panel = source_ == Source::AirPlayDuo
+                ? std::abs(ratio - 1398.0 / 2034) <= .0055 || std::abs(ratio - 1878.0 / 2670) <= .0055
+                : std::abs(ratio * panel_long_ / panel_short_ - 1.0) <= .01;
+            if (!matches_panel) {
                 // A different rectangular presentation can be external video
                 // rather than this physical screen. Revoke the old reference
                 // until three matching original frames establish it again.
@@ -238,13 +294,23 @@ std::optional<ScreenContentRect> ScreenContentGeometry::process(DecodedFrame& fr
                 reference_ready_ = false;
                 return std::nullopt;
             }
+            const bool landscape = frame.width > frame.height;
             if (reference_short_ != short_edge || reference_long_ != long_edge) {
                 reference_short_ = short_edge;
                 reference_long_ = long_edge;
                 reference_ready_ = false;
                 reference_count_ = 0;
             }
+            // A brief rotation before a square AirPlay stream invalidates
+            // orientation evidence, but preserves the verified panel aspect.
+            // Only three consecutive landscape frames can authorize the
+            // weaker, controls-only match on a dark Duo player.
+            if (source_ != Source::Default && reference_landscape_ != landscape) {
+                reference_count_ = 0;
+                reference_landscape_ = landscape;
+            }
             reference_count_ = std::min(3U, reference_count_ + 1U);
+            stable_landscape_ = landscape && reference_count_ >= 3;
             if (reference_count_ >= 3) reference_ready_ = true;
             return std::nullopt;
         }
@@ -256,13 +322,20 @@ std::optional<ScreenContentRect> ScreenContentGeometry::process(DecodedFrame& fr
             return std::nullopt;
         }
         std::optional<ScreenContentRect> accepted;
+        // Some players go straight from portrait to a square canvas. Use
+        // the stable panel for its aspect only. Full-width movie evidence
+        // plus black outer rows rules out the portrait candidate.
         for (const auto& rect : candidates(frame.width, reference_short_, reference_long_)) {
             const bool confirmed = candidate_confirmed_ && candidate_ && *candidate_ == rect &&
                 candidate_canvas_ == frame.width;
             if (rect.width < 64 || rect.height < 64 ||
                 (rect.width == frame.width && rect.height == frame.height) ||
                 !outside_black(frame, *storage, rect) ||
-                (!confirmed && !supported_inner_edges(frame, *storage, rect))) continue;
+                (!confirmed && !supported_inner_edges(frame, *storage, rect) &&
+                 !(source_ != Source::Default && supports_letterbox(frame, *storage, rect)) &&
+                 !(source_ == Source::AirPlayDuo && stable_landscape_ &&
+                   rect.width == frame.width && rect.width == reference_long_ &&
+                   supports_landscape_continuity(frame, *storage, rect)))) continue;
             // A verified screen can legitimately become dark. Preserve that
             // exact region while every discarded Y/UV sample is still black;
             // any new signal outside it revokes the decision on this frame.

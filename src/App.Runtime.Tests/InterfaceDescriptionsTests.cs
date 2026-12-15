@@ -59,7 +59,9 @@ internal static partial class Program
                 { Owner = owner };
             about.Show(); shortcuts.Show(); developer.Show();
             projection.Show(); windowStyle.Show(); component.Show(); outputWindow.Show();
-            // Both floating pages instantiate their shared templates on first display.
+            // Shared templates are instantiated on the first visit to each page.
+            ((RadioButton)projection.FindName("ControlSettingsTab")).IsChecked = true;
+            DrainDispatcher(); projection.UpdateLayout();
             ((RadioButton)projection.FindName("ApplicationSettingsTab")).IsChecked = true;
             DrainDispatcher(); projection.UpdateLayout();
             ((RadioButton)projection.FindName("ProjectionSettingsTab")).IsChecked = true;
@@ -120,7 +122,8 @@ internal static partial class Program
                 InteractionAssert(editor.Wizard.Visit(MappingWizardStep.Parameters), "Could not open swipe parameters.");
                 AssertResourceDescriptions(editor, new[] { "WizardSwipeTiming" }, hidden);
                 InteractionAssert(editor.Wizard.Visit(MappingWizardStep.Key), "Could not return to key selection.");
-                AssertResourceDescriptions(workflow, new[] { "FlowRangeHint", "FlowStepHint", "FlowTapHint" }, hidden);
+                // StepHelp now follows the selected action and editor focus.
+                AssertResourceDescriptions(workflow, new[] { "FlowHelp", "FlowRangeHint" }, hidden);
                 AssertResourceDescriptions(transfer, new[] { "TransferHint" }, hidden);
                 AssertResourceDescriptions(transfer, new[] { "LanHelp" }, hidden: false);
                 AssertResourceDescriptions(profiles, new[] { "IpaProfilesIntro", "IpaBundleIdDefaultHint" }, hidden);
@@ -157,9 +160,14 @@ internal static partial class Program
                     "Hiding output descriptions must retain the virtual camera waiting status.");
                 foreach (var surface in new DependencyObject[] { owner, projection! })
                 {
-                    AssertResourceDescriptions(surface, new[] { "WakeHelp", "WheelHelp", "BluetoothObsBluetoothRequirement",
+                    var capabilities = (TextBlock)((FrameworkElement)surface).FindName("SelectedControlCapabilitiesText");
+                    InteractionAssert(capabilities.Visibility == (hidden ? Visibility.Collapsed : Visibility.Visible) &&
+                        (!hidden || capabilities.DesiredSize.Height == 0),
+                        "The keyboard capability description must follow the preference in both settings windows.");
+                    AssertResourceDescriptions(surface, new[] { "ControlInputTitle", "ControlInputBind" }, hidden: false);
+                    AssertResourceDescriptions(surface, new[] { "FrameButtonsDescription", "WakeHelp", "WheelHelp", "BluetoothObsBluetoothRequirement",
                         "BluetoothObsInputHelp", $"BluetoothMode{vm.PointerMode}Hint" }, hidden);
-                    AssertResourceDescriptions(surface, new[] { "ClickWake", "WheelZoom", "BluetoothObsTitle", "BluetoothPointerModeTitle" }, hidden: false);
+                    AssertResourceDescriptions(surface, new[] { "FrameButtonsLabel", "ClickWake", "WheelZoom", "BluetoothObsTitle", "BluetoothPointerModeTitle" }, hidden: false);
                     foreach (var (category, id) in new[]
                     {
                         ("Application", "UsbHealthMonitorButton"), ("Projection", "UsbAutoMirroringButton"),
@@ -187,6 +195,8 @@ internal static partial class Program
             InteractionAssert(vm.HideInterfaceDescriptions && JsonSerializer.Deserialize<UpdateSettings>("{}")!.HideInterfaceDescriptions,
                 "New/legacy settings must preserve the current compact appearance.");
             KeyboardCall(owner, "SetSettingsPanelVisible", true);
+            ((RadioButton)owner.FindName("ControlSettingsTab")).IsChecked = true;
+            DrainDispatcher(); owner.UpdateLayout();
             // The shared AirPlay form instantiates its template when the projection tab is first shown.
             ((RadioButton)owner.FindName("ProjectionSettingsTab")).IsChecked = true;
             DrainDispatcher(); owner.UpdateLayout();

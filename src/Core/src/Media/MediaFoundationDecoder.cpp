@@ -1254,7 +1254,6 @@ struct MediaFoundationVideoDecoder::Impl {
     DecoderPreference preference{DecoderPreference::Auto};
     std::unique_ptr<BundledH264Decoder> software_444;
     std::shared_ptr<Nv12FrameBufferPool> bundled_frame_buffers;
-    bool reduced_bundled_deblocking{};
     bool limited_bundled_output{};
     ComPtr<IMFTransform> transform;
     ComPtr<IMFMediaType> output_type;
@@ -1614,7 +1613,6 @@ struct MediaFoundationVideoDecoder::Impl {
         fps_numerator = numerator;
         fps_denominator = denominator;
         software_444.reset();
-        reduced_bundled_deblocking = false;
         limited_bundled_output = false;
         if (format.video_codec() == coremedia::VideoCodec::H264 && format.chroma_format == 3) {
             h264_candidate_prepared = false;
@@ -2284,19 +2282,19 @@ void MediaFoundationVideoDecoder::set_bundled_h264_frame_buffer_pool(
     if (impl_->software_444) impl_->software_444->set_frame_buffer_pool(impl_->bundled_frame_buffers);
 }
 
-void MediaFoundationVideoDecoder::set_bundled_h264_reduced_deblocking(bool enabled) noexcept {
-    if (impl_->software_444 && impl_->reduced_bundled_deblocking != enabled) {
-        impl_->software_444->set_reduced_deblocking(enabled);
-        impl_->reduced_bundled_deblocking = enabled;
-    }
-}
-
 void MediaFoundationVideoDecoder::set_bundled_h264_output_limited(bool enabled) noexcept {
     if (impl_->software_444 && impl_->limited_bundled_output != enabled) {
         impl_->software_444->set_output_limited(enabled);
         impl_->limited_bundled_output = enabled;
     }
 }
+
+#ifdef IPHONEMIRROR_PREVIEW_TEST_HOOKS
+void MediaFoundationVideoDecoder::set_bundled_h264_presentation_time_for_test(std::chrono::steady_clock::time_point now) {
+    if (!impl_->software_444) throw std::logic_error("bundled H.264 decoder is not configured");
+    impl_->software_444->set_presentation_time_for_test(now);
+}
+#endif
 
 void MediaFoundationVideoDecoder::set_bundled_h264_preference(DecoderPreference preference) noexcept {
     if (impl_->software_444) impl_->preference = preference;
@@ -2321,7 +2319,6 @@ std::optional<std::vector<DecodedFrame>> MediaFoundationVideoDecoder::switch_bun
         return std::nullopt;
     auto replacement = std::make_unique<BundledH264Decoder>(format, reduce_frame_buffer);
     replacement->set_frame_buffer_pool(impl_->bundled_frame_buffers);
-    if (impl_->reduced_bundled_deblocking) replacement->set_reduced_deblocking(true);
     if (impl_->limited_bundled_output) replacement->set_output_limited(true);
     auto new_frames = replacement->decode(sample, timestamp_100ns);
     std::vector<DecodedFrame> frames;

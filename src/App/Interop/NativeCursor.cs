@@ -4,6 +4,12 @@ namespace IPhoneMirror.App.Interop;
 
 internal static class NativeCursor
 {
+    internal static void SetHand()
+    {
+        var hand = LoadCursorW(0, 32649); // IDC_HAND
+        if (hand != 0) _ = SetCursor(hand);
+    }
+
     internal static void SetArrow()
     {
         // Native HWNDs can receive WM_SETCURSOR without an active WPF mouse

@@ -72,7 +72,7 @@ internal static partial class Program
             MappingAssert(devices.Length == 1, "Requires one unambiguous bound phone.");
             var device = devices[0];
             vm.SelectedDevice = device;
-            SetKeyboardField(vm, "_wirelessControlPrerequisiteAcknowledged", true);
+            MarkPrerequisitesShown(vm);
             vm.GetControlStatus(ControlStatusMode.Wireless, device.Udid).StatusChanged += (_, s) =>
                 Console.WriteLine($"WIRELESS STATE: {s.Stage}; {s.Description}; error={s.Error}");
             if (socketFailure is not null)

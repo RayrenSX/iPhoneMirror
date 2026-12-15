@@ -371,6 +371,10 @@ internal sealed partial class NativeCore : IDisposable
         [MarshalAs(UnmanagedType.LPWStr)] string hostPath,
         uint width, uint height, uint frameRate, uint raopPort);
 
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
+    private static extern int im_wireless_receiver_start_uxplay(
+        string receiverName, string hostPath, string uxPlayPath, uint width, uint height, uint frameRate);
+
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern void im_wireless_receiver_stop();
 
@@ -825,10 +829,11 @@ internal sealed partial class NativeCore : IDisposable
 
     public (bool Success, string Message) StartWirelessReceiver(
         string receiverName, string hostPath, uint width, uint height, uint frameRate,
-        int raopPort = 5001)
+        int raopPort = 5001, string? uxPlayPath = null)
     {
-        var result = im_wireless_receiver_start_with_port(
-            receiverName, hostPath, width, height, frameRate, (uint)raopPort);
+        var result = uxPlayPath is null
+            ? im_wireless_receiver_start_with_port(receiverName, hostPath, width, height, frameRate, (uint)raopPort)
+            : im_wireless_receiver_start_uxplay(receiverName, hostPath, uxPlayPath, width, height, frameRate);
         return result == 0
             ? (true, LocalizationService.Get("WirelessReady"))
             : (false, GetLastError(LocalizationService.Get("WirelessReceiverMissing")));

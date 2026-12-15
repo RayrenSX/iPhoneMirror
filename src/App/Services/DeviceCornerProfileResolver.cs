@@ -119,9 +119,16 @@ internal static class DeviceCornerProfileResolver
         return ResolveByGeometry(frameWidth, frameHeight);
     }
 
+    internal static bool HasIPhoneHomeButton(string? productType) =>
+        TryParseProductType(productType, "iPhone", out var major, out var minor) &&
+        HasIPhoneHomeButton(major, minor);
+
+    private static bool HasIPhoneHomeButton(int major, int minor) =>
+        major < 10 || RectangularIPhones.Contains((major, minor));
+
     private static DeviceCornerProfile ResolveIPhone(int major, int minor, uint width, uint height)
     {
-        if (major < 10 || RectangularIPhones.Contains((major, minor)))
+        if (HasIPhoneHomeButton(major, minor))
             return DeviceCornerProfile.Rectangular;
 
         // iPhone X shares the iPhone10 generation with iPhone 8, so it must be

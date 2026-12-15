@@ -99,6 +99,9 @@ public partial class MainWindow
 
     private void OnStatisticsSizeChanged(object sender, SizeChangedEventArgs e) => OnWorkspaceLayoutChanged(sender, e);
 
+    private void OnUsbHealthVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) =>
+        OnWorkspaceLayoutChanged(sender, new RoutedEventArgs());
+
     private void OnNavigationPaneStateChanged(object sender, RoutedEventArgs e)
     {
         if (!ReferenceEquals(e.OriginalSource, RootNavigation)) return;
@@ -115,18 +118,28 @@ public partial class MainWindow
 
     private void UpdateStatisticsLayout()
     {
-        if (StatisticsViewport is null || StatisticsItems is null || MainContentGrid is null) return;
+        if (StatisticsViewport is null || StatisticsItems is null || UsbHealthStatus is null || MainContentGrid is null) return;
         var width = StatisticsViewport.ActualWidth;
         if (width <= 0) return;
-        // Keep all four metrics in one row. Detailed groups share the available
-        // width; at very narrow sizes the existing horizontal scroll preserves
-        // their readable minimum instead of moving audio onto a second row.
         StatsPanel.MaxHeight = Math.Max(84 * WorkspaceReadingScale, MainContentGrid.ActualHeight * .30);
         UpdateWorkspaceBarMargins();
         var items = StatisticsItems.Children.OfType<StackPanel>().ToArray();
-        foreach (var item in items)
-            item.Width = _viewModel.HideInterfaceDescriptions ? double.NaN :
-                Math.Max(125 * WorkspaceReadingScale, width / Math.Max(1, items.Length) - item.Margin.Left - item.Margin.Right);
+        if (items.Length == 0) return;
+        // Divide whole pixels after reserving USB health. Rounding four equal DIP
+        // widths independently can make a fitting row show a scrollbar.
+        var scale = System.Windows.Media.VisualTreeHelper.GetDpi(StatisticsItems).DpiScaleX;
+        var fixedWidth = StatisticsItems.Children.OfType<FrameworkElement>()
+            .Where(item => item is not StackPanel).Sum(item => item.DesiredSize.Width);
+        var pixels = (int)Math.Round(Math.Max(0, width - fixedWidth) * scale);
+        var share = Math.DivRem(pixels, items.Length, out var remainder);
+        var minimum = 125 * WorkspaceReadingScale;
+        for (var i = 0; i < items.Length; i++)
+        {
+            var item = items[i];
+            var margin = Math.Round((item.Margin.Left + item.Margin.Right) * scale);
+            var slot = share + (i < remainder ? 1 : 0);
+            item.Width = CompactStatusMetrics ? double.NaN : Math.Max(minimum, (slot - margin) / scale);
+        }
     }
 
     private void UpdateWorkspaceBarMargins()

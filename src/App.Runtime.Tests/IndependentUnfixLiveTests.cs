@@ -67,8 +67,7 @@ internal static partial class Program
             manager.PointerInput += (_, input) => pointers.Add(input.Kind);
             KeyboardCall(preview, "ToggleFixedWindow");
             MappingAssert((bool)KeyboardField(preview, "_isFixed"), "Initial fix failed.");
-            SetKeyboardField(vm, "_wirelessControlPrerequisiteAcknowledged", true);
-            SetKeyboardField(vm, "_wiredControlPrerequisiteAcknowledged", true);
+            MarkPrerequisitesShown(vm);
             if (allowUsbFallback)
             {
                 // Supplemental mode may provision through the supported USB

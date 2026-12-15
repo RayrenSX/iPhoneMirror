@@ -48,6 +48,7 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
     private string? _requestedUdid;
     private bool _requestedWireless;
     private bool _allowsScreenStream;
+    private ControlInputMode _inputMode;
     private string? _lastDiagnostic;
     private string? _lastFailureDiagnostic;
     private string? _lastErrorCode;
@@ -91,7 +92,8 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
         bool wireless = false,
         CancellationToken ct = default,
         (uint Width, uint Height) previewSize = default,
-        bool allowScreenStream = false)
+        bool allowScreenStream = false,
+        ControlInputMode inputMode = ControlInputMode.Auto)
     {
         if (string.IsNullOrWhiteSpace(udid))
             throw new ArgumentException("Bridge transport requires an explicit Apple UDID.", nameof(udid));
@@ -121,7 +123,8 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
             _lastFailureDiagnostic = null;
             _requestedUdid = udid;
             _requestedWireless = wireless;
-            _allowsScreenStream = allowScreenStream;
+            _inputMode = allowScreenStream ? ControlInputMode.Auto : inputMode;
+            _allowsScreenStream = allowScreenStream || _inputMode == ControlInputMode.MediaStream;
             bridgeScript ??= Path.Combine(AppContext.BaseDirectory, "tools", "iUsbBridge.exe");
             var usePackagedBridge = string.Equals(Path.GetExtension(bridgeScript), ".exe",
                 StringComparison.OrdinalIgnoreCase);
@@ -183,6 +186,11 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
                 psi.ArgumentList.Add(bridgeScript);
             psi.ArgumentList.Add(wireless ? "--wireless" : "--usb");
             if (allowScreenStream) psi.ArgumentList.Add("--coredevice-projection");
+            else if (_inputMode != ControlInputMode.Auto && Enum.IsDefined(_inputMode))
+            {
+                psi.ArgumentList.Add("--input-mode");
+                psi.ArgumentList.Add(_inputMode.ToString().ToLowerInvariant());
+            }
             if (!NativeKeyboardVisible) psi.ArgumentList.Add("--hide-native-keyboard");
             psi.ArgumentList.Add("--rate-hz");
             psi.ArgumentList.Add(rateHz.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -599,6 +607,11 @@ public sealed partial class DirectUsbInputBridge : IAsyncDisposable
                     if (!_allowsScreenStream && string.Equals(AuthMode, "mediastream", StringComparison.OrdinalIgnoreCase))
                     {
                         RejectReady("bridge_screen_stream_not_allowed", LocalizationService.Get("TouchBridgeInvalidOutput"));
+                        return;
+                    }
+                    if (_inputMode == ControlInputMode.Direct && AuthMode != "direct")
+                    {
+                        RejectReady("direct_hid_unavailable", LocalizationService.Get("ControlInputDirectUnavailable"));
                         return;
                     }
                     if (!GateOpen)

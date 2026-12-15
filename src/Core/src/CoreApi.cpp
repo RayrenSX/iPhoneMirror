@@ -4,6 +4,7 @@
 #include "Device/AppleUsbDiscovery.h"
 #include "Capture/CaptureSession.h"
 #include "Capture/UsbDisplaySize.h"
+#include "../../Shared/Devices/WirelessDisplayCapability.h"
 #include "Capture/WirelessCaptureSession.h"
 #include "Capture/WirelessReceiverHub.h"
 #include "Logging.h"
@@ -538,8 +539,8 @@ std::int32_t IM_CALL im_initialize() {
     try {
         iPhoneMirror::logging::initialize();
         iPhoneMirror::logging::write(std::format(
-            "im_initialize api={} pid={}", iPhoneMirror::ApiVersion,
-            GetCurrentProcessId()));
+            "im_initialize api={} pid={} core_version={}", iPhoneMirror::ApiVersion,
+            GetCurrentProcessId(), IPHONEMIRROR_CORE_VERSION));
         iPhoneMirror::transport::ensure_winsock();
         initialized = true;
         last_error.clear();
@@ -765,15 +766,15 @@ std::int32_t IM_CALL im_wireless_receiver_start_ex(const wchar_t* receiver_name,
         width, height, frame_rate, 5001);
 }
 
-std::int32_t IM_CALL im_wireless_receiver_start_with_port(const wchar_t* receiver_name,
+static std::int32_t start_wireless_receiver(const wchar_t* receiver_name,
     const wchar_t* host_path, std::uint32_t width, std::uint32_t height,
-    std::uint32_t frame_rate, std::uint32_t raop_port) {
+    std::uint32_t frame_rate, std::uint32_t raop_port, const wchar_t* uxplay_path) {
     if (!receiver_name || !*receiver_name || !host_path || !*host_path)
         return fail(iPhoneMirror::Result::InvalidArgument,
             L"Wireless receiver name and host path are required");
-    if (raop_port == 0 || raop_port > 65535 || raop_port == 7001 || raop_port == 8090)
+    if (!iPhoneMirror::capture::valid_raop_port(raop_port))
         return fail(iPhoneMirror::Result::InvalidArgument,
-            L"RAOP port must be 1-65535 and differ from AirPlay (7001) and DLNA (8090)");
+            L"RAOP port must be 1-65535 excluding reserved ports 5011, 7001, 7011 and 8090");
     std::shared_lock initialization_lock(initialization_mutex);
     std::shared_ptr<iPhoneMirror::capture::WirelessReceiverHub> receiver;
     {
@@ -785,30 +786,31 @@ std::int32_t IM_CALL im_wireless_receiver_start_with_port(const wchar_t* receive
         receiver = wireless_receiver;
     }
     try {
-        const auto matches = [width, height](std::uint32_t long_edge,
-            std::uint32_t short_edge) {
-            return (width == long_edge && height == short_edge) ||
-                (width == short_edge && height == long_edge);
-        };
-        const auto supported =
-            (width == height && iPhoneMirror::devices::is_apple_display_long_edge(width) && frame_rate == 60) ||
-            (matches(2880, 2880) && frame_rate == 60) ||
-            (matches(2360, 2360) && frame_rate == 60) ||
-            (matches(2732, 2732) && frame_rate == 60) ||
-            (matches(5120, 2880) && frame_rate == 60) ||
-            (matches(1920, 1080) && frame_rate == 60) ||
-            (matches(1280, 720) && frame_rate == 30) ||
-            (matches(960, 540) && frame_rate == 30);
-        if (!supported)
+        if (!iPhoneMirror::devices::supported_capability(width, height, frame_rate))
             return fail(iPhoneMirror::Result::InvalidArgument,
                 L"Unsupported AirPlay display capability profile");
-        receiver->start(receiver_name, host_path, width, height, frame_rate, raop_port);
+        receiver->start(receiver_name, host_path, width, height, frame_rate, raop_port,
+            false, uxplay_path);
         last_error.clear();
         return static_cast<std::int32_t>(iPhoneMirror::Result::Ok);
     } catch (const std::exception& error) {
         return fail(iPhoneMirror::Result::TransportUnavailable,
             L"Could not start AirPlay receiver: " + widen(error.what()));
     }
+}
+
+std::int32_t IM_CALL im_wireless_receiver_start_with_port(const wchar_t* receiver_name,
+    const wchar_t* host_path, std::uint32_t width, std::uint32_t height,
+    std::uint32_t frame_rate, std::uint32_t raop_port) {
+    return start_wireless_receiver(receiver_name, host_path, width, height, frame_rate, raop_port, L"");
+}
+
+std::int32_t IM_CALL im_wireless_receiver_start_uxplay(const wchar_t* receiver_name,
+    const wchar_t* host_path, const wchar_t* uxplay_path,
+    std::uint32_t width, std::uint32_t height, std::uint32_t frame_rate) {
+    if (!uxplay_path || !*uxplay_path)
+        return fail(iPhoneMirror::Result::InvalidArgument, L"UxPlay runtime path is required");
+    return start_wireless_receiver(receiver_name, host_path, width, height, frame_rate, 5001, uxplay_path);
 }
 
 void IM_CALL im_wireless_receiver_stop() {

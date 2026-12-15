@@ -390,6 +390,10 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _bluetoothWindowMouseEnabled = _viewModel.ShowDesktopPointer;
         InitializeAutomation();
         MainPreviewHost.PointerInput += OnControlPointerInput;
+        MainPreviewHost.FrameButtons.GetFrame = () => MainPreviewHost.CapturePointerInput &&
+            !MainPreviewHost.SuppressLegacyMouseButtons && _viewModel.FrameButtonsEnabled
+                ? GetMainPreviewDeviceFrame() : (null, 0);
+        MainPreviewHost.FrameButtons.CaptureAction = key => CaptureFrameButton(_windowSource?.Handle ?? 0, key);
         MainPreviewHost.KeyboardInput += OnControlKeyboardInput;
         MainPreviewHost.FilesDropped += OnMainNativePreviewFilesDropped;
         MainPreviewHost.FrameGeometryChanged += OnMainPreviewFrameGeometryChanged;
@@ -416,6 +420,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _secondaryMirrors.KeyboardFocusChanged += OnIndependentKeyboardFocusChanged;
         _secondaryMirrors.PreviewCreated += ConfigurePreviewClickThrough;
         _secondaryMirrors.PreviewCreated += ConfigureIndependentAltWindowMove;
+        _secondaryMirrors.PreviewCreated += preview =>
+            preview.FrameButtons.CaptureAction = key => CaptureFrameButton(preview.Handle, key);
         _secondaryMirrors.PreviewCreated += preview => preview.TrySwipeBackRightClick = TryHandleIndependentSwipeBack;
         DataContext = _viewModel;
         RefreshIndependentWindowLayoutEditor();
@@ -458,7 +464,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             null, Timeout.Infinite, Timeout.Infinite);
         StateChanged += OnWindowStateChanged;
         Loaded += OnLoaded;
-        Loaded += (_, _) => { InitializePreviewToolbar(); UpdatePreviewStatusPresentation(); };
+        Loaded += (_, _) => { InitializePreviewToolbar(); InitializePreviewStatusBar(); };
         SourceInitialized += OnSourceInitialized;
         Deactivated += OnMainKeyboardDeactivated;
         Activated += OnMainKeyboardActivated;
@@ -1939,6 +1945,9 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private nint WindowMessageHook(nint hwnd, int message, nint wParam, nint lParam,
         ref bool handled)
     {
+        if (_mainPreviewFrame != null && MainPreviewHost.CapturePointerInput &&
+            MainPreviewHost.FrameButtons.HandleLeftMargin(hwnd, MainPreviewHost.WindowHandle, message, wParam, lParam, ref handled))
+            return 0;
         if (message == 0x0219) OnUsbDeviceChange(wParam, lParam); // WM_DEVICECHANGE
         if (message == 0x007C) // WM_STYLECHANGING
             Controls.NativePreviewHost.KeepParentPainting(wParam, lParam);
@@ -7398,6 +7407,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         if (previous != MainPreviewDimensions)
         {
             ResetMainPreviewTouchesForGeometryChange();
+            if (_viewModel.SelectedDevice is { } device && MainPreviewHost.FrameDimensions is { } size)
+                _viewModel.ObserveRenderedPanel(device, _viewModel.CurrentSessionHandle, size.Width, size.Height);
             if (!HasLightweightWorkspacePanels) _lightweightWidthNeedsFit = true;
             ApplyApplicationDisplayMode();
         }
@@ -8091,23 +8102,46 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
-    private async Task SendConfiguredSystemShortcutAsync(
-        BluetoothShortcutAction action)
+    private Task SendConfiguredSystemShortcutAsync(BluetoothShortcutAction action) =>
+        CaptureSystemShortcut(action)?.Invoke() ?? Task.CompletedTask;
+
+    // Pin the route at recognition, before either dispatcher or writer queues.
+    // A reconnect can keep the same foreground window and device identifier.
+    private Func<Task>? CaptureSystemShortcut(BluetoothShortcutAction action)
     {
         void Skipped(string reason) => DiagnosticLogger.ReverseControl("keyboard_input", "system_shortcut_skipped",
             ("action", action.ToString()), ("reason", reason));
-        if (_keyboardRouter.Mode == KeyboardInputMode.None) { Skipped("owner_none"); return; }
-        if (!IsControlKeyboardForeground) { Skipped("focus_or_input_guard"); return; }
-        var target = _activeControlWindow != 0 ? _activeControlUdid :
-            _viewModel.SelectedDevice?.Udid;
-        if (action == BluetoothShortcutAction.ReverseControl) return;
-        // Globe+A can become an ordinary A in the focused iPhone app.
+        if (_keyboardRouter.Mode == KeyboardInputMode.None) { Skipped("owner_none"); return null; }
+        if (!IsControlKeyboardForeground) { Skipped("focus_or_input_guard"); return null; }
+        var target = ActiveInputDeviceUdid;
+        if (action == BluetoothShortcutAction.ReverseControl) return null;
+        // Dock is iPad-only. Never inject a gesture or a letter into an iPhone app.
         if (action == BluetoothShortcutAction.Dock && !IsIPadControlTarget(target))
         {
             Skipped("dock_requires_ipad");
-            return;
+            return null;
         }
-        var canSend = CapturePointerSendGuard(GetControlKeyboardWindow(target));
+        var route = _viewModel.CaptureDirectKeyboardRoute(target, includeTouchOnly: true);
+        if (route is null) { Skipped("route_unavailable"); return null; }
+        var focused = CapturePointerSendGuard(GetControlKeyboardWindow(target));
+        var bindings = _keyboardShortcutGeneration;
+        var screenCurrent = route.Transport != "BluetoothDirect" && IsNavigationShortcut(action)
+            ? _viewModel.CaptureNavigationGuard(target) : null;
+        bool Current() => focused() && bindings == Volatile.Read(ref _keyboardShortcutGeneration) &&
+            screenCurrent?.Invoke() != false;
+        return () => SendCapturedSystemShortcutAsync(action, route, Current);
+    }
+
+    private static bool IsNavigationShortcut(BluetoothShortcutAction action) =>
+        action is BluetoothShortcutAction.ControlCenter or BluetoothShortcutAction.NotificationCenter or
+            BluetoothShortcutAction.Home or BluetoothShortcutAction.AppSwitcher or BluetoothShortcutAction.Dock;
+
+    private async Task SendCapturedSystemShortcutAsync(BluetoothShortcutAction action,
+        DirectKeyboardRoute route, Func<bool> canSend)
+    {
+        void Skipped(string reason) => DiagnosticLogger.ReverseControl("keyboard_input", "system_shortcut_skipped",
+            ("action", action.ToString()), ("reason", reason));
+        var target = route.Target;
         DirectKeyboardRoute? sentRoute = null;
         SemaphoreSlim? sessionGate = null;
         DiagnosticLogger.ReverseControl("keyboard_input", "system_shortcut_requested",
@@ -8116,8 +8150,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         try
         {
             if (!canSend() || _shortcutSettingsWindow is not null) { Skipped("invalidated_while_waiting"); return; }
-            var route = _viewModel.CaptureDirectKeyboardRoute(target, includeTouchOnly: true);
-            if (route is null) { Skipped("route_unavailable"); return; }
+            if (!route.IsCurrent()) { Skipped("route_changed"); return; }
             sessionGate = KeyboardSessionGate(route);
             await sessionGate.WaitAsync();
             sentRoute = route;
@@ -8125,7 +8158,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (!await DispatchSystemShortcutAsync(action, route, canSend)) { Skipped("route_unsupported"); return; }
             _viewModel.AddDiagnosticLog(AppLog.Event("system_shortcut_sent",
                 ("action", action.ToString()), ("device", AppLog.Device(target)),
-                ("bluetooth", route.Transport == "BluetoothDirect"), ("usb", route.Transport != "BluetoothDirect")));
+                ("transport", route.Transport), ("bluetooth", route.Transport == "BluetoothDirect"),
+                ("usb", route.Transport == "WiredDirect")));
         }
         catch (Exception error)
         {
@@ -8168,6 +8202,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         bool Current() => route.IsCurrent() && canSend();
         if (!Current()) return false;
         var target = route.Target;
+        if (action == BluetoothShortcutAction.Dock && !IsIPadControlTarget(target)) return false;
         var usage = SystemShortcutUsage(action);
         var button = GetIndigoButton(action);
         if (route.Transport == "BluetoothDirect")
@@ -8183,8 +8218,23 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         if (await _viewModel.TrySendDuoWiredShortcutAsync(target, action, usage,
                 usesGlobe: usage != 0 && button is null, Current)) return true;
-        if (action is BluetoothShortcutAction.ControlCenter or BluetoothShortcutAction.NotificationCenter)
-            return await SendUsbPanelGestureAsync(route, action, Current);
+        if (IsNavigationShortcut(action))
+        {
+            var device = _viewModel.Devices.FirstOrDefault(candidate =>
+                DeviceViewModel.UdidEquals(candidate.Udid, target));
+            var duo = device is not null && _viewModel.IsIPhoneDuo(device);
+            // Duo accepts Home button reports without necessarily navigating.
+            // Target its active display with one edge contact instead.
+            var dock = action == BluetoothShortcutAction.Dock;
+            if (duo || dock || action is BluetoothShortcutAction.ControlCenter or BluetoothShortcutAction.NotificationCenter)
+            {
+                var touch = _viewModel.CaptureNavigationRoute(target, Current,
+                    edgeSwipe: duo || dock, useDuoPanel: duo, requireOrientation: dock);
+                if (touch is null) return false;
+                var legacy = !duo && DeviceCornerProfileResolver.HasIPhoneHomeButton(device?.ProductType);
+                return await SendNavigationGestureAsync(touch, action, legacy, duo);
+            }
+        }
         if (route.SendButtonAsync is null) return false;
         if (action == BluetoothShortcutAction.AppSwitcher)
         {
@@ -8215,39 +8265,44 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
-    private async Task<bool> SendUsbPanelGestureAsync(DirectKeyboardRoute route,
-        BluetoothShortcutAction action, Func<bool> canSend)
+    private static async Task<bool> SendNavigationGestureAsync(MappedTouchRoute touch,
+        BluetoothShortcutAction action, bool hasHomeButton, bool duo)
     {
-        var touch = _viewModel.CaptureTouchRoute(route.Target,
-            () => route.IsCurrent() && canSend(), (x, y) => (x, y));
-        if (touch is null) return false;
-        var product = _viewModel.Devices.FirstOrDefault(device =>
-            DeviceViewModel.UdidEquals(device.Udid, route.Target))?.ProductType;
-        var panel = AppleDisplayCatalog.Find(product);
-        var fromBottom = action == BluetoothShortcutAction.ControlCenter &&
-            product?.StartsWith("iPhone", StringComparison.Ordinal) == true &&
-            panel is not null && panel.Height < 2 * panel.Width;
-        await SendPanelGestureAsync(touch, action == BluetoothShortcutAction.ControlCenter, fromBottom);
-        return true;
-    }
-
-    private static async Task SendPanelGestureAsync(MappedTouchRoute touch,
-        bool controlCenter, bool fromBottom)
-    {
-        var x = controlCenter && !fromBottom ? 0.98 : 0.5;
-        var startY = fromBottom ? 0.998 : 0.002;
-        var endY = fromBottom ? 0.3 : 0.7;
-        var y = startY;
-        Task Send(string state) => touch.SendAsync(state, x, y, default);
+        // Stay clear of the rounded corner. The first contact must still be
+        // within the digitizer's edge inset after the orientation transform.
+        var (x, startY, endY, steps) = action switch
+        {
+            BluetoothShortcutAction.ControlCenter when hasHomeButton => (.5, .998, .3, 12),
+            BluetoothShortcutAction.ControlCenter => (duo ? .88 : .98, .002, .7, 12),
+            BluetoothShortcutAction.NotificationCenter => (.5, .002, .7, 12),
+            BluetoothShortcutAction.Home => (.5, .998, .32, 8),
+            BluetoothShortcutAction.AppSwitcher => (.5, .998, .53, 12),
+            BluetoothShortcutAction.Dock => (.5, .998, .91, 10),
+            _ => throw new ArgumentOutOfRangeException(nameof(action)),
+        };
+        var point = touch.Transform(x, startY);
+        Task Send(string state) => touch.SendAsync(state, point.X, point.Y, default);
         try
         {
             await Send("down");
-            for (var step = 1; step <= 12 && touch.IsCurrent(); ++step)
+            for (var step = 1; step <= steps; ++step)
             {
+                if (!touch.IsCurrent()) return false;
                 await Task.Delay(16);
-                y = startY + (endY - startY) * step / 12;
+                if (!touch.IsCurrent()) return false;
+                point = touch.Transform(x, startY + (endY - startY) * step / steps);
                 await Send("move");
             }
+            // Stop the short Dock drag before lifting so it is not a Home flick.
+            var pauseMs = action switch
+            {
+                BluetoothShortcutAction.Dock => 180,
+                BluetoothShortcutAction.AppSwitcher => 420,
+                _ => 0,
+            };
+            for (var remaining = pauseMs; remaining > 0 && touch.IsCurrent(); remaining -= 30)
+                await Task.Delay(30);
+            return touch.IsCurrent();
         }
         finally { await Send("up"); }
     }

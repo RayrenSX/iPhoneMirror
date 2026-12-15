@@ -105,7 +105,15 @@ internal static partial class Program
             InteractionAssert(vm.CaptureDirectKeyboardRoute(wired.Udid) is { PasteTextAsync: null } &&
                 !vm.CanUseDeviceClipboard(wired.Udid), "Indigo keys must not enable simulated paste.");
             SetKeyboardField(fixtures[0].Inner, "_indigoKeyboard", false);
+            fixtures[1].Control.Router.Begin(wirelessDevice.Udid, ReverseControlMode.Wireless);
+            SetKeyboardField(fixtures[1].Inner, "<AuthMode>k__BackingField", "direct");
             CheckCapabilities(wirelessDevice, "ControlCapabilitiesFullFormat");
+            InteractionAssert(!fixtures[1].Host.AllowsScreenStream && fixtures[1].Host.SupportsNativeKeyboardVisibility &&
+                vm.CanUseDeviceClipboard(wirelessDevice.Udid) &&
+                vm.CaptureDirectKeyboardRoute(wirelessDevice.Udid) is
+                    { Transport: "WirelessDirect", PasteTextAsync: not null, ReadClipboardAsync: not null } &&
+                vm.CapturePinchZoomRoute(wirelessDevice.Udid, () => true, (x, y) => (x, y)) is not null,
+                "Direct wireless HID must support keyboard visibility, clipboard shortcuts and pinch without screen capture.");
             fixtures[1].Control.WirelessConnected = false;
             CheckCapabilities(wirelessDevice, "ControlCapabilitiesNotReadyFormat");
             fixtures[1].Control.WirelessConnected = true;

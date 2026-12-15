@@ -55,7 +55,7 @@ internal static partial class Program
             SetKeyboardField(vm, "_selectedDevice", device);
             MappingAssert(DeviceViewModel.UdidEquals(vm.ResolveAppleUdid(udid), udid),
                 "Selected phone lacks a matching saved binding; refusing to rebind it.");
-            SetKeyboardField(vm, "_wiredControlPrerequisiteAcknowledged", true);
+            MarkPrerequisitesShown(vm);
             var capture = vm.StartBackgroundSessionAsync(device);
             Complete(capture, 90);
             MappingAssert(capture.Result.Success, capture.Result.Message);

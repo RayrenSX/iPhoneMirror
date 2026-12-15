@@ -371,17 +371,42 @@ def _display_aspect(size) -> Optional[float]:
     return min(size) / max(size)
 
 
-def _select_touch_display(info: dict, display_id: Optional[int], preview_size, *, warn: bool = True) -> TouchDisplay:
+DUO_PRODUCT = 'iPhone19,4'
+DUO_ASPECTS = {1: 1398 / 2034, 2: 1878 / 2670}
+
+
+def _duo_preview_id(size) -> Optional[int]:
+    aspect = _display_aspect(size)
+    if aspect is None:
+        return None
+    # Leave a gap between the two panels. In particular, a square AirPlay
+    # movie canvas is not a change of physical screen.
+    return next((key for key, ratio in DUO_ASPECTS.items() if abs(aspect - ratio) <= .0055), None)
+
+
+def _select_touch_display(info: dict, display_id: Optional[int], preview_size, *, warn: bool = True,
+                          duo: bool = False) -> TouchDisplay:
     displays = info.get('displays') if isinstance(info, dict) else None
     panels = [panel for panel in (displays if isinstance(displays, list) else []) if isinstance(panel, dict)
               and not panel.get('external') and isinstance(panel.get('displayId'), int)
               and not isinstance(panel.get('displayId'), bool) and panel['displayId'] > 0]
-    multiple = len(panels) > 1
+    # Duo DDI versions can omit panel sizes, repeat the same mode on both
+    # displays or temporarily omit one display. Keep real IDs/UUIDs whenever
+    # available. Do not manufacture a display for an explicit CLI selection.
+    duo_ids = duo and all(panel['displayId'] in DUO_ASPECTS for panel in panels)
+    if duo_ids and display_id is None:
+        known = {panel['displayId'] for panel in panels}
+        panels.extend({'displayId': key} for key in DUO_ASPECTS if key not in known)
+    # An explicit Duo target can be the only visible panel during a fold.
+    # It still needs a panel-specific digitizer and surface.
+    multiple = len(panels) > 1 or (duo_ids and display_id is not None)
     active = [panel for panel in panels if panel.get('active') is True]
     lit = [panel for panel in panels if isinstance(panel.get('backlightState'), str)
            and panel['backlightState'].casefold() not in ('', 'off', 'unknown')]
     tracked = display_id is None and multiple and (len(active) == 1 or len(lit) == 1)
     primary = next((panel for panel in panels if panel.get('primary') is True), None)
+    if duo_ids:
+        primary = next((panel for panel in panels if panel['displayId'] == 1), primary)
     matched_preview = False
     if display_id is not None:
         selected = next((panel for panel in panels if panel['displayId'] == display_id), None)
@@ -389,10 +414,13 @@ def _select_touch_display(info: dict, display_id: Optional[int], preview_size, *
             raise BridgePrerequisiteError('touch_surface_unavailable', 'The selected display was not advertised.')
     elif len(active) == 1 or len(lit) == 1:
         selected = active[0] if len(active) == 1 else lit[0]
+    elif duo_ids and multiple and (preview_id := _duo_preview_id(preview_size)) is not None:
+        selected = next(panel for panel in panels if panel['displayId'] == preview_id)
+        matched_preview = True
     else:
         aspect = _display_aspect(preview_size)
         candidates = []
-        if multiple and aspect is not None:
+        if multiple and aspect is not None and not duo_ids:
             for panel in panels:
                 mode = panel.get('currentMode')
                 panel_aspect = _display_aspect(mode.get('size') if isinstance(mode, dict) else None)
@@ -2373,9 +2401,13 @@ class IndigoTouchService(IndigoHIDService):
                 'pointOne': {'x': float(x), 'y': float(y)},
                 'eventType': XpcUInt64Type(event),
                 'edge': XpcUInt64Type(edge),
-                'target': XpcUInt64Type(0),  # Main screen
+                'target': XpcUInt64Type(self._digitizer_target()),
             },
         })
+
+    def _digitizer_target(self) -> int:
+        display = _touch_display(getattr(self, 'rsd', None))
+        return display.id if display.multiple_panels or display.id != 1 else 0
 
     async def close(self) -> None:
         # dtuhidd dispatches asynchronously and can drop the last release if
@@ -2716,15 +2748,20 @@ class TouchSession:
                  transport: str = 'usb', ddi_dir: Optional[Path] = None,
                  show_native_keyboard: bool = True, *, display_id: Optional[int] = None,
                  preview_size: Optional[tuple[int, int]] = None,
-                 allow_screen_stream: bool = False) -> None:
+                 allow_screen_stream: bool = False, input_mode: str = 'auto') -> None:
         self.ipc = ipc
         self.rate_hz = rate_hz
         self.udid = udid
         self.transport_mode = transport
         self._allow_screen_stream = allow_screen_stream
+        self._input_mode = input_mode
         self.ddi_dir = ddi_dir
         self._requested_display_id = display_id
         self._preview_size = preview_size
+        self._display_info = {}
+        self._panel_lock = asyncio.Lock()
+        self._panel_revision = 0
+        self._indigo_inverted = False
         self._touch_orientation = None
         self._gesture_inverted = False
         self._mux_checkpoint = None
@@ -3512,10 +3549,19 @@ class TouchSession:
             await self._emit_status('waiting_for_hid_service')
             await asyncio.sleep(HID_SERVICE_REGISTRATION_RETRY_SECONDS)
 
-    def _uses_indigo_touch(self, rsd) -> bool:
+    def _input_policy(self, rsd) -> str:
+        # Decide only after checking the actual tunnel peer. Projection has
+        # its own lifetime and never inherits the user's control preference.
+        if self._allow_screen_stream:
+            return 'mediastream'
         major = str(getattr(rsd, 'product_version', '')).partition('.')[0]
-        return (not self._allow_screen_stream and
-                major.isdecimal() and int(major) >= 27)
+        if not major.isdecimal() or int(major) < 27:
+            return 'direct'
+        return self._input_mode
+
+    @staticmethod
+    def _has_universal_hid(services) -> bool:
+        return UniversalHIDServiceService.SERVICE_NAME in services or LEGACY_UNIVERSAL_HID_SERVICE in services
 
     async def _prepare_wireless_ddi_if_needed(self, rsd) -> None:
         if self.transport_mode != 'wireless' or self._recovering or self._wireless_ddi_prepared:
@@ -3524,9 +3570,9 @@ class TouchSession:
         if not major.isdecimal() or not 17 <= int(major) <= 27:
             return
         services = (rsd.peer_info or {}).get('Services', {})
-        required_services = ((IndigoHIDService.SERVICE_NAME,) if self._uses_indigo_touch(rsd) else
-                             (UniversalHIDServiceService.SERVICE_NAME, LEGACY_UNIVERSAL_HID_SERVICE))
-        if any(name in services for name in required_services):
+        policy = self._input_policy(rsd)
+        if ((policy != 'indigo' and self._has_universal_hid(services)) or
+                (policy in ('auto', 'indigo') and IndigoHIDService.SERVICE_NAME in services)):
             return
         if major != '27' and PersonalizedImageMounter.RSD_SERVICE_NAME not in services:
             return
@@ -4005,7 +4051,8 @@ class TouchSession:
             return mounted or bool(personalized)
 
     @staticmethod
-    def _connected_service_ids(surfaces: object, display_uuid: Optional[str] = None) -> set[int]:
+    def _connected_service_ids(surfaces: object, display_uuid: Optional[str] = None,
+                               *, tagged_only: bool = False) -> set[int]:
         """Extract advertised _ServiceID values from an RSD HID response."""
         ids: set[int] = set()
 
@@ -4014,7 +4061,10 @@ class TouchSession:
                 service_id = value.get('_ServiceID')
                 if isinstance(service_id, dict):
                     service_id = service_id.get('uint')
-                if ((display_uuid is None or value.get('displayUUID') == display_uuid) and
+                tag = value.get('displayUUID')
+                if ((not tagged_only or bool(tag)) and
+                        (display_uuid is None or (isinstance(tag, str) and
+                         tag.strip().casefold() == display_uuid.strip().casefold())) and
                         isinstance(service_id, int) and not isinstance(service_id, bool)):
                     ids.add(int(service_id))
                 for child in value.values():
@@ -4026,7 +4076,8 @@ class TouchSession:
         visit(surfaces)
         return ids
 
-    async def _verify_touch_surface(self, hid, *, publish_keyboard: bool = True) -> None:
+    async def _verify_touch_surface(self, hid, *, publish_keyboard: bool = True,
+                                    selected: Optional[TouchDisplay] = None) -> None:
         """Resolve touch and keyboard from the same HID inventory request."""
         surfaces = await asyncio.wait_for(hid.list_connected_services(), 8)
         inventory = os.environ.get('IPHONE_MIRROR_HID_INVENTORY')
@@ -4041,11 +4092,19 @@ class TouchSession:
         # iOS's native keyboard. Hidden mode registers a real 1/6 keyboard.
         if publish_keyboard and hid._bridge_has_system_keyboard:
             self.keyboard_service_id = KEYBOARD_SURFACE_CONNECTED
-        display = _touch_display(self.rsd)
+        display = selected or _touch_display(self.rsd)
         matching = self._connected_service_ids(surfaces, display.uuid) if display.uuid else set()
         if len(matching) == 1:
             hid._bridge_touch_service_id = next(iter(matching))
-        elif not display.multiple_panels and DIGITIZER_SURFACE_MAIN_TOUCHSCREEN in ids:
+        elif (not matching and getattr(self.rsd, 'product_type', None) == DUO_PRODUCT
+              and display.id in DUO_ASPECTS and {257, 258} <= ids
+              and (not display.uuid or not {257, 258}.intersection(
+                  self._connected_service_ids(surfaces, tagged_only=True)))):
+            # Issue 97: allow the observed pair when either side has no
+            # mapping. Never override explicit contradictory HID metadata.
+            hid._bridge_touch_service_id = 256 + display.id
+        elif (not display.multiple_panels and display.id == 1 and
+              DIGITIZER_SURFACE_MAIN_TOUCHSCREEN in ids):
             hid._bridge_touch_service_id = DIGITIZER_SURFACE_MAIN_TOUCHSCREEN
         else:
             advertised = ', '.join(str(service_id) for service_id in sorted(ids)) or 'none'
@@ -4065,22 +4124,73 @@ class TouchSession:
                 info = await _read_touch_displays(self.rsd)
             except Exception as error:
                 log.info('Touch display information unavailable: %s', type(error).__name__)
-        self.rsd._bridge_touch_display = _select_touch_display(
-            info, self._requested_display_id, self._preview_size)
+        self._display_info = info
+        display = self._select_session_display(info, warn=True)
+        self.rsd._bridge_touch_display = display
+
+    def _select_session_display(self, info, *, warn=False):
+        return _select_touch_display(info, self._requested_display_id, self._preview_size, warn=warn,
+                                     duo=getattr(self.rsd, 'product_type', None) == DUO_PRODUCT)
+
+    def _log_panel(self, display):
+        reason = ('explicit' if self._requested_display_id is not None else
+                  'active' if display.tracks_active_panel else 'preview' if display.matched_preview else 'primary')
+        log.info('touch_display panel=%s display_id=%d selection=%s preview=%s auth_mode=%s',
+                 display.panel, display.id, reason, self._preview_size, self.auth_mode)
+
+    async def _switch_touch_panel(self, selected: Optional[TouchDisplay] = None) -> bool:
+        # Stream authorization belongs to a particular display, so keep its
+        # full reconnect. Direct and Indigo can switch in the existing tunnel.
+        async with self._panel_lock:
+            # A preview and a device poll can arrive while the previous
+            # release is in flight. Resolve against the latest evidence.
+            if selected is None:
+                selected = self._select_session_display(self._display_info)
+            current = _touch_display(self.rsd)
+            if (not (selected.tracks_active_panel or selected.matched_preview) or
+                    (selected.id == current.id and (not selected.uuid or selected.uuid == current.uuid))):
+                return True
+            if self.auth_mode not in ('direct', 'indigo') or self._allow_screen_stream:
+                return False
+            async with self._hid_lifecycle_lock:
+                if self._recovering:
+                    return False
+                async with asyncio.timeout(HID_OPERATION_TIMEOUT_SECONDS + 8):
+                    # Send all releases to the OLD target before mutating the
+                    # display or the service ID. Do not detach the keyboard.
+                    if self._indigo_touch is not None and self.indigo is not None:
+                        _, x, y, edge = self._indigo_touch
+                        await self.indigo.send_touch(x, y, IndigoTouchService.END, edge=edge)
+                        self._indigo_touch = None
+                    self._touch_keepalive_contacts = ()
+                    if self.auth_mode == 'direct':
+                        for slot in range(MAX_SLOTS):
+                            await self.hid.send_report(_hid_touch_surface(self.hid),
+                                build_touchscreen_report(slot, TOUCHSCREEN_STATE_RELEASE, 0, 0))
+                        await self._verify_touch_surface(self.hid, publish_keyboard=False, selected=selected)
+                    self._active_touch_ids.clear()
+                    self._panel_revision += 1
+                    self._input_verified = False
+                    self.rsd._bridge_touch_display = selected
+                    self._log_panel(selected)
+            return True
 
     async def _monitor_touch_panel(self, display: TouchDisplay) -> None:
         while True:
             await asyncio.sleep(1)
             try:
                 info = await _read_touch_displays(self.rsd)
-                selected = _select_touch_display(info, None, self._preview_size, warn=False)
+                self._display_info = info
             except Exception as error:
                 log.debug('Touch display poll failed: %s', type(error).__name__)
                 continue
-            if ((selected.tracks_active_panel or selected.matched_preview) and
-                    (selected.id, selected.uuid) != (display.id, display.uuid)):
-                await self._mark_recovering(ConnectionError('The active touch display changed.'))
-                return
+            try:
+                if await self._switch_touch_panel():
+                    continue
+            except Exception as error:
+                log.warning('touch_display switch failed: %s', type(error).__name__)
+            await self._mark_recovering(ConnectionError('The active touch display changed.'))
+            return
 
     async def _observe_touch_orientation(self) -> None:
         from pymobiledevice3.services.springboard import SpringBoardServicesService
@@ -4487,34 +4597,18 @@ class TouchSession:
             await self._prepare_wireless_ddi_if_needed(self.rsd)
             self.rsd._iphone_mirror_media_hub = self.device_hub
             await self._configure_touch_display()
-            if _touch_display(self.rsd).panel == 'inner' and getattr(self.rsd, 'product_type', None) == 'iPhone19,4':
+            if _touch_display(self.rsd).multiple_panels and getattr(self.rsd, 'product_type', None) == DUO_PRODUCT:
                 orientation = asyncio.create_task(self._observe_touch_orientation(), name='hid-orientation-monitor')
             await self._prepare_pasteboard_resources()
             if self._recovering:
                 await self._recovery_event('hid_reinit_started')
-            if self._uses_indigo_touch(self.rsd):
-                self.auth_mode = 'indigo'
-                try:
-                    await self._ensure_indigo()
-                except InvalidServiceError as error:
-                    # Use the same fresh-RSD registration retry as Universal
-                    # HID, without ever opening a screen authentication stream.
-                    raise BridgePrerequisiteError('touch_surface_unavailable',
-                                                  'RSD did not publish Indigo HID.') from error
-                self.gate_open = True
-                await self.ipc.emit({'event': 'status', 'code': 'hid_service_selected',
-                                     'message': self.indigo.SERVICE_NAME})
+            policy = self._input_policy(self.rsd)
+            if policy != 'mediastream':
+                await self._initialize_streamless_input(policy)
                 await self._emit_ready(probe_sender=False)
                 await self._run_serve()
                 return
-            if not self._allow_screen_stream:
-                await self._initialize_touch_with_retry(open_media_gate=False)
-                await self._emit_ready()
-                await self._run_serve()
-                return
-            # HID reports are accepted only while the media-stream auth gate
-            # is held. Some recent systems instead expose a verified direct
-            # Universal HID service, handled below.
+            # Only explicit projection or opt-in legacy control may reach this gate.
             established = False
             try:
                 async with touch_session(self.rsd) as hid:
@@ -4572,6 +4666,39 @@ class TouchSession:
                     orientation.cancel()
                     await finish(asyncio.gather(orientation, return_exceptions=True))
                 await finish(self._cleanup(preserve_capture_mux=preserve_capture_mux))
+
+    async def _initialize_streamless_input(self, policy: str) -> None:
+        services = (self.rsd.peer_info or {}).get('Services', {})
+        if policy == 'direct' or (policy == 'auto' and self._has_universal_hid(services)):
+            try:
+                await self._initialize_touch_with_retry(open_media_gate=False)
+                await self._probe_hid_sender()
+                return
+            except Exception as error:
+                if (policy != 'auto' or self._transport_failure_reason() or
+                        not self._is_hid_candidate_failure(error)):
+                    raise
+                # The sender can fail after opening a keyboard. Retire that
+                # connection before publishing a single Indigo ready event.
+                if self.hid is not None:
+                    await self._close_remote_service(self.hid, 'rejected_direct_hid')
+                    self.hid = None
+                    self._owns_hid = False
+                    self.keyboard_service_id = None
+                self.gate_open = False
+                self.auth_mode = None
+                await self.ipc.emit({'event': 'warning', 'code': 'indigo_fallback',
+                                     'message': 'Direct Universal HID unavailable; trying Indigo HID.'})
+
+        try:
+            await self._ensure_indigo()
+        except InvalidServiceError as error:
+            raise BridgePrerequisiteError('touch_surface_unavailable',
+                                          'RSD did not publish Indigo HID.') from error
+        self.auth_mode = 'indigo'
+        self.gate_open = True
+        await self.ipc.emit({'event': 'status', 'code': 'hid_service_selected',
+                             'message': self.indigo.SERVICE_NAME})
 
     async def _init_touch(self) -> None:
         await self._emit_status('initializing_touch')
@@ -4691,8 +4818,7 @@ class TouchSession:
                 # appear by reopening the same service. Ask the outer owner
                 # to rebuild RSD instead of spending three identical retries.
                 advertised = (self.rsd.peer_info or {}).get('Services', {})
-                missing_snapshot = self._is_hid_service_unavailable(error) and not any(
-                    name in advertised for name in (UniversalHIDServiceService.SERVICE_NAME, LEGACY_UNIVERSAL_HID_SERVICE))
+                missing_snapshot = self._is_hid_service_unavailable(error) and not self._has_universal_hid(advertised)
                 if self._transport_failure_reason():
                     raise
                 if not self._is_hid_candidate_failure(error) or attempt == 2 or missing_snapshot:
@@ -4843,8 +4969,11 @@ class TouchSession:
         if self.auth_mode == 'indigo':
             capabilities = [capability for capability in CAPABILITIES
                             if capability != 'iphoneMirror.native_keyboard.v1']
-        elif _touch_display(self.rsd).multiple_panels and self._requested_display_id is None:
-            capabilities = [*capabilities, TOUCH_DISPLAY_PREVIEW_CAPABILITY]
+        display = _touch_display(self.rsd)
+        if display.multiple_panels:
+            self._log_panel(display)
+            if self._requested_display_id is None:
+                capabilities = [*capabilities, TOUCH_DISPLAY_PREVIEW_CAPABILITY]
         await self.ipc.emit({
             'event': 'ready', 'protocol': PROTOCOL_VERSION,
             'capabilities': capabilities, 'udid': self.udid, 'rateHz': self.rate_hz,
@@ -4936,6 +5065,7 @@ class TouchSession:
         self._serve_task = asyncio.current_task()
         sm = FiveSlotStateMachine()
         sm_generation = self._generation
+        sm_panel = self._panel_revision
         last_stale_generation = None
         # Monitor both transports. Pasteboard operations are serialized, and
         # each PULL/SET owns a fresh side-channel connection because
@@ -5060,7 +5190,16 @@ class TouchSession:
                         if (frame.get('schema') != MESSAGE_SCHEMA or
                                 any(type(value) is not int or not 1 <= value <= 65535 for value in (width, height))):
                             raise ValueError('Invalid touch display preview dimensions.')
-                        self._preview_size = (width, height)
+                        size = (width, height)
+                        if (getattr(self.rsd, 'product_type', None) == DUO_PRODUCT and
+                                _duo_preview_id(size) is None):
+                            continue
+                        self._preview_size = size
+                        if (self._requested_display_id is None and _touch_display(self.rsd).multiple_panels
+                                and self.auth_mode in ('direct', 'indigo', 'mediastream')):
+                            if not await self._switch_touch_panel():
+                                await self._mark_recovering(ConnectionError('The active touch display changed.'))
+                                return
                         continue
                     if frame.get('kind') == 'native_keyboard_visibility':
                         request_generation = self._generation
@@ -5116,7 +5255,11 @@ class TouchSession:
                                 await self._apply_button(page, code, state)
                             else:
                                 _, _, points = decode_touch_batch(frame)
-                                await self._apply_frame(sm, frame, points)
+                                async with self._panel_lock:
+                                    if sm_panel != self._panel_revision:
+                                        sm.clear()
+                                        sm_panel = self._panel_revision
+                                    await self._apply_frame(sm, frame, points)
                             keyboard_release = (frame.get('kind') == KEYBOARD_MESSAGE_KIND
                                                 and not usages)
                             # Keep the initial round trip outside a touch or
@@ -5329,6 +5472,7 @@ class TouchSession:
                 return False
             old_hid, rsd = self.hid, self.rsd
             generation, visible = self._generation, self.show_native_keyboard
+            panel_revision = self._panel_revision
 
         await self.ipc.emit({'event': 'warning', 'code': 'direct_hid_refresh_begin',
                              'message': f'Refreshing Universal HID; authMode={self.auth_mode}.'})
@@ -5343,6 +5487,7 @@ class TouchSession:
         try:
             async with self._hid_lifecycle_lock:
                 if (self.hid is not old_hid or self.rsd is not rsd or self._generation != generation or
+                        panel_revision != self._panel_revision or
                         self.show_native_keyboard != visible or self._recovering or self._has_held_input()):
                     return False  # keep the owner of a press that arrived during setup
                 self._check_media_auth()
@@ -6426,6 +6571,8 @@ class TouchSession:
             # Give ordinary touch priority and release the separate Indigo
             # contact before the Universal HID slot table takes ownership.
             pointer_id, x, y, _ = self._indigo_touch
+            if self._indigo_inverted:
+                x, y = 1 - x, 1 - y
             await self._apply_indigo_touch([
                 {'pointerId': pointer_id, 'action': 'up', 'normalizedX': x, 'normalizedY': y}])
         # Replacing a contact in a full five-point batch needs a release frame
@@ -6444,7 +6591,8 @@ class TouchSession:
         changed = False
         if not sm._id_to_slot:
             # Keep a finger in one coordinate space until its release.
-            self._gesture_inverted = self._touch_orientation in (1, 4)
+            self._gesture_inverted = (_touch_display(self.rsd).panel != 'cover'
+                                      and self._touch_orientation in (1, 4))
         for touch_point in points:
             pointer_id = int(touch_point['pointerId'])
             action = touch_point['action']
@@ -6494,11 +6642,17 @@ class TouchSession:
                                                  'message': 'RSD did not publish Indigo HID.'})
                             return
                     event = IndigoTouchService.START
+                    self._indigo_inverted = (_touch_display(self.rsd).panel == 'inner'
+                                             and self._touch_orientation in (1, 4))
+                    if self._indigo_inverted:
+                        x, y = 1 - x, 1 - y
                     edge = IndigoTouchService.starting_edge(x, y)
                 else:
                     if pointer_id != contact[0] or action == 'down':
                         continue
                     event = IndigoTouchService.END if action == 'up' else IndigoTouchService.POSITION
+                    if self._indigo_inverted:
+                        x, y = 1 - x, 1 - y
                     edge = contact[3]
 
                 # Keep the last attempted position if the transport dies just
@@ -6635,10 +6789,11 @@ class TouchSession:
 async def main_async(rate_hz: int, udid: Optional[str], transport: str,
                      ddi_dir: Optional[Path] = None, show_native_keyboard: bool = True,
                      *, display_id: Optional[int] = None, preview_size: Optional[tuple[int, int]] = None,
-                     allow_screen_stream: bool = False) -> None:
+                     allow_screen_stream: bool = False, input_mode: str = 'auto') -> None:
     ipc = BridgeChannel()
     session = TouchSession(ipc, rate_hz, udid, transport, ddi_dir, show_native_keyboard,
-                           display_id=display_id, preview_size=preview_size, allow_screen_stream=allow_screen_stream)
+                           display_id=display_id, preview_size=preview_size, allow_screen_stream=allow_screen_stream,
+                           input_mode=input_mode)
     connection = asyncio.create_task(session.connect())
     disconnected = asyncio.create_task(ipc.wait_for_disconnect())
     try:
@@ -6925,6 +7080,10 @@ def main() -> int:
     screen_stream = parser.add_mutually_exclusive_group()
     screen_stream.add_argument('--coredevice-projection', action='store_true',
                                help='Allow screen-stream authentication for an explicit CoreDevice projection session')
+    screen_stream.add_argument('--input-mode', choices=('auto', 'direct', 'indigo', 'mediastream'), default='auto',
+                               help='iOS 27+ control: auto (direct Universal HID then Indigo), direct (Universal '
+                                    'HID only), indigo (single touch), mediastream (pre7 screen authorization, '
+                                    'may interrupt the camera)')
     screen_stream.add_argument('--preserve-camera', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--enable-wifi-sync', action='store_true',
                         help='通过 USB 为指定设备启用 Apple Wi-Fi 同步')
@@ -7050,7 +7209,7 @@ def main() -> int:
         asyncio.run(main_async(args.rate_hz, args.udid, args.transport, args.ddi_dir,
                                not args.hide_native_keyboard, display_id=args.display_id,
                                preview_size=tuple(args.preview_size) if args.preview_size else None,
-                               allow_screen_stream=args.coredevice_projection))
+                               allow_screen_stream=args.coredevice_projection, input_mode=args.input_mode))
     except KeyboardInterrupt:
         return 0
     return 0

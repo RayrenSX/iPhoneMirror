@@ -85,8 +85,8 @@ int wmain(int argc, wchar_t** argv) {
     const auto device_id = argument_value(argc, argv, L"-m");
     if (!receiver_name.starts_with(L"Fixture-Receiver-UxPlay-") ||
         !device_id.starts_with(L"02:") || device_id.size() != 17 ||
-        argument_value(argc, argv, L"-s") != L"960x540@30" ||
-        argument_value(argc, argv, L"-fps") != L"30") return 5;
+        argument_value(argc, argv, L"-s") != L"960x540@60" ||
+        argument_value(argc, argv, L"-fps") != L"60") return 5;
     bool nofreeze{};
     for (int index = 1; index < argc; ++index) {
         nofreeze = nofreeze || std::wstring_view(argv[index]) == L"-nofreeze";

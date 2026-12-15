@@ -46,17 +46,33 @@ internal sealed partial class MainViewModel
 
     internal bool UsesIndigoTouch(string? targetUdid) => GetReadyUsbControlBridge(targetUdid)?.AuthMode == "indigo";
 
-    internal MappedTouchRoute? CaptureSwipeBackRoute(string? targetUdid, Func<bool> canSend, bool edgeSwipe = true)
+    internal Func<bool> CaptureNavigationGuard(string? targetUdid)
     {
         var capture = _sessions.Get(targetUdid);
+        var revision = capture?.SourceGeometryRevision;
+        var preferences = ControlPreferencesFor(targetUdid);
+        return () => ReferenceEquals(_sessions.Get(targetUdid), capture) &&
+            capture?.SourceGeometryRevision == revision &&
+            preferences.HasSameDirection(ControlPreferencesFor(targetUdid));
+    }
+
+    internal MappedTouchRoute? CaptureNavigationRoute(string? targetUdid, Func<bool> canSend, bool edgeSwipe = true,
+        bool useDuoPanel = false, bool requireOrientation = false)
+    {
+        var current = CaptureNavigationGuard(targetUdid);
+        var capture = _sessions.Get(targetUdid);
         var geometry = capture?.SourceGeometry ?? default;
+        var screen = useDuoPanel && capture?.LastDuoPanelGeometry is { Width: > 0, Height: > 0 } panel
+            ? panel : geometry;
+        // A new stream can start with a square canvas. Don't guess the bottom edge.
+        if ((useDuoPanel || requireOrientation) && BluetoothMouseOrientationMapper.Detect(screen.Width, screen.Height) ==
+            BluetoothDeviceOrientation.Unknown) return null;
         var preferences = ControlPreferencesFor(targetUdid);
         // These positions are relative to the phone UI. A desktop preview can
         // be rotated independently and must not change which edge navigates.
         return CaptureTouchRoute(targetUdid,
-            () => canSend() && (capture?.SourceGeometry ?? default) == geometry &&
-                preferences.HasSameDirection(ControlPreferencesFor(targetUdid)),
-            (x, y) => BluetoothMouseOrientationMapper.MapNormalized(x, y, geometry.Width, geometry.Height, 0,
+            () => canSend() && current(),
+            (x, y) => BluetoothMouseOrientationMapper.MapNormalized(x, y, screen.Width, screen.Height, 0,
                 (BluetoothMouseDirection)preferences.PortraitDirection,
                 (BluetoothMouseDirection)preferences.LandscapeDirection,
                 preferences.ReverseHorizontal, preferences.ReverseVertical),

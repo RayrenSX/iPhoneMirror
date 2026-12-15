@@ -45,19 +45,32 @@ internal sealed class WirelessDisplayProfile(
     internal uint Height { get; } = height;
     internal uint FrameRate { get; } = frameRate;
     internal AppleDisplaySpecification? NativeDisplay { get; } = nativeDisplay;
-    public string Label => NativeDisplay is { } display
+    public string ResolutionLabel => NativeDisplay is { } display
         ? LocalizationService.Format(resourceKey, display.Family, display.Width, display.Height)
         : LocalizationService.Get(resourceKey);
+    public string Label => $"{ResolutionLabel} · {FrameRate} fps";
     public override string ToString() => Label;
-    internal void NotifyLanguageChanged() => PropertyChanged?.Invoke(this,
-        new PropertyChangedEventArgs(nameof(Label)));
+
+    // Legacy settings only stored the resolution ID. Keep its old preset rate
+    // until a user explicitly selects a different rate.
+    internal WirelessDisplayProfile WithFrameRate(int? rate) =>
+        rate is int fps && fps != FrameRate && WirelessReceiverConfiguration.FrameRates.Contains(fps)
+            ? new(Id, resourceKey, Width, Height, (uint)fps, NativeDisplay)
+            : this;
+
+    internal bool Matches(WirelessDisplayProfile other) => Id == other.Id && FrameRate == other.FrameRate;
+    internal void NotifyLanguageChanged()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ResolutionLabel)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Label)));
+    }
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 internal static class WirelessReceiverConfiguration
 {
     internal const int DefaultRaopPort = 5001;
-    internal static bool IsValidRaopPort(int port) => port is >= 1 and <= 65535 && port is not (7001 or 8090);
+    internal static bool IsValidRaopPort(int port) => port is >= 1 and <= 65535 && port is not (5011 or 7001 or 7011 or 8090);
     internal static int NormalizeRaopPort(int port) => IsValidRaopPort(port) ? port : DefaultRaopPort;
 
     internal static string? CheckRaopPortAvailability(int port)
@@ -140,6 +153,7 @@ internal static class WirelessReceiverConfiguration
         new(WirelessReceiverBackend.Original, "WirelessBackendOriginal"),
         new(WirelessReceiverBackend.UxPlay, "WirelessBackendUxPlay"),
     ];
+    internal static IReadOnlyList<int> FrameRates { get; } = [60, 30];
     // Keep legacy/model-specific capabilities internal. Every settings surface
     // binds to the same four choices, with one automatic original-quality mode.
     internal static IReadOnlyList<WirelessDisplayProfile> DisplayProfiles { get; } =
@@ -201,10 +215,10 @@ internal static class WirelessReceiverConfiguration
         // Before discovery (or for an unknown model), let the sender negotiate
         // within the full envelope. Never guess a smaller panel size.
         if (native.Length == 0 || native.Any(profile => profile is null))
-            return DisplayProfiles[0];
+            return DisplayProfiles[0].WithFrameRate((int)selected.FrameRate);
         // One receiver serves multiple phones. Both axes must accommodate the
         // largest phone in either orientation; frames keep their actual size.
-        return native.OrderByDescending(profile => profile!.Width).First()!;
+        return native.OrderByDescending(profile => profile!.Width).First()!.WithFrameRate((int)selected.FrameRate);
     }
 
     internal static WirelessDisplayProfile ReceiverCapabilityFor(WirelessDisplayProfile profile) =>
@@ -219,18 +233,18 @@ internal static class WirelessReceiverConfiguration
         if (!RequiresOriginalQualityWarning(profile)) return profile;
         var configured = diagnosticCapability?.Trim();
         if (string.IsNullOrEmpty(configured) || configured == "square")
-            return DisplayProfiles[0];
-        if (configured == "wide") return ExperimentalOriginalWideProfile;
+            return DisplayProfiles[0].WithFrameRate((int)profile.FrameRate);
+        if (configured == "wide") return ExperimentalOriginalWideProfile.WithFrameRate((int)profile.FrameRate);
         // The listener starts before sender discovery. A native experiment
         // must therefore name the exact catalog ProductType explicitly; it
         // must not guess from the first device on a shared receiver.
         const string nativePrefix = "native:";
         if (configured.StartsWith(nativePrefix, StringComparison.Ordinal) &&
             NativeProfileFor(configured[nativePrefix.Length..]) is { } native)
-            return native;
+            return native.WithFrameRate((int)profile.FrameRate);
         // Never interpret arbitrary dimensions or log the untrusted value.
         DiagnosticLogger.Warning("wireless", "original_capability_override_rejected");
-        return DisplayProfiles[0];
+        return DisplayProfiles[0].WithFrameRate((int)profile.FrameRate);
     }
 
     internal static WirelessReceiverBackend NormalizeBackend(
@@ -257,8 +271,9 @@ internal static class WirelessReceiverConfiguration
         profile.Id is "maximum" or "maximum-ipad" or "maximum-ipad-pro" || profile.NativeDisplay is not null;
 
     internal static bool IsSupportedDisplayProfile(uint width, uint height, uint frameRate) =>
-        SupportedProfiles.Any(profile => profile.Width == width && profile.Height == height &&
-            profile.FrameRate == frameRate);
+        FrameRates.Contains((int)frameRate) && SupportedProfiles.Any(profile =>
+            (profile.Width == width && profile.Height == height) ||
+            (profile.Width == height && profile.Height == width));
 
     internal static string SanitizeReceiverName(string? value)
     {
@@ -362,7 +377,7 @@ internal sealed class WirelessReceiverService
     {
         var runtime = WirelessReceiverConfiguration.GetRuntime(backend);
         var executable = GetExecutablePath(runtime.Backend);
-        if (executable is null) return false;
+        if (executable is null || !File.Exists(LaunchPaths(runtime.Backend, executable).Host)) return false;
         var directory = Path.GetDirectoryName(executable);
         if (directory is null) return false;
         lock (_availabilityLock)
@@ -413,15 +428,29 @@ internal sealed class WirelessReceiverService
         }
     }
 
+    // Downloaded components can still contain a host that only accepts the
+    // old preset pairs. Keep the verified engine and use this build's adapter.
+    internal static (string Host, string? Engine) LaunchPaths(WirelessReceiverBackend backend, string executable)
+    {
+        var runtime = WirelessReceiverConfiguration.GetRuntime(backend);
+        if (backend != WirelessReceiverBackend.UxPlay ||
+            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(runtime.OverrideEnvironmentVariable)))
+            return (executable, null);
+        var host = Path.Combine(AppContext.BaseDirectory, "Wireless", WirelessReceiverConfiguration.UxPlayExecutableName);
+        return (host, Path.Combine(Path.GetDirectoryName(executable)!, "uxplay.exe"));
+    }
+
     internal WirelessRuntimeProbeResult ProbeRuntime() =>
         ProbeRuntime(WirelessReceiverBackend.Original);
 
-    internal WirelessRuntimeProbeResult ProbeRuntime(WirelessReceiverBackend backend)
+    internal WirelessRuntimeProbeResult ProbeRuntime(WirelessReceiverBackend backend) =>
+        ProbeRuntime(backend, GetExecutablePath(backend));
+
+    internal WirelessRuntimeProbeResult ProbeRuntime(WirelessReceiverBackend backend, string? executable)
     {
         var runtime = WirelessReceiverConfiguration.GetRuntime(backend);
         lock (_probeLock)
         {
-            var executable = GetExecutablePath(runtime.Backend);
             if (executable is null)
                 return new(WirelessRuntimeProbeStatus.LoadFailed, -1);
             if (!UxPlayComponent.VerifyForLaunch(executable))
@@ -457,14 +486,20 @@ internal sealed class WirelessReceiverService
                         Path.Combine(registryRoot, "uxplay-" + runtimeKey + ".bin"),
                         EnvironmentVariableTarget.Process);
                 }
+                var launch = LaunchPaths(backend, executable);
                 var start = new ProcessStartInfo
                 {
-                    FileName = executable,
-                    WorkingDirectory = Path.GetDirectoryName(executable)!,
+                    FileName = launch.Host,
+                    WorkingDirectory = Path.GetDirectoryName(launch.Host)!,
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
                 start.ArgumentList.Add("--check-runtime");
+                if (launch.Engine is not null)
+                {
+                    start.ArgumentList.Add("--uxplay");
+                    start.ArgumentList.Add(launch.Engine);
+                }
                 using var process = Process.Start(start);
                 if (process is null)
                     return new(WirelessRuntimeProbeStatus.LoadFailed, -1);

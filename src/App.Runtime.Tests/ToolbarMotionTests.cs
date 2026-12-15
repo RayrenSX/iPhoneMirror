@@ -17,6 +17,13 @@ namespace IPhoneMirror.App.Runtime.Tests;
 
 internal static partial class Program
 {
+    private static void WaitForToolbarAnimation(Func<bool> ready)
+    {
+        var timeout = Stopwatch.StartNew();
+        while (!ready() && timeout.Elapsed < TimeSpan.FromSeconds(2))
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(15));
+    }
+
     private static int RunToolbarMotionTests(string output, bool softwareOnly = true)
     {
         Directory.CreateDirectory(output);
@@ -96,13 +103,10 @@ internal static partial class Program
                     InteractionAssert(editor.SceneCaptureCount == 1 && ReferenceEquals(scene.Source, background) &&
                         Math.Abs(scene.RenderTransform.Value.M11 - endMatrix.M11) < .01,
                         "Exit recaptured or jumped the full background instead of reversing its current state.");
-                    AdvanceDispatcher(TimeSpan.FromMilliseconds(340));
-                    var exitWait = Stopwatch.StartNew();
-                    while (editor.IsVisible && exitWait.ElapsedMilliseconds < 500)
-                        AdvanceDispatcher(TimeSpan.FromMilliseconds(15));
+                    WaitForToolbarAnimation(() => !editor.IsVisible);
                     InteractionAssert(!editor.IsVisible && !scale.HasAnimatedProperties && scene.Source is null &&
                         Math.Abs(scene.RenderTransform.Value.M11 - 1) < .001,
-                        "Exit failed to restore identity/close/release clocks and snapshots.");
+                        $"Exit failed: visible={editor.IsVisible}, animated={scale.HasAnimatedProperties}, image={scene.Source != null}, scale={scene.RenderTransform.Value.M11}.");
                     var ordered = frames.Order().ToArray();
                     metrics.Add(new { cycle, prepareMs, exitStartMs, fullSceneCaptures = editor.SceneCaptureCount,
                         toolbarCaptures = editor.ToolbarCaptureCount, motionPlacementPasses = 0, allocationBytes,
@@ -120,7 +124,8 @@ internal static partial class Program
             // every animated value, without waiting for its forward completion.
             var early = new PreviewToolbarSettingsWindow(new(), catalog, main.ApplyPreviewToolbar, _ => true)
             { Owner = main, AnimateInPreview = true, FocusAnimationEnabled = true };
-            early.ConfigureToolbarFocus(main, toolbar); early.Show(); AdvanceDispatcher(TimeSpan.FromMilliseconds(85));
+            early.ConfigureToolbarFocus(main, toolbar); early.Show();
+            WaitForToolbarAnimation(() => early.FocusProgress > 0);
             try
             {
                 var scene = (Image)early.FindName("SceneImage"); var before = scene.RenderTransform.Value;
@@ -135,9 +140,7 @@ internal static partial class Program
                     Math.Abs(before.M11 - after.M11) < .01 &&
                     early.SceneCaptureCount == 1 && early.ToolbarCaptureCount == 1,
                     "Early cancellation restarted or recaptured the transition.");
-                var closeWait = Stopwatch.StartNew();
-                while (early.IsVisible && closeWait.ElapsedMilliseconds < 1000)
-                    AdvanceDispatcher(TimeSpan.FromMilliseconds(15));
+                WaitForToolbarAnimation(() => !early.IsVisible);
                 InteractionAssert(!early.IsVisible && scene.Source is null && scene.RenderTransform.Value.IsIdentity,
                     "Early reverse did not close or release its scene and transforms.");
             }

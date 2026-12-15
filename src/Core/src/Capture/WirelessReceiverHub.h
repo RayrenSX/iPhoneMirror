@@ -29,6 +29,12 @@ struct MessageHeader;
 
 namespace iPhoneMirror::capture {
 
+// The media receiver owns 5011/7011/8090 even when started after mirroring.
+constexpr bool valid_raop_port(std::uint32_t port, bool media_only = false) noexcept {
+    return port > 0 && port <= 65535 && port != 7001 && port != 7011 &&
+        port != 8090 && (media_only || port != 5011);
+}
+
 // RAII wrapper for Win32 HANDLEs. The deleter is declared here and defined in
 // the translation unit that includes <Windows.h>, keeping this header free of
 // platform headers.
@@ -176,7 +182,7 @@ public:
 
     void start(std::wstring receiver_name, std::wstring host_path,
         std::uint32_t width, std::uint32_t height, std::uint32_t frame_rate,
-        std::uint32_t raop_port = 5001, bool media_only = false);
+        std::uint32_t raop_port = 5001, bool media_only = false, std::wstring uxplay_path = {});
     void stop() noexcept;
     [[nodiscard]] bool running() const noexcept;
     [[nodiscard]] bool ready() const noexcept;

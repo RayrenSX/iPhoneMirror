@@ -179,6 +179,83 @@ void require_stable_crop(ScreenContentGeometry& geometry, const DecodedFrame& pi
 }
 
 void test_reference_and_orientation() {
+    // Duo playback can start with controls at the sides of a dark scene.
+    // Waiting for both movie edges to light up at the same time delays the fit.
+    for (auto format : {PixelFormat::Nv12, PixelFormat::P010}) {
+        ScreenContentGeometry geometry;
+        geometry.configure(1398, 2034, ScreenContentGeometry::Source::AirPlayDuo);
+        for (auto time : {0ms, 50ms, 100ms}) {
+            auto inner = at(make_frame(400, 282, {0, 0, 400, 282}, format), time);
+            require(!geometry.process(inner), "Duo starts in landscape");
+        }
+        auto controls = square({92, 116, 216, 168}, format);
+        auto light = [&](unsigned x, unsigned y) {
+            for (auto row = y; row < y + 12; ++row)
+                for (auto col = x; col < x + 12; ++col)
+                    put_component(controls, row * controls.stride + col * component_bytes(format),
+                        component_code(controls, 180));
+        };
+        light(20, 74);
+        require_rejected(geometry, controls, 150ms, "one bright side is insufficient");
+        light(368, 316);
+        auto outside = controls;
+        put_component(outside, 0, component_code(outside, 96));
+        require_rejected(geometry, outside, 350ms, "a player overlay outside the panel must be retained");
+        require_stable_crop(geometry, controls, {0, 58, 400, 284}, 550ms);
+        auto portrait = at(make_frame(282, 400, {0, 0, 282, 400}, format), 700ms);
+        auto brief = at(make_frame(400, 282, {0, 0, 400, 282}, format), 750ms);
+        require(!geometry.process(portrait) && !geometry.process(brief), "transient rotation");
+        require_rejected(geometry, controls, 800ms, "a brief rotation cannot authorize a controls-only match");
+    }
+    {
+        ScreenContentGeometry wireless;
+        wireless.configure(1398, 2034, ScreenContentGeometry::Source::AirPlayDuo);
+        const auto movie = square({0, 116, 400, 168});
+        require_rejected(wireless, movie, 0ms, "a movie alone cannot identify the active Duo panel");
+        for (auto time : {200ms, 250ms, 300ms}) {
+            auto inner = at(make_frame(400, 282, {0, 0, 400, 282}), time);
+            require(!wireless.process(inner), "an open Duo establishes a rectangular reference");
+        }
+        require_rejected(wireless, square({0, 0, 0, 0}), 350ms, "black frames cannot establish movie bounds");
+        require_rejected(wireless, square({108, 116, 184, 168}), 550ms, "an inset video is not full width");
+        auto dark_movie = movie;
+        for (auto y = 116U; y < 284U; ++y) {
+            auto* row = dark_movie.nv12.data() + y * dark_movie.stride;
+            // Limited range black is 16, so 28 represents a dim edge.
+            std::fill_n(row, 32, std::uint8_t{28});
+            std::fill_n(row + 368, 32, std::uint8_t{28});
+        }
+        require_stable_crop(wireless, dark_movie, {0, 58, 400, 284}, 750ms);
+        auto outside = movie;
+        outside.nv12[0] = 128;
+        require_rejected(wireless, outside, 900ms, "a new non-black pixel outside the panel cancels a crop");
+        for (auto time : {1100ms, 1150ms, 1200ms}) {
+            auto cover = at(make_frame(400, 276, {0, 0, 400, 276}), time);
+            require(!wireless.process(cover), "closing the Duo replaces the reference");
+        }
+        require_stable_crop(wireless, movie, {0, 62, 400, 276}, 1250ms);
+        wireless.reset();
+        require_rejected(wireless, movie, 1400ms, "a new sender cannot inherit an old screen");
+        // A full-screen player may skip the rectangular landscape frame.
+        // It still has to fill the width and have black padding on both sides.
+        for (auto time : {1600ms, 1650ms, 1700ms}) {
+            auto portrait = at(make_frame(282, 400, {0, 0, 282, 400}), time);
+            require(!wireless.process(portrait), "portrait screen before starting playback");
+        }
+        require_rejected(wireless, square({0, 0, 400, 168}), 1750ms,
+            "a movie touching the canvas top is not a padded landscape screen");
+        require_rejected(wireless, square({60, 116, 280, 168}), 1950ms,
+            "an embedded player on a portrait page must not force landscape");
+        require_stable_crop(wireless, movie, {0, 58, 400, 284}, 2150ms);
+        // A player may emit only a single rotated rectangular frame before
+        // entering the square stream. The physical panel hasn't changed.
+        auto rotated = at(make_frame(400, 282, {0, 0, 400, 282}), 2300ms);
+        require(!wireless.process(rotated), "rotation preserves rectangular video");
+        require_stable_crop(wireless, movie, {0, 58, 400, 284}, 2350ms);
+        auto folded = at(make_frame(400, 276, {0, 0, 400, 276}), 2500ms);
+        require(!wireless.process(folded), "a fold changes panel dimensions");
+        require_rejected(wireless, movie, 2550ms, "a single cover frame must revoke the inner reference");
+    }
     ScreenContentGeometry no_panel;
     require_rejected(no_panel, square(), 0ms, "unknown panel and no reference never authorize a crop");
 

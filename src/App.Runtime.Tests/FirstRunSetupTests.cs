@@ -398,6 +398,33 @@ internal static partial class Program
                                 }
                             }
                         }
+                        if (step == SetupStep.WirelessDisplay)
+                        {
+                            var fields = ComponentVisuals<ComboBox>(window).Where(box => box.IsVisible).ToArray();
+                            var resolution = fields.Single(box =>
+                                System.Windows.Automation.AutomationProperties.GetAutomationId(box) == "WirelessResolutionComboBox");
+                            var fps = fields.Single(box =>
+                                System.Windows.Automation.AutomationProperties.GetAutomationId(box) == "WirelessFrameRateComboBox");
+                            var left = resolution.TranslatePoint(default, window);
+                            var right = fps.TranslatePoint(default, window);
+                            Check(Math.Abs(left.Y - right.Y) <= 1 && left.X + resolution.ActualWidth < right.X,
+                                "Setup quality selectors must share a row.");
+                            if (culture == "zh-CN" && width == 880 && textScale == 1)
+                            {
+                                var priorResolution = resolution.SelectedItem;
+                                var priorRate = fps.SelectedItem;
+                                var settingsDraft = vm.WirelessProfileDraft;
+                                fps.SelectedItem = 30;
+                                resolution.SelectedItem = vm.WirelessDisplayProfiles.Last();
+                                AdvanceDispatcher(TimeSpan.FromMilliseconds(20));
+                                var qualityDraft = previewStore.Load();
+                                Check(qualityDraft.WirelessProfileDraft == "540p" && qualityDraft.WirelessFrameRateDraft == 30 &&
+                                    vm.WirelessProfileDraft.Matches(settingsDraft),
+                                    "The wizard must checkpoint both choices without changing settings.");
+                                resolution.SelectedItem = priorResolution;
+                                fps.SelectedItem = priorRate;
+                            }
+                        }
                         if (step == SetupStep.FreeSoftwareNotice)
                         {
                             Check(window.State.Category == SetupCategory.Basics && !((Button)window.FindName("Next")).IsEnabled &&
@@ -666,7 +693,7 @@ internal static partial class Program
                     "Skipping the final scan did not proceed without a device.");
 
                 flow.State.Step = SetupStep.WirelessBackend;
-                vm.SelectedWirelessReceiverBackend = vm.WirelessReceiverBackends.First(v => v.Backend == WirelessReceiverBackend.UxPlay);
+                flow.State.WirelessBackendDraft = WirelessReceiverBackend.UxPlay;
                 render.Invoke(flow, null);
                 var installed = false; var installs = 0;
                 flow.ReceiverComponentAvailable = () => installed;
@@ -743,7 +770,11 @@ internal static partial class Program
                 flow.State.Usage = SetupUsage.WirelessOnly; flow.State.Step = SetupStep.Validation;
                 flow.State.Devices.Clear(); flow.State.GlobalOutcomes.Clear(); render.Invoke(flow, null);
                 flow.State.GlobalOutcomes[SetupStep.Wireless] = SetupOutcome.Verified;
-                flow.ApplyWirelessPreferences = _ => Task.FromException<bool>(new IOException("Test preferences save failure"));
+                flow.State.CustomizeDisplay = true;
+                flow.State.WirelessProfileDraft = "540p";
+                flow.State.WirelessFrameRateDraft = 60;
+                flow.State.GlobalOutcomes[SetupStep.WirelessDisplay] = SetupOutcome.Verified;
+                flow.ApplyWirelessPreferences = (_, _) => Task.FromException<bool>(new IOException("Test preferences save failure"));
                 Complete((Task)typeof(FirstRunSetupWindow).GetMethod("RunAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(flow, [false])!);
                 Check(!((Button)flow.FindName("Next")).IsEnabled && flow.State.GlobalOutcomes.GetValueOrDefault(SetupStep.Validation) != SetupOutcome.Verified,
                     "Wireless save failure was marked complete.");
@@ -764,9 +795,24 @@ internal static partial class Program
                 flow.State.GlobalOutcomes[SetupStep.Wireless] = SetupOutcome.Skipped;
                 flow.State.Step = SetupStep.Validation;
                 var receiverApplications = 0;
-                flow.ApplyWirelessPreferences = _ => { receiverApplications++; return Task.FromResult(false); };
+                flow.ApplyWirelessPreferences = (_, _) => { receiverApplications++; return Task.FromResult(false); };
                 Complete((Task)typeof(FirstRunSetupWindow).GetMethod("RunAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(flow, [false])!);
                 Check(receiverApplications == 0, "Finalizing skipped wireless setup applied receiver settings.");
+
+                flow.State.GlobalOutcomes[SetupStep.Wireless] = SetupOutcome.Verified;
+                flow.State.Step = SetupStep.WirelessDisplay;
+                flow.State.Skip();
+                Check(flow.State.Step == SetupStep.Validation && flow.State.WirelessProfileDraft is null &&
+                    flow.State.WirelessFrameRateDraft is null, "Skipping quality left a pending display change.");
+                Complete((Task)typeof(FirstRunSetupWindow).GetMethod("RunAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(flow, [false])!);
+                Check(receiverApplications == 0, "Validation applied skipped wireless quality.");
+                flow.State.WirelessProfileDraft = "540p"; flow.State.WirelessFrameRateDraft = 60;
+                flow.State.GlobalOutcomes[SetupStep.WirelessDisplay] = SetupOutcome.Verified;
+                flow.State.Step = SetupStep.Display;
+                flow.State.CustomizeDisplay = false;
+                flow.State.Record(SetupOutcome.Verified);
+                Check(flow.State.ConfirmedWirelessQuality is null && flow.State.WirelessProfileDraft is null,
+                    "Keeping existing settings reused a previous quality choice.");
 
                 var settingsField = typeof(App).GetField("_settingsStore", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 var previousStore = settingsField.GetValue(app);
@@ -776,7 +822,13 @@ internal static partial class Program
                 {
                     settingsField.SetValue(app, new UpdateSettingsStore(Path.Combine(Path.GetFullPath(blocker), "settings.json")));
                     app.IsUiPreviewMode = false;
-                    Check(!vm.SetupSaveWirelessPreferences(), "Wireless persistence swallowed a write failure.");
+                    var originalQuality = vm.ConfiguredWirelessProfile;
+                    var failedSave = vm.SetupApplyWirelessPreferencesAsync(vm.ConfiguredWirelessBackend,
+                        vm.WirelessDisplayProfiles.Last().WithFrameRate(60), CancellationToken.None);
+                    try { Complete(failedSave); }
+                    catch (IOException) { }
+                    Check(failedSave.Exception?.GetBaseException() is IOException &&
+                        vm.ConfiguredWirelessProfile.Matches(originalQuality), "Wireless persistence swallowed a write failure.");
                     Check(app.UpdateSettings.WirelessReceiverBackend == settingsSnapshot.WirelessReceiverBackend &&
                         app.UpdateSettings.WirelessDisplayProfileId == settingsSnapshot.WirelessDisplayProfileId,
                         "Failed wireless save did not restore the previous preferences.");
@@ -812,10 +864,13 @@ internal static partial class Program
                     "Reopening completed setup did not start directly at the welcome page.");
                 typeof(FirstRunSetupWindow).GetField("_allowClose", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(rerun, true); rerun.Close();
                 flowStore.Save(new() { Disposition = SetupDisposition.InProgress, Step = SetupStep.WirelessBackend,
-                    WirelessBackendDraft = WirelessReceiverBackend.Original, WirelessProfileDraft = vm.WirelessDisplayProfiles.Last().Id });
+                    WirelessBackendDraft = WirelessReceiverBackend.Original, WirelessProfileDraft = vm.WirelessDisplayProfiles.Last().Id, WirelessFrameRateDraft = 60 });
+                var beforeResume = vm.WirelessProfileDraft;
                 var resumed = new FirstRunSetupWindow(vm, flowStore, previewOnly: true);
-                Check(vm.SelectedWirelessReceiverBackend.Backend == WirelessReceiverBackend.Original &&
-                    vm.SelectedWirelessDisplayProfile.Id == vm.WirelessDisplayProfiles.Last().Id, "Resume lost wireless preference draft.");
+                Check(resumed.State.WirelessBackendDraft == WirelessReceiverBackend.Original &&
+                    resumed.State.SelectedWirelessDisplayProfile.Id == vm.WirelessDisplayProfiles.Last().Id &&
+                    resumed.State.SelectedWirelessFrameRate == 60 && vm.WirelessProfileDraft.Matches(beforeResume),
+                    "Resume lost the wireless draft or leaked it into settings.");
                 typeof(FirstRunSetupWindow).GetField("_allowClose", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(resumed, true); resumed.Close();
                 RunFirstRunSetupUsabilityTests(vm, output, Pump, Complete, Check);
                 Console.WriteLine("PASS 256 mixed multi-device routes, identity backtracking, checkpoint rollback, native probe ownership, wireless skip isolation, clean rerun and wireless draft restore.");

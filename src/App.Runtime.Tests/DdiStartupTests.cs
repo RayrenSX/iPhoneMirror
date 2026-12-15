@@ -100,6 +100,17 @@ internal static partial class Program
             host.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
         Console.WriteLine($"DDI startup error routing and retained diagnostics passed ({cases.Count * 2} cases).");
+        foreach (var mode in new[] { ControlInputMode.Direct, ControlInputMode.Indigo })
+        {
+            var host = new UsbTouchBridgeHost();
+            SetKeyboardField(host, "<InputMode>k__BackingField", mode);
+            handleLine.Invoke(innerField.GetValue(host), [JsonSerializer.Serialize(new
+                { @event = "error", code = "touch_surface_unavailable", message = "HID unavailable" })]);
+            var actual = (string)failureMessage.Invoke(null, [new InvalidOperationException(), host, true])!;
+            InteractionAssert(actual == $"ControlInput{mode}Unavailable",
+                "Manual input failure did not offer an actionable switch back to automatic mode.");
+            host.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
         var waitingBridge = new DirectUsbInputBridge();
         var readySignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         typeof(DirectUsbInputBridge).GetField("_readySignal", BindingFlags.NonPublic | BindingFlags.Instance)!

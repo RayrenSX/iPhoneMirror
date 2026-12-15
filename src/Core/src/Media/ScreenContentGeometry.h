@@ -18,7 +18,9 @@ struct ScreenContentRect {
 // aperture metadata; it must never be used to infer a new device orientation.
 class ScreenContentGeometry {
 public:
-    void configure(std::uint32_t panel_width, std::uint32_t panel_height) noexcept;
+    enum class Source { Default, AirPlay, AirPlayDuo };
+    void configure(std::uint32_t panel_width, std::uint32_t panel_height,
+        Source source = Source::Default) noexcept;
     // Retains the configured physical panel, discards all session evidence.
     void reset() noexcept;
     // Call once on each ORIGINAL frame, before publishing it. A returned rect
@@ -28,6 +30,8 @@ public:
 
 private:
     void clear_candidate() noexcept;
+    Source source_{};
+    bool reference_landscape_{}, stable_landscape_{};
     std::uint32_t panel_short_{}, panel_long_{};
     std::uint32_t reference_short_{}, reference_long_{}, reference_count_{};
     bool reference_ready_{};

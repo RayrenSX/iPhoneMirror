@@ -65,7 +65,7 @@ namespace {
     const auto command = quote_argument(host.wstring()) + L" --pipe " +
         quote_argument(pipe) + L" --stop-event " + quote_argument(stop_event) +
         L" --name \"Fixture Receiver\" --parent-pid " +
-        std::to_wstring(GetCurrentProcessId()) + L" --width 960 --height 540 --fps 30 --uxplay " +
+        std::to_wstring(GetCurrentProcessId()) + L" --width 960 --height 540 --fps 60 --uxplay " +
         quote_argument(fixture.wstring());
     STARTUPINFOW startup{.cb = sizeof(startup)};
     auto mutable_command = command;

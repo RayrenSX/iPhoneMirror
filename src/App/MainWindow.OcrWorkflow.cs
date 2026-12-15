@@ -88,7 +88,7 @@ public partial class MainWindow
         if (!Current()) return null;
         if (step.Action == WorkflowAction.SwipeBack)
         {
-            var back = _viewModel.CaptureSwipeBackRoute(device, Current);
+            var back = _viewModel.CaptureNavigationRoute(device, Current);
             if (back is null) return null;
             var (tap, readFrame, tablet) = CaptureSwipeBackTarget(back);
             return new(back.IsCurrent, token => ExecuteSwipeBackAsync(back, tap, readFrame, tablet, token));

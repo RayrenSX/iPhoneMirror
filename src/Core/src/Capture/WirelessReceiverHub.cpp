@@ -342,8 +342,9 @@ void WirelessClientStream::set_metadata(
     // Unknown models (including the synthetic CoreDevice external source)
     // never enable screen-content normalization. Repeated metadata for the
     // same known panel preserves the stream's established reference.
+    using Source = media::ScreenContentGeometry::Source;
     screen_content_geometry_.configure(display ? display->width : 0,
-        display ? display->height : 0);
+        display ? display->height : 0, product_type_ == L"iPhone19,4" ? Source::AirPlayDuo : Source::AirPlay);
     if (display)
         logging::write(std::format("wireless_display_catalog model={} panel={}x{} long_edge={}",
             narrow(product_type_), display->width, display->height, display->height));
@@ -769,9 +770,8 @@ WirelessReceiverHub::~WirelessReceiverHub() { stop(); }
 
 void WirelessReceiverHub::start(std::wstring receiver_name, std::wstring host_path,
     std::uint32_t width, std::uint32_t height, std::uint32_t frame_rate,
-    std::uint32_t raop_port, bool media_only) {
-    if (raop_port == 0 || raop_port > 65535 || raop_port == 7001 ||
-        raop_port == 7011 || raop_port == 8090 || (!media_only && raop_port == 5011))
+    std::uint32_t raop_port, bool media_only, std::wstring uxplay_path) {
+    if (!valid_raop_port(raop_port, media_only))
         throw std::invalid_argument("Invalid RAOP port or conflict with AirPlay/DLNA port");
     std::scoped_lock lifecycle_lock(lifecycle_mutex_);
     // A crashed host leaves a signaled process handle and a joinable reader
@@ -823,6 +823,7 @@ void WirelessReceiverHub::start(std::wstring receiver_name, std::wstring host_pa
         (media_only ? L" --mode media --raop-port " : L" --mode mirror --raop-port ") +
         std::to_wstring(raop_port) +
         (media_only ? L" --airplay-port 7011 --dlna-port 8090" : L" --airplay-port 7001");
+    if (!uxplay_path.empty()) command += L" --uxplay " + quote_argument(uxplay_path);
     STARTUPINFOW startup{.cb = sizeof(startup)};
     PROCESS_INFORMATION process{};
     const auto working_directory = std::filesystem::path(host_path_).parent_path().wstring();

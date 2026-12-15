@@ -9,6 +9,7 @@ using IPhoneMirror.App.Interop;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
+using IPhoneMirror.App.Updater;
 using IPhoneMirror.App.ViewModels;
 using IPhoneMirror.App.Windows;
 
@@ -16,6 +17,68 @@ namespace IPhoneMirror.App.Runtime.Tests;
 
 internal static partial class Program
 {
+    internal static void MarkPrerequisitesShown(MainViewModel vm)
+    {
+        var app = (App)Application.Current;
+        var id = vm.ResolveAppleUdid(vm.SelectedDevice!.Udid) ?? throw new InvalidOperationException("Missing bound device.");
+        app.UpdateSettings.ControlPrerequisiteShows[AppleDeviceIdentity.Key(id)] = MainViewModel.ControlPrerequisiteShowLimit;
+    }
+
+    private static void VerifyPrerequisiteLimit(App app, MainViewModel vm, string output)
+    {
+        var store = new UpdateSettingsStore(Path.Combine(Path.GetFullPath(output), $"prompts-{Guid.NewGuid():N}.json"));
+        var original = KeyboardField(app, "_settingsStore");
+        var snapshot = app.UpdateSettings.Clone();
+        SetKeyboardField(app, "_settingsStore", store);
+        app.IsUiPreviewMode = false;
+        try
+        {
+            const string phone = "00008101-0123456789ABCDEF";
+            const string alias = "000081010123456789abcdef";
+            var wired = new DeviceControlSession(phone) { AppleUdid = phone };
+            var air = new DeviceControlSession("airplay://phone") { AppleUdid = alias };
+            var tablet = new DeviceControlSession("airplay://tablet") { AppleUdid = "other-tablet" };
+            Task<bool> Request(DeviceControlSession session, bool wireless, CancellationToken token = default)
+            {
+                session.ControlStatus.Begin(wireless ? ControlStatusMode.Wireless : ControlStatusMode.Usb, "Same name");
+                return (Task<bool>)KeyboardCall(vm, "ConfirmReverseControlPrerequisitesAsync", session, wireless, token)!;
+            }
+            void Respond(DeviceControlSession session, bool wireless, ControlPromptAction action)
+            {
+                var request = Request(session, wireless);
+                BindingAssert(!request.IsCompleted && session.ControlStatus.Current?.Prompt?.Type == ControlPromptType.Confirmation,
+                    "Expected a prerequisite prompt.");
+                session.ControlStatus.ResolvePrompt(new(action));
+                AwaitBinding(request);
+                BindingAssert(request.Result == (action == ControlPromptAction.Primary), "Wrong prerequisite response.");
+            }
+            BindingAssert(!Request(wired, false, new CancellationToken(true)).Result &&
+                app.UpdateSettings.ControlPrerequisiteShows.Count == 0, "A cancelled request consumed a prompt.");
+            Respond(wired, false, ControlPromptAction.Primary);
+            Respond(air, true, ControlPromptAction.Cancel);
+            app.RestoreUpdateSettings(store.Load());
+            Respond(wired, false, ControlPromptAction.Primary);
+            app.RestoreUpdateSettings(store.Load());
+            foreach (var session in new[] { air, wired })
+            {
+                var request = Request(session, session == air);
+                BindingAssert(request.IsCompletedSuccessfully && request.Result && session.ControlStatus.Current?.Prompt is null,
+                    "The fourth and later starts must omit the prerequisite prompt.");
+            }
+            Respond(tablet, true, ControlPromptAction.Cancel);
+            var saved = store.Load().ControlPrerequisiteShows;
+            BindingAssert(saved.Count == 2 && saved[alias] == 3 && saved["other-tablet"] == 1,
+                "Counts must survive reloads and follow the physical device across transports.");
+            Console.WriteLine("PASS three prerequisite prompts per bound device across USB, wireless, cancellation and reload.");
+        }
+        finally
+        {
+            app.IsUiPreviewMode = true;
+            SetKeyboardField(app, "_settingsStore", original);
+            app.RestoreUpdateSettings(snapshot);
+        }
+    }
+
     private static int RunControlBindingTests(string output)
     {
         System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
@@ -58,8 +121,7 @@ internal static partial class Program
             foreach (var device in vm.Devices) sessions.Remove(device.Udid);
             vm.Devices.Clear();
             Select(null);
-            SetKeyboardField(vm, "_wiredControlPrerequisiteAcknowledged", false);
-            SetKeyboardField(vm, "_wirelessControlPrerequisiteAcknowledged", false);
+            app.UpdateSettings.ControlPrerequisiteShows.Clear();
         }
         void NoResources(DeviceControlSession control)
         {
@@ -78,6 +140,7 @@ internal static partial class Program
         }
         try
         {
+            VerifyPrerequisiteLimit(app, vm, output);
             // Exercise the actual toolbar bindings and click handlers for both transports
             // and both mirror identity types, including a profile belonging to another phone.
             bindings.CreateProfileFromIdentity("Other phone", DeviceIdentityType.Wired, "other-phone", null);
@@ -201,7 +264,7 @@ internal static partial class Program
                 var profile = bindings.CreateProfileFromIdentity("Gate phone", DeviceIdentityType.Wired, id, null).Profile!;
                 vm.Devices.Add(device);
                 Select(device);
-                SetKeyboardField(vm, network ? "_wirelessControlPrerequisiteAcknowledged" : "_wiredControlPrerequisiteAcknowledged", true);
+                MarkPrerequisitesShown(vm);
                 var gate = (SemaphoreSlim)KeyboardField(vm, "_lockdownHandshakeGate");
                 BindingAssert(gate.Wait(0), "Handshake gate was unexpectedly busy.");
                 var task = Start(network);

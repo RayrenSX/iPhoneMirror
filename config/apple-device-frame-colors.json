@@ -1127,6 +1127,36 @@
       "starlight": [
         "starlight"
       ]
+    },
+    "iphone-duo": {
+      "night-sky": [
+        "night-sky",
+        "night sky",
+        "9",
+        "nightsky"
+      ],
+      "star-white": [
+        "star-white",
+        "star white",
+        "2",
+        "starwhite",
+        "white"
+      ]
+    },
+    "iphone-duo-inner": {
+      "night-sky": [
+        "night-sky",
+        "night sky",
+        "9",
+        "nightsky"
+      ],
+      "star-white": [
+        "star-white",
+        "star white",
+        "2",
+        "starwhite",
+        "white"
+      ]
     }
   },
   "iPhone18IconEvidence": {
@@ -1216,6 +1246,26 @@
         "token": "2",
         "source": "https://statici.icloud.com/fmipmobile/deviceImages-9.0/iPhone/iPhone19,7-1-2-0/online-infobox__3x.png",
         "sha256": "7859f099381429ae0d4d3c1f3f477dafb387970c3e2c14f8101072eb79840d19"
+      }
+    ]
+  },
+  "iPhoneDuoIconEvidence": {
+    "reviewedOn": "2026-12-14",
+    "method": "Matched Apple Find My icon rim pixels to the two Duo finishes. Lockdown values have not been verified on hardware.",
+    "assets": [
+      {
+        "productType": "iPhone19,4",
+        "finish": "star-white",
+        "token": "2",
+        "source": "https://statici.icloud.com/fmipmobile/deviceImages-9.0/iPhone/iPhone19,4-1-2-0/online-infobox__3x.png",
+        "sha256": "d36370f6806a84efbd39d49de32a2c990adbe23afc84f8bcc77ee9eaa02391a5"
+      },
+      {
+        "productType": "iPhone19,4",
+        "finish": "night-sky",
+        "token": "9",
+        "source": "https://statici.icloud.com/fmipmobile/deviceImages-9.0/iPhone/iPhone19,4-1-9-0/online-infobox__3x.png",
+        "sha256": "1d117f14ea18fca189b2b2b99a99e72dc801edd8ec9c920d376536339aa2f65e"
       }
     ]
   }

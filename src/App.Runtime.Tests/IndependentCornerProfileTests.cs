@@ -118,6 +118,12 @@ internal static partial class Program
             Expect("iPhone19,4", 2007, 2853, "profile updates with the phone frame enabled");
             InteractionAssert(preview.PhoneFrameEnabled && preview.ActiveDeviceFrame?.Id == "iphone-duo-inner",
                 "Updating the corner profile changed the phone frame preference or panel selection.");
+            preview.SetSourceDimensions(2880, 2880);
+            InteractionAssert(preview.PhoneFrameEnabled && preview.ActiveDeviceFrame is null,
+                "A square AirPlay canvas must not use a portrait input mask.");
+            preview.SetSourceDimensions(2880, 2028);
+            InteractionAssert(preview.ActiveDeviceFrame?.Id == "iphone-duo-inner",
+                "Restoring the landscape screen must restore the Duo inner artwork.");
             preview.SetSourceDimensions(1398, 2034);
             Expect("iPhone19,4", 1398, 2034, "framed Duo switches to outer fallback");
             InteractionAssert(preview.PhoneFrameEnabled && preview.ActiveDeviceFrame?.Id == "iphone-duo",

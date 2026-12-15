@@ -185,6 +185,11 @@ public partial class ProjectionSettingsWindow : IPhoneMirror.UI.Controls.Rounded
         if (!_previewOnly && Application.Current?.MainWindow is MainWindow main) main.OpenToolbarEditor(this);
     }
 
+    private void OnCustomizePreviewStatusBar(object sender, RoutedEventArgs e)
+    {
+        if (!_previewOnly && Application.Current?.MainWindow is MainWindow main) main.OpenToolbarEditor(this, statusBar: true);
+    }
+
     private void OnAboutClick(object sender, RoutedEventArgs e)
     {
         if (!_previewOnly && Application.Current is App app && DataContext is MainViewModel viewModel)

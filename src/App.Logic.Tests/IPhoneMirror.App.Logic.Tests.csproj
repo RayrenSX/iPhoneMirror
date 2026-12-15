@@ -49,6 +49,9 @@
     <Compile Include="PairedDeviceDiscoveryTests.cs" />
     <Compile Include="..\App\Models\DeviceControlPreferences.cs" Link="DeviceControlPreferences.cs" />
     <Compile Include="..\App\Services\DeviceFrameCatalog.cs" Link="DeviceFrameCatalog.cs" />
+    <Compile Include="..\App\Services\FrameButtonGeometry.cs" Link="FrameButtonGeometry.cs" />
+    <Compile Include="..\App\Services\PhoneFrameGeometry.Bounds.cs" Link="PhoneFrameGeometry.Bounds.cs" />
+    <Compile Include="..\App\Services\PreviewCoordinateMapper.cs" Link="PreviewCoordinateMapper.cs" />
     <EmbeddedResource Include="..\..\config\apple-device-frames.json" LogicalName="IPhoneMirror.App.DeviceFrames.catalog.json" />
     <EmbeddedResource Include="..\..\config\apple-display-catalog.json"
                       LogicalName="IPhoneMirror.App.Devices.AppleDisplayCatalog.json" />

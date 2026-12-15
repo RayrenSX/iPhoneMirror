@@ -17,6 +17,7 @@ internal static partial class Program
         // visible preview window is needed for this message handler.
         var previewType = assembly.GetType("IPhoneMirror.App.Windows.NativePreviewWindow", true)!;
         var preview = RuntimeHelpers.GetUninitializedObject(previewType);
+        InteractionSet(preview, "<FrameButtons>k__BackingField", new Controls.FrameButtonInput());
         var pointerField = previewType.GetField("_pointerInput", InteractionMembers)!;
         var pointerParameter = Expression.Parameter(pointerField.FieldType.GenericTypeArguments[0]);
         pointerField.SetValue(preview, Expression.Lambda(pointerField.FieldType,

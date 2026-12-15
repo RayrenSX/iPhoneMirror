@@ -234,6 +234,9 @@ struct BundledH264Decoder::Impl {
     bool output_limited{};
     std::int64_t last_presented_timestamp{};
     std::chrono::steady_clock::time_point last_presented_at{};
+#ifdef IPHONEMIRROR_PREVIEW_TEST_HOOKS
+    std::optional<std::chrono::steady_clock::time_point> presentation_time_for_test;
+#endif
 
     bool opened{};
     bool adjustable_frame_buffer{};
@@ -287,7 +290,11 @@ struct BundledH264Decoder::Impl {
         // Close PTS values can arrive in a burst. If real decoding has
         // already consumed a display interval, present this picture now.
         constexpr std::int64_t MinOutputInterval100ns = 250'000;
+#ifdef IPHONEMIRROR_PREVIEW_TEST_HOOKS
+        const auto now = presentation_time_for_test.value_or(std::chrono::steady_clock::now());
+#else
         const auto now = std::chrono::steady_clock::now();
+#endif
         if (output_limited && last_presented_timestamp > 0 && timestamp > last_presented_timestamp &&
             timestamp - last_presented_timestamp < MinOutputInterval100ns &&
             now - last_presented_at < std::chrono::milliseconds(16)) return true;
@@ -427,18 +434,17 @@ void BundledH264Decoder::set_frame_buffer_pool(std::shared_ptr<Nv12FrameBufferPo
     impl_->frame_buffers = std::move(pool);
 }
 
-void BundledH264Decoder::set_reduced_deblocking(bool enabled) noexcept {
-    // These are AVDiscard values for the pinned FFmpeg runtime. Restore full
-    // filtering at an IDR so it cannot reference earlier unfiltered pictures.
-    constexpr int discard_default = 0;
-    constexpr int discard_nonkey = 32;
-    (void)impl_->api->set_integer(impl_->context, "skip_loop_filter",
-        enabled ? discard_nonkey : discard_default, 0);
-}
-
 void BundledH264Decoder::set_output_limited(bool enabled) noexcept {
+    // H.264 prediction uses the loop-filtered reference pixels. Only throttle
+    // presentation so even an undisplayed picture stays valid for prediction.
     impl_->output_limited = enabled;
 }
+
+#ifdef IPHONEMIRROR_PREVIEW_TEST_HOOKS
+void BundledH264Decoder::set_presentation_time_for_test(std::chrono::steady_clock::time_point now) noexcept {
+    impl_->presentation_time_for_test = now;
+}
+#endif
 
 bool BundledH264Decoder::can_recreate_from_format() const noexcept {
     return !impl_->in_band_parameter_sets && !impl_->format.sequence_parameter_sets.empty() &&

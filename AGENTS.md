@@ -5,6 +5,8 @@
 - Do not create another branch or linked worktree unless the user explicitly requests one. If reviewing work elsewhere, integrate the approved changes and fixes into this `main` before delivering a build.
 - Build deliveries from this integrated working tree. Use `outputs/iPhoneMirror-main` as the current delivery directory and do not overwrite a running program; stop or update it only with appropriate task authorization.
 - Keep settings in the three existing categories: application, projection, and reverse control. Display each setting group directly; do not add collapsible groups or hide settings behind merged groups.
+- Every new or changed setting must respect **Hide interface descriptions** (隐藏界面描述文字) without a separate reminder. Use the shared `SettingsDescription` style for inline help, scope notes and capability explanations in both the main and standalone settings windows. For custom layouts use `{DynamicResource InterfaceDescriptionsVisibility}`. Put spacing on the description so hiding it leaves no gap. Name explanatory resources and bindings with a `Description`, `Help`, `Hint` or `Scope` suffix.
+- Keep labels, controls, explicit help dialogs, active connection status, required actions, warnings and errors accessible with descriptions hidden. Separate mixed copy into a description and a concise status or warning. Verify live toggling in both settings windows with `--interface-descriptions`, run `tests/settings_descriptions_test.py` and cover conditional text in its feature test.
 - Recovery archives in `work/main-consolidation` are historical backups, not active working copies. Do not resume development there.
 
 # GitHub and Gitee synchronization

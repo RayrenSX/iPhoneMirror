@@ -19,6 +19,7 @@
 | IPA 签名与安装 | [IPA 安装](IPA_INSTALL.md) |
 | 自动化与 AI 客户端 | [HTTP API](zh-CN/AUTOMATION.md) · [Python SDK / stdio MCP](zh-CN/SDK.md) |
 | 问题反馈与安全漏洞 | [问题反馈与私密漏洞报告](zh-CN/SUPPORT.md) |
+| iPad 有线投屏画面偏转 90° | [#109 与 iPad Pro M4、Air 5 的方向对照](issues/109-ipad-usb-orientation.zh-CN.md) |
 | 照片显示方向、比例与操作延迟 | [#116 有线投屏实测与复现范围](issues/116-photos-usb-review.zh-CN.md) |
 | 支持作者 | [微信、支付宝与 PayPal](zh-CN/DONATE.md) · [多语言赞赏说明](DONATE.md) |
 

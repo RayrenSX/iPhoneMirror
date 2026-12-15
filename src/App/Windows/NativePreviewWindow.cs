@@ -210,6 +210,7 @@ internal sealed class NativePreviewWindow : IDisposable
     private bool _phoneFramePreferred;
     private bool _phoneFrameEnabled;
     private DeviceFrameHitTest? _phoneFrameHitTest;
+    internal FrameButtonInput FrameButtons { get; } = new();
     internal string? DeviceProductType { get; private set; }
     private DeviceAppearance _deviceAppearance = DeviceAppearance.Unknown;
     private DeviceFrameSelection FrameSelection { get; set; } = new(null, "black", false);
@@ -248,7 +249,11 @@ internal sealed class NativePreviewWindow : IDisposable
         UpdateDeviceCornerProfile();
         if (previous != next)
         {
-            if (_phoneFrameEnabled) ApplyRotatedDimensions();
+            if (_phoneFrameEnabled)
+            {
+                DiagnosticLogger.LogDuoFrame("independent", selection);
+                ApplyRotatedDimensions();
+            }
             else if (next is not null && EffectivePhoneFrame && !ApplyPhoneFrame(true, notify: true)) return false;
         }
         if (_styleWindow is not null) _styleWindow.SetPhoneFrameDescription(PhoneFrameDescription);
@@ -273,7 +278,10 @@ internal sealed class NativePreviewWindow : IDisposable
 
     internal string PhoneFrameDescription => LocalizationService.Get("ProjectionPhoneFrameHelp") + " " + DeviceFrameCatalog.Describe(FrameSelection);
     internal void RefreshPhoneFrameDescription() => _styleWindow?.SetPhoneFrameDescription(PhoneFrameDescription);
-    internal DeviceFrameProfile? ActiveDeviceFrame => _phoneFrameEnabled && !_isFullScreen && !IsZoomed(_handle) ? DeviceFrame : null;
+    // Keep the preference while a square AirPlay canvas has no confirmed
+    // screen rectangle. The renderer, input mask and window must agree.
+    private bool HasFrameGeometry => _phoneFrameEnabled && (_sourceWidth == 0 || _sourceWidth != _sourceHeight);
+    internal DeviceFrameProfile? ActiveDeviceFrame => HasFrameGeometry && !_isFullScreen && !IsZoomed(_handle) ? DeviceFrame : null;
     private int DefaultFrameRotation => (_rotation + (_sourceWidth > _sourceHeight ? 1 : 0)) % 4;
     internal int DeviceFrameRotation
     {
@@ -368,6 +376,15 @@ internal sealed class NativePreviewWindow : IDisposable
         _managedContentDetached = managedContentDetached;
         _sourceWidth = sourceWidth;
         _sourceHeight = sourceHeight;
+        FrameButtons.GetFrame = () => _phoneFrameEnabled && !IsAltPointerMode && _capturedMouseButtons == 0 &&
+            UsesWindowPointerControl && IsPointerInputActive && ActiveDeviceFrame is { } frame
+                ? (frame, DeviceFrameRotation) : (null, 0);
+        FrameButtons.GetResizeHit = point =>
+        {
+            if (_freezeFixedBounds) return 0;
+            var hit = HitTestWindow(point, true);
+            return hit == HtCaption || hit is >= HtLeft and <= HtBottomRight ? hit : 0;
+        };
         _hoverOpacityTimer.Tick += (_, _) => UpdateHoverState(IsPointerOverPreview());
         _contextMenu = new ContextMenu
         {
@@ -1025,6 +1042,8 @@ internal sealed class NativePreviewWindow : IDisposable
         }
     }
 
+    internal event Action<uint, uint>? RendererDimensionsChanged;
+
     internal void SetSourceDimensions(uint width, uint height)
     {
         // Status polling can trail the renderer by seconds during rotation.
@@ -1167,6 +1186,7 @@ internal sealed class NativePreviewWindow : IDisposable
                 var packed = unchecked((uint)pending.ToInt64());
                 _hasRendererDimensions = true;
                 UpdateSourceDimensions(packed >> 16, packed & 0xFFFF, applyBeforePresent: true);
+                RendererDimensionsChanged?.Invoke(_sourceWidth, _sourceHeight);
                 _ = SetPropW(hwnd, AppliedPreviewGeometry, pending);
             }
             handled = true;
@@ -1188,6 +1208,8 @@ internal sealed class NativePreviewWindow : IDisposable
             handled = true;
             return 0;
         }
+        if (FrameButtons.Handle(hwnd, message, wParam, lParam, ref handled))
+            return message == WmSetCursor ? 1 : 0;
         if (message == 0x007C && wParam.ToInt32() == GwlExStyle &&
             lParam != 0 && (_managedContent is not null || IsClickThrough)) // WM_STYLECHANGING
         {
@@ -1400,7 +1422,10 @@ internal sealed class NativePreviewWindow : IDisposable
                 if (_isFullScreen || _capturedMouseButtons != 0 ||
                     (_freezeFixedBounds && !_altWindowMove) ||
                     (IsPointerInputEnabledForWindow && !UsesWindowPointerControl && !_altWindowMove)) return HtClient;
-                return HitTestWindow(lParam, IsPointerInputEnabledForWindow);
+                var hit = HitTestWindow(lParam, IsPointerInputEnabledForWindow);
+                if (hit is HtLeft or HtRight or HtBottom or HtTop or HtCaption && FrameButtons.IsButton(hwnd, lParam))
+                    return HtClient;
+                return hit;
             case WmContextMenu:
             case WmRightButtonUp:
                 handled = true;
@@ -1763,6 +1788,7 @@ internal sealed class NativePreviewWindow : IDisposable
         if (!NativeCore.SetDeviceWindowPhoneFrame(_sessionHandle, _handle, enabled)) return false;
         ResetTouchControlInput();
         _phoneFrameEnabled = enabled;
+        if (enabled) DiagnosticLogger.LogDuoFrame("independent", FrameSelection);
         _phoneFrameHitTest = hitTest;
         if (_cornerItem is not null) _cornerItem.IsEnabled = CanToggleCorners;
         if (notify) PhoneFrameChanged?.Invoke();
@@ -2141,6 +2167,7 @@ internal sealed class NativePreviewWindow : IDisposable
 
     internal void ReleasePointerCapture()
     {
+        FrameButtons.Cancel();
         _capturedMouseButtons = 0;
         if (_handle != 0 && GetCapture() == _handle) _ = ReleaseCapture();
     }
@@ -2221,7 +2248,7 @@ internal sealed class NativePreviewWindow : IDisposable
     private void ApplyRotatedDimensions()
     {
         if (_sourceWidth == 0 || _sourceHeight == 0) return;
-        if (_phoneFrameEnabled && DeviceFrame is { } frame)
+        if (HasFrameGeometry && DeviceFrame is { } frame)
         {
             _aspectController.SetSourceDimensions(
                 (uint)((DefaultFrameRotation & 1) == 0 ? frame.FrameWidth : frame.FrameHeight),
@@ -2250,6 +2277,7 @@ internal sealed class NativePreviewWindow : IDisposable
             ("mode", WindowMode), ("attached", _attached),
             ("full_screen", _isFullScreen));
         _disposed = true;
+        FrameButtons.Cancel();
         SetAltWindowMove(false);
         FinishAltWindowDrag();
         _displayRecovery?.Abort();

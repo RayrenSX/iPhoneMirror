@@ -24,3 +24,13 @@ The `portrait_*` arrays use the same command with `size=48x64` to verify
 landscape → portrait → landscape decoder reconfiguration with new SPS/IDRs.
 They exercise actual AVC High 4:4:4 software decoding, flush and timestamp
 handling; they are not a claim of real-device resolution support.
+
+`avc444-reference.avcc` exercises presentation throttling across predicted
+frames. It contains the SPS, PPS, IDR and first two reference P-slices from a
+synthetic `testsrc2` sequence. Each NAL has a four-byte big-endian length prefix.
+
+```
+ffmpeg -f lavfi -i testsrc2=size=96x64:rate=30 -frames:v 3 -pix_fmt yuv444p \
+  -c:v libx264 -profile:v high444 -tune zerolatency -qp 35 \
+  -x264-params keyint=30:scenecut=0:bframes=0 -f h264 test-444.h264
+```

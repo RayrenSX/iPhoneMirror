@@ -99,6 +99,15 @@ internal static class DiagnosticLogger
         }
     }
 
+    internal static void LogDuoFrame(string window, DeviceFrameSelection selection)
+    {
+        // Only record the resolved catalog entries, never device identifiers or raw color metadata.
+        if (selection.ProductType != "iPhone19,4" || selection.Profile is null) return;
+        Info("window", "duo_frame_applied", ("window", window), ("profile", selection.Profile.Id),
+            ("color", selection.ColorId), ("source", selection.Manual ? "manual" :
+                selection.Detected ? "detected" : "default"));
+    }
+
     internal static void Info(string category, string eventName,
         params (string Key, object? Value)[] fields) =>
         Write("INFO", category, eventName, fields);

@@ -2147,6 +2147,7 @@
                 </controls:PreviewViewport>
 
                 <Border x:Name="StatsPanel" Grid.Row="2" Margin="0,14,0,0" Padding="0">
+                    <Border.ContextMenu><ContextMenu><MenuItem Header="{DynamicResource StatusBarCustomize}" Click="OnCustomizePreviewStatusBar"/></ContextMenu></Border.ContextMenu>
                     <Border.Style>
                         <Style TargetType="Border" BasedOn="{StaticResource WorkspaceCardBorder}">
                             <Style.Triggers>
@@ -2156,6 +2157,15 @@
                                 <DataTrigger Binding="{Binding HidePreviewStatusBar}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed"/>
                                 </DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Visibility, ElementName=StatisticsViewport}" Value="Collapsed"/>
+                                        <Condition Binding="{Binding UsbWarningVisibility}" Value="Collapsed"/>
+                                        <Condition Binding="{Binding CaptureWarningVisibility}" Value="Collapsed"/>
+                                        <Condition Binding="{Binding MediaOutputStatusVisibility}" Value="Collapsed"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </MultiDataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
@@ -2196,9 +2206,6 @@
                         <Border Grid.Row="1" Height="1" Background="{DynamicResource BorderSoftBrush}"
                                 Visibility="{Binding MediaOutputStatusVisibility}"/>
                         <StackPanel Grid.Row="3">
-                            <TextBlock Text="{Binding UsbHealthText}" Margin="13,0,13,10" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"
-                                       Visibility="{Binding UsbHealthVisibility}" AutomationProperties.AutomationId="UsbHealthStatus"/>
                             <TextBlock Text="{Binding UsbWarningText}" Margin="13,0,13,10" TextWrapping="Wrap"
                                        Foreground="{DynamicResource ErrorBrush}" FontWeight="SemiBold"
                                        Visibility="{Binding UsbWarningVisibility}" AutomationProperties.LiveSetting="Assertive"/>
@@ -2211,30 +2218,51 @@
                         <ScrollViewer x:Name="StatisticsViewport" Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" SizeChanged="OnStatisticsSizeChanged">
                         <StackPanel x:Name="StatisticsItems" Orientation="Horizontal">
 
-                        <StackPanel Grid.Column="0" Margin="13">
+                        <StackPanel x:Name="ResolutionMetric" Margin="13">
                             <TextBlock Style="{StaticResource StatLabel}" TextTrimming="CharacterEllipsis"><Run Text="{DynamicResource ResolutionLabel}"/><Run Text=" / px"/></TextBlock>
                             <TextBlock TextWrapping="NoWrap" Text="{Binding Resolution}" Style="{StaticResource StatValue}"
                                        AutomationProperties.AutomationId="ResolutionValue"/>
                             <TextBlock x:Name="ResolutionDescription" Text="{Binding TargetResolutionDisplay}" Style="{StaticResource InterfaceDescription}"/>
                         </StackPanel>
-                        <StackPanel Grid.Column="2" Margin="13">
+                        <StackPanel x:Name="FrameRateMetric" Margin="13">
                             <TextBlock Style="{StaticResource StatLabel}" TextTrimming="CharacterEllipsis"><Run Text="{DynamicResource FrameRateLabel}"/><Run Text=" / fps"/></TextBlock>
                             <TextBlock TextWrapping="NoWrap" Text="{Binding FpsDisplay}" Style="{StaticResource StatValue}"
                                        AutomationProperties.AutomationId="FrameRateValue"/>
                             <TextBlock x:Name="FrameRateDescription" Text="{Binding TargetFpsDisplay}" Style="{StaticResource InterfaceDescription}"/>
                         </StackPanel>
-                        <StackPanel Grid.Column="4" Margin="13">
+                        <StackPanel x:Name="LatencyMetric" Margin="13">
                             <TextBlock Style="{StaticResource StatLabel}" TextTrimming="CharacterEllipsis"><Run Text="{DynamicResource LatencyLabel}"/><Run Text=" / ms"/></TextBlock>
                             <TextBlock TextWrapping="NoWrap" Text="{Binding LatencyDisplay}" Style="{StaticResource StatValue}"
                                        AutomationProperties.AutomationId="LatencyValue"/>
                             <TextBlock x:Name="LatencyDescription" Text="{DynamicResource EndToEndLabel}" Style="{StaticResource InterfaceDescription}"/>
                         </StackPanel>
-                        <StackPanel Grid.Column="6" Margin="13">
+                        <StackPanel x:Name="AudioMetric" Margin="13">
                             <TextBlock Style="{StaticResource StatLabel}" TextTrimming="CharacterEllipsis"><Run Text="{DynamicResource AudioLabel}"/><Run Text=" / kHz · ch"/></TextBlock>
                             <TextBlock TextWrapping="NoWrap" Text="{Binding AudioDisplay}" Style="{StaticResource StatValue}"
                                        AutomationProperties.AutomationId="AudioValue"/>
                             <TextBlock x:Name="AudioDescription" Text="{Binding AudioDetailDisplay}" Style="{StaticResource InterfaceDescription}"/>
                         </StackPanel>
+                        <Border x:Name="BatteryMetric" Margin="10,9" VerticalAlignment="Center"
+                                SizeChanged="OnStatisticsSizeChanged" IsVisibleChanged="OnUsbHealthVisibilityChanged"
+                                Visibility="{Binding UsbHealthReadingVisibility}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="UsbHealthStatus" Text="{Binding UsbBatteryLevelText}" Style="{StaticResource StatLabel}"
+                                           VerticalAlignment="Center" AutomationProperties.AutomationId="UsbHealthStatus"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="TemperatureMetric" Margin="10,9" VerticalAlignment="Center"
+                                SizeChanged="OnStatisticsSizeChanged" IsVisibleChanged="OnUsbHealthVisibilityChanged"
+                                Visibility="{Binding UsbHealthReadingVisibility}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="UsbTemperatureStatus" Text="{Binding UsbBatteryTemperatureText}" Style="{StaticResource StatLabel}"
+                                           VerticalAlignment="Center" AutomationProperties.AutomationId="UsbTemperatureStatus"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="UsbHealthPending" Text="{Binding UsbHealthText}" Margin="10,9"
+                                   VerticalAlignment="Center" TextWrapping="NoWrap" SizeChanged="OnStatisticsSizeChanged"
+                                   IsVisibleChanged="OnUsbHealthVisibilityChanged"
+                                   Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"
+                                   Visibility="{Binding UsbHealthPendingVisibility}"/>
                         </StackPanel>
                         </ScrollViewer>
                     </Grid></ScrollViewer>
@@ -2385,7 +2413,14 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
-                                        <Button Content="{DynamicResource ToolbarCustomize}" Click="OnCustomizePreviewToolbar" Style="{StaticResource SettingsActionButton}" Margin="0,10,0,4" AutomationProperties.AutomationId="CustomizePreviewToolbarButton"/>
+                                        <UniformGrid Columns="2" Margin="0,10,0,4">
+                                            <Button Content="{DynamicResource ToolbarCustomize}" Click="OnCustomizePreviewToolbar"
+                                                    Style="{StaticResource SettingsActionButton}" Margin="0,0,4,0" Padding="5,6"
+                                                    AutomationProperties.AutomationId="CustomizePreviewToolbarButton"/>
+                                            <Button Content="{DynamicResource StatusBarCustomize}" Click="OnCustomizePreviewStatusBar"
+                                                    Style="{StaticResource SettingsActionButton}" Margin="4,0,0,0" Padding="5,6"
+                                                    AutomationProperties.AutomationId="CustomizePreviewStatusBarButton"/>
+                                        </UniformGrid>
                                         <TextBlock Text="{Binding ApplicationSettingsStatus}" TextWrapping="Wrap"
                                             Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"
                                             AutomationProperties.LiveSetting="Polite">
@@ -2423,12 +2458,14 @@
                                             <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource NekoDropUsage}" TextWrapping="Wrap" Style="{StaticResource DetailLabel}"/>
                                             <TextBlock x:Name="NekoDropPathLabel" TextWrapping="Wrap" Margin="0,6,0,0"
                                                        AutomationProperties.LiveSetting="Polite"/>
-                                            <StackPanel Margin="0,6,0,0">
+                                            <UniformGrid Columns="2" Margin="0,6,0,4">
                                                 <Button Content="{DynamicResource NekoDropAuto}" Click="OnNekoDropAutoClick"
-                                                        Style="{StaticResource SettingsActionButton}" Margin="0,0,0,4"/>
+                                                        Style="{StaticResource SettingsActionButton}" Margin="0,0,4,0" Padding="5,6"
+                                                        AutomationProperties.AutomationId="NekoDropAutoButton"/>
                                                 <Button Content="{DynamicResource NekoDropBrowse}" Click="OnNekoDropBrowseClick"
-                                                        Style="{StaticResource SettingsActionButton}" Margin="0,0,0,4"/>
-                                            </StackPanel>
+                                                        Style="{StaticResource SettingsActionButton}" Margin="4,0,0,0" Padding="5,6"
+                                                        AutomationProperties.AutomationId="NekoDropBrowseButton"/>
+                                            </UniformGrid>
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
@@ -2667,21 +2704,31 @@
                                                 Foreground="{DynamicResource MutedTextBrush}"
                                                 FontSize="{DynamicResource CaptionFontSize}"
                                                 TextWrapping="Wrap" Margin="0,5,0,0"/>
-                                            <StackPanel Visibility="{Binding WiredVideoLimitSettingsVisibility}">
-                                                <TextBlock Text="{DynamicResource RenderResolutionLimit}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
-                                                <ComboBox AutomationProperties.Name="{DynamicResource RenderResolutionLimit}"
+                                            <Grid Margin="0,10,0,0" Visibility="{Binding WiredVideoLimitSettingsVisibility}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition/>
+                                                    <ColumnDefinition Width="8"/>
+                                                    <ColumnDefinition/>
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="Auto"/>
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Text="{DynamicResource RenderResolutionLimit}" Style="{StaticResource PairedSettingsLabel}"/>
+                                                <TextBlock Grid.Column="2" Text="{DynamicResource TargetFrameRate}" Style="{StaticResource PairedSettingsLabel}"/>
+                                                <ComboBox Grid.Row="1" AutomationProperties.Name="{DynamicResource RenderResolutionLimit}"
                                                     x:Name="ResolutionComboBox"
-                                                    ItemsSource="{Binding ResolutionPresets}"
-                                                    DisplayMemberPath="Label"
+                                                    ItemsSource="{Binding ResolutionPresets}" DisplayMemberPath="ShortLabel"
+                                                    ToolTip="{Binding SelectedResolutionPreset.Label}"
                                                     IsEnabled="{Binding CanChangeVideoPipeline}"
                                                     SelectedItem="{Binding SelectedResolutionPreset, Mode=TwoWay}"/>
-                                                <TextBlock Text="{DynamicResource TargetFrameRate}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
-                                                <ComboBox AutomationProperties.Name="{DynamicResource TargetFrameRate}"
+                                                <ComboBox Grid.Row="1" Grid.Column="2" AutomationProperties.Name="{DynamicResource TargetFrameRate}"
                                                     x:Name="FrameRateComboBox"
                                                     ItemsSource="{Binding FrameRates}"
                                                     IsEnabled="{Binding CanChangeVideoPipeline}"
+                                                    ItemStringFormat="{}{0} fps"
                                                     SelectedItem="{Binding SelectedFrameRate, Mode=TwoWay}"/>
-                                            </StackPanel>
+                                            </Grid>
                                             <StackPanel>
                                                     <TextBlock Text="{DynamicResource DecoderPreferenceLabel}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
                                                     <ComboBox AutomationProperties.Name="{DynamicResource DecoderPreferenceLabel}"
@@ -2854,11 +2901,12 @@
                                                    FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </Border>
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ControlInputSettings}"/>
                                 <Border Style="{StaticResource ControlSectionCard}">
                                     <StackPanel>
                                         <TextBlock Text="{DynamicResource SettingsKeyboard}" Style="{StaticResource ControlSectionTitle}"/>
                                         <TextBlock x:Name="SelectedControlCapabilitiesText" Text="{Binding SelectedControlCapabilities}"
-                                            Style="{StaticResource DetailLabel}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                            Style="{StaticResource SettingsDescription}"
                                             AutomationProperties.LiveSetting="Polite"/>
                                         <TextBlock x:Name="NativeKeyboardError" Text="{Binding NativeKeyboardStatus}" TextWrapping="Wrap"
                                             Foreground="{DynamicResource ErrorBrush}" FontSize="{DynamicResource CaptionFontSize}"
@@ -2978,22 +3026,25 @@
                                             FontSize="{DynamicResource CaptionFontSize}"
                                             TextWrapping="Wrap"
                                             Margin="0,5,0,0"/>
-                                        <StackPanel Margin="0,10,0,0">
-                                            <StackPanel>
-                                                <TextBlock Text="{DynamicResource BluetoothPortraitMouseDirection}" Style="{StaticResource DetailLabel}" Margin="0,0,0,5"/>
-                                                <ComboBox AutomationProperties.Name="{DynamicResource BluetoothPortraitMouseDirection}"
-                                                    ItemsSource="{Binding BluetoothMouseDirections}"
-                                                    DisplayMemberPath="Label"
-                                                    SelectedItem="{Binding SelectedBluetoothPortraitMouseDirection, Mode=TwoWay}"/>
-                                            </StackPanel>
-                                            <StackPanel Margin="0,10,0,0">
-                                                <TextBlock Text="{DynamicResource BluetoothLandscapeMouseDirection}" Style="{StaticResource DetailLabel}" Margin="0,0,0,5"/>
-                                                <ComboBox AutomationProperties.Name="{DynamicResource BluetoothLandscapeMouseDirection}"
-                                                    ItemsSource="{Binding BluetoothMouseDirections}"
-                                                    DisplayMemberPath="Label"
-                                                    SelectedItem="{Binding SelectedBluetoothLandscapeMouseDirection, Mode=TwoWay}"/>
-                                            </StackPanel>
-                                        </StackPanel>
+                                        <Grid Margin="0,10,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition/>
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Text="{DynamicResource BluetoothPortraitMouseDirection}" Style="{StaticResource PairedSettingsLabel}"/>
+                                            <TextBlock Grid.Column="2" Text="{DynamicResource BluetoothLandscapeMouseDirection}" Style="{StaticResource PairedSettingsLabel}"/>
+                                            <ComboBox Grid.Row="1" AutomationProperties.Name="{DynamicResource BluetoothPortraitMouseDirection}"
+                                                ItemsSource="{Binding BluetoothMouseDirections}" DisplayMemberPath="Label"
+                                                SelectedItem="{Binding SelectedBluetoothPortraitMouseDirection, Mode=TwoWay}"/>
+                                            <ComboBox Grid.Row="1" Grid.Column="2" AutomationProperties.Name="{DynamicResource BluetoothLandscapeMouseDirection}"
+                                                ItemsSource="{Binding BluetoothMouseDirections}" DisplayMemberPath="Label"
+                                                SelectedItem="{Binding SelectedBluetoothLandscapeMouseDirection, Mode=TwoWay}"/>
+                                        </Grid>
                                         <Grid Margin="0,10,0,0">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>

@@ -51,6 +51,7 @@ Instruments 服务须可用。收到成功结果后，应用以原设置重试�
 | --- | --- |
 | `--usb` | 只选择 usbmuxd 的 `USB` 设备。默认值。 |
 | `--wireless` | 优先连接 usbmuxd 的 `Network` 设备；若记录不存在，使用已完成配对的 RemotePairing mDNS 隧道，不会回退到 USB。 |
+| `--input-mode` | `auto`（默认）优先直连 Universal HID，必要时使用 Indigo。`direct` 只使用直连，失败时不切换。`indigo` 固定单指触控。`mediastream` 使用 pre7 的屏幕流授权，可能导致相机黑屏。与 `--coredevice-projection` 互斥。 |
 | `--coredevice-projection` | 仅在主动启动 CoreDevice 投屏时传入，允许为 Universal HID 打开屏幕授权流。 |
 | `--udid` | 指定目标设备 UDID；不指定时使用该传输类型发现到的第一个设备。 |
 | `--rate-hz` | 输入速率提示值，默认 `120`。它不会改变键盘报告格式。 |
@@ -150,11 +151,9 @@ stdout 每行是一个 JSON 对象。常见事件如下：
 | `clipboard_text` | 显式读取或可用的剪贴板监测返回文本，字段为 `text`。 |
 
 完整反控在 `gateOpen=true` 且验证所选触摸面后发布 `ready`。`authMode` 为 `mediastream` 或 `direct`。
-`direct` 表示使用独立验证的 Universal HID，适用于旧系统的普通反控和显式 CoreDevice 模式的授权回退。已挂载 DDI 缺少该触摸面时，桥接器会
-在旧镜像流程中自动重挂一次而非报告一个无法触控的 ready；Cryptex 流程保留现有镜像，
-通过重新连接刷新服务列表，仍缺少 surface 时报告失败。
+`direct` 表示使用独立验证的 Universal HID。USB 和 Wi-Fi 反控默认优先使用该通道，包括 iOS/iPadOS 27 及以上。桥接器检查设备发布的新版或旧版 Universal HID 服务、所选显示屏的触摸面和发送通道。验证成功即可使用多指触控和模拟粘贴。键盘显隐还需检查 `nativeKeyboardSupported`。指定 `--input-mode direct` 时，如果直连不可用，桥接器会报告失败，不会自动改用 Indigo。只有明确传入 `--input-mode mediastream` 或 `--coredevice-projection` 才允许通过屏幕流授权。前者仅适用于 iOS/iPadOS 27 及以上，较早或版本未知的设备仍直连 Universal HID。宿主应根据每次 `ready.authMode` 判断实际连接方式，授权返回 `9021` 时可能回退至 `direct`。
 
-在 iOS/iPadOS 27 及以上，普通 USB 和 Wi-Fi 反控使用 Indigo。连接通过检查后发布 `gateOpen=true` 和 `authMode=indigo`，支持单指触控、屏幕边缘手势、系统按键和剪贴板读写。开发者镜像准备会检查 Indigo 服务。若 `ready.capabilities` 包含 `iphoneMirror.usb_keyboard.v1`，可以使用 `keyboard_batch` 转发完整按键集合。Indigo 按第 7 页发送发生变化的键，先按修饰键、最后释放修饰键。空集合释放直连按键。模拟键入粘贴、控制屏幕键盘显隐和多指触控仍需要 Universal HID。只有传入 `--coredevice-projection` 才允许启动屏幕授权流。
+在 iOS/iPadOS 27 及以上，选择 `indigo` 或 `auto` 无法使用直连 HID 时，桥接器使用 Indigo。验证通过后发布 `gateOpen=true` 和 `authMode=indigo`，支持单指触控、屏幕边缘手势、系统按键和剪贴板读写。若 `ready.capabilities` 包含 `iphoneMirror.usb_keyboard.v1`，可以使用 `keyboard_batch` 转发完整按键集合。Indigo 按第 7 页发送发生变化的键，先按修饰键、最后释放修饰键。空集合释放直连按键。对于服务尚未注册的设备，桥接器保留开发者镜像准备和重新连接流程。
 
 USB 和 Wi-Fi 控制在 `direct` 和 `mediastream` 两种认证模式下都每 150 秒尝试刷新 HID，
 覆盖 Cryptex 的媒体认证路径。刷新沿用原有 CoreDevice/RSD 隧道、投屏 mux 和媒体认证，

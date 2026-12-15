@@ -1349,6 +1349,10 @@ int wmain(int argc, wchar_t** argv) {
         probe_mode(host, L"mirror", 0x5A7FFEE6U, 0x4005A7FFEE6ULL) &&
         probe_mode(host, L"media", 0x5A7FFE73U, 0x5A7FFE73ULL) &&
         probe_mode(host, L"combined", 0x5A7FFEE6U, 0x4005A7FFEE6ULL) &&
+        probe_mode(host, L"combined", 0x5A7FFEE6U, 0x4005A7FFEE6ULL, std::nullopt, 1920, 1080, 30) &&
+        probe_mode(host, L"combined", 0x5A7FFEE6U, 0x4005A7FFEE6ULL, std::nullopt, 1280, 720, 60) &&
+        probe_mode(host, L"combined", 0x5A7FFEE6U, 0x4005A7FFEE6ULL, std::nullopt, 960, 540, 60) &&
+        probe_mode(host, L"combined", 0x5A7FFEE6U, 0x4005A7FFEE6ULL, std::nullopt, 2880, 2880, 30) &&
         probe_mode(host, L"combined", 0x5A7FFEE6U, 0x4005A7FFEE6ULL, std::nullopt, 2880, 2880, 60) &&
         probe_mode(host, L"combined", 0x5A7FFEE6U, 0x4005A7FFEE6ULL, std::nullopt, 2360, 2360, 60);
     std::vector<std::uint32_t> catalog_edges;

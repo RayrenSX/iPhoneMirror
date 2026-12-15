@@ -22,8 +22,12 @@ internal sealed class ResolutionPreset(string resourceKey, uint width, uint heig
     public uint Height { get; } = height;
     public string Label => LocalizationService.Get(resourceKey);
     public override string ToString() => Label;
-    internal void NotifyLanguageChanged() => PropertyChanged?.Invoke(this,
-        new PropertyChangedEventArgs(nameof(Label)));
+    public string ShortLabel => Width == 0 ? LocalizationService.Get("ResolutionNativeShort") : $"{Height}p";
+    internal void NotifyLanguageChanged()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Label)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShortLabel)));
+    }
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
@@ -252,8 +256,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     private string? _usbControlDeviceUdid => SelectedControl?.WiredTarget ?? null;
     private bool _usbControlEnabled => SelectedControl?.WiredEnabled ?? false;
     private bool _usbControlConnected => SelectedControl?.WiredConnected ?? false;
-    private bool _wiredControlPrerequisiteAcknowledged;
-    private bool _wirelessControlPrerequisiteAcknowledged;
+    internal const int ControlPrerequisiteShowLimit = 3;
     private long _usbTouchSequence;
     private double _bluetoothMouseSensitivity = 500;
     private double _bluetoothWheelSensitivity = 1000;
@@ -316,6 +319,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         new("Resolution540p", 960, 540),
     ];
     public IReadOnlyList<int> FrameRates { get; } = [120, 60, 30, 24];
+    public IReadOnlyList<int> WirelessFrameRates => WirelessReceiverConfiguration.FrameRates;
     public IReadOnlyList<WirelessDisplayProfile> WirelessDisplayProfiles { get; } =
         WirelessReceiverConfiguration.DisplayProfiles;
     public IReadOnlyList<WirelessReceiverBackendOption> WirelessReceiverBackends { get; } =
@@ -938,13 +942,17 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     public Visibility UsbOrientationWarningVisibility => _usbOrientationWarning
         ? Visibility.Visible : Visibility.Collapsed;
     public string DriverState { get => LocalizationService.RefreshText(_driverState); private set => Set(ref _driverState, value); }
+    // Editing either settings window must not affect automatic receiver starts.
+    private string _wirelessReceiverName = WirelessReceiverConfiguration.DefaultReceiverName;
+    internal WirelessDisplayProfile WirelessProfileDraft { get; private set; } =
+        WirelessReceiverConfiguration.DefaultDisplayProfile;
     public string WirelessReceiverName
     {
-        get => _wireless.ReceiverName;
+        get => _wirelessReceiverName;
         set
         {
-            if (string.Equals(_wireless.ReceiverName, value, StringComparison.Ordinal)) return;
-            _wireless.ReceiverName = value;
+            if (string.Equals(_wirelessReceiverName, value, StringComparison.Ordinal)) return;
+            _wirelessReceiverName = value;
             OnPropertyChanged();
             ApplyWirelessSettingsCommand.NotifyCanExecuteChanged();
         }
@@ -1006,16 +1014,13 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             ApplyWirelessSettingsCommand.NotifyCanExecuteChanged();
         }
     }
-    public string AppliedWirelessBackendDisplay => LocalizationService.Format(
-        "WirelessBackendAppliedFormat",
-        WirelessReceiverConfiguration.GetBackendOption(_wireless.AppliedBackend).Label);
     public WirelessDisplayProfile SelectedWirelessDisplayProfile
     {
-        get => _wireless.SelectedProfile;
+        get => WirelessReceiverConfiguration.ProfileForSavedId(WirelessProfileDraft.Id);
         set
         {
-            if (value is null || ReferenceEquals(_wireless.SelectedProfile, value)) return;
-            _wireless.SelectedProfile = value;
+            if (value is null || WirelessProfileDraft.Id == value.Id) return;
+            WirelessProfileDraft = value.WithFrameRate(SelectedWirelessFrameRate);
             OnPropertyChanged();
             ApplyWirelessSettingsCommand.NotifyCanExecuteChanged();
             if (!SetupActive && WirelessReceiverConfiguration.RequiresOriginalQualityWarning(value))
@@ -1026,8 +1031,19 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             }
         }
     }
-    public string AppliedWirelessProfileDisplay => LocalizationService.Format(
-        "WirelessProfileAppliedFormat", _wireless.AppliedProfile.Label);
+    public int SelectedWirelessFrameRate
+    {
+        get => (int)WirelessProfileDraft.FrameRate;
+        set
+        {
+            if (value == SelectedWirelessFrameRate || !WirelessFrameRates.Contains(value)) return;
+            WirelessProfileDraft = WirelessProfileDraft.WithFrameRate(value);
+            OnPropertyChanged();
+            ApplyWirelessSettingsCommand.NotifyCanExecuteChanged();
+        }
+    }
+    public string AppliedWirelessProfileDisplay => _wireless.Ready ? LocalizationService.Format(
+        "WirelessProfileAppliedFormat", _wireless.AppliedProfile.Label) : string.Empty;
     private DeviceCaptureState? CurrentDeviceSession => SelectedDevice is null ? null :
         _sessions.Get(SelectedDevice.Udid);
     // A handle remains owned until native teardown completes, but it must never
@@ -1056,6 +1072,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         private set
         {
             if (!Set(ref _isBusy, value)) return;
+            _reconnectControlCommand?.NotifyCanExecuteChanged();
             StartCommand.NotifyCanExecuteChanged();
             StopCommand.NotifyCanExecuteChanged();
             StartBluetoothControlCommand?.NotifyCanExecuteChanged();
@@ -1540,7 +1557,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         ? LocalizationService.Get("WirelessMusicNoVideo")
         : IsMediaCastSelected
         ? LocalizationService.Format("MediaCastFpsCapabilityFormat",
-            _wireless.AppliedProfile.FrameRate)
+            MediaCastReceiverController.AdvertisedFrameRate)
         : LocalizationService.Format("TargetFpsFormat", SelectedFrameRate);
     public string LogText { get => _logText; private set => Set(ref _logText, value); }
     public string LogPathDisplay => _logReader.Path;
@@ -1632,10 +1649,10 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             _wireless.Backend = WirelessReceiverBackend.Original;
         if (Application.Current is App restoredApp)
         {
-            _wireless.ReceiverName = WirelessReceiverConfiguration.SanitizeReceiverName(
+            _wireless.ReceiverName = _wirelessReceiverName = WirelessReceiverConfiguration.SanitizeReceiverName(
                 restoredApp.UpdateSettings.WirelessReceiverName);
-            _wireless.SelectedProfile = WirelessReceiverConfiguration.ProfileForSavedId(
-                restoredApp.UpdateSettings.WirelessDisplayProfileId);
+            _wireless.ConfiguredProfile = WirelessProfileDraft = WirelessReceiverConfiguration.ProfileForSavedId(
+                restoredApp.UpdateSettings.WirelessDisplayProfileId).WithFrameRate(restoredApp.UpdateSettings.WirelessFrameRate);
             _wireless.RaopPort = WirelessReceiverConfiguration.NormalizeRaopPort(restoredApp.UpdateSettings.WirelessRaopPort);
             _wirelessRaopPortText = _wireless.RaopPort.ToString(CultureInfo.InvariantCulture);
         }
@@ -2826,12 +2843,12 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             EnsureControlBindingCurrent(control, device, ControlStatusMode.Wireless, cancellationToken);
             await bridge.StartAsync(UsbTouchTransport.Wireless, boundUdid, bridgePath,
                 cancellationToken, CoreDeviceControlPreviewSize(device),
-                allowScreenStream);
+                allowScreenStream, control.InputMode);
             EnsureControlBindingCurrent(control, device, ControlStatusMode.Wireless, cancellationToken);
             if (!bridge.IsReady || control.WirelessStartupTerminated ||
                 !DeviceViewModel.UdidEquals(_identityResolver.Resolve(device).AppleUdid, boundUdid))
                 throw new InvalidOperationException(LocalizationService.Get("ControlWirelessStartupDisconnected"));
-            CheckNativeKeyboardCapability(bridge);
+            PrepareReadyControlBridge(device, bridge);
             control.WirelessEnabled = control.WirelessConnected = true;
             control.WirelessTarget = device.Udid;
             control.Router.Begin(boundUdid, ReverseControlMode.Wireless);
@@ -2921,7 +2938,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                         _ = DisableWirelessControlAsync(control);
                         return;
                     }
-                    CheckNativeKeyboardCapability(bridge);
+                    PrepareReadyControlBridge(device, bridge);
                     control.WirelessConnected = true;
                     control.Failed = false;
                     control.Router.Begin(bridge.Udid!, ReverseControlMode.Wireless);
@@ -3013,12 +3030,13 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                 var bridgePath = Path.Combine(AppContext.BaseDirectory, "tools", "iUsbBridge.exe");
                 await bridge.StartAsync(UsbTouchTransport.Wireless, appleUdid,
                     bridgePath, cancellationToken, CoreDeviceControlPreviewSize(device),
-                    allowScreenStream: oldBridge?.AllowsScreenStream == true && UsesCoreDeviceProjection(device.Udid));
+                    allowScreenStream: oldBridge?.AllowsScreenStream == true && UsesCoreDeviceProjection(device.Udid),
+                    inputMode: control.InputMode);
                 EnsureControlBindingCurrent(control, device, ControlStatusMode.Wireless, cancellationToken);
                 if (!bridge.IsReady || !ReferenceEquals(control.WirelessBridge, bridge) ||
                     control.Stopping || !control.WirelessEnabled)
                     throw new InvalidOperationException(LocalizationService.Get("ControlWirelessRecoveryDisconnected"));
-                CheckNativeKeyboardCapability(bridge);
+                PrepareReadyControlBridge(device, bridge);
                 control.WirelessConnected = true;
                 control.Router.Begin(appleUdid, ReverseControlMode.Wireless);
                 control.Status = WirelessControlReadyText(bridge);
@@ -3089,6 +3107,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         }
         catch (Exception error)
         {
+            control.Failed = true;
             control.Status = LocalizationService.Format("ReverseControlWirelessStopFailedFormat", error.Message);
             AddDiagnosticLog(AppLog.Event("wireless_control_stop_failed",
                 ("error", AppLog.Error(error))));
@@ -3143,12 +3162,12 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             lockdownGateHeld = true;
             EnsureControlBindingCurrent(control, device, ControlStatusMode.Usb, cancellationToken);
             await bridge.StartAsync(UsbTouchTransport.Usb, boundUsbUdid, bridgePath,
-                cancellationToken, CoreDeviceControlPreviewSize(device), allowScreenStream);
+                cancellationToken, CoreDeviceControlPreviewSize(device), allowScreenStream, control.InputMode);
             EnsureControlBindingCurrent(control, device, ControlStatusMode.Usb, cancellationToken);
             if (!bridge.IsReady || !ReferenceEquals(control.WiredBridge, bridge) ||
                 !DeviceViewModel.UdidEquals(GetUsbControlBinding(device.Udid), boundUsbUdid))
                 throw new InvalidOperationException(LocalizationService.Get("ReverseControlUsbBindingChanged"));
-            CheckNativeKeyboardCapability(bridge);
+            PrepareReadyControlBridge(device, bridge);
             control.WiredEnabled = true;
             control.Failed = false;
             control.WiredConnected = true;
@@ -3228,14 +3247,17 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
 
     private async Task<bool> ConfirmReverseControlPrerequisitesAsync(DeviceControlSession control, bool wireless, CancellationToken cancellationToken)
     {
-        if (control.WiredFinalRetryInProgress || AutomationControlStartup.Contains(control.DeviceUdid) ||
+        if (control.WiredFinalRetryInProgress || control.ControlStatus.QuietAutomaticStartup ||
+            AutomationControlStartup.Contains(control.DeviceUdid) ||
             _mirroringControlStartup.Contains(control.DeviceUdid)) return true;
-        var acknowledged = wireless
-            ? _wirelessControlPrerequisiteAcknowledged
-            : _wiredControlPrerequisiteAcknowledged;
-        if (acknowledged) return true;
+        if (cancellationToken.IsCancellationRequested) return false;
+        // Both transports share the bound physical device, even for an AirPlay mirror.
+        var app = Application.Current as App;
+        var key = string.IsNullOrWhiteSpace(control.AppleUdid) ? null : AppleDeviceIdentity.Key(control.AppleUdid);
+        var shown = key is null ? 0 : app?.UpdateSettings.ControlPrerequisiteShows.GetValueOrDefault(key) ?? 0;
+        if (shown >= ControlPrerequisiteShowLimit) return true;
 
-        var result = await control.ControlStatus.RequestPromptAsync(new(
+        var prompt = control.ControlStatus.RequestPromptAsync(new(
             ControlPromptType.Confirmation,
             LocalizationService.Get(wireless
                 ? "ReverseControlPrerequisiteWirelessTitle"
@@ -3246,6 +3268,13 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             LocalizationService.Get("Continue"),
             LocalizationService.Get("Cancel"),
             IsBlocking: true), cancellationToken);
+        // Count a displayed prompt, including Cancel, before waiting for the user.
+        if (app is not null && key is not null && !prompt.IsFaulted && !cancellationToken.IsCancellationRequested)
+        {
+            app.UpdateSettings.ControlPrerequisiteShows[key] = Math.Max(0, shown) + 1;
+            _ = app.SaveUpdateSettings();
+        }
+        var result = await prompt;
         if (result.Action != ControlPromptAction.Primary)
         {
             DiagnosticLogger.ReverseControl(wireless ? "wireless" : "usb",
@@ -3253,8 +3282,6 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             return false;
         }
 
-        if (wireless) _wirelessControlPrerequisiteAcknowledged = true;
-        else _wiredControlPrerequisiteAcknowledged = true;
         DiagnosticLogger.ReverseControl(wireless ? "wireless" : "usb",
             "prerequisites_acknowledged");
         return true;
@@ -3320,7 +3347,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                         _ = DisableUsbControlAsync(control);
                         return;
                     }
-                    CheckNativeKeyboardCapability(bridge);
+                    PrepareReadyControlBridge(device, bridge);
                     control.WiredConnected = true;
                     control.WiredRecovery.Ready(System.Diagnostics.Stopwatch.GetTimestamp());
                     control.Failed = false;
@@ -3391,6 +3418,11 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             return LocalizationService.Get("UsbControlFailureControlServiceTimeout");
         if (bridge.LastErrorCode == "wired_control_legacy_ios17")
             return LocalizationService.Get("UsbControlLegacyIos17");
+        if (bridge.InputMode is ControlInputMode.Direct or ControlInputMode.Indigo &&
+            bridge.LastErrorCode is "touch_surface_unavailable" or "wired_control_service_unavailable" or
+                "remote_control_service_unavailable" or "direct_hid_unavailable")
+            return LocalizationService.Get(bridge.InputMode == ControlInputMode.Direct
+                ? "ControlInputDirectUnavailable" : "ControlInputIndigoUnavailable");
         if (bridge.LastErrorCode == "wired_control_service_unavailable")
             return LocalizationService.Get("UsbControlFailureTouchService");
         if (bridge.LastErrorCode == "apple_device_connection_timeout")
@@ -3698,6 +3730,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         }
         catch (Exception error)
         {
+            control.Failed = true;
             control.Status = LocalizationService.Format("ReverseControlUsbStopFailedFormat", error.Message);
             AddDiagnosticLog(AppLog.Event("usb_control_stop_failed",
                 ("error", AppLog.Error(error))));
@@ -3829,12 +3862,13 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                 EnsureControlBindingCurrent(control, device, ControlStatusMode.Usb, cancellationToken);
                 await newBridge.StartAsync(UsbTouchTransport.Usb, boundUsbUdid,
                     bridgePath, cancellationToken, CoreDeviceControlPreviewSize(device),
-                    allowScreenStream: oldBridge?.AllowsScreenStream == true && UsesCoreDeviceProjection(device.Udid));
+                    allowScreenStream: oldBridge?.AllowsScreenStream == true && UsesCoreDeviceProjection(device.Udid),
+                    inputMode: control.InputMode);
                 EnsureControlBindingCurrent(control, device, ControlStatusMode.Usb, cancellationToken);
                 if (!newBridge.IsReady || !ReferenceEquals(control.WiredBridge, newBridge) ||
                     control.Stopping || !control.WiredEnabled)
                     throw new InvalidOperationException(LocalizationService.Get("ReverseControlUsbDisconnected"));
-                CheckNativeKeyboardCapability(newBridge);
+                PrepareReadyControlBridge(device, newBridge);
                 control.WiredConnected = true;
                 control.WiredRecovery.Ready(System.Diagnostics.Stopwatch.GetTimestamp());
                 control.Router.Begin(boundUsbUdid, ReverseControlMode.Usb);
@@ -3908,6 +3942,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
 
     private void NotifyUsbControlStateChanged()
     {
+        NotifyControlInputModeChanged();
         OnPropertyChanged(nameof(SelectedControlCapabilities));
         CheckExplorerMappingConnection();
         NotifyNativeKeyboardStateChanged();
@@ -4571,6 +4606,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         var device = SelectedDevice;
         var state = CurrentDeviceSession;
         var handle = IsSessionPresentable(state) ? state!.Handle : null;
+        var panelAtPoll = state?.RenderedDuoPanelRevision ?? 0;
         NativeCaptureStatus status;
         try
         {
@@ -4592,6 +4628,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         if (_disposed || IsMediaCastSelected || !ReferenceEquals(SelectedDevice, device) ||
             !ReferenceEquals(CurrentDeviceSession, state) ||
             !ReferenceEquals(IsSessionPresentable(state) ? state!.Handle : null, handle)) return false;
+        if (state is not null) KeepNewerPanel(state, panelAtPoll, ref status);
         ApplyCaptureStatus(status);
         return device?.IsWireless == true && status.State == CaptureState.Stopped;
     }
@@ -4684,18 +4721,17 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     private async Task RestartWirelessReceiverAsync()
     {
         if (_disposed || IsBusy) return;
-        var profile = SelectedWirelessDisplayProfile;
+        var profile = WirelessProfileDraft;
         var backend = _selectedWirelessReceiverBackend;
         var backendOption = WirelessReceiverConfiguration.GetBackendOption(backend);
-        var sanitized = WirelessReceiverConfiguration.SanitizeReceiverName(WirelessReceiverName);
+        var draftName = WirelessReceiverName;
+        var sanitized = WirelessReceiverConfiguration.SanitizeReceiverName(draftName);
         var raopPort = _wireless.RaopPort;
         _wirelessRaopUnavailablePort = null;
         OnPropertyChanged(nameof(WirelessRaopPortValidation));
         OnPropertyChanged(nameof(WirelessRaopPortValidationVisibility));
         if (backend == WirelessReceiverBackend.Original && !TryGetWirelessRaopPort(out raopPort))
         {
-            WirelessStatus = LocalizationService.Get("WirelessRaopPortInvalid");
-            WirelessStatusTone = IPhoneMirror.UI.Controls.StatusTone.Error;
             return;
         }
         if (backend == WirelessReceiverBackend.Original &&
@@ -4705,8 +4741,6 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             _wirelessRaopUnavailablePort = raopPort;
             OnPropertyChanged(nameof(WirelessRaopPortValidation));
             OnPropertyChanged(nameof(WirelessRaopPortValidationVisibility));
-            WirelessStatus = portError;
-            WirelessStatusTone = IPhoneMirror.UI.Controls.StatusTone.Error;
             AddUiLog(portError);
             return;
         }
@@ -4744,14 +4778,14 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             changes.Add(LocalizationService.Format("WirelessBackendChangeFormat",
                 WirelessReceiverConfiguration.GetBackendOption(_wireless.Backend).Label,
                 backendOption.Label));
-        if (!string.Equals(sanitized, _wireless.AppliedReceiverName, StringComparison.Ordinal))
+        if (!string.Equals(sanitized, _wireless.ReceiverName, StringComparison.Ordinal))
             changes.Add(LocalizationService.Format("WirelessNameChangeFormat",
-                _wireless.AppliedReceiverName, sanitized));
-        if (!ReferenceEquals(profile, _wireless.AppliedProfile))
+                _wireless.ReceiverName, sanitized));
+        if (!profile.Matches(_wireless.ConfiguredProfile))
             changes.Add(LocalizationService.Format("WirelessResolutionChangeFormat",
-                _wireless.AppliedProfile.Label, profile.Label));
-        if (backend == WirelessReceiverBackend.Original && raopPort != _wireless.AppliedRaopPort)
-            changes.Add(LocalizationService.Format("WirelessRaopPortChangeFormat", _wireless.AppliedRaopPort, raopPort));
+                _wireless.ConfiguredProfile.Label, profile.Label));
+        if (backend == WirelessReceiverBackend.Original && raopPort != _wireless.RaopPort)
+            changes.Add(LocalizationService.Format("WirelessRaopPortChangeFormat", _wireless.RaopPort, raopPort));
         if (changes.Count == 0 && (!_wireless.Running || !_wireless.Ready))
             changes.Add(LocalizationService.Get("WirelessReceiverRetry"));
         if (changes.Count == 0)
@@ -4759,6 +4793,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             // The running receiver may already match after an earlier failed
             // disk write. Applying again must retry persistence as well.
             if (!PersistWirelessReceiverSettings(backend, profile, sanitized)) return;
+            WirelessReceiverName = sanitized;
             RefreshWirelessStatus();
             AddDiagnosticLog(AppLog.Event("wireless_settings_unchanged"));
             AppPromptWindow.Inform(LocalizationService.Get("WirelessSettingsTitle"),
@@ -4782,37 +4817,37 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             await _coreGate.WaitAsync();
             gateHeld = true;
             if (_disposed) return;
-            await SyncWirelessSessionsLockedAsync([]);
-            if (!WirelessReceiverConfiguration.SupportsMediaCast(backend))
-                await _mediaCast.StopAsync();
-            await _wireless.StopAsync();
-            var started = await _wireless.EnsureStartedAsync(sanitized, profile, backend, raopPort);
+            WirelessStatus = LocalizationService.Get("WirelessStarting");
+            WirelessStatusTone = IPhoneMirror.UI.Controls.StatusTone.Info;
+            IsWirelessReceiverStarting = true;
+            var started = await _wireless.ApplyAndWaitAsync(sanitized, profile, backend,
+                raopPort, _shutdownCancellation.Token, () => PrepareWirelessRestartAsync(backend),
+                () => PersistWirelessReceiverSettings(backend, profile, sanitized));
             RefreshWirelessStatus();
             if (started.Started)
             {
-                var saved = PersistWirelessReceiverSettings(backend, profile, sanitized);
-                OnPropertyChanged(nameof(WirelessReceiverName));
-                OnPropertyChanged(nameof(MediaCastReceiverName));
-                OnPropertyChanged(nameof(AppliedWirelessBackendDisplay));
-                OnPropertyChanged(nameof(AppliedWirelessProfileDisplay));
-                RefreshWirelessStatus();
+                if (WirelessReceiverName == draftName) WirelessReceiverName = sanitized;
                 RefreshMediaCastStatus();
                 AddUiLog(WirelessStatus);
                 AddDiagnosticLog(AppLog.Event("wireless_settings_complete",
-                    ("success", true), ("saved", saved), ("backend", backend.ToString()),
+                    ("success", true), ("saved", true), ("backend", backend.ToString()),
                     ("profile", profile.Label),
                     ("elapsed_ms", operation.ElapsedMilliseconds)));
             }
-            else if (started.IsNewError && started.Error is not null)
+            else
             {
+                var message = started.Error ?? LocalizationService.Get("SetupAirPlayFailed");
                 AddDiagnosticLog(AppLog.Event("wireless_settings_failed",
                     ("success", false), ("elapsed_ms", operation.ElapsedMilliseconds),
-                    ("error", started.Error)));
-                AddUiLog(started.Error);
+                    ("error", message)));
+                AddUiLog(message);
+                AppPromptWindow.Inform(LocalizationService.Get("WirelessSettingsTitle"), message);
             }
         }
+        catch (OperationCanceledException) when (_shutdownCancellation.IsCancellationRequested) { return; }
         catch (Exception error)
         {
+            IsWirelessReceiverStarting = false;
             WirelessStatus = LocalizationService.Format("StartFailedFormat", error.Message);
             WirelessStatusTone = IPhoneMirror.UI.Controls.StatusTone.Error;
             AddDiagnosticLog(AppLog.Event("wireless_settings_failed",
@@ -4828,6 +4863,13 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         await RefreshAsync(forceDeviceEnumeration: true);
     }
 
+    private async Task PrepareWirelessRestartAsync(WirelessReceiverBackend backend)
+    {
+        await SyncWirelessSessionsLockedAsync([]);
+        if (!WirelessReceiverConfiguration.SupportsMediaCast(backend))
+            await _mediaCast.StopAsync();
+    }
+
     private bool _wirelessSettingsSaveFailed;
     private bool PersistWirelessReceiverSettings(WirelessReceiverBackend backend,
         WirelessDisplayProfile profile, string receiverName)
@@ -4835,10 +4877,12 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         if (Application.Current is not App app) return false;
         var previousBackend = app.UpdateSettings.WirelessReceiverBackend;
         var previousProfile = app.UpdateSettings.WirelessDisplayProfileId;
+        var previousRate = app.UpdateSettings.WirelessFrameRate;
         var previousName = app.UpdateSettings.WirelessReceiverName;
         var previousPort = app.UpdateSettings.WirelessRaopPort;
         app.UpdateSettings.WirelessReceiverBackend = backend;
         app.UpdateSettings.WirelessDisplayProfileId = profile.Id;
+        app.UpdateSettings.WirelessFrameRate = (int)profile.FrameRate;
         app.UpdateSettings.WirelessReceiverName = receiverName;
         app.UpdateSettings.WirelessRaopPort = _wireless.RaopPort;
         if (app.SaveUpdateSettings())
@@ -4848,6 +4892,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         }
         app.UpdateSettings.WirelessReceiverBackend = previousBackend;
         app.UpdateSettings.WirelessDisplayProfileId = previousProfile;
+        app.UpdateSettings.WirelessFrameRate = previousRate;
         app.UpdateSettings.WirelessReceiverName = previousName;
         app.UpdateSettings.WirelessRaopPort = previousPort;
         _wirelessSettingsSaveFailed = true;
@@ -5018,6 +5063,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         lock (_sessionLifecycleGate) added = _sessionLifecycleDevices.Add(udid);
         if (added)
         {
+            _reconnectControlCommand?.NotifyCanExecuteChanged();
             StartCommand.NotifyCanExecuteChanged();
             StopCommand.NotifyCanExecuteChanged();
             RefreshUsbHealthCommand.NotifyCanExecuteChanged();
@@ -5033,6 +5079,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         lock (_sessionLifecycleGate) removed = _sessionLifecycleDevices.Remove(udid);
         if (removed)
         {
+            _reconnectControlCommand?.NotifyCanExecuteChanged();
             StartCommand.NotifyCanExecuteChanged();
             StopCommand.NotifyCanExecuteChanged();
             RefreshUsbHealthCommand.NotifyCanExecuteChanged();
@@ -5067,6 +5114,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(SelectedDevice));
         if (value?.IsMediaCast == true)
         {
+            NotifyControlInputModeChanged();
             Set(ref _usbOrientationWarning, false, nameof(UsbOrientationWarningVisibility));
             OnPropertyChanged(nameof(IsVideoProtected));
             NotifyMirroringActionAvailability();
@@ -5115,7 +5163,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         if (presentableSession && session is not null &&
             _lastCaptureStatus is { } cached &&
             _lastCaptureStatusHandle == (session.Handle?.RawHandle ?? 0))
-            ApplyCaptureStatus(cached);
+            ApplyCachedCaptureStatus(cached);
         else
         {
             ResetPreviewState();
@@ -5153,7 +5201,10 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
 
     private void OnSelectedDeviceNameChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(DeviceViewModel.OsVersion)) NotifyControlInputModeChanged();
         if (e.PropertyName != nameof(DeviceViewModel.DisplayName)) return;
+        OnPropertyChanged(nameof(ControlInputStatus));
+        OnPropertyChanged(nameof(ControlInputScopeDescription));
         OnPropertyChanged(nameof(SelectedName));
         OnPropertyChanged(nameof(SelectedControlCapabilities));
     }
@@ -5244,6 +5295,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             // between the HasSession check in the filter and this use.
             var h = state.Handle;
             if (h is null || h.IsInvalid) continue;
+            var panelAtPoll = state.RenderedDuoPanelRevision;
             try { status = await Task.Run(() => _captureStatusReader(h)); }
             catch (Exception error)
             {
@@ -5255,6 +5307,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                 continue;
             }
             if (!IsCurrentSession(state, h)) continue;
+            KeepNewerPanel(state, panelAtPoll, ref status);
             if (status.State == CaptureState.Stopped && DeviceViewModel.IsWirelessUdid(state.Udid))
             {
                 ObserveMirroringVideo(state, status);
@@ -6275,7 +6328,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         NotifyMediaOutputStateChanged();
         if (restore is null || !HasCaptureSession) ResetPreviewState();
         else if (_lastCaptureStatus is { } status &&
-            _lastCaptureStatusHandle == CurrentSessionHandle) ApplyCaptureStatus(status);
+            _lastCaptureStatusHandle == CurrentSessionHandle) ApplyCachedCaptureStatus(status);
     }
 
     private void ApplyMediaCastStatistics()
@@ -6290,7 +6343,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(SourceVideoHeight));
             OnPropertyChanged(nameof(BluetoothDeviceOrientationDisplay));
         }
-        FpsDisplay = LocalizationService.Format("MediaCastFpsDisplayFormat", _wireless.AppliedProfile.FrameRate);
+        FpsDisplay = LocalizationService.Format("MediaCastFpsDisplayFormat", MediaCastReceiverController.AdvertisedFrameRate);
         LatencyDisplay = LocalizationService.Get("MediaCastNetworkStream");
         AudioDisplay = LocalizationService.Get(_mediaCastAudioEnabled
             ? "MediaCastAudioActive" : "MediaCastAudioMuted");
@@ -6666,7 +6719,19 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         LogText = LocalizationService.Get("LogViewCleared");
     }
 
-    private void ApplyCaptureStatus(NativeCaptureStatus status)
+    private void ApplyCachedCaptureStatus(NativeCaptureStatus status)
+    {
+        // Repainting the UI after a selection or language change supplies
+        // no new evidence about the active display.
+        if (status.Width > 0 && status.Height > 0 &&
+            CurrentDeviceSession?.SourceGeometry is { Width: > 0, Height: > 0 } latest)
+            (status.Width, status.Height) = latest;
+        ApplyCaptureStatusCore(status, live: false);
+    }
+
+    private void ApplyCaptureStatus(NativeCaptureStatus status) => ApplyCaptureStatusCore(status, live: true);
+
+    private void ApplyCaptureStatusCore(NativeCaptureStatus status, bool live)
     {
         if (CurrentDeviceSession is { } capture)
         {
@@ -6764,9 +6829,12 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         }
         if (status.Width != 0 && status.Height != 0 && SelectedDevice is { } selected)
         {
-            if (CurrentDeviceSession is { } state)
-                state.SourceGeometry = (status.Width, status.Height);
-            _ = UpdateCoreDeviceControlPreviewAsync(selected.Udid, status.Width, status.Height);
+            if (live)
+            {
+                if (CurrentDeviceSession is { } state)
+                    state.SourceGeometry = (status.Width, status.Height);
+                _ = UpdateCoreDeviceControlPreviewAsync(selected.Udid, status.Width, status.Height);
+            }
             DeviceVideoSizeChanged?.Invoke(selected.Udid, status.Width, status.Height);
         }
         FpsDisplay = captureActive && !audioOnlyAirPlay && status.Fps > 0 ? $"{status.Fps:F1}" : NoStatistic;
@@ -7320,11 +7388,13 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         }
         var signature = $"{_wireless.Backend}:{_wireless.AppliedBackend}:" +
             $"{_wireless.IsAvailable}:{_wireless.Running}:{_wireless.Ready}:" +
+            $"{_wireless.AppliedProfile.Id}:{_wireless.AppliedProfile.FrameRate}:" +
             AppLog.Sanitize(_wireless.StartError);
         if (!string.Equals(_lastWirelessStatusSignature, signature,
                 StringComparison.Ordinal))
         {
             _lastWirelessStatusSignature = signature;
+            OnPropertyChanged(nameof(AppliedWirelessProfileDisplay));
             AddDiagnosticLog(AppLog.Event("wireless_receiver_state",
                 ("backend", _wireless.Backend.ToString()),
                 ("applied_backend", _wireless.AppliedBackend.ToString()),
@@ -7526,6 +7596,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
+        NotifyControlInputModeChanged();
         NotifyNativeKeyboardStateChanged();
         OnPropertyChanged(nameof(AirPlaySelectionInstruction));
         OnPropertyChanged(nameof(SelectedControlCapabilities));
@@ -7543,6 +7614,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         foreach (var profile in WirelessDisplayProfiles) profile.NotifyLanguageChanged();
         foreach (var backend in WirelessReceiverBackends) backend.NotifyLanguageChanged();
         foreach (var mode in MirroringAutoControlModes) mode.NotifyLanguageChanged();
+        foreach (var mode in ControlInputModes) mode.NotifyLanguageChanged();
         foreach (var mode in UsbProjectionModes) mode.NotifyLanguageChanged();
         foreach (var preference in DecoderPreferences) preference.NotifyLanguageChanged();
         foreach (var direction in BluetoothMouseDirections)
@@ -7574,7 +7646,6 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(VirtualCameraInstallActionText));
         OnPropertyChanged(nameof(SelectedWirelessReceiverBackend));
         OnPropertyChanged(nameof(WirelessRaopPortValidation));
-        OnPropertyChanged(nameof(AppliedWirelessBackendDisplay));
         OnPropertyChanged(nameof(AppliedWirelessProfileDisplay));
         OnPropertyChanged(nameof(BluetoothControlActionText));
         OnPropertyChanged(nameof(UsbControlStatus));
@@ -7591,7 +7662,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         }
         if (IsMediaCastSelected) ApplyMediaCastStatistics();
         else if (_lastCaptureStatus is { } capture &&
-            _lastCaptureStatusHandle == CurrentSessionHandle) ApplyCaptureStatus(capture);
+            _lastCaptureStatusHandle == CurrentSessionHandle) ApplyCachedCaptureStatus(capture);
         else if (SelectedDevice is null) CaptureStatus = LocalizationService.Get("StatusWaitingDevice");
         if (_settingsStatusKey is not null)
             SettingsStatus = LocalizationService.Format(_settingsStatusKey, _settingsStatusArguments);

@@ -196,7 +196,7 @@ internal static partial class Program
             var previousReceiverName = app.UpdateSettings.WirelessReceiverName;
             SetKeyboardField(app, "_settingsStore", blockedStore);
             var receiverSaved = (bool)KeyboardCall(vm, "PersistWirelessReceiverSettings",
-                vm.SelectedWirelessReceiverBackend.Backend, vm.SelectedWirelessDisplayProfile,
+                vm.SelectedWirelessReceiverBackend.Backend, vm.WirelessProfileDraft,
                 "Settings persistence test")!;
             KeyboardCall(vm, "RefreshWirelessStatus");
             InteractionAssert(!receiverSaved && app.UpdateSettings.WirelessReceiverName == previousReceiverName &&
@@ -204,7 +204,7 @@ internal static partial class Program
                 "Wireless save failure changed saved preferences or disappeared on status refresh.");
             SetKeyboardField(app, "_settingsStore", store);
             receiverSaved = (bool)KeyboardCall(vm, "PersistWirelessReceiverSettings",
-                vm.SelectedWirelessReceiverBackend.Backend, vm.SelectedWirelessDisplayProfile,
+                vm.SelectedWirelessReceiverBackend.Backend, vm.WirelessProfileDraft,
                 "Settings persistence test")!;
             KeyboardCall(vm, "RefreshWirelessStatus");
             InteractionAssert(receiverSaved && store.Load().WirelessReceiverName == "Settings persistence test" &&
@@ -462,7 +462,7 @@ internal static partial class Program
         var paths = new HashSet<string>
         {
             "SelectedMirroringAutoControlMode", "SelectedUsbProjectionMode", "SelectedWirelessReceiverBackend",
-            "SelectedWirelessDisplayProfile", "SelectedResolutionPreset", "SelectedFrameRate",
+            "SelectedWirelessDisplayProfile", "SelectedWirelessFrameRate", "SelectedResolutionPreset", "SelectedFrameRate",
             "SelectedDecoderPreference", "SelectedBluetoothPortraitMouseDirection", "SelectedBluetoothLandscapeMouseDirection",
         };
         var checkedPaths = new HashSet<string>();

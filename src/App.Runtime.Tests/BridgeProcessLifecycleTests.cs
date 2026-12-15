@@ -63,7 +63,12 @@ internal static partial class Program
             reported = udid.replace('-', '').lower() if udid.startswith('0000812') else udid
             if udid.startswith('00008121-'): reported = reported[:-1] + '0'
             transport = 'wireless' if '--wireless' in sys.argv else 'usb'
-            auth = 'mediastream' if '--coredevice-projection' in sys.argv or udid == 'unexpected-stream' else 'direct'
+            mode = sys.argv[sys.argv.index('--input-mode')+1] if '--input-mode' in sys.argv else 'auto'
+            if '--coredevice-projection' in sys.argv and '--input-mode' in sys.argv: sys.exit(2)
+            if udid == 'stream-test' and '--coredevice-projection' in sys.argv: sys.exit(3)
+            if udid == 'direct-test' and mode != 'direct': sys.exit(4)
+            auth = 'direct' if mode == 'auto' else mode
+            if '--coredevice-projection' in sys.argv or udid == 'unexpected-stream': auth = 'mediastream'
             if udid.startswith('indigo-'): auth = 'indigo'
             capabilities = ['iphoneMirror.usb_keyboard.v1'] if udid == 'indigo-keys' else []
             print(json.dumps({'event':'ready', 'protocol':2, 'udid':reported, 'transport':transport,
@@ -92,6 +97,7 @@ internal static partial class Program
             await bridge.StopAsync();
             foreach (var (name, supported) in new[] { ("indigo-keys", true), ("indigo-old", false) })
             {
+                deadline.CancelAfter(TimeSpan.FromSeconds(20));
                 await bridge.StartAsync(python, script, name, ct: deadline.Token);
                 InteractionAssert(bridge.IsReady && bridge.AuthMode == "indigo" &&
                     bridge.SupportsPhysicalKeyboard == supported && !bridge.SupportsNativeKeyboardVisibility,
@@ -101,6 +107,7 @@ internal static partial class Program
             foreach (var (wireless, allowScreenStream, authMode) in new[]
                 { (true, false, "direct"), (true, true, "mediastream"), (true, false, "direct"), (false, false, "direct") })
             {
+                deadline.CancelAfter(TimeSpan.FromSeconds(20));
                 await bridge.StartAsync(python, script, "test-device", wireless: wireless,
                     ct: deadline.Token, allowScreenStream: allowScreenStream);
                 if (!bridge.IsReady || bridge.AuthMode != authMode)
@@ -109,17 +116,47 @@ internal static partial class Program
             }
             foreach (var wireless in new[] { false, true })
             {
+                foreach (var (mode, expected) in new[]
+                    { (ControlInputMode.MediaStream, "mediastream"), (ControlInputMode.Indigo, "indigo"),
+                      (ControlInputMode.Direct, "direct"), (ControlInputMode.Auto, "direct") })
+                {
+                    // The expanded matrix launches a separate Python process for each case.
+                    // Bound each case independently of the cumulative startup time.
+                    deadline.CancelAfter(TimeSpan.FromSeconds(20));
+                    await bridge.StartAsync(python, script, mode == ControlInputMode.Direct ? "direct-test" : "stream-test",
+                        wireless: wireless, ct: deadline.Token,
+                        inputMode: mode);
+                    InteractionAssert(bridge.IsReady && bridge.AuthMode == expected,
+                        "The requested input mode did not reach the bridge independently of projection.");
+                    await bridge.StopAsync();
+                    if (mode == ControlInputMode.MediaStream) continue;
+                    try
+                    {
+                        await bridge.StartAsync(python, script, "unexpected-stream", wireless: wireless,
+                            ct: deadline.Token, inputMode: mode);
+                    }
+                    catch (InvalidOperationException) when (bridge.LastErrorCode == "bridge_screen_stream_not_allowed") { }
+                    if (bridge.IsReady || bridge.GateOpen || bridge.LastErrorCode != "bridge_screen_stream_not_allowed")
+                        throw new InvalidOperationException("Ordinary control accepted an unsolicited screen stream.");
+                    await bridge.StopAsync();
+                }
                 try
                 {
-                    await bridge.StartAsync(python, script, "unexpected-stream", wireless: wireless, ct: deadline.Token);
+                    await bridge.StartAsync(python, script, "indigo-keys", wireless: wireless,
+                        ct: deadline.Token, inputMode: ControlInputMode.Direct);
                 }
-                catch (InvalidOperationException) when (bridge.LastErrorCode == "bridge_screen_stream_not_allowed") { }
-                if (bridge.IsReady || bridge.GateOpen || bridge.LastErrorCode != "bridge_screen_stream_not_allowed")
-                    throw new InvalidOperationException("Ordinary control accepted a bridge using a screen authorization stream.");
+                catch (InvalidOperationException) when (bridge.LastErrorCode == "direct_hid_unavailable") { }
+                InteractionAssert(!bridge.IsReady && bridge.LastErrorCode == "direct_hid_unavailable",
+                    "Manual direct mode silently accepted single-touch Indigo.");
+                await bridge.StopAsync();
+                await bridge.StartAsync(python, script, "projection-test", wireless: wireless, ct: deadline.Token,
+                    allowScreenStream: true, inputMode: ControlInputMode.Indigo);
+                InteractionAssert(bridge.AuthMode == "mediastream", "Projection must override input preferences.");
                 await bridge.StopAsync();
             }
             for (var attempt = 0; attempt < 2; attempt++)
             {
+                deadline.CancelAfter(TimeSpan.FromSeconds(20));
                 await bridge.StartAsync(python, script, "noisy-device", ct: deadline.Token);
                 if (!bridge.IsReady) throw new InvalidOperationException("Restart did not reach ready.");
                 // Simulate an old Process.Exited callback arriving after a new

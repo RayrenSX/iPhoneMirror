@@ -1,0 +1,49 @@
+<UserControl x:Class="IPhoneMirror.App.Controls.ControlInputModePicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:IPhoneMirror.App.Controls">
+    <StackPanel>
+        <Grid HorizontalAlignment="Left">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{DynamicResource ControlInputTitle}" Style="{DynamicResource ControlSectionTitle}"
+                       VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Style="{DynamicResource UsbModeInfoButton}" Width="30" Height="28"
+                    Margin="2,-4,0,-4" Click="OnModeInfo" AutomationProperties.AutomationId="ControlInputInfo"
+                    ToolTip="{DynamicResource ControlInputCompareTitle}"
+                    AutomationProperties.Name="{DynamicResource ControlInputCompareTitle}"/>
+        </Grid>
+        <Border Background="{DynamicResource ControlFillBrush}" CornerRadius="12"
+                Padding="3" Margin="0,8,0,0" UseLayoutRounding="True">
+            <ListBox ItemsSource="{Binding ControlInputModes}" IsEnabled="{Binding CanChooseControlInput}"
+                     SelectedItem="{Binding SelectedControlInputMode, Mode=TwoWay}"
+                     ItemContainerStyle="{DynamicResource ControlInputTabItem}"
+                     Background="Transparent" BorderThickness="0" Padding="0"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                     AutomationProperties.Name="{DynamicResource ControlInputTitle}"
+                     AutomationProperties.AutomationId="ControlInputModePicker">
+                <ListBox.Template>
+                    <ControlTemplate TargetType="ListBox">
+                        <ItemsPresenter/>
+                    </ControlTemplate>
+                </ListBox.Template>
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <controls:ControlInputModePanel/>
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Label}" TextAlignment="Center"
+                                   VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"
+                                   FontSize="{DynamicResource CaptionFontSize}"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+    </StackPanel>
+</UserControl>

@@ -472,6 +472,11 @@ internal sealed class MultiDevicePreviewManager : IDisposable
         window.PhoneFrameChanged += () => { if (!_updatingPhoneFrame) PhoneFrameChanged?.Invoke(); };
         window.BluetoothWindowMouseEnabled = viewModel.ShowDesktopPointer;
         _windows[device.Udid] = window;
+        window.RendererDimensionsChanged += (width, height) =>
+        {
+            if (_windows.TryGetValue(device.Udid, out var current) && ReferenceEquals(window, current))
+                viewModel.ObserveRenderedPanel(device, window.SessionHandle, width, height);
+        };
         PreviewCreated?.Invoke(window);
         window.ActivationChanged += active =>
             KeyboardFocusChanged?.Invoke(device.Udid, window.Handle, active);

@@ -71,6 +71,7 @@ internal sealed class UsbTouchBridgeHost : IAsyncDisposable
     internal string? AuthMode => _bridge.AuthMode;
     internal bool SupportsPhysicalKeyboard => _bridge.SupportsPhysicalKeyboard;
     internal bool AllowsScreenStream { get; private set; }
+    internal ControlInputMode InputMode { get; private set; }
     internal string? LastErrorCode => _bridge.LastErrorCode;
     internal string? LastDiagnostic => _bridge.LastDiagnostic;
     internal ReverseControlState State { get; private set; } = ReverseControlState.Idle;
@@ -78,7 +79,8 @@ internal sealed class UsbTouchBridgeHost : IAsyncDisposable
 
     internal async Task StartAsync(UsbTouchTransport transport, string udid,
         string bridgePath, CancellationToken cancellationToken = default,
-        (uint Width, uint Height) previewSize = default, bool allowScreenStream = false)
+        (uint Width, uint Height) previewSize = default, bool allowScreenStream = false,
+        ControlInputMode inputMode = ControlInputMode.Auto)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(udid);
         long version;
@@ -95,13 +97,14 @@ internal sealed class UsbTouchBridgeHost : IAsyncDisposable
             _requestedUdid = udid;
             _transport = transport;
             AllowsScreenStream = allowScreenStream;
+            InputMode = allowScreenStream ? ControlInputMode.Auto : inputMode;
             State = ReverseControlState.Connecting;
             _bridge.OnEvent += OnBridgeEvent;
         }
         try
         {
             await _bridge.StartAsync(bridgePath, bridgePath, udid, 120,
-                transport == UsbTouchTransport.Wireless, startup.Token, previewSize, allowScreenStream);
+                transport == UsbTouchTransport.Wireless, startup.Token, previewSize, allowScreenStream, inputMode);
             if (!string.Equals(_bridge.Udid, udid, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException(LocalizationService.Get("TouchBridgeTargetMismatch"));
             lock (_gate)

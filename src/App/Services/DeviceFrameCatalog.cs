@@ -12,6 +12,15 @@ internal sealed record DeviceFrameProfile(string Id, string Name, string[] Produ
     string ArtworkKind = "")
 {
     private WeakReference<byte[]>? _pixels;
+    private FrameButton[]? _buttons;
+    internal FrameButton[] Buttons
+    {
+        get
+        {
+            if (_buttons is null) _ = Pixels;
+            return _buttons!;
+        }
+    }
     private WeakReference<byte[]>? _mask;
     internal byte[] Pixels
     {
@@ -34,6 +43,7 @@ internal sealed record DeviceFrameProfile(string Id, string Name, string[] Produ
                     if (right >= row) DarkenHousing(pixels, right + 1, row + FrameWidth);
                 }
             }
+            _buttons ??= FrameButtonGeometry.Detect(this, pixels);
             _pixels = new(pixels);
             return pixels;
         }

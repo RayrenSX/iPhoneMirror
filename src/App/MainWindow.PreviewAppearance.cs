@@ -19,9 +19,11 @@ public partial class MainWindow
         var device = _viewModel.SelectedDevice;
         var model = device?.ProductType;
         var (width, height) = MainPreviewDimensions;
-        DeviceFrameProfile? wanted = null;
-        if (_viewModel.MainPreviewPhoneFrame && visible && !_isFullScreen && device is not null)
-            wanted = DeviceFrameCatalog.Resolve(model, _secondaryMirrors.FrameAppearance(device), width, height).Profile;
+        DeviceFrameSelection? selection = null;
+        if (_viewModel.MainPreviewPhoneFrame && visible && !_isFullScreen && device is not null &&
+            (width == 0 || width != height))
+            selection = DeviceFrameCatalog.Resolve(model, _secondaryMirrors.FrameAppearance(device), width, height);
+        var wanted = selection?.Profile;
 
         var applied = true;
         var previous = _mainPreviewFrame;
@@ -36,7 +38,11 @@ public partial class MainWindow
                     var mask = new DeviceFrameHitTest(wanted);
                     applied = NativeCore.SetDeviceWindowFrameArtwork(session, window, wanted) &&
                         NativeCore.SetDeviceWindowPhoneFrame(session, window, true);
-                    if (applied) _mainPreviewFrame = (session, window, wanted, mask);
+                    if (applied)
+                    {
+                        _mainPreviewFrame = (session, window, wanted, mask);
+                        DiagnosticLogger.LogDuoFrame("main", selection!);
+                    }
                 }
                 catch (Exception error)
                 {
@@ -76,6 +82,48 @@ public partial class MainWindow
         var expected = width > height ? 1 : 0;
         var rotation = NativeCore.GetDeviceWindowPhoneFrameOrientation(frame.Session, frame.Window);
         return (frame.Artwork, rotation >= 0 && (rotation & 1) == expected ? rotation : expected);
+    }
+
+    private Action? CaptureFrameButton(nint window, FrameKey key)
+    {
+        var target = ActiveInputDeviceUdid;
+        if (!_viewModel.FrameButtonsEnabled || _shutdownStarted || _shortcutSettingsWindow != null ||
+            _mappingWindow?.IsEditing == true || !CanForwardControlPointer(target, window)) return null;
+        var route = _viewModel.CaptureDirectKeyboardRoute(target, includeTouchOnly: true);
+        if (route is null || !route.IsCurrent() || (route.Transport == "BluetoothDirect"
+            ? !_viewModel.CanSendWorkflowBluetoothShortcut(false, false) : route.SendButtonAsync is null)) return null;
+        var guard = CapturePointerSendGuard(window);
+        return () => _ = SendFrameButtonAsync(key, route, guard);
+    }
+
+    private async Task SendFrameButtonAsync(FrameKey key, DirectKeyboardRoute route, Func<bool> guard)
+    {
+        bool Current() => guard() && route.IsCurrent();
+        var button = key switch
+        {
+            FrameKey.VolumeUp => GetIndigoButton(BluetoothShortcutAction.VolumeUp)!.Value,
+            FrameKey.VolumeDown => GetIndigoButton(BluetoothShortcutAction.VolumeDown)!.Value,
+            FrameKey.LockScreen => GetIndigoButton(BluetoothShortcutAction.LockScreen)!.Value,
+            _ => (Page: CoreDeviceTouchProtocol.IndigoConsumerUsagePage, Code: CoreDeviceTouchProtocol.IndigoMute, HoldMs: 50),
+        };
+        await _systemShortcutGate.WaitAsync();
+        try
+        {
+            if (!Current()) return;
+            var gate = KeyboardSessionGate(route);
+            await gate.WaitAsync();
+            try
+            {
+                if (!Current() || !_viewModel.FrameButtonsEnabled) return;
+                if (route.Transport == "BluetoothDirect")
+                    await _viewModel.SendBluetoothConsumerShortcutAsync(button.Code, button.HoldMs, route.Target, Current);
+                else
+                    await SendUsbButtonPulseAsync(button, route, Current);
+            }
+            finally { gate.Release(); }
+        }
+        catch (Exception error) { DiagnosticLogger.Exception("window", "frame_button_failed", error); }
+        finally { _systemShortcutGate.Release(); }
     }
 
     private PreviewPointerEventArgs? MapMainPreviewFramePointer(PreviewPointerEventArgs input)

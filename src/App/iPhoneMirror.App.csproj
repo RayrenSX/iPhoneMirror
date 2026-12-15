@@ -229,6 +229,13 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </Content>
+    <Content Include="native\Wireless\iPhoneMirror.UxPlayHost.exe" Condition="Exists('native\Wireless\iPhoneMirror.UxPlayHost.exe')">
+      <Link>Wireless\iPhoneMirror.UxPlayHost.exe</Link>
+      <TargetPath>Wireless\iPhoneMirror.UxPlayHost.exe</TargetPath>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
     <Content Include="native\Wireless\UxPlay\**\*"
              Condition="'$(IncludeBundledUxPlay)' == 'true' and Exists('native\Wireless\UxPlay')">
       <Link>Wireless\UxPlay\%(RecursiveDir)%(Filename)%(Extension)</Link>

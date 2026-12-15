@@ -113,10 +113,137 @@ class TouchDisplayRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((1432, 2034), self.session._preview_size)
         self.session._session_ready.set()
         cover = bridge.TouchDisplay(1, 'cover', True, False, 'cover')
+        self.session.rsd._bridge_touch_display = cover
         with patch.object(bridge, '_read_touch_displays', AsyncMock(return_value={
                 'displays': [COVER, INNER]})), patch.object(bridge.asyncio, 'sleep', AsyncMock()):
             await self.session._monitor_touch_panel(cover)
         self.assertFalse(self.session._session_ready.is_set())
+
+    async def test_duo_indigo_follows_the_logged_fold_sequence_without_reconnecting(self):
+        s = self.session
+        s.rsd.product_type = 'iPhone19,4'
+        s.rsd.peer_info = {}
+        s._preview_size = (2880, 2026)
+        await s._configure_touch_display()
+        s.indigo = bridge.IndigoTouchService(s.rsd)
+        send = AsyncMock()
+        s.indigo._service = SimpleNamespace(send_request=send)
+        s.auth_mode, s.gate_open = 'indigo', True
+        await s._emit_ready(probe_sender=False)
+        ready = s.ipc.emit.await_args.args[0]
+        self.assertIn(bridge.TOUCH_DISPLAY_PREVIEW_CAPABILITY, ready['capabilities'])
+        self.assertNotIn('iphoneMirror.native_keyboard.v1', ready['capabilities'])
+        async def down():
+            await s._apply_indigo_touch([dict(pointerId=3, action='down', normalizedX=.25, normalizedY=.75)])
+        async def frames():
+            s._touch_orientation = 4
+            await down()
+            for width, height in [(1980, 2880), (2880, 2026), (2880, 2880)]:
+                yield dict(schema=bridge.MESSAGE_SCHEMA, kind='touch_display_preview',
+                           generation=1, width=width, height=height)
+                await down()
+        s.ipc.read_messages = frames
+        await s._serve()
+        events = [item.args[0]['payload'] for item in send.await_args_list]
+        self.assertEqual([2, 2, 1, 1, 2], [int(e['target']) for e in events])
+        self.assertEqual([0, 2, 0, 2, 0], [int(e['eventType']) for e in events])
+        self.assertEqual([.75, .75, .25, .25, .75], [e['pointOne']['x'] for e in events])
+        self.assertEqual((2880, 2026), s._preview_size)
+
+    async def test_duo_direct_releases_old_surface_and_resolves_new_uuid(self):
+        s = self.session
+        s.rsd.product_type = 'iPhone19,4'
+        s.auth_mode = 'direct'
+        s.hid = SimpleNamespace(SERVICE_NAME='hid', send_report=AsyncMock(),
+                                list_connected_services=AsyncMock(return_value=SURFACES))
+        await s._verify_touch_surface(s.hid)
+        s._touch_keepalive_contacts = ((0, 3, 1, 2),)
+        s._active_touch_ids.add(3)
+        s._preview_size = (1980, 2880)
+        info = {'displays': [COVER, dict(INNER, currentMode=COVER['currentMode'])]}
+        self.assertTrue(await s._switch_touch_panel(s._select_session_display(info)))
+        self.assertEqual(257, bridge._hid_touch_surface(s.hid))
+        self.assertFalse(s._touch_keepalive_contacts or s._active_touch_ids)
+        self.assertEqual([258] * bridge.MAX_SLOTS, [c.args[0] for c in s.hid.send_report.await_args_list])
+        s._preview_size = (2880, 2026)
+        self.assertTrue(await s._switch_touch_panel(s._select_session_display(info)))
+        self.assertEqual(258, bridge._hid_touch_surface(s.hid))
+        self.assertEqual(2, s._panel_revision)
+        self.assertEqual(1, s._select_session_display({'displays': [dict(COVER, active=True), INNER]}).id)
+        self.assertFalse(bridge._select_touch_display(info, None, (2880, 2880), duo=True).matched_preview)
+        self.assertFalse(bridge._select_touch_display(info, None, (1414, 2034), duo=True).matched_preview)
+
+    async def test_duo_without_uuid_needs_both_surfaces_and_single_screen_keeps_indigo_default(self):
+        hid = SimpleNamespace(SERVICE_NAME='hid', list_connected_services=AsyncMock(return_value=SURFACES))
+        s = self.session
+        s.rsd.product_type = 'iPhone19,4'
+        s.rsd._bridge_touch_display = bridge._select_touch_display({}, None, (1536, 1080), duo=True)
+        await s._verify_touch_surface(hid)
+        self.assertEqual(258, bridge._hid_touch_surface(hid))
+        hid.list_connected_services.return_value = {'connectedServices': [{'_ServiceID': 257}]}
+        with self.assertRaises(bridge.BridgePrerequisiteError):
+            await s._verify_touch_surface(hid)
+        self.assertEqual(0, bridge.IndigoTouchService(None)._digitizer_target())
+
+    async def test_duo_idle_refresh_cannot_reinstall_previous_panel(self):
+        s = self.session
+        s.rsd.product_type = bridge.DUO_PRODUCT
+        s.auth_mode = 'direct'
+        s.show_native_keyboard = True
+        s.hid = original = SimpleNamespace(SERVICE_NAME='hid', send_report=AsyncMock(),
+            list_connected_services=AsyncMock(return_value=SURFACES))
+        await s._verify_touch_surface(original)
+        candidate = SimpleNamespace(_bridge_touch_service_id=258)
+        s._close_remote_service = AsyncMock()
+
+        async def prepare(*args, **kwargs):
+            # The keyboard on the replacement is ready only after the fold.
+            await s._switch_touch_panel(bridge.TouchDisplay(1, 'cover', True, True, 'cover'))
+            return candidate, bridge.KEYBOARD_SURFACE_CONNECTED, False
+
+        s._prepare_hid_replacement = prepare
+        self.assertFalse(await s._rotate_idle_hid())
+        self.assertIs(s.hid, original)
+        self.assertEqual(257, bridge._hid_touch_surface(s.hid))
+        s._close_remote_service.assert_awaited_once_with(candidate, 'deferred_hid')
+
+    async def test_duo_explicit_inner_must_never_use_single_cover_fallback(self):
+        s = self.session
+        s.rsd.product_type = bridge.DUO_PRODUCT
+        s.rsd._bridge_touch_display = bridge._select_touch_display({'displays': [INNER]}, 2, None, duo=True)
+        hid = SimpleNamespace(SERVICE_NAME='hid',
+            list_connected_services=AsyncMock(return_value={'connectedServices': [{'_ServiceID': 257}]}))
+        with self.assertRaises(bridge.BridgePrerequisiteError):
+            await s._verify_touch_surface(hid)
+
+    async def test_duo_inventory_without_tags_and_conflicting_tags(self):
+        s = self.session
+        s.rsd.product_type = bridge.DUO_PRODUCT
+        inventory = [{'_ServiceID': 257}, {'_ServiceID': 258}]
+        hid = SimpleNamespace(SERVICE_NAME='hid', list_connected_services=AsyncMock(
+            return_value={'connectedServices': inventory}))
+        await s._verify_touch_surface(hid)
+        self.assertEqual(258, bridge._hid_touch_surface(hid))
+        inventory[1]['displayUUID'] = 'other'
+        with self.assertRaises(bridge.BridgePrerequisiteError):
+            await s._verify_touch_surface(hid)
+        inventory[0]['displayUUID'] = 'INNER'
+        await s._verify_touch_surface(hid)
+        self.assertEqual(257, bridge._hid_touch_surface(hid))
+
+    async def test_duo_media_auth_reconnects_on_fold_without_display_poll(self):
+        s = self.session
+        s.rsd.product_type = bridge.DUO_PRODUCT
+        s.auth_mode = 'mediastream'
+        s._session_ready.set()
+        async def frames():
+            yield dict(schema=bridge.MESSAGE_SCHEMA, kind='touch_display_preview',
+                       generation=s._generation, width=1980, height=2880)
+        s.ipc.read_messages = frames
+        await s._serve()
+        self.assertTrue(s._hid_transport_failed)
+        self.assertFalse(s._session_ready.is_set())
+        self.assertEqual((1980, 2880), s._preview_size)
 
     async def test_both_authentication_paths_open_the_selected_display(self):
         self.session.rsd.service = SimpleNamespace(address=('fd00::2', 1234))

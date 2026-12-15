@@ -21,7 +21,7 @@ Updating from iPhoneMirror to Mirract requires a higher release version. Install
 On first launch, choose **USB mirroring**, **AirPlay mirroring**, or **Mirror + control** to go straight from the free-software notice to connection setup. Choose **Full setup** to select a language, application mode, and appearance. The notice enables Continue after three seconds. The author-support page in full setup is optional.
 
 Choose **Español** in the setup wizard or under **Settings → App** to use Spanish in Mirract and Driver Manager.
-**Hide interface descriptions** under **Settings → App** hides explanatory text in mirroring settings and Output. Driver Manager reads the same preference when you open or return to it. Controls, connection status, and errors stay visible.
+**Hide interface descriptions** under **Settings → App** immediately hides inline help in both settings windows, including control mode, device scope and keyboard capability descriptions. Output and Driver Manager also use this preference. Controls, connection status, reconnect prompts, camera warnings and errors stay visible. Click **!** next to **Wired and wireless input** to see the full comparison at any time.
 
 Follow the driver and device-binding prompts. Connect and unlock the phone and accept **Trust This Computer** when prompted. Bind the USB, AirPlay, and Bluetooth identities you intend to use to one profile for that device. Configure reverse control if needed, then save display preferences.
 
@@ -65,8 +65,12 @@ To send the video to conferencing apps, [install the virtual camera](#recording-
 ## Wireless AirPlay
 
 1. Connect the PC and phone to the same local network.
-2. Under **Settings → Projection → Wireless AirPlay**, set the receiver name and quality, then click **Apply**. The original receiver supports screen mirroring, music, and supported video-app casting. UxPlay is an optional mirroring receiver.
+2. Under **Settings → Projection → Wireless AirPlay**, set the receiver name, resolution and frame rate, then click **Apply**. The original receiver supports screen mirroring, music, and supported video-app casting. UxPlay is an optional mirroring receiver.
 3. Open **Control Center → Screen Mirroring** and select the configured receiver. Its default name is `Mirract AirPlay`. To disconnect, stop mirroring in Control Center or end the session in Mirract.
+
+Choose 30 or 60 fps independently for Original, 1080p, 720p or 540p. The default is 1080p at 60 fps. On an unstable network, try 30 fps before lowering resolution. AirPlay advertises these settings to the phone. Actual quality depends on the phone and network. Applying changes restarts the receiver, so reconnect from Control Center.
+
+The original receiver uses RAOP port 5001 by default. If it is busy, choose an available port from 1 to 65535, excluding 5011, 7001, 7011 and 8090. When you click **Apply**, Mirract waits for the receiver to be ready before saving changes.
 
 Setup run as administrator configures a local-subnet firewall rule. The portable build may need a firewall rule for `iPhoneMirror.WirelessHost.exe`. The receiver uses negotiated TCP and UDP media ports.
 
@@ -90,9 +94,20 @@ Select the original wireless receiver from the music app’s AirPlay audio picke
 
 Select the device and start **Wired control** or **Wireless control**. Follow the status-window prompts and wait for the ready state. The first DDI preparation can take minutes. Universal HID supports the mouse, keyboard, key mapping, and up to five concurrent touch contacts. On supported devices, reverse-control settings can show or hide the phone's keyboard.
 
-In **Settings → Control**, the keyboard section shows which inputs the selected connection supports. Camera-compatible control supports single-finger touch, physical keys and reading the phone clipboard. Cross-device Ctrl+C and Ctrl+V shortcuts require Universal HID.
+Mirract shows the preparation prompt up to three times per device across manual wired and wireless starts. The count survives restarts. Cancelling stops that attempt and counts as one display. Automatic connections and recovery skip the prompt without using a turn. Binding, trust and Developer Mode checks still apply after the third prompt.
 
-On iOS or iPadOS 27 and later, AirPlay, USB mirroring, and standalone wired or wireless control use Indigo for single-touch gestures, edge gestures, and system buttons. The updated bridge also sends physical keys over Indigo. Set the hardware keyboard layout on the phone to match your keyboard. Multi-touch, simulated paste and on-screen keyboard visibility controls still require Universal HID. The app can open a CoreDevice screen stream for HID authorization only when you start CoreDevice mirroring. Earlier systems use direct Universal HID.
+On iOS or iPadOS 27 and later, select a bound device and open **Settings → Control → Wired and wireless input**. **Automatic** is the default. Click **!** next to the heading to compare camera behavior, auto-lock, gestures, keyboard, clipboard and fallback behavior. The table highlights your selection without switching modes. Mirract saves one preference per device across USB and Wi-Fi. Select **Reconnect control** to apply it during an active session or wait until the next start. Automatic recovery retains the current session's choice.
+
+| Input | When to use it | Camera impact |
+| --- | --- | --- |
+| Automatic | Tries Direct multi-touch first and falls back to Single touch if unavailable. Features depend on the active mode. | No extra screen stream |
+| Direct multi-touch | Uses Universal HID for multi-touch, cross-device copy and paste, and on-screen keyboard visibility where supported. No fallback. | No extra screen stream |
+| Single touch | Uses Indigo for one finger, edge gestures, system buttons and physical keys. Cross-device clipboard shortcuts and keyboard visibility controls are unavailable. | No extra screen stream |
+| Screen stream | Uses pre7 CoreDevice screen authorization. Try it for [auto-lock](https://github.com/RayrenSX/iPhoneMirror/issues/118) or [Pinyin selection](https://github.com/RayrenSX/iPhoneMirror/issues/119) issues. | The [phone viewfinder may go black](https://github.com/RayrenSX/iPhoneMirror/issues/110) |
+
+The highlighted button shows your preference. The text below shows the active mode. If Indigo is active, select **Direct multi-touch** and reconnect to retry direct HID. Choose **Automatic** again if unavailable. Single touch still supports manual clipboard transfers and automatic text sync.
+
+Control does not change the system auto-lock timer. Some users report that screen authorization keeps the phone awake. Behavior varies by device and OS. CoreDevice mirroring uses its own screen stream. Set the hardware keyboard layout on the phone to match your keyboard.
 
 Right-click a device in the main list and choose **Rename device** to set its display name. Renaming it in the device binder updates the same name. Devices without a custom name display the name they report.
 
@@ -118,7 +133,7 @@ Select a device and start mirroring. These options are off by default or start o
 | Settings | How to use |
 |---|---|
 | Projection → Wireless AirPlay → Click to wake | Connect reverse control. When the phone sleeps and AirPlay explicitly pauses, click once to send a side-button press. A lit phone may lock. Ordinary video stalls do not trigger wake. |
-| Control → Mouse and wheel → Ctrl + wheel | Point at a photo, map or page that supports zoom and hold Ctrl while scrolling. Requires Universal HID. On iOS 27, start CoreDevice mirroring first. |
+| Control → Mouse and wheel → Ctrl + wheel | Point at a photo, map or page that supports zoom and hold Ctrl while scrolling. Requires Universal HID, including direct wireless HID. |
 | Control → Clipboard | Check the device and connection above the buttons, copy text on the source and choose a direction. The buttons update the destination clipboard without pasting, even with automatic sync off. When image transfer is enabled, PNG and JPEG take priority. In shortcut settings, bind separate shortcuts for automatic text sync and two-way image copying. Each toggles a preference for all devices. Universal HID also supports Ctrl+C and Ctrl+V. Large images may be compressed. |
 | Control → Keyboard mapping | Turning off key mapping pauses all bindings and keeps your configuration. Review which keys will resume before enabling it again. Choose Leave WASD off to resume ordinary keys while retaining joystick and camera settings. Enable WASD and mouse look. Pick both centers directly in the preview. Adjust radius, sensitivity and vertical inversion. Focus the preview, use WASD to move, F2 to toggle mouse look and Esc to release. Moving and looking together requires multitouch. |
 | Control → Bluetooth mouse mode | Choose Hide PC cursor, Visual positioning or Absolute positioning. Stop Bluetooth control before switching to or from absolute mode. You may need to pair again. When binding for the first time, select the device explicitly. Refresh if it is missing. Devices bound to other profiles are unavailable. For visual positioning, keep the AssistiveTouch pointer visible in the video. The pointer moves briefly during initial calibration. If the mouse and video axes differ by 90° in landscape, two consecutive movements let the app correct the direction without changing the device profile. Wait for it to settle before clicking. If the pointer cannot reach the target or tracking is lost, the pending tap is cancelled. Follow the preview prompt and move the mouse to retry. If the pointer moves sideways, adjust and apply the landscape direction. Some iPads need Up. This feature is experimental. |
@@ -153,6 +168,8 @@ Settings are grouped under **App**, **Projection**, and **Control**. Projection 
 ### Screenshots and screen text
 
 Add missing buttons through **Settings → App → Customize top toolbar** or the toolbar context menu.
+
+Right-click the bottom status bar or open **Settings → App → Customize bottom status bar**. Drag metrics to reorder them, select one to hide it, or open the component library to add it back. You can hide battery level and temperature independently while USB monitoring and alerts remain active. **Use icons instead of labels** keeps values and units visible. Choose **Done** to save or **Cancel** to undo the changes. If all metrics are hidden, reopen the editor from settings to restore the defaults.
 
 - Click **Screenshot** or press `Ctrl+S` to save the current frame as PNG or JPEG. The frame excludes window borders and controls.
 - Right-click **Screenshot** for **Copy screenshot** or **Quick save to last folder**. Quick save uses PNG and defaults to Windows Pictures. If the previous folder is missing, pick a new one.
@@ -197,6 +214,16 @@ Open an independent window for the selected device. The context menu includes ro
 **Settings → Projection → Independent window startup layout** lets you restore the last per-device layout, place windows automatically, save the current layout as a preset, or enter a custom position and size. The selection applies when the window next opens.
 
 At opacity below 80%, click-through is available under **Window → Style**. Restore interaction with `Ctrl+Alt+Shift+P` or the tray menu. Use **Reverse control → Shortcut settings** to configure window actions and choose which Windows hotkeys to pass through or block.
+
+### Click device frame buttons
+
+On iPad and both iPhone Duo displays, the volume buttons follow the preview orientation. The upper or right button raises the volume and the lower or left button lowers it. Mirract does not read the device's fixed-position volume preference. Other iPhones keep their original button assignments.
+
+Enable the device frame under **Settings → App** for the main preview or independent windows. **Settings → Control → Click device frame buttons** is on by default. With control connected, hover over a button on the active frame. When the hand and action name appear, click once to change the volume, mute or lock the device. Availability depends on the frame and control connection. The hint appears outside the frame when there is room on the current display. Near a screen edge or the taskbar, it moves inside and the hand turns toward the button. The left edge accepts clicks slightly outside the button. Hovering sends no input. Dragging a resizable edge still resizes the window.
+
+### Show the iPad Dock
+
+In **Settings → Control → Configure shortcuts → System navigation**, assign a shortcut to **Show Dock (iPad)** and save it. With wired or wireless control active, open an app on the iPad, focus its preview and press the shortcut. Mirract swipes up a short distance from the bottom center and pauses to reveal the Dock. After rotating the iPad, wait for the preview orientation to settle.
 
 ### Go back with the right mouse button
 
@@ -252,7 +279,7 @@ Enable **Developer tools → Automation API**, apply the selected port, and copy
 | USB or Wi-Fi control sends no input | Check trust, Developer Mode, pairing, the DDI/HID status, and the selected device. |
 | [iPad mini USB video is 90° off](https://github.com/RayrenSX/iPhoneMirror/issues/109) | Reset manual rotation in the independent window. In USB AirPlay mode, rotate the Home Screen from portrait to landscape and back, pausing five seconds each time. Check the status bar and Dock. If the image stays sideways, include the model and a redacted capture log covering those turns. |
 | [Ñ or punctuation produces the wrong character](https://github.com/RayrenSX/iPhoneMirror/issues/114) | USB and Wi-Fi control forward physical key positions. Match the Windows layout and the iPhone hardware keyboard layout to your physical keyboard. With Spanish (Latin America), test the key to the right of L with and without Shift. |
-| [The iPhone camera viewfinder goes black during Wi-Fi control](https://github.com/RayrenSX/iPhoneMirror/issues/110) | On iOS 27 or later, keep AirPlay running and compare the viewfinder on the phone with wireless control on and off. Report whether the phone, the PC preview, or both go black. |
+| [The iPhone camera viewfinder goes black during Wi-Fi control](https://github.com/RayrenSX/iPhoneMirror/issues/110) | Select **Automatic** or **Direct multi-touch** and reconnect control. Use AirPlay for mirroring. Compare the viewfinder on the phone with wireless control on and off. Report whether the phone, the PC preview, or both go black. |
 | Bluetooth will not pair | Check BLE Peripheral support, AssistiveTouch, and the phone's binding. If prompted, remove the stale pairing on the phone before pairing again. |
 | Independent window is click-through | Restore interaction with `Ctrl+Alt+Shift+P` or the tray menu. |
 | OBS shows black | Confirm the independent window has video, then try Windows Graphics Capture and the same GPU for both apps. |

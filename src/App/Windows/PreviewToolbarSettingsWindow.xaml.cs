@@ -35,6 +35,15 @@ public partial class PreviewToolbarSettingsWindow : IPhoneMirror.UI.Controls.Rou
         _catalog = catalog; _preview = preview; _save = save;
         _baseline = initial.Normalize(); Draft = _baseline.Clone();
         InitializeComponent();
+        if (FocusBottom)
+        {
+            SetResourceReference(TitleProperty, "StatusBarCustomize");
+            // The zoomed lower edge can overlap a bright video or a sidebar.
+            ToolbarSurface.SetResourceReference(Border.BackgroundProperty, "WindowBackgroundBrush");
+            PreviewList.SetResourceReference(ToolTipProperty, "StatusBarHelp");
+            EmptyHint.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty, "StatusBarEmpty");
+            IconsOnlyCheck.SetResourceReference(ContentControl.ContentProperty, "StatusBarIcons");
+        }
         PreviewList.ItemsSource = _rows;
         BuildLibrary();
         Refresh();
@@ -211,8 +220,9 @@ public partial class PreviewToolbarSettingsWindow : IPhoneMirror.UI.Controls.Rou
         var visible = Rect.Intersect(viewport, itemBounds);
         if (visible.IsEmpty || visible.Width < 2) { SelectionTools.Visibility = Visibility.Hidden; return; }
         SelectionTools.Visibility = Visibility.Visible;
+        var top = FocusBottom ? itemBounds.Bottom + 6 : itemBounds.Top - SelectionTools.ActualHeight - 6;
         var margin = new Thickness(Math.Clamp(visible.Left, 8, Math.Max(8, EditorRoot.ActualWidth - SelectionTools.ActualWidth - 8)),
-            Math.Max(8, itemBounds.Top - SelectionTools.ActualHeight - 6), 0, 0);
+            Math.Clamp(top, 8, Math.Max(8, EditorRoot.ActualHeight - SelectionTools.ActualHeight - 8)), 0, 0);
         if (SelectionTools.Margin != margin) SelectionTools.Margin = margin;
     }
     internal bool SaveDraft()
@@ -228,7 +238,12 @@ public partial class PreviewToolbarSettingsWindow : IPhoneMirror.UI.Controls.Rou
         if (_refreshing || !CanEdit) return;
         Draft.IconsOnly = IconsOnlyCheck.IsChecked == true; Changed();
     }
-    private void OnReset(object sender, RoutedEventArgs e) { if (CanEdit) { Draft = new(); Changed(); } }
+    private void OnReset(object sender, RoutedEventArgs e)
+    {
+        if (!CanEdit) return;
+        Draft = FocusBottom ? PreviewToolbarSettings.StatusDefaults() : new();
+        Changed();
+    }
     private void OnDone(object sender, RoutedEventArgs e) { if (SaveDraft()) ExitFocusedEditor(true); }
     private void OnCancel(object sender, RoutedEventArgs e) => ExitFocusedEditor(false);
     private void OnKeyDown(object sender, KeyEventArgs e)

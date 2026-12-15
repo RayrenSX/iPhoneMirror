@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:IPhoneMirror.App.Controls"
                     xmlns:chrome="clr-namespace:IPhoneMirror.UI.Controls">
     <Style x:Key="SettingsActionButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
         <!-- SecondaryButton already draws focus on its rounded border.
@@ -122,6 +123,57 @@
         <Setter Property="CornerRadius" Value="12"/>
     </Style>
 
+    <DataTemplate x:Key="ControlInputSettings">
+        <Border Style="{StaticResource ControlSectionCard}">
+            <StackPanel>
+                <controls:ControlInputModePicker/>
+                <TextBlock Text="{Binding ControlInputHint}" Style="{StaticResource SettingsDescription}"
+                           AutomationProperties.AutomationId="ControlInputHint"/>
+                <TextBlock Text="{Binding ControlInputScopeDescription}" Style="{StaticResource SettingsDescription}"
+                           AutomationProperties.AutomationId="ControlInputScopeDescription"/>
+                <TextBlock Text="{DynamicResource ControlInputCameraWarning}" Foreground="{DynamicResource WarningBrush}"
+                           AutomationProperties.AutomationId="ControlInputCameraWarning">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource OptionalSettingsMessage}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ShowControlInputWarning}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Text="{Binding ControlInputStatus}" Style="{StaticResource OptionalSettingsMessage}"
+                           AutomationProperties.AutomationId="ControlInputStatus"/>
+                <TextBlock Text="{Binding ControlInputError}" Style="{StaticResource OptionalSettingsMessage}"
+                           AutomationProperties.AutomationId="ControlInputError" Foreground="{DynamicResource ErrorBrush}"/>
+                <Button Content="{DynamicResource ControlInputReconnect}" Command="{Binding ReconnectControlCommand}"
+                        AutomationProperties.AutomationId="ReconnectControlButton" Margin="0,8,0,0">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource SettingsActionButton}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ControlInputPending}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Border Style="{StaticResource SettingsOptionsCard}">
+                    <CheckBox Style="{StaticResource SettingsSwitchRow}"
+                              IsChecked="{Binding FrameButtonsEnabled, Mode=TwoWay}"
+                              AutomationProperties.AutomationId="FrameButtonsCheckBox"
+                              AutomationProperties.Name="{DynamicResource FrameButtonsLabel}">
+                        <TextBlock Text="{DynamicResource FrameButtonsLabel}" TextWrapping="Wrap"/>
+                    </CheckBox>
+                </Border>
+                <TextBlock Text="{DynamicResource FrameButtonsDescription}" Style="{StaticResource SettingsDescription}"/>
+            </StackPanel>
+        </Border>
+    </DataTemplate>
+
     <DataTemplate x:Key="UsbAutoMirroringSettings">
         <Border Style="{StaticResource ControlSectionCard}">
             <StackPanel>
@@ -134,8 +186,7 @@
                                   IsChecked="{Binding UsbAutoMirroringEnabled, Mode=TwoWay}">
                             <TextBlock Text="{DynamicResource UsbAutoMirroringTitle}" TextWrapping="Wrap"/>
                         </CheckBox>
-                        <TextBlock Text="{DynamicResource UsbAutoMirroringDescription}" Style="{StaticResource DetailLabel}" Margin="12,0,12,10"
-                                   TextWrapping="Wrap" Visibility="{DynamicResource InterfaceDescriptionsVisibility}"/>
+                        <TextBlock Text="{DynamicResource UsbAutoMirroringDescription}" Style="{StaticResource SettingsDescription}" Margin="12,0,12,10"/>
                         <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
                         <CheckBox Style="{StaticResource SettingsSwitchRow}"
                                   AutomationProperties.AutomationId="UsbAutoPreviewButton"
@@ -143,8 +194,7 @@
                                   IsChecked="{Binding UsbAutoPreviewEnabled, Mode=TwoWay}">
                             <TextBlock Text="{DynamicResource UsbAutoPreviewTitle}" TextWrapping="Wrap"/>
                         </CheckBox>
-                        <TextBlock Text="{DynamicResource UsbAutoPreviewDescription}" Style="{StaticResource DetailLabel}" Margin="12,0,12,10"
-                                   TextWrapping="Wrap" Visibility="{DynamicResource InterfaceDescriptionsVisibility}"/>
+                        <TextBlock Text="{DynamicResource UsbAutoPreviewDescription}" Style="{StaticResource SettingsDescription}" Margin="12,0,12,10"/>
                         <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
                         <CheckBox Style="{StaticResource SettingsSwitchRow}"
                                   AutomationProperties.AutomationId="UsbAutoVirtualCameraButton"
@@ -152,8 +202,7 @@
                                   IsChecked="{Binding UsbAutoVirtualCameraEnabled, Mode=TwoWay}">
                             <TextBlock Text="{DynamicResource UsbAutoVirtualCameraTitle}" TextWrapping="Wrap"/>
                         </CheckBox>
-                        <TextBlock Text="{DynamicResource UsbAutoVirtualCameraDescription}" Style="{StaticResource DetailLabel}" Margin="12,0,12,10"
-                                   TextWrapping="Wrap" Visibility="{DynamicResource InterfaceDescriptionsVisibility}"/>
+                        <TextBlock Text="{DynamicResource UsbAutoVirtualCameraDescription}" Style="{StaticResource SettingsDescription}" Margin="12,0,12,10"/>
                     </StackPanel>
                 </Border>
                 <TextBlock Text="{Binding UsbAutoMirroringStatus}" Foreground="{DynamicResource ErrorBrush}"
@@ -184,8 +233,7 @@
                                   IsChecked="{Binding UsbHealthEnabled, Mode=TwoWay}">
                             <TextBlock Text="{DynamicResource UsbHealthTitle}" TextWrapping="Wrap"/>
                         </CheckBox>
-                        <TextBlock Text="{DynamicResource UsbHealthDescription}" Style="{StaticResource DetailLabel}" Margin="12,0,12,10"
-                                   TextWrapping="Wrap" Visibility="{DynamicResource InterfaceDescriptionsVisibility}"/>
+                        <TextBlock Text="{DynamicResource UsbHealthDescription}" Style="{StaticResource SettingsDescription}" Margin="12,0,12,10"/>
                         <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
                         <DockPanel Margin="12,8">
                             <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}"
@@ -291,7 +339,7 @@
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         <Setter Property="VerticalContentAlignment" Value="Stretch"/>
         <Setter Property="Margin" Value="2"/>
-        <Setter Property="Padding" Value="7,6"/>
+        <Setter Property="Padding" Value="8,7"/>
         <Setter Property="MinHeight" Value="38"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
@@ -300,7 +348,6 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
                     <Border x:Name="TabRoot" Background="{TemplateBinding Background}"
-                            BorderBrush="Transparent" BorderThickness="1"
                             CornerRadius="10" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
                     </Border>
@@ -310,7 +357,6 @@
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="TabRoot" Property="Background" Value="{DynamicResource AccentBrush}"/>
-                            <Setter TargetName="TabRoot" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                             <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -320,6 +366,13 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <Style x:Key="ControlInputTabItem" TargetType="ListBoxItem" BasedOn="{StaticResource UsbModeTabItem}">
+        <Setter Property="Padding" Value="5,7"/>
+        <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
+        <Setter Property="AutomationProperties.HelpText" Value="{Binding Hint}"/>
+        <Setter Property="ToolTip" Value="{Binding Hint}"/>
     </Style>
 
     <Style x:Key="UsbModeInfoButton" TargetType="Button">
@@ -337,15 +390,17 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="InfoRoot" Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="9">
-                        <TextBlock Text="!" Foreground="{TemplateBinding Foreground}"
-                                   FontSize="{TemplateBinding FontSize}"
-                                   FontWeight="{TemplateBinding FontWeight}"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
+                    <Grid Background="Transparent">
+                        <Border x:Name="InfoRoot" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Width="18" Height="18" CornerRadius="9">
+                            <TextBlock Text="!" Foreground="{TemplateBinding Foreground}"
+                                       FontSize="{TemplateBinding FontSize}"
+                                       FontWeight="{TemplateBinding FontWeight}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="InfoRoot" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
@@ -377,34 +432,42 @@
                 Text="{Binding WirelessReceiverName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                 Style="{StaticResource ReceiverTextBox}"
                 MaxLength="63"/>
-            <TextBlock Text="{DynamicResource WirelessResolutionLabel}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
-            <ComboBox AutomationProperties.Name="{DynamicResource WirelessResolutionLabel}"
-                ItemsSource="{Binding WirelessDisplayProfiles}"
-                DisplayMemberPath="Label"
-                SelectedItem="{Binding SelectedWirelessDisplayProfile, Mode=TwoWay}"
-                AutomationProperties.AutomationId="WirelessResolutionComboBox"/>
-            <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource WirelessResolutionHelp}"
-                Foreground="{DynamicResource MutedTextBrush}"
-                FontSize="{DynamicResource CaptionFontSize}"
-                TextWrapping="Wrap"
-                Margin="0,6,0,0"/>
-            <TextBlock Text="{DynamicResource WirelessBackendLabel}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
-            <ComboBox AutomationProperties.Name="{DynamicResource WirelessBackendLabel}"
-                ItemsSource="{Binding WirelessReceiverBackends}"
-                DisplayMemberPath="Label"
-                SelectedItem="{Binding SelectedWirelessReceiverBackend, Mode=TwoWay}"
-                AutomationProperties.AutomationId="WirelessBackendComboBox"/>
-            <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{Binding AppliedWirelessBackendDisplay}"
-                Foreground="{DynamicResource MutedTextBrush}"
-                FontSize="{DynamicResource CaptionFontSize}"
-                TextWrapping="Wrap"
-                Margin="1,4,0,0"/>
-            <StackPanel Visibility="{Binding WirelessRaopPortVisibility}" Margin="0,10,0,0">
-                <TextBlock Text="{DynamicResource WirelessRaopPortLabel}" Style="{StaticResource DetailLabel}" Margin="0,0,0,5"/>
-                <TextBox AutomationProperties.Name="{DynamicResource WirelessRaopPortLabel}"
-                         AutomationProperties.AutomationId="WirelessRaopPortTextBox"
-                         Text="{Binding WirelessRaopPortText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                         Style="{StaticResource ReceiverTextBox}" MaxLength="5"/>
+            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource WirelessQualityFields}"/>
+            <TextBlock Text="{DynamicResource WirelessResolutionHelp}" Style="{StaticResource SettingsDescription}"/>
+            <UniformGrid Rows="1" Margin="0,10,0,0" Grid.IsSharedSizeScope="True">
+                <Grid>
+                    <Grid.Style>
+                        <Style TargetType="Grid">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding WirelessRaopPortVisibility}" Value="Visible">
+                                    <Setter Property="Margin" Value="0,0,4,0"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" SharedSizeGroup="ReceiverLabel"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="{DynamicResource WirelessBackendLabel}" Style="{StaticResource PairedSettingsLabel}"/>
+                    <ComboBox Grid.Row="1" AutomationProperties.Name="{DynamicResource WirelessBackendLabel}"
+                        AutomationProperties.AutomationId="WirelessBackendComboBox"
+                        ItemsSource="{Binding WirelessReceiverBackends}" DisplayMemberPath="Label"
+                        SelectedItem="{Binding SelectedWirelessReceiverBackend, Mode=TwoWay}"/>
+                </Grid>
+                <Grid Visibility="{Binding WirelessRaopPortVisibility}" Margin="4,0,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" SharedSizeGroup="ReceiverLabel"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="{DynamicResource WirelessRaopPortLabel}" Style="{StaticResource PairedSettingsLabel}"/>
+                    <TextBox Grid.Row="1" AutomationProperties.Name="{DynamicResource WirelessRaopPortLabel}"
+                        AutomationProperties.AutomationId="WirelessRaopPortTextBox"
+                        Text="{Binding WirelessRaopPortText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        Style="{StaticResource ReceiverTextBox}" MaxLength="5"/>
+                </Grid>
+            </UniformGrid>
+            <StackPanel Visibility="{Binding WirelessRaopPortVisibility}">
                 <TextBlock Text="{Binding WirelessRaopPortValidation}" Visibility="{Binding WirelessRaopPortValidationVisibility}"
                            TextWrapping="Wrap" Foreground="{DynamicResource ErrorBrush}" FontSize="{DynamicResource CaptionFontSize}" Margin="0,5,0,0"/>
                 <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource WirelessRaopPortHelp}" TextWrapping="Wrap"
@@ -426,7 +489,7 @@
                     FontSize="{DynamicResource CaptionFontSize}"
                     TextWrapping="Wrap"/>
             </DockPanel>
-            <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{Binding AppliedWirelessProfileDisplay}"
+            <TextBlock Style="{StaticResource OptionalSettingsMessage}" Text="{Binding AppliedWirelessProfileDisplay}"
                 Foreground="{DynamicResource MutedTextBrush}"
                 FontSize="{DynamicResource CaptionFontSize}"
                 TextWrapping="Wrap"

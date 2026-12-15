@@ -47,7 +47,7 @@ internal static class WiredControlLiveCountdownTest
             // The informational prerequisites have been acknowledged for this
             // explicitly requested hardware test. No phone trust, pairing,
             // Developer Mode, driver or other security setting is changed.
-            modelType.GetField("_wiredControlPrerequisiteAcknowledged", Instance)!.SetValue(model, true);
+            Program.MarkPrerequisitesShown((IPhoneMirror.App.ViewModels.MainViewModel)model);
             typeof(MainWindow).GetMethod("OnStartUsbControlClick", Instance)!
                 .Invoke(main, [main, new RoutedEventArgs()]);
             var window = app.Windows.Cast<Window>().Single(w => w is ReverseControlStatusWindow);

@@ -11,25 +11,37 @@ internal sealed class PreviewToolbarSettings
     internal static readonly string[] AvailableItems = ["WirelessControlButton", "UsbControlButton", "BluetoothControlButton",
         "QuickMediaOutputButton", "QuickImageSettingsButton", "QuickPreviewWindowButton", "QuickScreenshotButton",
         "QuickCopyScreenTextButton", "QuickSendPreviewFilesButton", "QuickFullScreenButton"];
+    internal static readonly string[] StatusItems = ["Resolution", "FrameRate", "Latency", "Audio", "Battery", "Temperature"];
+    internal bool IsStatusBar { get; init; }
+    internal static PreviewToolbarSettings StatusDefaults() => new() { IsStatusBar = true, Items = StatusItems.ToList() };
     public List<string> Items { get; set; } = DefaultItems.ToList();
     public bool IconsOnly { get; set; }
-    public PreviewToolbarSettings Clone() => new() { Items = Items.ToList(), IconsOnly = IconsOnly };
+    public PreviewToolbarSettings Clone() => new() { Items = Items.ToList(), IconsOnly = IconsOnly, IsStatusBar = IsStatusBar };
     internal PreviewToolbarSettings Normalize()
     {
-        var valid = (Items ?? DefaultItems.ToList()).Where(id => AvailableItems.Contains(id, StringComparer.Ordinal))
+        var defaults = IsStatusBar ? StatusItems : DefaultItems;
+        var available = IsStatusBar ? StatusItems : AvailableItems;
+        var valid = (Items ?? defaults.ToList()).Where(id => available.Contains(id, StringComparer.Ordinal))
             .Distinct(StringComparer.Ordinal).ToList();
-        if (Items is { Count: > 0 } && valid.Count == 0) valid = DefaultItems.ToList();
-        return new() { Items = valid, IconsOnly = IconsOnly };
+        if (Items is { Count: > 0 } && valid.Count == 0) valid = defaults.ToList();
+        return new() { Items = valid, IconsOnly = IconsOnly, IsStatusBar = IsStatusBar };
     }
 }
 
-internal sealed class PreviewToolbarSettingsConverter : JsonConverter<PreviewToolbarSettings>
+internal sealed class PreviewStatusBarSettingsConverter : PreviewToolbarSettingsConverter
 {
+    protected override bool IsStatusBar => true;
+}
+
+internal class PreviewToolbarSettingsConverter : JsonConverter<PreviewToolbarSettings>
+{
+    protected virtual bool IsStatusBar => false;
+
     public override PreviewToolbarSettings Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
     {
         using var document = JsonDocument.ParseValue(ref reader);
         var root = document.RootElement;
-        var value = new PreviewToolbarSettings();
+        var value = IsStatusBar ? PreviewToolbarSettings.StatusDefaults() : new PreviewToolbarSettings();
         if (root.ValueKind != JsonValueKind.Object) return value;
         if (root.TryGetProperty("IconsOnly", out var mode) && mode.ValueKind is JsonValueKind.True or JsonValueKind.False)
             value.IconsOnly = mode.GetBoolean();

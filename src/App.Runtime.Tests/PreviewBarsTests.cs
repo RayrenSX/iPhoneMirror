@@ -3,6 +3,8 @@ using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using IPhoneMirror.App.Interop;
+using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Updater;
 using IPhoneMirror.App.ViewModels;
 
@@ -54,25 +56,110 @@ internal static partial class Program
             AssertBars(true, true);
             SetKeyboardField(vm, "_isMediaCasting", true);
             KeyboardCall(vm, "OnPropertyChanged", nameof(MainViewModel.PreviewAndObsVisibility));
+            var statistics = (Panel)window.FindName("StatisticsItems");
+            var statisticsViewport = (ScrollViewer)window.FindName("StatisticsViewport");
+            var usbHealth = (TextBlock)window.FindName("UsbHealthStatus");
+            var temperature = (TextBlock)window.FindName("UsbTemperatureStatus");
+            var batterySlot = (Border)window.FindName("BatteryMetric");
+            var temperatureSlot = (Border)window.FindName("TemperatureMetric");
+            var groups = statistics.Children.OfType<StackPanel>().ToArray();
+            void AssertDetailedRowFits()
+            {
+                var scale = System.Windows.Media.VisualTreeHelper.GetDpi(statistics).DpiScaleX;
+                var readingScale = (double)window.FindResource("BodyFontSize") / 14;
+                var required = groups.Sum(group =>
+                    Math.Ceiling(Math.Max(group.MinWidth, 125 * readingScale) * scale) +
+                    Math.Ceiling((group.Margin.Left + group.Margin.Right) * scale));
+                var usbWidth = batterySlot.DesiredSize.Width + temperatureSlot.DesiredSize.Width;
+                if ((statisticsViewport.ViewportWidth - usbWidth) * scale < required) return;
+                InteractionAssert(statisticsViewport.ScrollableWidth == 0 &&
+                    statisticsViewport.ComputedHorizontalScrollBarVisibility != Visibility.Visible,
+                    $"A fitting status row scrolls at width {window.ActualWidth}, USB health width {usbWidth}.");
+            }
+            InteractionAssert(!usbHealth.IsVisible && !temperature.IsVisible, "USB health reserves space with no USB device.");
+            KeyboardCall(vm, "ApplyCaptureStatus", new NativeCaptureStatus
+            {
+                State = CaptureState.Streaming, Width = 2360, Height = 1640, Fps = 59.9,
+                LatencyMs = 3.7, AudioSampleRate = 48000, AudioChannels = 2, Message = string.Empty,
+            });
+            SetKeyboardField(vm, "_batteryDevice", "preview-bars-fixture");
+            SetKeyboardField(vm, "_batterySample", new UsbBatterySample(48, false, 36.5));
+            KeyboardCall(vm, "NotifyUsbHealthProperties");
             var originalWidth = window.Width;
             var originalDescriptions = vm.HideInterfaceDescriptions;
             try
             {
+                // Adjacent widths exercise the remainder of the four-way split at fractional DPI.
+                vm.HideInterfaceDescriptions = false;
+                foreach (var width in Enumerable.Range(1650, 7))
+                {
+                    window.Width = width;
+                    Layout();
+                    AssertDetailedRowFits();
+                    SetKeyboardField(vm, "_batteryDevice", null);
+                    KeyboardCall(vm, "NotifyUsbHealthProperties");
+                    Layout();
+                    AssertDetailedRowFits();
+                    SetKeyboardField(vm, "_batteryDevice", "preview-bars-fixture");
+                    KeyboardCall(vm, "NotifyUsbHealthProperties");
+                    Layout();
+                    AssertDetailedRowFits();
+                }
                 foreach (var hidden in new[] { false, true })
                 foreach (var width in new[] { 1800d, 1440d, 1280d })
                 {
-                    vm.HideInterfaceDescriptions = hidden; window.Width = width; Layout();
-                    var metrics = ((Panel)window.FindName("StatisticsItems")).Children.OfType<StackPanel>().ToArray();
-                    var tops = metrics.Select(item => item.TransformToAncestor(status).Transform(new Point()).Y).ToArray();
-                    InteractionAssert(metrics.Length == 4 && tops.Max() - tops.Min() < 1,
-                        $"The status bar wrapped audio to a second row at width {width}, descriptions hidden={hidden}.");
-                    InteractionAssert(((ScrollViewer)window.FindName("StatisticsViewport")).ComputedVerticalScrollBarVisibility != Visibility.Visible,
-                        "The metrics strip introduced vertical scrolling.");
+                    vm.HideInterfaceDescriptions = hidden;
+                    window.Width = width;
+                    Layout();
+                    var metrics = groups.Select(item =>
+                        item.TransformToAncestor(statistics).TransformBounds(new Rect(item.RenderSize))).ToArray();
+                    var health = usbHealth.TransformToAncestor(statistics).TransformBounds(new Rect(usbHealth.RenderSize));
+                    var heat = temperature.TransformToAncestor(statistics).TransformBounds(new Rect(temperature.RenderSize));
+                    InteractionAssert(metrics.Length == 4 && metrics.Max(bounds => bounds.Top) - metrics.Min(bounds => bounds.Top) < 1 &&
+                        usbHealth.IsVisible && usbHealth.Text.Contains("48", StringComparison.Ordinal) &&
+                        temperature.IsVisible && heat.Left >= health.Right && Math.Abs(heat.Top - health.Top) <= 1 &&
+                        health.Left >= metrics[^1].Right && health.Top >= metrics[^1].Top - 1 && health.Bottom <= metrics[^1].Bottom + 1,
+                        $"The projection metrics and USB health did not share a row at width {width}, descriptions hidden={hidden}.");
+                    InteractionAssert(statisticsViewport.ComputedVerticalScrollBarVisibility != Visibility.Visible &&
+                        heat.Right <= statisticsViewport.ExtentWidth + 1,
+                        "The statistics strip cannot show USB health by horizontal scrolling.");
+                    if (hidden)
+                    {
+                        var resolution = groups[0];
+                        InteractionAssert(statistics.ActualHeight <= resolution.DesiredSize.Height + 1 &&
+                            metrics[0].Right <= metrics[1].Left,
+                            "Compact status bar retained the detailed row height or clipped the resolution.");
+                    }
+                    else AssertDetailedRowFits();
                     SaveWindowRender(window, Path.Combine(output, $"status-single-row-{width}-descriptions-{!hidden}.png"));
+                    if (!hidden && width == 1800 && statisticsViewport.ScrollableWidth == 0)
+                    {
+                        var audio = groups[^1];
+                        var audioWidth = audio.ActualWidth;
+                        SetKeyboardField(vm, "_batteryDevice", null);
+                        KeyboardCall(vm, "NotifyUsbHealthProperties");
+                        Layout();
+                        InteractionAssert(batterySlot.DesiredSize.Width == 0 && temperatureSlot.DesiredSize.Width == 0 && audio.ActualWidth > audioWidth,
+                            "Disconnecting USB did not return the space to the metrics.");
+                        SetKeyboardField(vm, "_batteryDevice", "preview-bars-fixture");
+                        KeyboardCall(vm, "NotifyUsbHealthProperties");
+                        Layout();
+                        InteractionAssert(Math.Abs(audio.ActualWidth - audioWidth) < 1,
+                            "Reconnecting USB did not restore the original metrics layout.");
+                    }
                 }
             }
-            finally { vm.HideInterfaceDescriptions = originalDescriptions; window.Width = originalWidth; Layout(); }
-            Console.WriteLine("PASS status row: resolution/FPS/latency/audio stay side by side at three widths with descriptions shown or hidden.");
+            finally
+            {
+                SetKeyboardField(vm, "_batteryDevice", null);
+                SetKeyboardField(vm, "_batterySample", null);
+                KeyboardCall(vm, "NotifyUsbHealthProperties");
+                KeyboardCall(vm, "ApplyCaptureStatus", new NativeCaptureStatus { State = CaptureState.Stopped, Message = string.Empty });
+                vm.HideInterfaceDescriptions = originalDescriptions;
+                window.Width = originalWidth;
+                Layout();
+            }
+            Console.WriteLine("PASS status row: projection metrics and USB health share one row at three widths in both description modes.");
         }
 
         app.IsUiPreviewMode = false;

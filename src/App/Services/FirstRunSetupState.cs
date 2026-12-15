@@ -43,6 +43,32 @@ internal sealed class FirstRunSetupState
     public bool WirelessRestarted { get; set; }
     public WirelessReceiverBackend? WirelessBackendDraft { get; set; }
     public string? WirelessProfileDraft { get; set; }
+    public int? WirelessFrameRateDraft { get; set; }
+
+    // The wizard owns its checkpoint. A deferred page must never edit the
+    // live settings window, and skipped choices must not reach validation.
+    [JsonIgnore] public IReadOnlyList<WirelessDisplayProfile> WirelessDisplayProfiles =>
+        WirelessReceiverConfiguration.DisplayProfiles;
+    [JsonIgnore] public IReadOnlyList<int> WirelessFrameRates => WirelessReceiverConfiguration.FrameRates;
+    [JsonIgnore] public WirelessDisplayProfile SelectedWirelessDisplayProfile
+    {
+        get => WirelessReceiverConfiguration.ProfileForSavedId(WirelessProfileDraft);
+        set
+        {
+            if (value is null) return;
+            WirelessFrameRateDraft = SelectedWirelessFrameRate;
+            WirelessProfileDraft = value.Id;
+        }
+    }
+    [JsonIgnore] public int SelectedWirelessFrameRate
+    {
+        get => (int)SelectedWirelessDisplayProfile.WithFrameRate(WirelessFrameRateDraft).FrameRate;
+        set { if (WirelessFrameRates.Contains(value)) WirelessFrameRateDraft = value; }
+    }
+    internal WirelessDisplayProfile? ConfirmedWirelessQuality =>
+        CustomizeDisplay && GlobalOutcomes.GetValueOrDefault(SetupStep.WirelessDisplay) == SetupOutcome.Verified &&
+        WirelessProfileDraft is not null ? SelectedWirelessDisplayProfile.WithFrameRate(SelectedWirelessFrameRate) : null;
+
     public int DisplayDeviceIndex { get; set; }
     public List<SetupDevice> Devices { get; set; } = [];
     public Dictionary<SetupStep, SetupOutcome> GlobalOutcomes { get; set; } = [];
@@ -110,6 +136,15 @@ internal sealed class FirstRunSetupState
     {
         if (outcome == SetupOutcome.Skipped && !CanSkip) throw new InvalidOperationException("Setup is already complete.");
         if (Step == SetupStep.ApplicationMode) ApplicationModeDraft = null;
+        if (Step == SetupStep.WirelessBackend && outcome == SetupOutcome.Skipped)
+            WirelessBackendDraft = null;
+        if ((Step == SetupStep.WirelessDisplay && outcome == SetupOutcome.Skipped) ||
+            (Step == SetupStep.Display && (!CustomizeDisplay || outcome == SetupOutcome.Skipped)))
+        {
+            WirelessProfileDraft = null;
+            WirelessFrameRateDraft = null;
+            GlobalOutcomes.Remove(SetupStep.WirelessDisplay);
+        }
         Outcomes[Step] = outcome;
     }
     internal void Skip()

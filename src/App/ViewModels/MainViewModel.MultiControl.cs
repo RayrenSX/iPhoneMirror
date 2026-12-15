@@ -72,15 +72,17 @@ internal sealed partial class MainViewModel
             AppleDeviceIdentity.Matches(c.AppleUdid, appleUdid));
     }
 
-    private Task StartDeviceControlAsync(string? udid, bool wireless, bool allowScreenStream = false)
+    private Task StartDeviceControlAsync(string? udid, bool wireless, bool allowScreenStream = false,
+        bool reconnect = false)
     {
         var target = udid ?? SelectedDevice?.Udid;
         if (_disposed || _nativeKeyboardChanging || target is null) return Task.CompletedTask;
         var device = Devices.FirstOrDefault(d => DeviceViewModel.UdidEquals(d.Udid, target));
         var control = GetOrCreateControl(target);
-        control.ControlStatus.QuietAutomaticStartup = _mirroringControlStartup.Contains(target) || _deviceHubConnectionStartup.Contains(target);
         var mode = wireless ? ControlStatusMode.Wireless : ControlStatusMode.Usb;
         if (control.Enabled || control.Starting || control.Stopping) return Task.CompletedTask;
+        control.ControlStatus.QuietAutomaticStartup = reconnect ||
+            _mirroringControlStartup.Contains(target) || _deviceHubConnectionStartup.Contains(target);
         if (IsDeviceControlBusy(target))
         {
             control.ControlStatus.Failed(mode, device?.Name ?? "iPhone",
@@ -161,6 +163,11 @@ internal sealed partial class MainViewModel
                 wireless ? ReverseControlMode.Wireless : ReverseControlMode.Usb);
             if (!ValidateControlBinding(control, device, mode)) return;
             control.AppleUdid = control.Binding!.TargetStableId;
+            // Recovery retains the mode admitted at startup. A saved change
+            // must never start a screen stream halfway through this session.
+            if (!automaticRecovery)
+                control.InputMode = allowScreenStream || AutomationControlStartup.Contains(target)
+                    ? ControlInputMode.Auto : ControlInputModeFor(control.AppleUdid);
             if (wireless) await EnableWirelessControlCoreAsync(control, token, allowScreenStream);
             else await EnableUsbControlCoreAsync(control, token, allowScreenStream);
         }

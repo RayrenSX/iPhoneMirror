@@ -311,7 +311,7 @@ public partial class DeviceBindingWindow : IPhoneMirror.UI.Controls.RoundedWindo
     private async Task<bool> EnsureAirPlayReceiverAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (_viewModel.SelectedWirelessReceiverBackend.Backend == WirelessReceiverBackend.UxPlay &&
+        if (_viewModel.ConfiguredWirelessBackend == WirelessReceiverBackend.UxPlay &&
             !new WirelessReceiverService().IsBackendAvailable(WirelessReceiverBackend.UxPlay))
         {
             var download = new ComponentDownloadWindow { Owner = this };

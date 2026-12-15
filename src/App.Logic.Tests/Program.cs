@@ -3568,11 +3568,13 @@ try
     {
         ("maximum-ipad", "maximum"), ("maximum-ipad-pro", "maximum"),
         (" NATIVE-2796 ", "maximum"), ("maximum", "maximum"),
-        ("720p", "720p"), ("invalid-profile", "1080p"),
+        ("720p", "720p"), ("540p", "540p"), ("1080p", "1080p"), ("invalid-profile", "1080p"),
     })
     {
         File.WriteAllText(wirelessMigrationPath, JsonSerializer.Serialize(new { WirelessDisplayProfileId = savedId }));
         var wirelessStore = new UpdateSettingsStore(wirelessMigrationPath);
+        Equal<int?>(expectedId is "540p" or "720p" ? 30 : 60, wirelessStore.Load().WirelessFrameRate,
+            "legacy wireless settings keep the exact frame rate of their old preset");
         Equal(expectedId, wirelessStore.Load().WirelessDisplayProfileId,
             "saved wireless profiles migrate to visible choices on disk load");
         Equal(expectedId, JsonSerializer.Deserialize<UpdateSettings>(File.ReadAllText(wirelessMigrationPath))!.WirelessDisplayProfileId,
@@ -4548,8 +4550,23 @@ Equal(false, WirelessReceiverConfiguration.RequiresOriginalQualityWarning(
     "wireless 1080p profile does not require the original-quality warning");
 Equal(true, WirelessReceiverConfiguration.IsSupportedDisplayProfile(1280, 720, 30),
     "wireless 720p weak-network profile is supported");
-Equal(false, WirelessReceiverConfiguration.IsSupportedDisplayProfile(1280, 720, 60),
-    "unsupported wireless profile combinations are rejected");
+foreach (var resolution in WirelessReceiverConfiguration.DisplayProfiles)
+foreach (var fps in new[] { 30, 60 })
+{
+    var selected = resolution.WithFrameRate(fps);
+    var advertised = WirelessReceiverConfiguration.ReceiverCapabilityFor(selected, null);
+    Equal((resolution.Width, resolution.Height, (uint)fps), (advertised.Width, advertised.Height, advertised.FrameRate),
+        "wireless frame rate survives capability negotiation");
+    Equal(true, WirelessReceiverConfiguration.IsSupportedDisplayProfile(selected.Width, selected.Height, selected.FrameRate),
+        "both rates are accepted for every advertised resolution");
+    Equal((uint)fps, WirelessReceiverConfiguration.ResolveDisplayProfile(selected, ["iPhone18,3"]).FrameRate,
+        "automatic original quality preserves the chosen frame rate");
+    Equal(fps == resolution.FrameRate, selected.Matches(resolution), "a rate-only change requires applying");
+    Equal(true, selected.Label.Contains($"{fps} fps") && !selected.ResolutionLabel.Contains("fps"),
+        "only applied quality summaries include the negotiated rate");
+}
+Equal(false, WirelessReceiverConfiguration.IsSupportedDisplayProfile(1280, 720, 120),
+    "unsupported wireless frame rates are rejected");
 Equal(CaptureMuxEndpointLease.KeyFor("00008120-001e29591a040032"),
     CaptureMuxEndpointLease.KeyFor("00008120001E29591A040032"), "Capture mux identity normalization matches native helper");
 Equal<string?>(null, CaptureMuxEndpointLease.KeyFor("bad/path"), "Invalid capture mux identity rejected");

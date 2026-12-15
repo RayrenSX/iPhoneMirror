@@ -474,8 +474,8 @@ internal static partial class Program
 
                 var vm = (ViewModels.MainViewModel)KeyboardField(window, "_viewModel");
                 var target = (string)KeyboardField(window, "ActiveInputDeviceUdid");
-                var swipeRoute = vm.CaptureSwipeBackRoute(target, () => true);
-                var tapRoute = vm.CaptureSwipeBackRoute(target, () => true, edgeSwipe: false);
+                var swipeRoute = vm.CaptureNavigationRoute(target, () => true);
+                var tapRoute = vm.CaptureNavigationRoute(target, () => true, edgeSwipe: false);
                 var frame = BackButtonFrame(420, 900, 22, 76);
                 var readFrame = (Func<Interop.VideoFrame?>)(() => frame);
                 packets.SetLength(0);

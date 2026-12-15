@@ -46,12 +46,22 @@ internal sealed class DeviceAppearanceCache
         }
     }
 
+    private static bool HasFinish(string? model, DeviceAppearance appearance)
+    {
+        // A partial Duo read can return placeholders in both fields. Do
+        // not let a placeholder erase a prior finish or block a bound USB
+        // lookup. Numeric tokens are model-specific on other devices.
+        bool Present(string? value) => !string.IsNullOrWhiteSpace(value) &&
+            (model != "iPhone19,4" || (value.Trim() != "0" &&
+                !value.Trim().Equals("unknown", StringComparison.OrdinalIgnoreCase)));
+        return Present(appearance.EnclosureColor) || Present(appearance.HousingColor);
+    }
+
     internal DeviceAppearance ForProjection(DeviceViewModel device, DeviceBindingManager bindings)
     {
         var appearance = device.Appearance;
         if (!device.IsWireless || string.IsNullOrWhiteSpace(device.ProductType) ||
-            !string.IsNullOrWhiteSpace(appearance.EnclosureColor) ||
-            !string.IsNullOrWhiteSpace(appearance.HousingColor)) return appearance;
+            HasFinish(device.ProductType, appearance)) return appearance;
         var wiredId = bindings.FindByIdentity(DeviceIdentityType.AirPlay, device.Udid)?.WiredIdentity?.Udid;
         if (string.IsNullOrWhiteSpace(wiredId)) return appearance;
 
@@ -73,7 +83,7 @@ internal sealed class DeviceAppearanceCache
             var key = CacheKey(identity);
             entries.TryGetValue(key, out var saved);
             if (saved?.ProductType != model) saved = null;
-            var hasHousingRead = !string.IsNullOrWhiteSpace(current.EnclosureColor) || !string.IsNullOrWhiteSpace(current.HousingColor);
+            var hasHousingRead = HasFinish(model, current);
             var merged = new DeviceAppearance(
                 string.IsNullOrWhiteSpace(current.FrontColor) ? saved?.Appearance?.FrontColor ?? "" : current.FrontColor,
                 hasHousingRead ? current.EnclosureColor : saved?.Appearance?.EnclosureColor ?? "",

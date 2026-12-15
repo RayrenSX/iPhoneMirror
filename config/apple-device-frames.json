@@ -4665,7 +4665,9 @@
           "assetId": "iphone-duo",
           "tokens": [
             "night-sky",
-            "night sky"
+            "night sky",
+            "9",
+            "nightsky"
           ],
           "source": "https://devimages-cdn.apple.com/design/resources/download/Bezel-iPhone-Duo.dmg#iPhone%20Duo%20-%20Night%20Sky%20-%20Outer%20Closed%20Portrait.png",
           "sha256": "f972a6062a0ca2bef2186d61366beaf746a7725a34a4bfa1dabc4410d7c0dbdf",
@@ -4681,7 +4683,10 @@
           "assetId": "iphone-duo-star-white",
           "tokens": [
             "star-white",
-            "star white"
+            "star white",
+            "2",
+            "starwhite",
+            "white"
           ],
           "source": "https://devimages-cdn.apple.com/design/resources/download/Bezel-iPhone-Duo.dmg#iPhone%20Duo%20-%20Star%20White%20-%20Outer%20Closed%20Portrait.png",
           "sha256": "1129243087c318fdb993ee64fe1e0df6db27b33d1d8176cd9f4be59a88925145",
@@ -4715,7 +4720,9 @@
               "assetId": "iphone-duo-inner",
               "tokens": [
                 "night-sky",
-                "night sky"
+                "night sky",
+                "9",
+                "nightsky"
               ],
               "source": "https://devimages-cdn.apple.com/design/resources/download/Bezel-iPhone-Duo.dmg#iPhone%20Duo%20-%20Night%20Sky%20-%20Inner%20Open%20Portrait.png",
               "sha256": "1c7d543f4eb14730580a0321476d3cfed7b28d5f1b4f46507e3867f70537cb5e",
@@ -4731,7 +4738,10 @@
               "assetId": "iphone-duo-inner-star-white",
               "tokens": [
                 "star-white",
-                "star white"
+                "star white",
+                "2",
+                "starwhite",
+                "white"
               ],
               "source": "https://devimages-cdn.apple.com/design/resources/download/Bezel-iPhone-Duo.dmg#iPhone%20Duo%20-%20Star%20White%20-%20Inner%20Open%20Portrait.png",
               "sha256": "fb37b8002e055fd10b397bc3b0cd96ab79ad75cf643f50e1839e3c59d8f33714",

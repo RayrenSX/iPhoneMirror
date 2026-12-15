@@ -321,6 +321,10 @@ IM_API std::int32_t IM_CALL im_wireless_receiver_start_with_port(
     const wchar_t* receiver_name, const wchar_t* host_path,
     std::uint32_t width, std::uint32_t height, std::uint32_t frame_rate,
     std::uint32_t raop_port);
+// Use the application adapter with a separately verified UxPlay runtime.
+IM_API std::int32_t IM_CALL im_wireless_receiver_start_uxplay(
+    const wchar_t* receiver_name, const wchar_t* host_path, const wchar_t* uxplay_path,
+    std::uint32_t width, std::uint32_t height, std::uint32_t frame_rate);
 IM_API void IM_CALL im_wireless_receiver_stop();
 IM_API std::int32_t IM_CALL im_wireless_receiver_get_status(
     std::int32_t* running, std::int32_t* ready);

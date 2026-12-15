@@ -47,6 +47,11 @@ internal static partial class Program
             if (args is ["--wired-readiness-review", var wiredReadinessOutput])
                 return RunWiredReadinessReview(wiredReadinessOutput);
             if (args is ["--projection-audio", var audioOutput]) return RunProjectionAudioTests(audioOutput);
+            if (Environment.GetEnvironmentVariable("IPHONE_MIRROR_TEST_RECEIVER") is { } fixture)
+            {
+                if (args is ["--check-runtime"]) return fixture == "probe-failure" ? 42 : 0;
+                if (args.FirstOrDefault() == "--pipe") return RunReceiverFixture(args);
+            }
             // Native hub fixture: capture the real child command line without
             // opening a network receiver, enumerating devices or sending input.
             if (args.FirstOrDefault() == "--pipe" && args.Contains("RAOP port test") &&
@@ -66,6 +71,7 @@ internal static partial class Program
             if (args is ["--rounded-window-recovery", var roundedRecoveryOutput]) return RunRoundedWindowRecoveryTests(roundedRecoveryOutput);
             if (args is ["--about-usability", var aboutUsabilityOutput]) return RunAboutUsabilityTests(aboutUsabilityOutput);
             if (args is ["--donation-integrity", var donationIntegrityOutput]) return RunDonationIntegrityTests(donationIntegrityOutput);
+            if (args is ["--frame-buttons", var buttonOutput]) return RunFrameButtonTests(buttonOutput);
             if (args is ["--phone-frame", var phoneFrameOutput]) return RunPhoneFrameTests(phoneFrameOutput);
             if (args is ["--device-corner-clipping", var cornerClippingOutput]) return RunDeviceCornerClippingTests(cornerClippingOutput);
             if (args is ["--independent-corner-profiles", var independentCornersOutput]) return RunIndependentCornerProfileTests(independentCornersOutput);
@@ -74,6 +80,7 @@ internal static partial class Program
             if (args is ["--source-card-persistence-step", var sourceSettingsPath, var sourceSettingsStep])
                 return RunSourceCardPersistenceStep(sourceSettingsPath, sourceSettingsStep);
             if (args is ["--toolbar-customization", var customizeToolbarOutput]) return RunPreviewToolbarCustomizationTests(customizeToolbarOutput);
+            if (args is ["--status-customization", var statusOutput]) return RunStatusBarCustomizationTests(statusOutput);
             if (args is ["--toolbar-drag", var toolbarDragOutput]) return RunToolbarDragTests(toolbarDragOutput);
             if (args is ["--preview-tools"]) return RunPreviewToolsTests();
             if (args is ["--automatic-usb-mirroring"]) return RunAutomaticUsbMirroringTests();

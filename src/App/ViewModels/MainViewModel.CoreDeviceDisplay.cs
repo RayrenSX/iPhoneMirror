@@ -313,7 +313,7 @@ internal sealed partial class MainViewModel
         catch (Exception error) { DiagnosticLogger.Exception("capture", "coredevice_mirror_disconnected", error); }
     }
 
-    private bool IsIPhoneDuo(DeviceViewModel device) =>
+    internal bool IsIPhoneDuo(DeviceViewModel device) =>
         IsDuoProduct(device) || (_identityResolver.Resolve(device).AppleUdid is { Length: > 0 } appleUdid &&
             Devices.Any(candidate => DeviceViewModel.UdidEquals(candidate.Udid, appleUdid) && IsDuoProduct(candidate)));
 
@@ -326,15 +326,56 @@ internal sealed partial class MainViewModel
         // this device's live capture to disambiguate the built-in panels.
         if (_sessions.Get(device.Udid) is not { HasSession: true, IsStopping: false, Handle: { } handle } capture)
             return default;
+        if (capture.LastDuoPanelGeometry is { Width: > 0, Height: > 0 } panel && IsIPhoneDuo(device))
+            return panel;
         if (capture.SourceGeometry is { Width: > 0, Height: > 0 } geometry) return geometry;
         var status = _captureStatusReader(handle);
         return status.State == CaptureState.Streaming ? (status.Width, status.Height) : default;
     }
 
-    private async Task UpdateCoreDeviceControlPreviewAsync(string udid, uint width, uint height)
+    // The renderer knows about a fold before the periodic capture poll. Queue
+    // the panel update after releasing old contacts and before new pointer input.
+    internal void ObserveRenderedPanel(DeviceViewModel device, ulong handle, uint width, uint height)
     {
-        if (FindControl(udid) is not { } control) return;
+        if (_disposed || handle == 0 || width == 0 || height == 0 || width == height ||
+            _sessions.Get(device.Udid) is not { HasSession: true, IsStopping: false } state ||
+            state.Handle?.RawHandle != handle || !IsIPhoneDuo(device)) return;
+        state.SourceGeometry = (width, height);
+        if (state.LastDuoPanelGeometry != (width, height)) return;
+        ++state.RenderedDuoPanelRevision;
+        _ = UpdateCoreDeviceControlPreviewAsync(device.Udid, width, height);
+    }
+
+    // A renderer notification can arrive while a background status read is
+    // in flight. Don't route the next touch back to the old panel on return.
+    internal static void KeepNewerPanel(DeviceCaptureState state, uint panelAtPoll,
+        ref NativeCaptureStatus status)
+    {
+        if (status.State == CaptureState.Streaming && state.RenderedDuoPanelRevision != panelAtPoll &&
+            state.LastDuoPanelGeometry is { Width: > 0, Height: > 0 } latest)
+            (status.Width, status.Height) = latest;
+    }
+
+    // Startup and HID recovery can span a fold. Queue the latest panel on
+    // the ready bridge's ordered writer before enabling its first touch.
+    private void PrepareReadyControlBridge(DeviceViewModel device, UsbTouchBridgeHost bridge)
+    {
+        if (bridge.SupportsTouchDisplayPreview && _sessions.Get(device.Udid) is
+            { HasSession: true, IsStopping: false, LastDuoPanelGeometry: { Width: > 0, Height: > 0 } panel }
+            && IsIPhoneDuo(device))
+            _ = SendPanelSizeAsync(bridge, device.Udid, panel.Width, panel.Height);
+        CheckNativeKeyboardCapability(bridge);
+    }
+
+    private Task UpdateCoreDeviceControlPreviewAsync(string udid, uint width, uint height)
+    {
+        if (FindControl(udid) is not { } control) return Task.CompletedTask;
         var bridge = control.WiredEnabled ? control.WiredBridge : control.WirelessBridge;
+        return SendPanelSizeAsync(bridge, udid, width, height);
+    }
+
+    private async Task SendPanelSizeAsync(UsbTouchBridgeHost? bridge, string udid, uint width, uint height)
+    {
         if (bridge is not { SupportsTouchDisplayPreview: true, IsReady: true }) return;
         try { await bridge.UpdateTouchDisplayPreviewAsync(width, height, _shutdownCancellation.Token); }
         catch (OperationCanceledException) when (_shutdownCancellation.IsCancellationRequested) { }

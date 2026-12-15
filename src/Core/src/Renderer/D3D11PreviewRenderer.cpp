@@ -1616,7 +1616,9 @@ struct D3D11PreviewRenderer::Impl {
 
         const auto turns = ((rotation_quarter_turns.load(std::memory_order_relaxed) % 4) + 4) % 4;
         prepare_device_frame();
-        artwork_active = phone_frame.load(std::memory_order_relaxed) && uploaded_artwork &&
+        // An unresolved square canvas has no phone-shaped aperture. Keep
+        // its pixels square even before the UI receives the new dimensions.
+        artwork_active = frame.width != frame.height && phone_frame.load(std::memory_order_relaxed) && uploaded_artwork &&
             !IsZoomed(window) && GetPropW(window, L"iPhoneMirrorFullScreen") == nullptr;
         const auto landscape = frame.width > frame.height;
         auto source_turns = landscape ? 1 : 0;

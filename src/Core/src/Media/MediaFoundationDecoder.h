@@ -182,8 +182,10 @@ public:
     [[nodiscard]] std::vector<DecodedFrame> drain();
     void flush();
     void set_bundled_h264_frame_buffer_pool(std::shared_ptr<Nv12FrameBufferPool> pool) noexcept;
-    void set_bundled_h264_reduced_deblocking(bool enabled) noexcept;
     void set_bundled_h264_output_limited(bool enabled) noexcept;
+#ifdef IPHONEMIRROR_PREVIEW_TEST_HOOKS
+    void set_bundled_h264_presentation_time_for_test(std::chrono::steady_clock::time_point now);
+#endif
     void set_bundled_h264_preference(DecoderPreference preference) noexcept;
     [[nodiscard]] bool can_adjust_bundled_h264_buffer() const noexcept;
     [[nodiscard]] bool can_recreate_bundled_h264() const noexcept;

@@ -36,8 +36,10 @@ public:
     [[nodiscard]] std::vector<DecodedFrame> drain();
     void flush();
     void set_frame_buffer_pool(std::shared_ptr<Nv12FrameBufferPool> pool) noexcept;
-    void set_reduced_deblocking(bool enabled) noexcept;
     void set_output_limited(bool enabled) noexcept;
+#ifdef IPHONEMIRROR_PREVIEW_TEST_HOOKS
+    void set_presentation_time_for_test(std::chrono::steady_clock::time_point now) noexcept;
+#endif
     [[nodiscard]] bool can_recreate_from_format() const noexcept;
 
 private:

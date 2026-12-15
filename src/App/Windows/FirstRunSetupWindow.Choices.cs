@@ -11,6 +11,9 @@ namespace IPhoneMirror.App.Windows;
 
 public partial class FirstRunSetupWindow
 {
+    private WirelessReceiverBackendOption SetupBackend => WirelessReceiverConfiguration.GetBackendOption(
+        _state.WirelessBackendDraft ?? _main.ConfiguredWirelessBackend);
+
     private void Preferences()
     {
         var row = CardRow();
@@ -200,13 +203,27 @@ public partial class FirstRunSetupWindow
         switch (_state.Step)
         {
             case SetupStep.WirelessBackend:
-                Pick("backend", _main.WirelessReceiverBackends, _main.SelectedWirelessReceiverBackend, v => v.Label, v =>
+                Pick("backend", _main.WirelessReceiverBackends, SetupBackend, v => v.Label, v =>
                 {
-                    _main.SelectedWirelessReceiverBackend = v;
+                    _state.WirelessBackendDraft = v.Backend;
                     Save();
                 });
                 Body.Children.Add(Text("SetupReceiverDownloadHint", 13)); break;
-            case SetupStep.WirelessDisplay: Pick("wireless", _main.WirelessDisplayProfiles, _main.SelectedWirelessDisplayProfile, v => v.Label, v => { _main.SelectedWirelessDisplayProfile = v; Save(); }); break;
+            case SetupStep.WirelessDisplay:
+                if (_state.WirelessProfileDraft is null)
+                {
+                    _state.WirelessProfileDraft = _main.ConfiguredWirelessProfile.Id;
+                    _state.WirelessFrameRateDraft = (int)_main.ConfiguredWirelessProfile.FrameRate;
+                }
+                var quality = new ContentControl
+                {
+                    Content = _state,
+                    ContentTemplate = (DataTemplate)FindResource("WirelessQualityFields"),
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                };
+                quality.SourceUpdated += (_, _) => Save();
+                Body.Children.Add(quality);
+                break;
             case SetupStep.WiredDisplay: Pick("resolution", _main.ResolutionPresets, _main.SelectedResolutionPreset, v => v.Label, v => _main.SelectedResolutionPreset = v); break;
             case SetupStep.WiredFrameRate: Pick("fps", _main.FrameRates, _main.SelectedFrameRate, v => $"{v} FPS", v => _main.SelectedFrameRate = v); break;
             case SetupStep.WiredDecoder: Pick("decoder", _main.DecoderPreferences, _main.SelectedDecoderPreference ?? _main.DecoderPreferences[0], v => v.Label, v => _main.SelectedDecoderPreference = v); break;

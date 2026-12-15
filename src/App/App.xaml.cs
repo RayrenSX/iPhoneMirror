@@ -1,5 +1,8 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Updater;
@@ -11,7 +14,23 @@ namespace IPhoneMirror.App;
 
 public partial class App : Application
 {
-    static App() => WpfLayoutCompatibility.Enable();
+    static App()
+    {
+        WpfLayoutCompatibility.Enable();
+        EventManager.RegisterClassHandler(typeof(ComboBox), Mouse.PreviewMouseWheelEvent,
+            new MouseWheelEventHandler(OnComboBoxPreviewMouseWheel));
+    }
+
+    private static void OnComboBoxPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not ComboBox { IsDropDownOpen: false } combo) return;
+
+        // Bypass the focused selector and let the enclosing page scroll normally.
+        e.Handled = true;
+        if (VisualTreeHelper.GetParent(combo) is UIElement parent)
+            parent.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+                { RoutedEvent = Mouse.MouseWheelEvent });
+    }
 
     internal bool IsSystemSessionEnding { get; private set; }
     internal bool IsUiPreviewMode { get; set; }

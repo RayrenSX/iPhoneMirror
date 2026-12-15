@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using IPhoneMirror.App.Controls;
+using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Updater;
 using IPhoneMirror.App.Windows;
@@ -29,6 +30,17 @@ internal static partial class Program
             AdvanceDispatcher(TimeSpan.FromMilliseconds(10));
         InteractionAssert(task.IsCompleted, "Shortcut operation did not finish.");
         task.GetAwaiter().GetResult();
+    }
+
+    private static void DrainShortcutQueue(MainWindow window)
+    {
+        // Input callbacks can still be queued when a fixed dispatcher timeout
+        // expires. Wait for recognition and the corresponding release packet.
+        WaitShortcutTask(window.Dispatcher.InvokeAsync(() => { },
+            System.Windows.Threading.DispatcherPriority.Background).Task);
+        var gate = (SemaphoreSlim)KeyboardField(window, "_systemShortcutGate");
+        WaitShortcutTask(gate.WaitAsync());
+        gate.Release();
     }
 
     private static JsonElement[] ReadShortcutPackets(MemoryStream packets)
@@ -102,6 +114,7 @@ internal static partial class Program
                         $"{mode}/{action}: panel shortcut must send a complete top-edge swipe and no keyboard chord; packets={string.Join(';', frames.Select(frame => frame.GetRawText()))}.");
                 }
 
+                TestDuoNavigation(window, vm, udid, packets, mode);
                 var systemGate = (SemaphoreSlim)KeyboardField(window, "_systemShortcutGate");
                 var control = (DeviceControlSession)KeyboardCall(vm, "GetOrCreateControl", udid)!;
                 var router = (KeyboardInputRouter)KeyboardField(window, "_keyboardRouter");
@@ -115,11 +128,12 @@ internal static partial class Program
                     {
                         InteractionAssert(router.RouteShortcutTrigger((int)KeyboardShortcut.MouseRight),
                             $"{mode}: the bound right button must be recognized before reconnect.");
-                        if (runDispatcherFirst) AdvanceDispatcher(TimeSpan.FromMilliseconds(25));
+                        if (runDispatcherFirst) WaitShortcutTask(window.Dispatcher.InvokeAsync(() => { },
+                            System.Windows.Threading.DispatcherPriority.Background).Task);
                         control.Router.Begin(udid, control.Router.Mode);
                     }
                     finally { systemGate.Release(); }
-                    AdvanceDispatcher(TimeSpan.FromMilliseconds(300));
+                    DrainShortcutQueue(window);
                     InteractionAssert(ReadShortcutPackets(packets).Length == 0,
                         $"{mode}: a queued swipe-back reached a replacement session (dispatcher ran: {runDispatcherFirst}).");
                 }
@@ -238,6 +252,113 @@ internal static partial class Program
             SetKeyboardField(window, "_activeControlWindow", (nint)0);
             SetKeyboardField(window, "_activeControlUdid", null);
             foreground = mainHandle;
+        }
+    }
+
+    private static void TestDuoNavigation(MainWindow window, object vm, string udid, MemoryStream packets, string mode)
+    {
+        var device = (DeviceViewModel)KeyboardField(vm, "_selectedDevice");
+        var originalProduct = device.ProductType;
+        var sessions = (DeviceSessionManager)KeyboardField(vm, "_sessions");
+        var originalCapture = sessions.Get(udid);
+        var capture = new DeviceCaptureState { Udid = udid };
+        sessions.Set(capture);
+        try
+        {
+            SetKeyboardField(device, "_productType", "iPhone19,4");
+            var control = (DeviceControlSession)KeyboardCall(vm, "GetOrCreateControl", udid)!;
+            var gate = (SemaphoreSlim)KeyboardField(window, "_systemShortcutGate");
+            var router = (KeyboardInputRouter)KeyboardField(window, "_keyboardRouter");
+            var bindings = (Dictionary<BluetoothShortcutAction, KeyboardShortcut>)KeyboardField(window, "_bluetoothShortcuts");
+            bindings[BluetoothShortcutAction.Home] = KeyboardShortcut.HomeDefault;
+            bindings[BluetoothShortcutAction.AppSwitcher] = KeyboardShortcut.AppSwitcherDefault;
+            KeyboardCall(window, "ConfigureKeyboardShortcuts", bindings);
+            packets.SetLength(0);
+            capture.SourceGeometry = (2880, 2880);
+            WaitShortcutTask((Task)KeyboardCall(window, "SendConfiguredSystemShortcutAsync", BluetoothShortcutAction.ControlCenter)!);
+            InteractionAssert(packets.Length == 0, "An unknown Duo screen orientation must not generate a swipe.");
+            capture.SourceGeometry = (1980, 2880);
+            foreach (var change in new[] { "reconnect", "fold", "roundtrip" })
+            foreach (var dispatchFirst in new[] { false, true })
+            {
+                packets.SetLength(0);
+                InteractionAssert(gate.Wait(0), "Navigation gate unexpectedly busy.");
+                try
+                {
+                    InteractionAssert(router.RouteShortcutTrigger((int)KeyboardShortcut.MouseRight),
+                        "Duo Home binding was not recognized.");
+                    if (dispatchFirst) WaitShortcutTask(window.Dispatcher.InvokeAsync(() => { },
+                        System.Windows.Threading.DispatcherPriority.Background).Task);
+                    if (change == "reconnect") control.Router.Begin(udid, control.Router.Mode);
+                    else
+                    {
+                        capture.SourceGeometry = (2880, 2026);
+                        if (change == "roundtrip") capture.SourceGeometry = (1980, 2880);
+                    }
+                }
+                finally { gate.Release(); }
+                DrainShortcutQueue(window);
+                InteractionAssert(packets.Length == 0 && gate.CurrentCount == 1,
+                    $"{mode} Duo: queued Home survived {change}, dispatcher ran before change={dispatchFirst}.");
+                capture.SourceGeometry = (1980, 2880);
+            }
+            // A movie canvas must retain the known panel direction. Exercise the
+            // actual middle-button binding after revoking several stale inputs.
+            capture.SourceGeometry = (2880, 2026);
+            capture.SourceGeometry = (2880, 2880);
+            InteractionAssert(router.RouteShortcutTrigger((int)KeyboardShortcut.MouseMiddle), "Duo middle button missed.");
+            DrainShortcutQueue(window);
+            var middle = ReadPreviewTouchPackets(packets);
+            InteractionAssert(middle.Length == 14 && middle[0].X < .005 && middle[^1].X > .4 &&
+                middle.All(p => Math.Abs(p.Y - .5) < .001) && middle[^1].Action == "up",
+                "Fresh middle-button App Switcher lost the last known landscape direction.");
+            bindings[BluetoothShortcutAction.Home] = KeyboardShortcut.Unbound;
+            bindings[BluetoothShortcutAction.AppSwitcher] = KeyboardShortcut.Unbound;
+            KeyboardCall(window, "ConfigureKeyboardShortcuts", bindings);
+            foreach (var size in new[] { (1980u, 2880u), (2880u, 1980u), (2880u, 2026u), (2026u, 2880u) })
+            foreach (var action in new[] { BluetoothShortcutAction.ControlCenter, BluetoothShortcutAction.NotificationCenter,
+                BluetoothShortcutAction.Home, BluetoothShortcutAction.AppSwitcher })
+            {
+                capture.SourceGeometry = size;
+                packets.SetLength(0);
+                var task = (Task)KeyboardCall(window, "SendConfiguredSystemShortcutAsync", action)!;
+                WaitShortcutTask(task);
+                var touches = ReadPreviewTouchPackets(packets);
+                var panel = action is BluetoothShortcutAction.ControlCenter or BluetoothShortcutAction.NotificationCenter;
+                var x = action == BluetoothShortcutAction.ControlCenter ? .88 : .5;
+                var landscape = size.Item1 > size.Item2;
+                var ui = touches.Select(p => landscape ? (X: p.Y, Y: 1 - p.X) : (X: p.X, Y: p.Y)).ToArray();
+                InteractionAssert(touches.Length >= 3 && touches[0].Action == "down" && touches[^1].Action == "up" &&
+                    touches.All(p => p.Id == touches[0].Id) && touches[1..^1].All(p => p.Action == "move") &&
+                    ReadShortcutPackets(packets).All(f => f.GetProperty("points")[0].GetProperty("edgeSwipe").GetBoolean()) &&
+                    ui.All(p => Math.Abs(p.X - x) < .001) &&
+                    (panel ? ui[0].Y < .005 && ui[^1].Y > .6 : ui[0].Y > .995 && ui[^1].Y < .6) &&
+                    ui.Zip(ui.Skip(1)).All(pair => panel ? pair.First.Y <= pair.Second.Y : pair.First.Y >= pair.Second.Y),
+                    $"{mode} Duo {size} {action}: missing or misdirected edge gesture.");
+            }
+
+            // A fold while a finger is down must end that contact without dragging on the new display.
+            packets.SetLength(0);
+            var pending = (Task)KeyboardCall(window, "SendConfiguredSystemShortcutAsync", BluetoothShortcutAction.Home)!;
+            InteractionAssert(ReadPreviewTouchPackets(packets).Length == 1, "Expected a pending Duo contact.");
+            capture.SourceGeometry = (1980, 2880);
+            WaitShortcutTask(pending);
+            var released = ReadPreviewTouchPackets(packets);
+            InteractionAssert(released.Length == 2 && released[1].Action == "up" && released[0].Id == released[1].Id,
+                "Duo fold did not cancel and release the navigation gesture.");
+
+            SetKeyboardField(device, "_productType", "iPhone14,6");
+            packets.SetLength(0);
+            WaitShortcutTask((Task)KeyboardCall(window, "SendConfiguredSystemShortcutAsync", BluetoothShortcutAction.ControlCenter)!);
+            var se = ReadPreviewTouchPackets(packets);
+            InteractionAssert(se[0].Y > .995 && se[^1].Y < .4, "iPhone SE lost bottom-edge Control Center.");
+        }
+        finally
+        {
+            SetKeyboardField(device, "_productType", originalProduct);
+            if (originalCapture is null) sessions.Remove(udid);
+            else sessions.Set(originalCapture);
+            packets.SetLength(0);
         }
     }
 

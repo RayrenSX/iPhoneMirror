@@ -92,8 +92,7 @@ internal static partial class Program
             {
             // The user explicitly confirmed unlock, trust and Developer Mode
             // before running this opt-in probe. This changes no phone setting.
-            SetKeyboardField(vm, "_wiredControlPrerequisiteAcknowledged", true);
-            SetKeyboardField(vm, "_wirelessControlPrerequisiteAcknowledged", true);
+            MarkPrerequisitesShown(vm);
             var status = vm.GetControlStatus(useWirelessControl ? ControlStatusMode.Wireless : ControlStatusMode.Usb, vm.SelectedDevice.Udid);
             status.StatusChanged += (_, state) => Console.WriteLine($"HARDWARE control: {state.Stage} — {state.Description}");
             var start = useWirelessControl ? vm.StartWirelessControlAsync(vm.SelectedDevice.Udid) : vm.StartUsbControlAsync(vm.SelectedDevice.Udid);

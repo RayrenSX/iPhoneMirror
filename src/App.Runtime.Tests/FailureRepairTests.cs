@@ -654,7 +654,7 @@ internal static partial class Program
 
     private static void TestRepairPanelGestures()
     {
-        var method = typeof(MainWindow).GetMethod("SendPanelGestureAsync",
+        var method = typeof(MainWindow).GetMethod("SendNavigationGestureAsync",
             KeyboardTestMembers | System.Reflection.BindingFlags.Static)!;
         foreach (var cancel in new[] { false, true })
         foreach (var bottom in new[] { false, true })
@@ -667,11 +667,29 @@ internal static partial class Program
                 if (cancel && state == "move") current = false;
                 return Task.CompletedTask;
             }, (x, y) => (x, y));
-            WaitReviewTask((Task)method.Invoke(null, [route, true, bottom])!);
+            var sent = (Task<bool>)method.Invoke(null, [route, BluetoothShortcutAction.ControlCenter, bottom, false])!;
+            WaitReviewTask(sent);
+            InteractionAssert(sent.Result == !cancel, "Interrupted panel gestures must not report success.");
             InteractionAssert(points[0].State == "down" && points[^1].State == "up" &&
                 points.Count == (cancel ? 3 : 14), "Panel gesture did not release its captured contact.");
             InteractionAssert(bottom ? points[^1].Y < points[0].Y : points[^1].Y > points[0].Y,
                 "Panel gesture used the wrong screen edge.");
+        }
+        foreach (var action in new[] { BluetoothShortcutAction.Home, BluetoothShortcutAction.AppSwitcher })
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var lastMove = -1L;
+            var release = -1L;
+            var route = new MappedTouchRoute("fixture", () => true, (state, x, y, _) =>
+            {
+                if (state == "move") lastMove = clock.ElapsedMilliseconds;
+                if (state == "up") release = clock.ElapsedMilliseconds;
+                return Task.CompletedTask;
+            }, (x, y) => (x, y));
+            WaitReviewTask((Task)method.Invoke(null, [route, action, false, true])!);
+            InteractionAssert(lastMove >= 0 && release >= lastMove &&
+                (action == BluetoothShortcutAction.Home ? release - lastMove < 100 : release - lastMove >= 350),
+                "Duo Home must lift immediately and App Switcher must pause before lifting.");
         }
     }
 

@@ -65,7 +65,10 @@ internal sealed class UpdateSettings
     public string PreviewWindowsHotkeyAllowList { get; set; } = "";
     public string PreviewWindowsHotkeyBlockList { get; set; } = "";
     public ReverseControlMode MirroringAutoControlMode { get; set; } = ReverseControlMode.None;
+    public Dictionary<string, ControlInputMode> ControlInputModes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, int> ControlPrerequisiteShows { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool ShowNativeKeyboard { get; set; } = true;
+    public bool FrameButtonsEnabled { get; set; } = true;
     public bool WheelZoom { get; set; }
     public bool ClickWake { get; set; }
     public bool ImageClipboard { get; set; }
@@ -91,9 +94,12 @@ internal sealed class UpdateSettings
     public bool MainPreviewPhoneFrame { get; set; } = true;
     public SourceCardFields SourceCardFields { get; set; } = SourceCardFields.Default;
     public PreviewToolbarSettings? PreviewToolbar { get; set; }
+    [JsonConverter(typeof(PreviewStatusBarSettingsConverter))]
+    public PreviewToolbarSettings? PreviewStatusBar { get; set; }
     public WirelessReceiverBackend WirelessReceiverBackend { get; set; } =
         WirelessReceiverBackend.Original;
     public string WirelessDisplayProfileId { get; set; } = "1080p";
+    public int? WirelessFrameRate { get; set; }
     public string WirelessReceiverName { get; set; } = WirelessReceiverConfiguration.DefaultReceiverName;
     public int WirelessRaopPort { get; set; } = WirelessReceiverConfiguration.DefaultRaopPort;
     public string Language { get; set; } = "system";
@@ -190,7 +196,10 @@ internal sealed class UpdateSettings
         PreviewWindowsHotkeyAllowList = PreviewWindowsHotkeyAllowList ?? "",
         PreviewWindowsHotkeyBlockList = PreviewWindowsHotkeyBlockList ?? "",
         MirroringAutoControlMode = MirroringAutoControlMode,
+        ControlInputModes = CopyDeviceSettings(ControlInputModes),
+        ControlPrerequisiteShows = CopyDeviceSettings(ControlPrerequisiteShows),
         ShowNativeKeyboard = ShowNativeKeyboard,
+        FrameButtonsEnabled = FrameButtonsEnabled,
         WheelZoom = WheelZoom,
         ClickWake = ClickWake,
         ImageClipboard = ImageClipboard,
@@ -222,8 +231,10 @@ internal sealed class UpdateSettings
         MainPreviewPhoneFrame = MainPreviewRoundedCorners && MainPreviewPhoneFrame,
         SourceCardFields = SourceCardFields,
         PreviewToolbar = PreviewToolbar?.Clone(),
+        PreviewStatusBar = PreviewStatusBar?.Clone(),
         WirelessReceiverBackend = WirelessReceiverBackend,
         WirelessDisplayProfileId = WirelessDisplayProfileId,
+        WirelessFrameRate = WirelessFrameRate,
         WirelessReceiverName = WirelessReceiverName,
         WirelessRaopPort = WirelessRaopPort,
         Language = Language,
@@ -322,6 +333,9 @@ internal sealed class UpdateSettingsStore
             new DeviceSettingsConverter<string>(),
             new DeviceSettingsConverter<DeviceVideoPreferences>(),
             new DeviceSettingsConverter<DeviceControlPreferences>(),
+            new DeviceSettingsConverter<ControlInputMode>(),
+            new DeviceSettingsConverter<int>(),
+            new JsonStringEnumConverter<ControlInputMode>(allowIntegerValues: false),
             new DeviceSettingsConverter<IndependentWindowLayout>(),
             new DeviceSettingsConverter<IndependentWindowLayoutHistory>(),
         },
@@ -426,8 +440,14 @@ internal sealed class UpdateSettingsStore
                 settings.WirelessReceiverBackend = WirelessReceiverBackend.Original;
                 migrationChanged = true;
             }
-            var normalizedProfileId = WirelessReceiverConfiguration.ProfileForSavedId(
-                settings.WirelessDisplayProfileId).Id;
+            var profile = WirelessReceiverConfiguration.ProfileForSavedId(settings.WirelessDisplayProfileId);
+            var normalizedProfileId = profile.Id;
+            var normalizedRate = (int)profile.WithFrameRate(settings.WirelessFrameRate).FrameRate;
+            if (settings.WirelessFrameRate != normalizedRate)
+            {
+                settings.WirelessFrameRate = normalizedRate;
+                migrationChanged = true;
+            }
             if (!string.Equals(settings.WirelessDisplayProfileId, normalizedProfileId,
                 StringComparison.Ordinal))
             {
@@ -451,6 +471,8 @@ internal sealed class UpdateSettingsStore
                 migrationChanged = true;
             }
             migrationChanged |= WasRepaired(settings.DeviceControlPreferences) ||
+                WasRepaired(settings.ControlInputModes) ||
+                WasRepaired(settings.ControlPrerequisiteShows) ||
                 WasRepaired(settings.IndependentWindowLayouts) ||
                 WasRepaired(settings.IndependentWindowLayoutHistoryByDevice) ||
                 WasRepaired(settings.DeviceVideoPreferences) ||

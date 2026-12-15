@@ -89,7 +89,11 @@ internal static partial class Program
             KeyboardCall(main, enabled ? "TryEnterKeyboardMappingInputMode" : "LeaveKeyboardMappingInputMode");
             AwaitMapping((Task)KeyboardField(main, "_keyboardHandoff")); ReleaseTestPhysicalKeys(main);
         }
-        void Finish() => AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+        void Finish()
+        {
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+            DrainShortcutQueue(main);
+        }
         void FinishClipboard()
         {
             Finish();

@@ -7,6 +7,8 @@ internal sealed class MediaCastReceiverController(
     NativeCore core, WirelessReceiverService? receiver = null,
     Func<WirelessReceiverBackend>? selectedWirelessBackend = null)
 {
+    // im_media_cast_receiver_start advertises 1080p60 independently of screen mirroring.
+    internal const int AdvertisedFrameRate = 60;
     private readonly WirelessReceiverService _receiver = receiver ?? new();
     private readonly Func<WirelessReceiverBackend> _selectedWirelessBackend =
         selectedWirelessBackend ?? (() => WirelessReceiverBackend.Original);
@@ -42,7 +44,7 @@ internal sealed class MediaCastReceiverController(
             if (_receiver.GetExecutablePath(WirelessReceiverBackend.Original) is not
                 { } hostPath) return false;
             var runtime = await Task.Run(() =>
-                _receiver.ProbeRuntime(WirelessReceiverBackend.Original));
+                _receiver.ProbeRuntime(WirelessReceiverBackend.Original, hostPath));
             if (!runtime.Success)
             {
                 Running = Ready = false;

@@ -692,7 +692,7 @@ void test_queued_frame_orientation_metadata() {
     check(!inputs.take(511), "decoder reset revokes metadata from the previous decoder lifetime");
 }
 
-void test_ipad_mini_native_usb_orientation() {
+void test_ipad_native_usb_orientation() {
     using namespace iPhoneMirror::capture::detail;
     using Corners = std::array<std::uint8_t, 4>; // TL, TR, BL, BR
     const auto now = OrientationTimeline::Clock::now();
@@ -751,12 +751,34 @@ void test_ipad_mini_native_usb_orientation() {
             }
         }
     };
+    // At device turns 3 the mini (#109) and Pro already encode upright
+    // landscape pixels. Air 5 and A16 still need three clockwise turns.
     verify_native_canvas(L"iPad14,1", 2266, 1488, 1,
         "iPad mini native USB restores upright content and dimensions from a fixed landscape canvas");
     verify_native_canvas(L"iPad14,2", 2266, 1488, 1,
         "iPad mini cellular with the same native landscape canvas uses the same pixel transform");
+    verify_native_canvas(L"iPad16,3", 2420, 1668, 1,
+        "iPad Pro M4 native USB keeps the 2420x1668 canvas upright at device turns 3 and follows rotation");
+    verify_native_canvas(L"iPad16,3", 1920, 1324, 1,
+        "iPad Pro M4 scaled native panel keeps the same landscape reference");
+    verify_native_canvas(L"iPad16,3", 2432, 1680, 1,
+        "iPad Pro M4 aligned landscape dimensions preserve the panel reference");
+    verify_native_canvas(L"iPad13,16", 1640, 2360, 0,
+        "iPad Air 5 native USB turns the portrait canvas once per physical direction without an offset");
     verify_native_canvas(L"iPad15,7", 1640, 2360, 0,
         "iPad A16 native USB still turns its fixed portrait canvas to the saved physical direction");
+
+    auto pro = make_frame(2420, 1668, upright);
+    const auto retained = apply_video_input_metadata(pro, std::nullopt, true, now, 3U, nullptr, L"iPad16,3");
+    check(retained.status == FrameOrientationResult::OrientationUnavailable && retained.pixel_turns == 0U &&
+            pro.device_orientation_turns == 3U && pro.width == 2420 && pro.height == 1668 && corners_of(pro) == upright,
+        "iPad Pro M4 retains landscape pixels and the physical side when SpringBoard temporarily drops out");
+    auto demo = make_frame(2420, 1668, upright);
+    const auto compatibility = apply_video_input_metadata(demo, VideoInputMetadata{0, now, std::nullopt, false, 3U},
+        false, now, std::nullopt, nullptr, L"iPad16,3");
+    check(compatibility.status == FrameOrientationResult::Applied && !compatibility.pixel_turns &&
+            demo.device_orientation_turns == 3U && demo.width == 2420 && demo.height == 1668 && corners_of(demo) == upright,
+        "iPad Pro M4 demo uses the physical direction only for artwork");
 
     auto stale = make_frame(2266, 1488, encoded[1]);
     const auto fallback = apply_video_input_metadata(stale, std::nullopt, true, now, 0U, nullptr, L"iPad14,1");
@@ -782,11 +804,19 @@ void test_ipad_mini_native_usb_orientation() {
     check_identity(L"iPad14,2", false, 2266, 1488);
     check_identity(L"iPad14,2", true, 1488, 2266);
     check_identity(L"iPad14,2", true, 1920, 1080);
+    check_identity(L"iPad16,3", false, 2420, 1668);
+    check_identity(L"iPad16,3", true, 1668, 2420);
+    check_identity(L"iPad16,3", true, 1324, 1920);
+    check_identity(L"iPad16,3", false, 1920, 1324);
+    check_identity(L"iPad16,3", true, 1080, 1080);
+    check_identity(L"iPad16,3", true, 1920, 1080);
+    check_identity(L"iPad15,7", true, 2420, 1668);
     check_identity(L"iPad15,7", true, 2266, 1488);
 }
 
 void test_bundled_h264_444_decoder() {
     using namespace iPhoneMirror;
+    using namespace std::chrono_literals;
     check(media::BundledH264Decoder::available(), "packaged High 4:4:4 software decoder is available");
     coremedia::FormatDescription format;
     format.media_type = quicktime::fourcc('v', 'i', 'd', 'e');
@@ -945,16 +975,15 @@ void test_bundled_h264_444_decoder() {
     check(frames.size() == 1 && frames.front().timestamp_100ns == 5'333'333 &&
         frames.front().nv12 == expected_pixels, "queue recovery preserves in-band parameters across flush");
 
-    decoder.set_bundled_h264_reduced_deblocking(true);
-    frames = decoder.decode(idr_only, 5'666'666, 333'333);
-    check(frames.size() == 1 && frames.front().nv12 == expected_pixels,
-        "reducing deblocking leaves an independently decoded IDR unchanged");
-    decoder.set_bundled_h264_reduced_deblocking(false);
+    using capture::detail::BundledDecoderLoad;
+    const auto start = BundledDecoderLoad::Clock::time_point{} + 1s;
+    decoder.set_bundled_h264_presentation_time_for_test(start);
     frames = decoder.decode(idr_only, 6'000'000, 333'333);
     check(frames.size() == 1 && frames.front().nv12 == expected_pixels,
-        "full deblocking resumes with intact parameter sets");
+        "decoding continues with intact parameter sets after recovery");
 
     decoder.set_bundled_h264_output_limited(true);
+    decoder.set_bundled_h264_presentation_time_for_test(start + 15ms);
     frames = decoder.decode(idr_only, 6'166'667, 166'667);
     check(frames.size() == 1 && frames.front().presentation_skipped && frames.front().nv12.empty() &&
         frames.front().timestamp_100ns == 6'166'667,
@@ -969,14 +998,60 @@ void test_bundled_h264_444_decoder() {
     frames = decoder.decode(idr_only, 6'716'667, 166'667);
     check(frames.size() == 1 && !frames.front().presentation_skipped,
         "flush allows the first new picture through immediately");
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    decoder.set_bundled_h264_presentation_time_for_test(start + 31ms);
     frames = decoder.decode(idr_only, 6'775'000, 166'667);
     check(frames.size() == 1 && !frames.front().presentation_skipped,
-        "closely spaced source timestamps still present after a real output gap");
+        "closely spaced source timestamps still present after exactly 16 ms");
     decoder.set_bundled_h264_output_limited(false);
     frames = decoder.decode(idr_only, 6'883'334, 166'667);
     check(frames.size() == 1 && !frames.front().presentation_skipped,
         "ending overload restores output for every picture immediately");
+
+    const auto reference_fixture = read_fixture("fixtures/avc444-reference.avcc");
+    if (reference_fixture.size() != 1107 + 165 + 159) throw std::runtime_error("invalid AVC reference fixture size");
+    const auto reference_samples = std::span(reference_fixture);
+    const auto reference_start = reference_samples.first(1107); // SPS, PPS and IDR
+    const auto first_prediction = reference_samples.subspan(reference_start.size(), 165);
+    const auto second_prediction = reference_samples.subspan(reference_start.size() + first_prediction.size());
+    format.width = 96;
+    format.height = 64;
+    format.sequence_parameter_sets.clear();
+    format.picture_parameter_sets.clear();
+    decoder.configure(format);
+    decoder.set_bundled_h264_presentation_time_for_test(start);
+    (void)decoder.decode(reference_start, 1'000'000, 166'667);
+    const auto normal_reference = decoder.decode(first_prediction, 1'166'667, 166'667);
+    const auto normal_prediction = decoder.decode(second_prediction, 1'333'334, 166'667);
+    // At (47, 32) the full decoder reconstructs Y=52. Skipping the loop filter
+    // on both reference P-frames yields Y=61 in the same fixture.
+    check(normal_reference.size() == 1 && normal_prediction.size() == 1 &&
+        normal_prediction.front().nv12.size() >= 96U * 64U && normal_prediction.front().nv12[32 * 96 + 47] == 52,
+        "the unthrottled inter frame contains the expected loop-filtered pixels");
+
+    const auto replay = [&](BundledDecoderLoad::Clock::duration age, bool presenting_backlog, bool expect_skip) {
+        BundledDecoderLoad load;
+        decoder.flush();
+        decoder.set_bundled_h264_presentation_time_for_test(start);
+        (void)load.apply(decoder, 0ms, start, true, false);
+        (void)decoder.decode(reference_start, 1'000'000, 166'667);
+        decoder.set_bundled_h264_presentation_time_for_test(start + 5ms);
+        check(load.apply(decoder, age, start + 5ms, false, presenting_backlog),
+            "queued P-frame enters throughput mode");
+        const auto reference = decoder.decode(first_prediction, 1'166'667, 166'667);
+        decoder.set_bundled_h264_presentation_time_for_test(start + 10ms);
+        (void)load.apply(decoder, age, start + 10ms, false, presenting_backlog);
+        const auto prediction = decoder.decode(second_prediction, 1'333'334, 166'667);
+        check(reference.size() == 1 && reference.front().presentation_skipped == expect_skip &&
+            (expect_skip ? reference.front().nv12.empty() :
+                normal_reference.size() == 1 && reference.front().nv12 == normal_reference.front().nv12),
+            "queue pressure only skips preview conversion when presentation is limited");
+        check(normal_prediction.size() == 1 && prediction.size() == 1 &&
+            prediction.front().nv12 == normal_prediction.front().nv12,
+            "queue pressure preserves all reconstructed pixels in the next inter frame");
+    };
+    replay(30'994us, false, false); // Observed queue spike below the presentation threshold.
+    replay(50ms, false, true);
+    replay(50ms, true, false); // Publish the prefix while waiting for a recovery IDR.
 }
 
 void test_bundled_decoder_cadence() {
@@ -1005,23 +1080,23 @@ void test_bundled_decoder_cadence() {
     using iPhoneMirror::capture::detail::BundledDecoderLoad;
     BundledDecoderLoad load;
     const auto time = BundledDecoderLoad::Clock::time_point{};
-    check(!load.observe(5ms, time, false), "healthy decode keeps full deblocking");
+    check(!load.observe(5ms, time, false), "healthy decode allows low-latency buffering");
     check(load.observe(30ms, time + 100ms, false) && !load.output_limited(),
-        "ordinary backlog reduces filtering without limiting the preview cadence");
+        "ordinary backlog selects throughput buffering at full preview cadence");
     check(load.observe(0ms, time + 200ms, true), "first quiet IDR does not reset overload mode");
-    check(load.observe(0ms, time + 3200ms, false), "quiet inter frame cannot restore full filtering");
-    check(!load.observe(0ms, time + 3500ms, true), "quiet IDR restores full filtering after hysteresis");
+    check(load.observe(0ms, time + 3200ms, false), "throughput mode persists until the next IDR");
+    check(!load.observe(0ms, time + 3500ms, true), "quiet IDR permits lower-latency buffering after hysteresis");
     load.recover_from_overload();
     check(load.observe(0ms, time + 4s, true) && load.output_limited(),
         "queue reset retains overload relief for the following pictures");
     check(load.observe(0ms, time + 4900ms, false) && load.output_limited(),
         "short recovery retains the slower preview cadence");
     check(load.observe(16ms, time + 5s, false) && !load.output_limited(),
-        "one second without a backlog restores full output before full filtering");
+        "one second without a backlog restores full output during throughput mode");
     check(load.observe(100ms, time + 5100ms, false) && load.output_limited(),
         "a large queue enables presentation relief before discarding reference pictures");
     check(load.observe(17ms, time + 7100ms, true) && load.output_limited(),
-        "new delay postpones restoration of full filtering and presentation cadence");
+        "new delay keeps throughput buffering and limits presentation cadence");
     for (int index = 1; index <= 100; ++index)
         (void)load.observe(index % 2 == 0 ? 0ms : 35ms, time + 7100ms + 20ms * index, false);
     check(load.output_limited(), "repeated backlog keeps presentation limited");
@@ -1035,7 +1110,7 @@ void test_bundled_decoder_cadence() {
     (void)load.observe(2ms, time + 12s + 80ms, false);
     check(!load.output_limited(), "a cleared queue restores full output within the same GOP");
     load.reset();
-    check(!load.reduced() && !load.output_limited(), "new content session starts in full quality");
+    check(!load.throughput_mode() && !load.output_limited(), "new content session starts with full output and no backlog");
 }
 
 void test_coremedia() {
@@ -3385,6 +3460,35 @@ void test_wireless_screen_content_geometry() {
     second.set_metadata(L"iPhone18,3", L"27.2");
     first.attach(preferences);
     second.attach(preferences);
+    // Replay a 1920x800 movie centered in the sender's 2880 square. The
+    // movie itself does not reach the top/bottom edges of the phone screen.
+    const auto cinema = picture_for(2880, 2880, 840, 1200);
+    const auto canvas = header_for(2880, 2880);
+    const auto replay_movie = [&](const wchar_t* model, unsigned short_edge, const char* name) {
+        WirelessClientStream stream(model, model);
+        stream.set_identity(model, true);
+        stream.set_metadata(model, L"27.2");
+        stream.attach(preferences);
+        const auto scene = picture_for(2880, short_edge, 0, short_edge);
+        for (unsigned i = 0; i < 3; ++i)
+            stream.publish_video(header_for(2880, short_edge), scene);
+        for (unsigned i = 0; i < 3; ++i) {
+            if (i) std::this_thread::sleep_for(65ms);
+            stream.publish_video(canvas, cinema);
+        }
+        const auto image = stream.latest_frame();
+        const auto expected = (short_edge + 3U) & ~3U;
+        check(image && image->width == 2880 && image->height == expected &&
+            stream.snapshot().height == expected && image->nv12.front() == 0 &&
+            image->nv12[(expected / 2U - 600U) * 2880] == luma_at(0, 0) &&
+            image->nv12[(expected / 2U + 600U) * 2880 - 1] == luma_at(2879, 1199), name);
+        stream.detach();
+    };
+    replay_movie(L"iPhone18,3", 1324, "iPhone 17 preserves landscape and letterbox during AirPlay movie");
+    replay_movie(L"iPhone14,5", 1330, "iPhone 13 preserves landscape and letterbox during AirPlay movie");
+    replay_movie(L"iPad11,3", 2160, "iPad preserves landscape and letterbox during AirPlay movie");
+    replay_movie(L"iPhone19,4", 2026, "Duo inner screen preserves landscape and letterbox during AirPlay movie");
+    replay_movie(L"iPhone19,4", 1980, "Duo cover preserves landscape and letterbox during AirPlay movie");
     for (int index = 0; index < 3; ++index) {
         first.publish_video(portrait_header, portrait);
         if (index != 2) std::this_thread::sleep_for(70ms);
@@ -3791,7 +3895,7 @@ int main(int argc, char** argv) {
             test_usb_diagnostic_display_override();
             test_decoded_frame_rotation();
             test_queued_frame_orientation_metadata();
-            test_ipad_mini_native_usb_orientation();
+            test_ipad_native_usb_orientation();
             if (failures != 0) return 1;
             std::cout << "USB geometry tests passed\n";
             return 0;
@@ -3977,7 +4081,7 @@ int main(int argc, char** argv) {
         test_usb_orientation_warning();
     test_native_display_reconfigure_with_busy_audio();
         test_queued_frame_orientation_metadata();
-        test_ipad_mini_native_usb_orientation();
+        test_ipad_native_usb_orientation();
         test_bundled_h264_444_decoder();
         test_bundled_decoder_cadence();
         test_coremedia();

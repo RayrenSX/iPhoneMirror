@@ -512,6 +512,7 @@ try {
             (Join-Path $AppNative 'iPhoneMirror.VirtualCamera.dll') -Force
         Copy-Item $VirtualCameraAdmin `
             (Join-Path $AppNative 'iPhoneMirror.VirtualCamera.Admin.exe') -Force
+        Copy-Item -LiteralPath $UxPlayHost -Destination $AppWireless -Force
         Copy-Item $WirelessHost `
             (Join-Path $AppWireless 'iPhoneMirror.WirelessHost.exe') -Force
         if ($BuildUxPlayComponent) {
@@ -729,6 +730,7 @@ try {
             'licenses\libusb-COPYING.txt',
             'licenses\libusb-win32-COPYING-LGPL.txt',
             'Wireless\iPhoneMirror.WirelessHost.exe',
+            'Wireless\iPhoneMirror.UxPlayHost.exe',
             'Wireless\msvcp140.dll',
             'Wireless\vcruntime140.dll',
             'Wireless\vcruntime140_1.dll',

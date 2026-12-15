@@ -20,6 +20,48 @@
         <system:String x:Key="AppDisplayName">Mirract</system:String>
         <Visibility x:Key="InterfaceDescriptionsVisibility">Collapsed</Visibility>
 
+        <!-- Explanatory copy follows the live preference. Keep actionable
+             messages in a separate OptionalSettingsMessage below the setting. -->
+        <Style x:Key="SettingsDescription" TargetType="TextBlock" BasedOn="{StaticResource DetailLabel}">
+            <Setter Property="Visibility" Value="{DynamicResource InterfaceDescriptionsVisibility}"/>
+            <Setter Property="Margin" Value="0,6,0,0"/>
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="PairedSettingsLabel" TargetType="TextBlock" BasedOn="{StaticResource DetailLabel}">
+            <Setter Property="VerticalAlignment" Value="Bottom"/>
+            <Setter Property="Margin" Value="0,0,0,5"/>
+        </Style>
+
+        <DataTemplate x:Key="WirelessQualityFields">
+            <Grid Margin="0,10,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="{DynamicResource WirelessResolutionLabel}" Style="{StaticResource PairedSettingsLabel}"/>
+                <TextBlock Grid.Column="2" Text="{DynamicResource WirelessFrameRateLabel}" Style="{StaticResource PairedSettingsLabel}"/>
+                <ComboBox Grid.Row="1" AutomationProperties.Name="{DynamicResource WirelessResolutionLabel}"
+                    AutomationProperties.AutomationId="WirelessResolutionComboBox"
+                    ItemsSource="{Binding WirelessDisplayProfiles}" DisplayMemberPath="ResolutionLabel"
+                    SelectedItem="{Binding SelectedWirelessDisplayProfile, Mode=TwoWay, NotifyOnSourceUpdated=True}"/>
+                <ComboBox Grid.Row="1" Grid.Column="2" AutomationProperties.Name="{DynamicResource WirelessFrameRateLabel}"
+                    AutomationProperties.AutomationId="WirelessFrameRateComboBox"
+                    ItemsSource="{Binding WirelessFrameRates}"
+                    ItemStringFormat="{}{0} fps"
+                    SelectedItem="{Binding SelectedWirelessFrameRate, Mode=TwoWay, NotifyOnSourceUpdated=True}"/>
+            </Grid>
+        </DataTemplate>
+
         <Style x:Key="OptionalSettingsMessage" TargetType="TextBlock" BasedOn="{StaticResource DetailLabel}">
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,6,0,0"/>

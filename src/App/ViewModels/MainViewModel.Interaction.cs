@@ -15,6 +15,12 @@ internal sealed partial class MainViewModel
         OnPropertyChanged(name);
     }
 
+    public bool FrameButtonsEnabled
+    {
+        get => (Application.Current as App)?.UpdateSettings.FrameButtonsEnabled ?? true;
+        set => SaveInteraction(s => s.FrameButtonsEnabled, (s, v) => s.FrameButtonsEnabled = v, value);
+    }
+
     public bool WheelZoom
     {
         get => (Application.Current as App)?.UpdateSettings.WheelZoom ?? false;

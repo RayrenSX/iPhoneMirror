@@ -28,9 +28,6 @@ internal static partial class Program
         ((RadioButton)main.FindName("ApplicationSettingsTab")).IsChecked = true;
         main.UpdateLayout();
         DrainDispatcher();
-        var customize = FindVisualDescendants<Button>(main).Single(button =>
-            AutomationProperties.GetAutomationId(button) == "CustomizePreviewToolbarButton");
-        customize.BringIntoView();
         var ownerHandle = new WindowInteropHelper(main).Handle;
         var hwnd = host.WindowHandle;
         Action<PreviewToolbarSettingsWindow>? testEditor = null;
@@ -59,8 +56,15 @@ internal static partial class Program
             return Color.FromArgb(bytes[3], bytes[2], bytes[1], bytes[0]);
         }
 
-        foreach (var (framed, closeWindow) in new[] { (false, false), (true, false), (true, true) })
+        foreach (var (framed, closeWindow, statusBar) in new[]
+                 { (false, false, false), (true, false, false), (true, true, false), (true, false, true) })
         {
+            var buttonId = statusBar ? "CustomizePreviewStatusBarButton" : "CustomizePreviewToolbarButton";
+            var customize = FindVisualDescendants<Button>(main).Single(button =>
+                AutomationProperties.GetAutomationId(button) == buttonId);
+            customize.BringIntoView();
+            var field = statusBar ? "_previewStatusSettings" : "_previewToolbarSettings";
+            var item = statusBar ? "Audio" : "QuickScreenshotButton";
             vm.MainPreviewPhoneFrame = framed;
             pushFrame(175);
             WaitFor(() => NativeCore.GetDeviceWindowPhoneFrameOrientation(vm.CurrentSessionHandle, hwnd) == (framed ? 0 : -1),
@@ -68,8 +72,8 @@ internal static partial class Program
             main.UpdateLayout();
             AdvanceDispatcher(TimeSpan.FromMilliseconds(250));
             var origin = host.TranslatePoint(new Point(), main);
-            var source = main.ToolbarFocusRegion();
-            var before = ((PreviewToolbarSettings)KeyboardField(main, "_previewToolbarSettings")).Clone();
+            var source = main.ToolbarFocusRegion(statusBar);
+            var before = ((PreviewToolbarSettings)KeyboardField(main, field)).Clone();
             PreviewStyleGetWindowRect(ownerHandle, out var ownerBounds);
             PreviewStyleGetWindowRect(hwnd, out var hostBounds);
             var closed = false;
@@ -103,7 +107,8 @@ internal static partial class Program
                 {
                     const double zoom = 1.25;
                     var x = (main.ActualWidth - source.Width * zoom) / 2 - source.Left * zoom;
-                    var y = Math.Max(64, source.Top - 40) - source.Top * zoom;
+                    var y = statusBar ? main.ActualHeight - Math.Max(64, main.ActualHeight - source.Bottom - 40) - source.Bottom * zoom :
+                        Math.Max(64, source.Top - 40) - source.Top * zoom;
                     var expected = new Matrix(zoom, 0, 0, zoom, x, y);
                     var scale = (ScaleTransform)modal.FindName("SceneScale");
                     var shift = (TranslateTransform)modal.FindName("SceneShift");
@@ -141,11 +146,11 @@ internal static partial class Program
                     InteractionAssert(focusedBounds.Equals(ownerBounds) && focusedHostBounds.Equals(hostBounds),
                         "Zooming the scene moved or resized a real window.");
                     if (output is not null)
-                        SaveWindowRender(modal, System.IO.Path.Combine(output, framed ? "focus-with-frame.png" : "focus.png"));
+                        SaveWindowRender(modal, System.IO.Path.Combine(output, statusBar ? "status-with-frame.png" :
+                            framed ? "focus-with-frame.png" : "focus.png"));
                     pushFrame(72);
                     AdvanceDispatcher(TimeSpan.FromMilliseconds(120));
-                    var showScreenshot = !before.Items.Contains("QuickScreenshotButton");
-                    modal.SetItemVisible("QuickScreenshotButton", showScreenshot);
+                    modal.SetItemVisible(item, !before.Items.Contains(item));
                     if (closeWindow)
                     {
                         modal.Close();
@@ -173,8 +178,8 @@ internal static partial class Program
                 exitOpacitySamples.Where(opacity => opacity is > 0 and < 1).Distinct().Count() >= 2 &&
                 exitOpacitySamples.Zip(exitOpacitySamples.Skip(1)).All(pair => pair.First >= pair.Second),
                 $"The snapshot did not blend continuously into the live window. Samples {string.Join(',', exitOpacitySamples)}.");
-            var applied = (PreviewToolbarSettings)KeyboardField(main, "_previewToolbarSettings");
-            InteractionAssert(framed && !closeWindow ? !applied.Items.Contains("QuickScreenshotButton") : applied.Items.SequenceEqual(before.Items),
+            var applied = (PreviewToolbarSettings)KeyboardField(main, field);
+            InteractionAssert(framed && !closeWindow ? applied.Items.Contains(item) != before.Items.Contains(item) : applied.Items.SequenceEqual(before.Items),
                 "Done, Cancel or closing the window applied the wrong toolbar settings.");
         }
         Console.WriteLine("PASS toolbar focus: original zoom, dimming and bezel plus a continuous exit blend on Done, Cancel and window close.");

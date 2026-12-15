@@ -3,11 +3,18 @@
 #include <chrono>
 #include <optional>
 
+namespace iPhoneMirror::media {
+class MediaFoundationVideoDecoder;
+}
+
 namespace iPhoneMirror::capture::detail {
 
 class BundledDecoderLoad final {
 public:
     using Clock = std::chrono::steady_clock;
+
+    [[nodiscard]] bool apply(media::MediaFoundationVideoDecoder& decoder, Clock::duration queue_age,
+        Clock::time_point now, bool keyframe, bool presenting_backlog) noexcept;
 
     // Queue pressure is local to the worker, so use monotonic time even if
     // the capture clock resets or does not provide presentation times.
@@ -37,29 +44,29 @@ public:
                 reset_output_observations();
             }
         }
-        if (queue_age >= std::chrono::milliseconds(30)) reduced_ = true;
-        if (reduced_) {
+        if (queue_age >= std::chrono::milliseconds(30)) throughput_mode_ = true;
+        if (throughput_mode_) {
             if (queue_age > std::chrono::milliseconds(8)) {
                 quiet_since_.reset();
             } else if (!quiet_since_) {
                 quiet_since_ = now;
             } else if (keyframe && now - *quiet_since_ >= std::chrono::seconds(3)) {
-                reduced_ = false;
+                throughput_mode_ = false;
                 quiet_since_.reset();
             }
         }
-        return reduced_;
+        return throughput_mode_;
     }
 
     void recover_from_overload() noexcept {
-        reduced_ = true;
+        throughput_mode_ = true;
         output_limited_ = true;
         quiet_since_.reset();
         reset_output_observations();
     }
 
     void reset() noexcept { *this = {}; }
-    [[nodiscard]] bool reduced() const noexcept { return reduced_; }
+    [[nodiscard]] bool throughput_mode() const noexcept { return throughput_mode_; }
     [[nodiscard]] bool output_limited() const noexcept { return output_limited_; }
 
 private:
@@ -73,7 +80,7 @@ private:
     unsigned output_samples_{};
     unsigned output_late_samples_{};
     unsigned on_time_samples_{};
-    bool reduced_{};
+    bool throughput_mode_{};
     bool output_limited_{};
 };
 

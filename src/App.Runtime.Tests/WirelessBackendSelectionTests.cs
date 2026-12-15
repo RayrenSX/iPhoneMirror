@@ -46,10 +46,15 @@ internal static partial class Program
                 .ToArray();
             var backends = Selectors(nameof(vm.SelectedWirelessReceiverBackend));
             var profiles = Selectors(nameof(vm.SelectedWirelessDisplayProfile));
-            InteractionAssert(backends.Length >= 2 && profiles.Length >= 2,
+            var rates = Selectors(nameof(vm.SelectedWirelessFrameRate));
+            var controller = (WirelessReceiverController)KeyboardField(vm, "_wireless");
+            InteractionAssert(backends.Length >= 2 && profiles.Length >= 2 && rates.Length == profiles.Length,
                 "Both the main and floating settings must participate in the binding test.");
+            var committedProfile = controller.ConfiguredProfile;
+            var committedName = controller.ReceiverName;
+            vm.WirelessReceiverName = "Unapplied receiver";
             var changes = 0;
-            foreach (var culture in new[] { "zh-CN", "en-US", "zh-TW", "zh-HK", "ja-JP" })
+            foreach (var culture in new[] { "zh-CN", "en-US", "zh-TW", "zh-HK", "ja-JP", "es-ES" })
             foreach (var appearance in new[] { AppTheme.Dark, AppTheme.Light })
             {
                 SetAuditCulture(culture);
@@ -58,6 +63,8 @@ internal static partial class Program
                 foreach (var profile in WirelessReceiverConfiguration.DisplayProfiles)
                 foreach (var profileSelector in profiles)
                 {
+                    var fps = vm.SelectedWirelessFrameRate == 30 ? 60 : 30;
+                    rates[Array.IndexOf(profiles, profileSelector)].SelectedItem = fps;
                     profileSelector.SelectedItem = profile;
                     AdvanceDispatcher(TimeSpan.FromMilliseconds(10));
                     foreach (var backendSelector in backends)
@@ -69,8 +76,12 @@ internal static partial class Program
                         InteractionAssert(ReferenceEquals(vm.SelectedWirelessReceiverBackend, backend) &&
                             backends.All(combo => ReferenceEquals(combo.SelectedItem, backend)) &&
                             ReferenceEquals(vm.SelectedWirelessDisplayProfile, profile) &&
-                            profiles.All(combo => ReferenceEquals(combo.SelectedItem, profile)),
+                            profiles.All(combo => ReferenceEquals(combo.SelectedItem, profile)) &&
+                            rates.All(combo => Equals(combo.SelectedItem, fps)) &&
+                            vm.WirelessProfileDraft.Matches(profile.WithFrameRate(fps)),
                             $"{culture}/{appearance}/{profile.Id}: changing the backend changed resolution or desynchronized settings.");
+                        InteractionAssert(controller.ConfiguredProfile.Matches(committedProfile) &&
+                            controller.ReceiverName == committedName, "An unapplied draft leaked into automatic startup.");
                         changes++;
                     }
                 }
@@ -80,22 +91,26 @@ internal static partial class Program
             app.IsUiPreviewMode = false;
             foreach (var profile in WirelessReceiverConfiguration.DisplayProfiles)
             foreach (var backend in WirelessReceiverConfiguration.BackendOptions)
+            foreach (var fps in vm.WirelessFrameRates)
             {
+                vm.SelectedWirelessFrameRate = fps;
                 vm.SelectedWirelessDisplayProfile = profile;
                 vm.SelectedWirelessReceiverBackend = backend;
                 InteractionAssert((bool)KeyboardCall(vm, "PersistWirelessReceiverSettings",
-                    backend.Backend, profile, "Issue 88 regression")!, "Wireless settings did not save.");
+                    backend.Backend, vm.WirelessProfileDraft, "Issue 88 regression")!, "Wireless settings did not save.");
                 var saved = store.Load();
                 InteractionAssert(saved.WirelessDisplayProfileId == profile.Id &&
-                    saved.WirelessReceiverBackend == backend.Backend,
+                    saved.WirelessReceiverBackend == backend.Backend && saved.Clone().WirelessFrameRate == fps,
                     "Applying a different backend wrote a different resolution.");
                 app.RestoreUpdateSettings(saved);
                 var restored = new MainViewModel();
-                InteractionAssert(restored.SelectedWirelessReceiverBackend.Backend == backend.Backend &&
-                    ReferenceEquals(restored.SelectedWirelessDisplayProfile, profile),
+                var startup = (WirelessReceiverController)KeyboardField(restored, "_wireless");
+                InteractionAssert(startup.ConfiguredProfile.Matches(profile.WithFrameRate(fps)) &&
+                    startup.ReceiverName == "Issue 88 regression" && restored.SelectedWirelessReceiverBackend.Backend == backend.Backend &&
+                    ReferenceEquals(restored.SelectedWirelessDisplayProfile, profile) && restored.SelectedWirelessFrameRate == fps,
                     "Restarting with the saved backend changed resolution.");
             }
-            Console.WriteLine($"PASS wireless backend selection: {changes} real dropdown changes, four resolutions, main/floating settings, five languages, two themes and save/restart roundtrips.");
+            Console.WriteLine($"PASS wireless backend selection: {changes} real dropdown changes, four resolutions, two independent rates, main/floating settings, six languages, two themes and save/restart roundtrips.");
             return 0;
         }
         finally

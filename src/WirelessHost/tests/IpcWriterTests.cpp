@@ -435,6 +435,13 @@ void test_controller_stop_commits_only_its_current_source() {
 
 int main() {
     try {
+        for (const auto fps : {30U, 60U}) {
+            using iPhoneMirror::host_common::supported_capability;
+            require(supported_capability(2880, 2880, fps) && supported_capability(1920, 1080, fps) &&
+                supported_capability(1280, 720, fps) && supported_capability(960, 540, fps) &&
+                supported_capability(720, 1280, fps) && !supported_capability(1280, 720, 120),
+                "resolution and frame rate are independently bounded");
+        }
         require(iPhoneMirror::host_common::supported_capability(2880, 2880, 60) &&
             iPhoneMirror::host_common::supported_capability(2360, 2360, 60) &&
             iPhoneMirror::host_common::supported_capability(2732, 2732, 60) &&

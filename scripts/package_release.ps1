@@ -154,6 +154,7 @@ $RequiredArtifacts = @(
     'licenses\libusb-COPYING.txt',
     'licenses\libusb-win32-COPYING-LGPL.txt',
     'Wireless\iPhoneMirror.WirelessHost.exe',
+    'Wireless\iPhoneMirror.UxPlayHost.exe',
     'Wireless\msvcp140.dll',
     'Wireless\vcruntime140.dll',
     'Wireless\vcruntime140_1.dll',

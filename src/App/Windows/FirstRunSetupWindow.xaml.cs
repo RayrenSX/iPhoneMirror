@@ -37,23 +37,14 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
         _main = main; _store = store ?? new(); _state = _store.Load();
         ScanDevicesAsync = main.SetupScanAsync;
         CheckRuntime = new() { WiredIdentitiesAsync = async token => (await ScanDevicesAsync(false, token)).Select(d => d.Udid).ToArray() };
-        ApplyWirelessPreferences = _main.SetupApplyWirelessPreferencesAsync;
+        ApplyWirelessPreferences = (quality, token) =>
+            _main.SetupApplyWirelessPreferencesAsync(_main.ConfiguredWirelessBackend, quality, token);
         if (rerun && _state.Disposition == SetupDisposition.Completed)
             _state = new() { PreferencesApplied = true };
         InitializeComponent();
         HeaderTitle.SizeChanged += (_, _) => UpdateProgressLayout();
         SizeChanged += (_, _) => UpdateProgressLayout();
-        // Restoring setup drafts is part of the setup workflow. Claim its
-        // ownership before applying preferences so a general settings warning
-        // cannot open against a setup window that has not been shown yet.
         _main.SetupActive = true;
-        if (_state.Disposition == SetupDisposition.InProgress)
-        {
-            if (_state.WirelessBackendDraft is { } backend && _main.WirelessReceiverBackends.FirstOrDefault(v => v.Backend == backend) is { } backendOption)
-                _main.SelectedWirelessReceiverBackend = backendOption;
-            if (_state.WirelessProfileDraft is { } profileId)
-                _main.SelectedWirelessDisplayProfile = WirelessReceiverConfiguration.ProfileForSavedId(profileId);
-        }
         Loaded += (_, _) =>
         {
             // Show a usable page even when remembering first-run progress fails.
@@ -295,8 +286,6 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
     }
     private bool Save()
     {
-        _state.WirelessBackendDraft = _main.SelectedWirelessReceiverBackend.Backend;
-        _state.WirelessProfileDraft = _main.SelectedWirelessDisplayProfile.Id;
         try { _store.Save(_state); return true; }
         catch (Exception error) { Status.Text = L("SetupSaveFailed"); Status.Visibility = Visibility.Visible; Details.Text = error.Message; DetailsExpander.Visibility = Visibility.Visible; return false; }
     }
@@ -328,10 +317,13 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
             }
             if (_state.Step == SetupStep.WirelessBackend)
             {
-                var originalStep = _state.Step;
-                await RunOperationAsync(EnsureReceiverComponentAsync);
-                if (_closed || !_verified || _state.Step != originalStep) return;
-                if (!_main.SetupSaveWirelessPreferences()) throw new IOException(L("SetupSaveFailed"));
+                await RunOperationAsync(async token =>
+                {
+                    await EnsureReceiverComponentAsync(token);
+                    _state.WirelessRestarted |= await _main.SetupApplyWirelessPreferencesAsync(
+                        SetupBackend.Backend, _main.ConfiguredWirelessProfile, token);
+                });
+                if (_closed || !_verified || _state.Step != SetupStep.WirelessBackend) return;
             }
             if (_state.Step == SetupStep.ApplicationMode)
             {
@@ -340,7 +332,8 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
                 if (_main.SelectedApplicationDisplayMode != mode)
                     throw new IOException(L("SetupSaveFailed"));
             }
-            if (_state.IsChoiceStep && _state.Step is not (SetupStep.ApplicationMode or SetupStep.NekoDrop) &&
+            if (_state.IsChoiceStep && _state.Step is not (SetupStep.ApplicationMode or SetupStep.NekoDrop or
+                SetupStep.WirelessBackend or SetupStep.WirelessDisplay) &&
                 Application.Current is App app && !app.SaveUpdateSettings())
                 throw new IOException(L("SetupSaveFailed"));
             _state.Disposition = SetupDisposition.InProgress;
@@ -475,7 +468,8 @@ public partial class FirstRunSetupWindow : IPhoneMirror.UI.Controls.RoundedWindo
                 break;
             case SetupStep.Validation:
                 if (!_main.SetupSaveVideoPreferences(_state.Devices.Select(d => d.Id))) throw new IOException(L("SetupSaveFailed"));
-                if (_state.UsesWirelessMirroring) _state.WirelessRestarted |= await ApplyWirelessPreferences(token);
+                if (_state.UsesWirelessMirroring && _state.ConfirmedWirelessQuality is { } quality)
+                    _state.WirelessRestarted |= await ApplyWirelessPreferences(quality, token);
                 if (_state.GlobalOutcomes.GetValueOrDefault(SetupStep.Display) != SetupOutcome.Skipped)
                     _state.GlobalOutcomes[SetupStep.Display] = SetupOutcome.Verified;
                 await ValidateAsync(token); break;

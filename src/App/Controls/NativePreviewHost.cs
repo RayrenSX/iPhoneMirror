@@ -36,6 +36,7 @@ internal sealed class NativePreviewHost : HwndHost
     private (int Left, int Top, int Right, int Bottom)? _appliedClip;
     private (int X, int Y, int Width, int Height)? _appliedPosition;
 
+    internal FrameButtonInput FrameButtons { get; } = new();
     internal bool CapturePointerInput { get; set; }
     private readonly NativePreviewMouse _windowMouse = new();
     internal bool BluetoothWindowMouseEnabled { get; set; }
@@ -48,6 +49,7 @@ internal sealed class NativePreviewHost : HwndHost
 
     internal void ReleasePointerCapture()
     {
+        FrameButtons.Cancel();
         _capturedMouseButtons = 0;
         // WM_CAPTURECHANGED may transfer capture to the title-bar move loop.
         // Releasing the new owner's capture here would interrupt window dragging.
@@ -94,6 +96,12 @@ internal sealed class NativePreviewHost : HwndHost
         // Ancestor bounds can change without changing this HWND's size (for
         // example a sidebar reveal or a NavigationView width transition).
         LayoutUpdated += (_, _) => UpdateWindowRegion();
+        FrameButtons.FocusPreview = () =>
+        {
+            if (GetFocus() == _window) return;
+            Focus();
+            SetFocus(_window);
+        };
     }
 
     protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
@@ -253,6 +261,7 @@ internal sealed class NativePreviewHost : HwndHost
 
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
+        FrameButtons.Cancel();
         PreviewAttachmentCoordinator.Unregister(hwnd.Handle);
         if (hwnd.Handle != 0)
         {
@@ -335,6 +344,8 @@ internal sealed class NativePreviewHost : HwndHost
             handled = true;
             return 0;
         }
+        if (_capturedMouseButtons == 0 && FrameButtons.Handle(hwnd, message, wParam, lParam, ref handled))
+            return message == 0x0020 ? 1 : 0;
         if (message == WmNcHitTest)
         {
             if (CapturePointerInput)

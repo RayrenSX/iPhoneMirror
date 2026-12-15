@@ -16,7 +16,7 @@ public partial class PreviewToolbarSettingsWindow
     private Window? _focusOwner;
     private FrameworkElement? _focusSource;
     private bool _focusMoving, _focusCanClose, _focusExiting;
-    private bool _focusResult, _refreshingPlacement, _sceneRefreshQueued, _placementPending;
+    private bool _focusResult, _refreshingPlacement, _sceneRefreshQueued, _sceneRefreshDeferred, _placementPending;
     private bool _aligningOwnerBounds;
     private bool _focusHandoffStarted;
     private int? _ownerCornerPreference;
@@ -30,6 +30,9 @@ public partial class PreviewToolbarSettingsWindow
     private int _motionVersion;
     private const double FocusScale = 1.25, FocusDimming = .85, FocusGradientRange = 180, ToolbarSlideDistance = 14;
     private bool UsesToolbarSlide => _hasSourceToolbar == false;
+    private bool FocusBottom => _baseline.IsStatusBar;
+    private double SlideOffset => FocusBottom ? ToolbarSlideDistance : -ToolbarSlideDistance;
+    private double PanelOffset => FocusBottom ? -10 : 10;
     internal bool FocusAnimationEnabled { get; set; } = SystemParameters.ClientAreaAnimation;
     internal bool AnimateInPreview { get; set; }
     internal Rect TargetToolbarBounds => _targetBounds;
@@ -142,11 +145,14 @@ public partial class PreviewToolbarSettingsWindow
     private void QueueSceneRefresh()
     {
         if (!IsLoaded || _focusCanClose || _focusExiting || _sceneRefreshQueued) return;
+        // Do not enqueue a second capture on completion if the dispatcher has
+        // not yet run the resize notification that arrived during entrance.
+        if (_focusMoving) { _sceneRefreshDeferred = true; return; }
         _sceneRefreshQueued = true;
         Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
             if (!IsLoaded || _focusCanClose || _focusExiting) return;
-            if (_focusMoving) return;
+            if (_focusMoving) { _sceneRefreshQueued = false; _sceneRefreshDeferred = true; return; }
             // UpdateLayout during capture can deliver the owner's final size
             // notification. It is already included in this snapshot; keep the
             // request marked until capture finishes so it cannot queue a copy.
@@ -177,6 +183,9 @@ public partial class PreviewToolbarSettingsWindow
     {
         if (region.Width < 1 || region.Height < 1 || visual.ActualWidth < 1 || visual.ActualHeight < 1) return null;
         var dpi = VisualTreeHelper.GetDpi(visual);
+        // An absolute VisualBrush viewbox includes the source's layout offset.
+        // Local (0,0) would capture blank pixels for a bottom-aligned bar.
+        region.Offset(VisualTreeHelper.GetOffset(visual));
         var drawing = new DrawingVisual();
         using (var context = drawing.RenderOpen())
         {
@@ -195,7 +204,7 @@ public partial class PreviewToolbarSettingsWindow
     {
         if (_focusOwner is null) return;
         _focusOwner.UpdateLayout(); ++SceneCaptureCount;
-        _sceneWithoutToolbar = _focusOwner is MainWindow main ? main.CaptureToolbarFocusScene(_toolbarPreview) : CaptureFocusVisual(_focusOwner);
+        _sceneWithoutToolbar = _focusOwner is MainWindow main ? main.CaptureToolbarFocusScene(_toolbarPreview, FocusBottom) : CaptureFocusVisual(_focusOwner);
         SceneImage.Source = _sceneWithoutToolbar;
         SceneImage.Width = _focusOwner.ActualWidth; SceneImage.Height = _focusOwner.ActualHeight;
         CaptureToolbarImage();
@@ -207,14 +216,14 @@ public partial class PreviewToolbarSettingsWindow
         // or return snapshot, even when editing changes its configured items.
         if (UsesToolbarSlide) return;
         if (_focusSource is { IsArrangeValid: false } invalidSource) invalidSource.UpdateLayout();
-        var sourceBounds = _focusOwner is MainWindow main ? main.ToolbarFocusRegion() :
+        var sourceBounds = _focusOwner is MainWindow main ? main.ToolbarFocusRegion(FocusBottom) :
             _focusSource is { IsVisible: true, ActualWidth: > 0, ActualHeight: > 0 } source
                 ? new Rect(source.TranslatePoint(new Point(), _focusOwner), source.RenderSize) : Rect.Empty;
         _hasSourceToolbar ??= !sourceBounds.IsEmpty;
         if (UsesToolbarSlide) return;
         if (!sourceBounds.IsEmpty) _sourceBounds = sourceBounds;
         ++ToolbarCaptureCount;
-        FocusToolbarImage.Source = _focusOwner is MainWindow owner ? owner.CaptureToolbarFocusImage(_sourceBounds) : CaptureFocusRegion(_focusOwner, _sourceBounds);
+        FocusToolbarImage.Source = _focusOwner is MainWindow owner ? owner.CaptureToolbarFocusImage(_sourceBounds, FocusBottom) : CaptureFocusRegion(_focusOwner, _sourceBounds);
         FocusToolbarImage.Width = _sourceBounds.Width; FocusToolbarImage.Height = _sourceBounds.Height;
     }
 
@@ -228,7 +237,7 @@ public partial class PreviewToolbarSettingsWindow
     private void FinishFocusEntrance()
     {
         _focusMoving = false; EditorContent.IsHitTestVisible = true;
-        if (_sceneRefreshQueued) { _sceneRefreshQueued = false; QueueSceneRefresh(); }
+        if (_sceneRefreshDeferred) { _sceneRefreshDeferred = false; QueueSceneRefresh(); }
         if (_placementPending) { _placementPending = false; UpdateEditorPlacement(); }
         PreviewList.Focus();
     }
@@ -247,17 +256,26 @@ public partial class PreviewToolbarSettingsWindow
             var (naturalWidth, naturalHeight) = MeasureToolbarRow();
             var toolbarScale = Math.Min(FocusScale, Math.Max(1, width - 66) / naturalWidth);
             var targetWidth = naturalWidth * toolbarScale + 18; var targetHeight = naturalHeight * toolbarScale + 18;
-            var targetY = UsesToolbarSlide ? 64 : Math.Max(64, _sourceBounds.Top - 40); var targetX = (width - targetWidth) / 2;
+            // Mirror the focus anchor and panel placement, leaving the contents upright.
+            var sourceInset = FocusBottom ? height - _sourceBounds.Bottom : _sourceBounds.Top;
+            var inset = UsesToolbarSlide ? 64 : Math.Max(64, sourceInset - 40);
+            var targetY = FocusBottom ? height - inset - targetHeight : inset;
+            var targetX = (width - targetWidth) / 2;
             _targetBounds = new Rect(targetX, targetY, targetWidth, targetHeight);
+            var sceneY = FocusBottom ? _targetBounds.Bottom - _sourceBounds.Bottom * FocusScale :
+                targetY - _sourceBounds.Top * FocusScale;
             _targetMatrix = UsesToolbarSlide ? Matrix.Identity : new Matrix(FocusScale, 0, 0, FocusScale,
-                (width - _sourceBounds.Width * FocusScale) / 2 - _sourceBounds.Left * FocusScale, targetY - _sourceBounds.Top * FocusScale);
+                (width - _sourceBounds.Width * FocusScale) / 2 - _sourceBounds.Left * FocusScale, sceneY);
             ToolbarSurface.Width = targetWidth;
             _previewScale.ScaleX = _previewScale.ScaleY = toolbarScale;
             var libraryOpen = LibraryPanel.Visibility == Visibility.Visible;
-            var toolbarBottom = targetY + Math.Max(targetHeight, ToolbarSurface.ActualHeight);
-            SettingsPanel.MaxHeight = Math.Max(180, height - toolbarBottom - 70);
-            SettingsPanel.VerticalAlignment = libraryOpen ? VerticalAlignment.Center : VerticalAlignment.Bottom;
-            SettingsPanel.Margin = new Thickness(24, libraryOpen ? toolbarBottom + 22 : 0, 24, 28);
+            var occupied = inset + Math.Max(targetHeight, ToolbarSurface.ActualHeight);
+            SettingsPanel.MaxHeight = Math.Max(180, height - occupied - 70);
+            SettingsPanel.VerticalAlignment = libraryOpen ? VerticalAlignment.Center :
+                FocusBottom ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+            var clearance = libraryOpen ? occupied + 22 : 0;
+            SettingsPanel.Margin = FocusBottom ? new Thickness(24, 28, 24, clearance) :
+                new Thickness(24, clearance, 24, 28);
             ToolbarSurface.Margin = new Thickness(targetX, targetY, 0, 0);
             PrepareShade(); ApplyMotionState(FocusProgress); PositionSelectionTools();
         }
@@ -316,7 +334,7 @@ public partial class PreviewToolbarSettingsWindow
         {
             SnapshotScale.ScaleX = SnapshotScale.ScaleY = LiveToolbarScale.ScaleX = LiveToolbarScale.ScaleY = 1;
             SnapshotShift.X = SnapshotShift.Y = LiveToolbarShift.X = 0;
-            LiveToolbarShift.Y = -ToolbarSlideDistance * (1 - progress);
+            LiveToolbarShift.Y = SlideOffset * (1 - progress);
         }
         else
         {
@@ -331,7 +349,7 @@ public partial class PreviewToolbarSettingsWindow
         }
         SurroundShade.Opacity = FocusDimming * progress;
         EditorContent.Opacity = 1; ToolbarSurface.Opacity = SettingsPanel.Opacity = progress;
-        FocusToolbarImage.Opacity = UsesToolbarSlide ? 0 : 1 - progress; FooterShift.Y = 10 * (1 - progress);
+        FocusToolbarImage.Opacity = UsesToolbarSlide ? 0 : 1 - progress; FooterShift.Y = PanelOffset * (1 - progress);
     }
     private static void BeginValueAnimation(DependencyObject target, DependencyProperty property, AnimationTimeline? animation)
     {
@@ -383,7 +401,7 @@ public partial class PreviewToolbarSettingsWindow
         }
         if (UsesToolbarSlide)
         {
-            Move(LiveToolbarShift, TranslateTransform.YProperty, -ToolbarSlideDistance * (1 - target));
+            Move(LiveToolbarShift, TranslateTransform.YProperty, SlideOffset * (1 - target));
         }
         else
         {
@@ -404,7 +422,7 @@ public partial class PreviewToolbarSettingsWindow
         Move(SurroundShade, OpacityProperty, FocusDimming * target);
         Move(ToolbarSurface, OpacityProperty, target, crossfade: !UsesToolbarSlide);
         Move(SettingsPanel, OpacityProperty, target, crossfade: !UsesToolbarSlide);
-        Move(FooterShift, TranslateTransform.YProperty, 10 * (1 - target));
+        Move(FooterShift, TranslateTransform.YProperty, PanelOffset * (1 - target));
         BeginAnimation(FocusProgressProperty, null); SetValue(FocusProgressProperty, duration == TimeSpan.Zero ? target : from);
         if (duration == TimeSpan.Zero) { _focusMoving = false; StopFocusClocks(); completed(); return; }
         var progressAnimation = new DoubleAnimation(from, target, duration) { EasingFunction = easing, FillBehavior = FillBehavior.HoldEnd };
@@ -412,6 +430,9 @@ public partial class PreviewToolbarSettingsWindow
         {
             if (version != _motionVersion || !IsLoaded) return;
             StopFocusClocks(); _focusMoving = false;
+            // The progress clock can finish one render tick before a transform.
+            SetValue(FocusProgressProperty, target);
+            ApplyMotionState(target);
             ToolbarSurface.CacheMode = SettingsPanel.CacheMode = null;
             completed();
         };

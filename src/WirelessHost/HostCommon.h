@@ -5,7 +5,7 @@
 // translation units without violating the one-definition rule.
 
 #pragma once
-#include "../Shared/Devices/AppleDisplayCatalog.generated.h"
+#include "../Shared/Devices/WirelessDisplayCapability.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -38,24 +38,7 @@ namespace iPhoneMirror::host_common {
     return false;
 }
 
-// Whitelist of (width, height, fps) capabilities advertised to the host.
-// Orientation swaps are accepted so portrait and landscape both match.
-[[nodiscard]] inline bool supported_capability(unsigned int width,
-    unsigned int height, unsigned int fps) noexcept {
-    const auto matches = [width, height](unsigned int long_edge,
-        unsigned int short_edge) {
-        return (width == long_edge && height == short_edge) ||
-            (width == short_edge && height == long_edge);
-    };
-    return (width == height && iPhoneMirror::devices::is_apple_display_long_edge(width) && fps == 60) ||
-        (matches(2880, 2880) && fps == 60) ||
-        (matches(2360, 2360) && fps == 60) ||
-        (matches(2732, 2732) && fps == 60) ||
-        (matches(5120, 2880) && fps == 60) ||
-        (matches(1920, 1080) && fps == 60) ||
-        (matches(1280, 720) && fps == 30) ||
-        (matches(960, 540) && fps == 30);
-}
+using iPhoneMirror::devices::supported_capability;
 
 // Converts a UTF-16 view to UTF-8. Invalid UTF-16 is rejected via
 // WC_ERR_INVALID_CHARS and surfaces as an empty string instead of

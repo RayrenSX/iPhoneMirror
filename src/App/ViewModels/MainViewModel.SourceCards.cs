@@ -72,7 +72,9 @@ internal sealed partial class MainViewModel
         Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.DataBind, () =>
         {
             _deviceCardRefreshQueued = false;
-            if (!_disposed) RefreshDeviceCards();
+            if (_disposed) return;
+            RefreshDeviceCards();
+            NotifyControlInputModeChanged();
         });
     }
 

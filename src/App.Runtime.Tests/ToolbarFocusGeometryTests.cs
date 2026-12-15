@@ -114,7 +114,9 @@ internal static partial class Program
                 Math.Abs(((Image)editor.FindName("SceneImage")).Width - main.ActualWidth) < 1,
                 $"A resize during entrance left a stale scene or repeatedly captured it during animation: count={beforeResizeCaptureCount}->{editor.SceneCaptureCount}, scene={((Image)editor.FindName("SceneImage")).Width:F1}, owner={main.ActualWidth:F1}, moving={editor.IsFocusMoving}.");
             KeyboardCall(editor, "OnCancel", editor, new RoutedEventArgs());
-            AdvanceDispatcher(TimeSpan.FromMilliseconds(400));
+            // The exit clock hands off to a separate window on its first rendered
+            // frame. Wait for that frame even on a busy software renderer.
+            WaitForToolbarAnimation(() => !editor.IsVisible);
             InteractionAssert(!editor.IsVisible, "Animated closing retained its owner surface.");
             editor = null;
             var area = WindowWorkAreaController.GetAvailableSize(main);

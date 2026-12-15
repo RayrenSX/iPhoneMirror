@@ -20,7 +20,7 @@ public partial class FirstRunSetupWindow
     internal Func<bool> ReceiverComponentAvailable { get; set; } = () =>
         new WirelessReceiverService().IsBackendAvailable(WirelessReceiverBackend.UxPlay);
     internal Func<IProgress<UpdateDownloadProgress>, Action, CancellationToken, Task> InstallReceiverComponent { get; set; } = UxPlayComponent.InstallAsync;
-    internal Func<CancellationToken, Task<bool>> ApplyWirelessPreferences { get; set; }
+    internal Func<WirelessDisplayProfile, CancellationToken, Task<bool>> ApplyWirelessPreferences { get; set; }
     internal Func<DeviceBindingManager> ReadBindings { get; set; } = () => new();
     internal Func<string, bool, IProgress<SetupDriverProgress>, CancellationToken, Task<SetupDriverProgress>> PrepareDevice { get; set; } =
         (target, install, progress, token) => FirstRunDriverClient.RunAsync(target, install, progress, token);
@@ -221,7 +221,7 @@ public partial class FirstRunSetupWindow
 
     private async Task EnsureReceiverComponentAsync(CancellationToken token)
     {
-        if (_main.SelectedWirelessReceiverBackend.Backend != WirelessReceiverBackend.UxPlay ||
+        if (SetupBackend.Backend != WirelessReceiverBackend.UxPlay ||
             await Task.Run(ReceiverComponentAvailable, token)) return;
         var installing = false;
         Status.Text = L("PreparingDownload");
