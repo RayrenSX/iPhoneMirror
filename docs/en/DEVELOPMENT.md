@@ -17,6 +17,15 @@ The Release build prepares the Python bridge, DDI and native components, then bu
 
 The app builds the checked-in Python iUsbBridge source using the pinned recipe. When changing bridge code, keep the standalone Python iUsbBridge repository in sync. The EXE needs its runtime manifest and `_internal` directory beside it.
 
+## Optional GPU interpolation package
+
+The app and Setup embed only the descriptor in `config/frame-components.json`. Keep this file unchanged across app updates to reuse the verified cache. For a component update, follow these steps.
+
+1. Run `./build.ps1 -PrepareFrameGeneration -NoPublish -SkipTests -OmitUxPlayRuntime` to prepare SDKs, models and providers.
+2. Run `python tools/package_frame_generation.py --version 1.0.0-test1` with a new component version whenever the files change. This writes the ZIP to `outputs/iPhoneMirror-main/Components` and updates the descriptor.
+3. Run `python tools/verify_frame_generation.py <ZIP>` to verify a local archive. After publication, omit the path to test public downloads and verify each file. Compatible builds can also install a matching ZIP next to the executable or in the sibling `Components` directory.
+4. Before shipping, publish the ZIP under the independent `frames-v<component-version>` tag and verify its URL and SHA-256 against the descriptor. Keep the ZIP outside the app payload.
+
 ## Validation
 
 ```powershell

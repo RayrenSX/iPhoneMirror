@@ -48,6 +48,8 @@ To upgrade, use the same package type as your current installation. Settings and
 
 > Packages are not commercially code-signed; Windows may show SmartScreen or unknown-publisher warnings. iOS updates may affect USB private-protocol and AirPlay compatibility. Check your downloaded version's release notes for available features.
 
+[Optional GPU interpolation package 1.0.0-test1](docs/releases/frames-v1.0.0-test1.md) for builds with the interpolation download button. It does not update the app.
+
 ## Quick start
 
 The steps below cover [Mirract 1.8.5](docs/en/RELEASE_NOTES.md).

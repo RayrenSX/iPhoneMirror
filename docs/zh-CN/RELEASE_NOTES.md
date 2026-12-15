@@ -2,6 +2,8 @@
 
 [文档索引](../README.md) · [English release notes](../en/RELEASE_NOTES.md)
 
+已为兼容的测试版提供[独立补帧组件 1.0.0-test1](../releases/frames-v1.0.0-test1.zh-CN.md)，主程序版本未变。
+
 ## [1.8.6-pre1 预览版](../releases/v1.8.6-pre1.zh-CN.md)
 
 [下载与校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre1) · [选择反控方式](../USER_GUIDE.md#选择反控方式)

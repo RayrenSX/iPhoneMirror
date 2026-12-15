@@ -1,0 +1,106 @@
+{
+  "Schema": 1,
+  "Version": "1.0.0-test1",
+  "Release": "frames-v1.0.0-test1",
+  "Name": "Mirract-FrameGeneration-v1.0.0-test1-win-x64.zip",
+  "Url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/frames-v1.0.0-test1/Mirract-FrameGeneration-v1.0.0-test1-win-x64.zip",
+  "Size": 88409277,
+  "Sha256": "b9eed24415dc166f09866de162b8dd2e14e22add363f85c25a3945eccbac70e4",
+  "Files": [
+    {
+      "Path": "DLSS-LICENSE.txt",
+      "Size": 26620,
+      "Sha256": "d4216e39ebef5f9b50a6712ebb37beeb5379862a67733a9999c651f21592aaf0"
+    },
+    {
+      "Path": "DirectML-LICENSE.txt",
+      "Size": 10439,
+      "Sha256": "a05138e3a085ff60a44881eedfa58dccb03ecc1d7b1f6ae888418e8c2fec4b8d"
+    },
+    {
+      "Path": "DirectML-NOTICES.txt",
+      "Size": 4577,
+      "Sha256": "2c95795c13ff48a58b6ed916f37901c23d964b5d9d601af422f17ad2172e7950"
+    },
+    {
+      "Path": "DirectML.dll",
+      "Size": 18527776,
+      "Sha256": "9c9e6d822561c6c41b90e6994b3e8857cf1d66dbfb1e0c4c799c7c89b4e92da1"
+    },
+    {
+      "Path": "FSR-LICENSE.md",
+      "Size": 61309,
+      "Sha256": "b1ff86575bba155d782c8d1f12b0ad07113ce7e62956fadc2169eba29048b966"
+    },
+    {
+      "Path": "Mirract.Dlss.dll",
+      "Size": 247296,
+      "Sha256": "f6465b0b8e6312ad0922de2c1a83a60f2ec3863cb63b62b8c220329e5eff20d9"
+    },
+    {
+      "Path": "Mirract.Fsr.dll",
+      "Size": 141312,
+      "Sha256": "af8874ab3e9f0409b496c54925eac0de2b2fa81268041ffcf865cc151a1a86b8"
+    },
+    {
+      "Path": "Mirract.NvidiaFlow.dll",
+      "Size": 123904,
+      "Sha256": "2fcfa49399f9a0cd2def4f609a472b6b136768968083bce5de9aadfcfa3666f2"
+    },
+    {
+      "Path": "NVOF-LICENSE.txt",
+      "Size": 1584,
+      "Sha256": "d7525c9aa20bb2ea267bdd8baac722ec1011ee16cfa1d35e3b621d48a5b156dd"
+    },
+    {
+      "Path": "ORT-LICENSE.txt",
+      "Size": 1094,
+      "Sha256": "c250d6278f0b47a6439fb7592b08b58a55eb9f535aa49a1db63211c3f982b674"
+    },
+    {
+      "Path": "ORT-NOTICES.txt",
+      "Size": 331175,
+      "Sha256": "fb0af774b4d7cffc5b9d046f2aaeade2f37df2f80abf8033c95dfffcc77a8866"
+    },
+    {
+      "Path": "RIFE-LICENSE.txt",
+      "Size": 1062,
+      "Sha256": "7932fb49341512b959b1744a6d9cbb39e5a1ec89da438a34d0454d5d8df9fecd"
+    },
+    {
+      "Path": "amd_fidelityfx_framegeneration_dx12.dll",
+      "Size": 38245640,
+      "Sha256": "3f5e674a59b400756e98ef31fd583a4eb08ad567ec8dee362886bc96e55ed347"
+    },
+    {
+      "Path": "amd_fidelityfx_loader_dx12.dll",
+      "Size": 25864,
+      "Sha256": "2f36843c3bb8c059621c10574e586a883ef337f2a549c67ecf3a82b3959ac238"
+    },
+    {
+      "Path": "nvngx_dlssg.dll",
+      "Size": 7506544,
+      "Sha256": "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7"
+    },
+    {
+      "Path": "onnxruntime.dll",
+      "Size": 17328152,
+      "Sha256": "e7eedec6a6f26dc39dc948276a75ef6d2bee3fff944d874ceed0bbd3b97bff40"
+    },
+    {
+      "Path": "onnxruntime_providers_shared.dll",
+      "Size": 22040,
+      "Sha256": "265c8daf29637cb259cac8be9f08f2cd45f3883f0f0e4949cbfddd5b4cbec3b6"
+    },
+    {
+      "Path": "rife_v4.22_lite.onnx",
+      "Size": 19539632,
+      "Sha256": "2a1eca144923e6f5d9b10c07f8355883361ae378d67539e50bba1616effaa0cc"
+    },
+    {
+      "Path": "rife_v4.26.onnx",
+      "Size": 22748049,
+      "Sha256": "af25762dfec02a4bbb949decea63988b01fa56c46c0ff9dc66ac8e2f12cbb661"
+    }
+  ]
+}

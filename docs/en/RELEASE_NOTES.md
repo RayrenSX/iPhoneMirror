@@ -2,6 +2,8 @@
 
 [Documentation](README.md) · [简体中文发布说明](../zh-CN/RELEASE_NOTES.md)
 
+[Optional GPU interpolation package 1.0.0-test1](../releases/frames-v1.0.0-test1.md) is available for compatible test builds. The application release is unchanged.
+
 ## [1.8.6-pre1 preview](../releases/v1.8.6-pre1.md)
 
 [Windows x64 downloads and checksums](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre1) · [Click device frame buttons](USER_GUIDE.md#click-device-frame-buttons) · [Show the iPad Dock](USER_GUIDE.md#show-the-ipad-dock)

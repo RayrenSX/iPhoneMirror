@@ -1,0 +1,46 @@
+{
+  "dlss-sdk": {
+    "repository": "NVIDIA/DLSS",
+    "commit": "9981c6350dc58c0ce21f024fd65e31e851c31689",
+    "files": {
+      "LICENSE.txt": "d4216e39ebef5f9b50a6712ebb37beeb5379862a67733a9999c651f21592aaf0",
+      "include/nvsdk_ngx.h": "dc38e7467cf415379c9d12ae1b6e4a494c453ed92720fb53e92aecb523e7b848",
+      "include/nvsdk_ngx_defs.h": "ea23f33497cd274860d1c25a97644fce807dcb0037c594547203343103fad03e",
+      "include/nvsdk_ngx_defs_dlssg.h": "c29765ab9e0125f9d724ae9811cc2abe03738d17486ec8eee80d78a1504549e1",
+      "include/nvsdk_ngx_helpers.h": "5bcbadfe7478b802cf6d3aca4dc5ddd7d0889b99726e69c63f9e9bd555f44471",
+      "include/nvsdk_ngx_helpers_d3d.h": "ec75224f36ed6580baaf250fa83620405ad81a1d98c2c436654a0c9cf6a6b8ba",
+      "include/nvsdk_ngx_helpers_dlssg.h": "6881d21419c40c78ec948b326902ece09fc112b0223144d51c4905f3fced7a1f",
+      "include/nvsdk_ngx_helpers_dlssg_d3d.h": "6335ebcb95de39a361e87fe0257d6ce0723e5d8deaa15db3b35afacf2b3f4220",
+      "include/nvsdk_ngx_loader.h": "abdf5f66a692620538357d29fdf78e3e2a677ee8140b7a638962ecb766585e75",
+      "include/nvsdk_ngx_params.h": "943bc8cc5cdae03b6303016fbad3183636f2335ae27a2d18776798c3b4efabbc",
+      "include/nvsdk_ngx_params_dlssg.h": "c24fa5aa68ffa2808c828b75cfa32843f1606f80a145f84055ac450d7e6c74ad",
+      "include/nvsdk_ngx_standalone_common.h": "38413c3338b0aea0202c07da95d426bfee7080a42913823fa2d9dd585b087b53",
+      "lib/Windows_x86_64/rel/nvngx_dlssg.dll": "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7",
+      "lib/Windows_x86_64/x64/nvsdk_ngx_s.lib": "7b9a5239c1145af5f645ab472aa066f9ea79db36ac819562312aae69d65f3765"
+    }
+  },
+  "fsr-sdk": {
+    "repository": "GPUOpen-LibrariesAndSDKs/FidelityFX-SDK",
+    "commit": "8f7498a4b42d06d1daf64b3961ddcaedc07ccaf0",
+    "files": {
+      "Kits/FidelityFX/api/include/dx12/ffx_api_dx12.h": "6b0b377c43ebcb3c3b820008b3f05e5cf5e16f08ad41935eabcbe764970c6c88",
+      "Kits/FidelityFX/api/include/ffx_api.h": "6b23d642141cbbad01f22a9f2e44e0f9df51fbe00a7fd490b06d06ca7bd42967",
+      "Kits/FidelityFX/api/include/ffx_api_loader.h": "23695f2680d17eadd04532268b417e6ab3bdbfd3517453f16e36f2b900bbec96",
+      "Kits/FidelityFX/api/include/ffx_api_types.h": "68534c808a0b981b92b1381bc39d58e85ff3d47159c27afd6d0da3caefd0f5cb",
+      "Kits/FidelityFX/framegeneration/include/dx12/ffx_api_framegeneration_dx12.h": "7a276041489d452ba62f757a1f02ed22c32765fad55d9d1f4eef1d7895883e3f",
+      "Kits/FidelityFX/framegeneration/include/ffx_framegeneration.h": "15e9eaaaba592056de678d54ba3b5b3328d3e937be2fc73bdd8dc5a494a736d5",
+      "Kits/FidelityFX/framegeneration/include/ffx_framegeneration_api_types.h": "274a1b5bac2e9d0b5074cf7e63bb2fbf17ec2721d45e0315ea5f2c4c1c681562",
+      "Kits/FidelityFX/signedbin/amd_fidelityfx_framegeneration_dx12.dll": "3f5e674a59b400756e98ef31fd583a4eb08ad567ec8dee362886bc96e55ed347",
+      "Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll": "2f36843c3bb8c059621c10574e586a883ef337f2a549c67ecf3a82b3959ac238",
+      "docs/license.md": "b1ff86575bba155d782c8d1f12b0ad07113ce7e62956fadc2169eba29048b966"
+    }
+  },
+  "nvof-sdk": {
+    "repository": "NVIDIA/NVIDIAOpticalFlowSDK",
+    "commit": "master",
+    "files": {
+      "nvOpticalFlowCommon.h": "a83f6045e5c470b35a6c50672f92e082b78d55752fe51cc20eb1a2738be05b9d",
+      "nvOpticalFlowCuda.h": "07defc79637fb9893f2a06204972eaa6bcf9e5bea400c88440439ebaaa39f115"
+    }
+  }
+}

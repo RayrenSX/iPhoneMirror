@@ -87,6 +87,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Release build failed: $LASTEXITCODE" }
     }
     $appExecutable = Join-Path $SourceDirectory 'iPhoneMirror.exe'
+    if (Test-Path -LiteralPath (Join-Path $SourceDirectory 'FrameGeneration')) {
+        throw 'Remove bundled frame generation components from the installer payload.'
+    }
     if (Test-Path -LiteralPath (Join-Path $SourceDirectory 'tools\NekoDrop')) {
         throw 'Installer input contains an old NekoDrop bundle. Rebuild the application payload first.'
     }

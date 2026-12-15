@@ -4,6 +4,10 @@
 此目录保存版本说明与阶段总结。历史记录沿用对应版本当时的名称。
 实际可下载版本、资产与校验值以 [GitHub Releases](https://github.com/RayrenSX/iPhoneMirror/releases) 为准。
 
+## 可选组件
+
+- **GPU 补帧 1.0.0-test1**（2026-12-15）。[简体中文](frames-v1.0.0-test1.zh-CN.md) · [English](frames-v1.0.0-test1.md) · [繁體中文（香港）](frames-v1.0.0-test1.zh-HK.md) · [繁體中文（台灣）](frames-v1.0.0-test1.zh-TW.md) · [日本語](frames-v1.0.0-test1.ja-JP.md)
+
 ## 版本记录
 
 - **Mirract 1.8.6-pre1 预览版**（2026-12-15）。[下载与校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre1) · [简体中文](v1.8.6-pre1.zh-CN.md) · [English](v1.8.6-pre1.md) · [繁體中文（香港）](v1.8.6-pre1.zh-HK.md) · [繁體中文（台灣）](v1.8.6-pre1.zh-TW.md) · [日本語](v1.8.6-pre1.ja-JP.md)。

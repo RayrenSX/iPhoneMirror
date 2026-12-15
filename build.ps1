@@ -11,6 +11,7 @@ param(
     [string]$FfmpegRuntimeManifestPath,
     [switch]$IncludeUxPlayRuntime,
     [switch]$OmitUxPlayRuntime,
+    [Alias('IncludeFrameGeneration')][switch]$PrepareFrameGeneration,
     [switch]$PrepareUxPlayComponent,
     [string]$AppleSupportPackagePath,
     [switch]$ConfirmAppleRedistributionRights,
@@ -440,6 +441,19 @@ try {
     & $PidGenerator -Root $Root
     if (-not $?) { throw 'Apple mobile capture PID generation failed.' }
 
+    if ($PrepareFrameGeneration) {
+        & python (Join-Path $Root 'tools/prepare_frame_generation.py')
+        if ($LASTEXITCODE -ne 0) { throw 'Frame generation component preparation failed.' }
+        $sdkBuild = Join-Path $Root 'work/fg-modules'
+        $sdkSource = Join-Path $Root 'src/FrameProviders'
+        if ((Invoke-NativeToolWithSanitizedEnvironment $CMake @('-S', $sdkSource, '-B', $sdkBuild, '-A', 'x64')) -ne 0) {
+            throw 'Frame generation SDK configuration failed.'
+        }
+        if ((Invoke-NativeToolWithSanitizedEnvironment $CMake @('--build', $sdkBuild, '--config', 'Release')) -ne 0) {
+            throw 'Frame generation SDK build failed.'
+        }
+    }
+
     $nativeVersion = if ([string]::IsNullOrWhiteSpace($Version)) {
         $projectVersion
     } else { $Version }
@@ -752,6 +766,9 @@ try {
         )
         . (Join-Path $Root 'scripts\ThirdPartyNoticeFiles.ps1')
         $requiredArtifacts += @(Get-AdditionalThirdPartyNoticeFiles $Root)
+        if (Test-Path -LiteralPath (Join-Path $PublishRoot 'FrameGeneration')) {
+            throw 'Frame generation must be distributed separately. Use a clean output directory.'
+        }
         if ($UseUxPlayRuntime) {
             $requiredArtifacts += @($UxPlayRuntimeFiles | ForEach-Object {
                 Join-Path 'Wireless\UxPlay' $_
@@ -940,9 +957,9 @@ try {
             (-not $TestBuild -or
                 $_.Name -notmatch '^iPhoneMirror(?:-Setup)?-v\d+\.\d+\.\d+-(?!test)')
         })
+        $allowedDirectories = @('Assets', 'Wireless', 'licenses', 'tools', 'releases', 'release-staging')
         $unexpectedDirectories = @(Get-ChildItem -LiteralPath $MainPublishRoot -Directory |
-            Where-Object { $_.Name -notin @('Assets', 'Wireless', 'licenses', 'tools',
-                    'releases', 'release-staging') -or
+            Where-Object { $_.Name -notin $allowedDirectories -or
                 (-not $TestBuild -and $_.Name -in @('releases', 'release-staging')) })
         if ($unexpectedFiles.Count -ne 0 -or $unexpectedDirectories.Count -ne 0) {
             $unexpected = @($unexpectedFiles.Name) + @($unexpectedDirectories.Name)
@@ -970,6 +987,9 @@ try {
             -p:NuGetAudit=false `
             $VersionProperty `
             --output $InstallerPublishRoot
+        if (Test-Path -LiteralPath (Join-Path $InstallerPublishRoot 'FrameGeneration')) {
+            throw 'Installer staging must not contain frame generation components.'
+        }
         if ($LASTEXITCODE -ne 0) {
             throw "Shared-runtime app publish failed: $LASTEXITCODE"
         }

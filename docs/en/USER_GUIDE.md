@@ -165,6 +165,32 @@ Settings are grouped under **App**, **Projection**, and **Control**. Projection 
 
 **Projection → Projection audio output** offers **Windows** for PC playback. Eligible USB sessions can select **Phone only**. Stop recording or streaming first when it uses the phone's audio. For wireless AirPlay, choose the audio destination on the phone.
 
+### GPU frame interpolation
+
+Select a wired or wireless device, then enable **Settings → Projection → Picture settings → GPU frame interpolation**. With RIFE, enter a whole number from 1 to 1000 fps. Press Enter or leave the field to save, or press Esc to cancel the edit. Each device starts with interpolation off and a target of 120 fps. Turning it off restores the previous local frame rate limit.
+
+**Interpolation GPU** prefers the Windows high-performance GPU by default. You can also choose an adapter. Changing GPUs recreates the preview. Using different GPUs for decoding and frame generation can add copying overhead.
+
+| Engine | How it works |
+| --- | --- |
+| Auto (recommended) | Uses RIFE 4.22 Lite. |
+| RIFE 4.22 Lite | Lightweight DirectML model. Start here for higher frame rates. |
+| RIFE 4.26 | Full DirectML model with higher GPU load. |
+| NVIDIA DLSS (experimental) | Selects an NVIDIA adapter and calls DLSS Frame Generation through NGX. Requires GPU and driver support for frame generation and hardware optical flow. |
+| AMD FSR (experimental) | Runs FSR 3.1 Frame Generation through FidelityFX on compatible GPUs, including non-AMD adapters. |
+
+DLSS and FSR run at 2× in this build. A 60 fps input targets 120 fps. Switch back to RIFE for custom rates such as 144 or 165 fps. Your previous rate is preserved. Choosing Auto for the GPU keeps your selected engine and prefers a compatible high-performance GPU. Mirract checks DLSS and FSR support through their SDKs and disables incompatible GPUs. If you switch engines and the selected GPU is incompatible, the GPU selection returns to Auto.
+
+Mirrored video lacks game depth and motion vectors. The integration uses a flat depth plane and NVIDIA Optical Flow on supported NVIDIA GPUs. Other GPUs use FSR's internal optical flow. Fast scrolling, abrupt brightness changes and scene cuts can produce ghosting or repeated frames. The target is not a measurement of displayed frames.
+
+Choose **Custom** for a custom target such as 144 or 165. The 2×, 3× and 4× options track input timestamps. For example, a 30 fps source at 3× targets 90 fps. Selecting Custom restores your custom value. The preview displays original frames while the model loads. In large windows, only intermediate frames use a lower generation resolution. Original frames retain the preview resolution and take priority when the display queue is busy. The achieved preview rate can fall below the target. Hover over **Preview rate** in the bottom status bar to see the active engine. An unavailable manual selection, HDR preview surface or sustained overload restores the original frames with a warning. Legacy provider selections migrate to Auto, keeping the saved GPU and frame rate.
+
+When you first enable GPU interpolation, select **Download interpolation components** to install both RIFE models, DLSS, FSR and their runtimes together. Original frames remain visible until installation completes. You can cancel or retry the download. Mirract verifies the archive and each file and keeps the components under `%LOCALAPPDATA%\iPhoneMirror\Components\FrameGeneration`. App updates reuse the same package, including offline. To install offline, place the matching official component ZIP beside the executable and select the same button.
+
+Try matching the display refresh rate, such as 144 fps for a 144 Hz screen. Actual results depend on source timing, GPU load and display refresh rate. Interpolation adds latency and may cause ghosting during fast motion. Turn it off if control responsiveness takes priority.
+
+Only the main and independent previews use generated frames. The bottom status bar separates **Input rate** from **Preview rate**. The latter counts successful main-preview submissions each second, including generated frames. It excludes retries and other windows. A dash indicates no reading. A static screen can settle at zero. This measures submissions, not physical display refreshes. To add the metric to an existing custom layout, right-click the status bar and open the component library. Device output, screenshots, recordings, streams and virtual camera feeds stay unchanged.
+
 ### Screenshots and screen text
 
 Add missing buttons through **Settings → App → Customize top toolbar** or the toolbar context menu.

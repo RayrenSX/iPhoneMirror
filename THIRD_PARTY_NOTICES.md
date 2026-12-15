@@ -8,6 +8,32 @@ remains under its upstream license.
 The root GNU General Public License v3.0 only applies to original Mirract
 material and does not replace, narrow or relicense any component listed below.
 
+## Optional GPU frame generation
+
+[Practical-RIFE](https://github.com/hzwer/Practical-RIFE) by hzwer (MIT) is
+used via the original v2 ONNX exports of RIFE 4.22 Lite and 4.26 from the
+[vs-mlrt external model release](https://github.com/AmusementClub/vs-mlrt/releases/tag/external-models).
+The upstream license is included under `third_party/onnxruntime/RIFE-LICENSE.txt`.
+The interface headers in that directory come from Microsoft's
+[ONNX Runtime DirectML 1.24.4](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.DirectML/1.24.4)
+package (MIT). The optional component also uses
+[Microsoft DirectML 1.15.4](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4)
+under Microsoft's DirectML license. Their licenses and third-party
+notices ship alongside the models in the optional frame generation ZIP.
+
+The provider choices and package
+versions were informed by [Veyra](https://github.com/Likely7/Veyra-NRVideo).
+
+This software contains source code provided by NVIDIA Corporation.
+
+The optional Windows SDK modules use [NVIDIA DLSS-G v310.9.16](https://github.com/NVIDIA/DLSS/tree/v310.9.16),
+[NVIDIA Optical Flow](https://github.com/NVIDIA/NVIDIAOpticalFlowSDK), the CUDA driver API
+and [AMD FidelityFX SDK v2.1.1](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/tree/v2.1.1).
+The component ZIP includes `DLSS-LICENSE.txt`, `NVOF-LICENSE.txt`
+and `FSR-LICENSE.md`. CUDA 12.9 headers are build inputs only.
+The GPU driver supplies the CUDA and Optical Flow libraries. Check upstream
+SDK terms before redistributing builds containing vendor components.
+
 ## IPA signing engine
 
 The optional IPA signing worker includes selected Python modules from

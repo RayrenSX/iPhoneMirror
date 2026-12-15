@@ -95,6 +95,15 @@ schema `1`，而 `ready` 的应用协议号为 `2`，二者含义不同。
 必须一起保留 `iUsbBridge.exe`、`iUsbBridge.runtime.json` 和 `_internal`；只复制 EXE 会
 破坏运行时。构建环境位于 `work/usb-touch-bridge-python`，打包产物位于 `dist`。
 
+### 可选 GPU 补帧包
+
+主程序和安装程序只嵌入 `config/frame-components.json` 清单。保留该清单即可在升级后复用已校验的用户缓存。仅在更新补帧组件时运行以下步骤。
+
+1. 执行 `./build.ps1 -PrepareFrameGeneration -NoPublish -SkipTests -OmitUxPlayRuntime` 准备 SDK、模型及提供程序。
+2. 执行 `python tools/package_frame_generation.py --version 1.0.0-test1`。文件有变化时使用新的组件版本号。脚本会将 ZIP 放到 `outputs/iPhoneMirror-main/Components` 并更新清单。
+3. 运行 `python tools/verify_frame_generation.py <ZIP>` 校验本地包。发布后省略 ZIP 路径即可测试公开下载和全部文件的校验值。支持补帧的测试版可从程序同目录或相邻的 `Components` 目录安装匹配的 ZIP。
+4. 发布前将清单指定的 ZIP 上传到对应的独立组件标签 `frames-v<组件版本>`，验证清单中的 URL 与 SHA-256。不要将组件 ZIP 放入应用发布目录。
+
 ## 测试入口与覆盖范围
 
 默认构建依次运行 CTest、Python `unittest`、桥接源码暂存与三个提权启动脚本、三个托管测试程序、

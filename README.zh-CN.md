@@ -53,6 +53,8 @@ Mirract 是一款开源的 Windows iPhone / iPad 投屏工具。用数据线连�
 
 > 发布包尚未进行商业代码签名，Windows 可能显示 SmartScreen 或“未知发布者”提示。iOS 更新可能影响 USB 私有协议与 AirPlay 兼容性；具体功能以所下载版本的发布说明为准。
 
+提供「一键下载补帧组件」的版本可使用[独立补帧包 1.0.0-test1](docs/releases/frames-v1.0.0-test1.zh-CN.md)。此包不会更新主程序。
+
 ## 快速开始
 
 以下步骤以 [Mirract 1.8.5](docs/zh-CN/RELEASE_NOTES.md) 为基准。
