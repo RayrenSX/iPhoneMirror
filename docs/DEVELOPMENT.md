@@ -2,7 +2,7 @@
 
 [文档索引](README.md) · [English development guide](en/DEVELOPMENT.md)
 
-本文以本地 `main` 的 Mirract v1.8.5 构建流程为准。[1.8.5 发布说明](releases/v1.8.5.zh-CN.md)
+本文以本地 `main` 的 Mirract v1.8.6-pre1 构建流程为准。[1.8.6-pre1 发布说明](releases/v1.8.6-pre1.zh-CN.md)
 以下命令均从仓库根目录运行。模块关系见[架构说明](ARCHITECTURE.md)，文档入口见[索引](README.md)。
 
 ## 环境与依赖
@@ -204,7 +204,7 @@ UI smoke、`Test-WiredRecoveryDevice.ps1`、`Test-WiredControlUia.ps1` 和
 
 ## 打包与版本
 
-1.8.5 的主程序和驱动管理器使用产品版本 `1.8.5`，程序集和文件版本使用 `1.8.5.0`。原生核心在常规构建中读取同一个产品版本。用 Windows 文件属性核对交付目录内的三个组件。
+1.8.6-pre1 的主程序和驱动管理器使用产品版本 `1.8.6-pre1`，程序集和文件版本使用 `1.8.6.0`。原生核心在常规构建中读取同一个产品版本。用 Windows 文件属性核对交付目录内的三个组件。
 
 ```powershell
 # 默认从主程序项目读取版本，并要求驱动管理器版本一致

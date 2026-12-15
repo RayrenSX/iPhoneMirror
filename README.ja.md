@@ -36,6 +36,8 @@ QQ グループで使用体験の共有、質問、機能の提案について�
 
 **Windows 10 / 11 x64** · Windows ARM64 は現在未対応 · .NET ランタイムとドライバー管理ツールを同梱
 
+**[1.8.6-pre1 プレビュー版を試す](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre1)** · 端末フレームのボタン、端末別の操作方式、iPad の Dock ショートカットに対応しました。[変更点](docs/releases/v1.8.6-pre1.ja-JP.md)
+
 **Mirract 1.8.5** は Windows x64 向けの正式版です。**Setup** でインストールするか、ポータブル版の **ZIP** をすべて展開して `iPhoneMirror.exe` を実行します。
 
 [インストーラー（EXE）](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe) · [ポータブル版（ZIP）](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip) · [SHA-256 チェックサム](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt)

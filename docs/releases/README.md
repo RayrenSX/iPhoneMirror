@@ -6,6 +6,8 @@
 
 ## 版本记录
 
+- **Mirract 1.8.6-pre1 预览版**（2026-12-15）。[下载与校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre1) · [简体中文](v1.8.6-pre1.zh-CN.md) · [English](v1.8.6-pre1.md) · [繁體中文（香港）](v1.8.6-pre1.zh-HK.md) · [繁體中文（台灣）](v1.8.6-pre1.zh-TW.md) · [日本語](v1.8.6-pre1.ja-JP.md)。
+
 - **Mirract 1.8.5 正式版**（2026-12-14）。[下载与校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) · [简体中文](v1.8.5.zh-CN.md) · [English](v1.8.5.md) · [繁體中文（香港）](v1.8.5.zh-HK.md) · [繁體中文（台灣）](v1.8.5.zh-TW.md) · [日本語](v1.8.5.ja-JP.md)。
   - 键鼠操作包括 [WASD 与鼠标视角 #73](https://github.com/RayrenSX/iPhoneMirror/issues/73)、[右键返回 #103](https://github.com/RayrenSX/iPhoneMirror/issues/103) 和[非美式键盘布局 #114](https://github.com/RayrenSX/iPhoneMirror/issues/114)。
   - 设备兼容性跟进了 [USB 投屏时开麦卡顿 #108](https://github.com/RayrenSX/iPhoneMirror/issues/108)、[iPad mini 画面旋转 #109](https://github.com/RayrenSX/iPhoneMirror/issues/109) 和[无线反控时本机相机黑屏 #110](https://github.com/RayrenSX/iPhoneMirror/issues/110)。另见[「照片」实测记录 #116](../issues/116-photos-usb-review.zh-CN.md)。

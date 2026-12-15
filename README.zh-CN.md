@@ -36,6 +36,8 @@ Mirract 是一款开源的 Windows iPhone / iPad 投屏工具。用数据线连�
 
 **Windows 10 / 11 x64** · 暂不支持 Windows ARM64 · 内置 .NET 运行时与驱动管理器
 
+**[试用 1.8.6-pre1 预览版](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre1)** · 点击机身按键、按设备设置反控方式，或用快捷键调出 iPad 程序坞。[预览版说明](docs/releases/v1.8.6-pre1.zh-CN.md)
+
 **Mirract 1.8.5** 是 Windows x64 正式版。使用 **Setup** 安装，或完整解压便携 **ZIP** 后运行 `iPhoneMirror.exe`。
 
 | Windows x64 | 加速下载（第三方镜像） | GitHub 原站 |

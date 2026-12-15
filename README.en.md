@@ -36,6 +36,8 @@ Join our QQ group to share your experience, ask questions, and discuss feature i
 
 **Windows 10 / 11 x64** · Windows ARM64 currently unsupported · .NET runtime and driver manager included
 
+**[Try 1.8.6-pre1](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre1)** · Click device frame buttons, choose a control mode per device and show the iPad Dock with a shortcut. [Preview notes](docs/releases/v1.8.6-pre1.md)
+
 **Mirract 1.8.5** is the stable Windows x64 build. Use **Setup** for installation or extract the entire portable **ZIP** and run `iPhoneMirror.exe`.
 
 [Download Setup (EXE)](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe) · [Download portable ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip) · [SHA-256 checksums](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt)
