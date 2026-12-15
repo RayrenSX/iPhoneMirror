@@ -2,7 +2,9 @@
 
 Mirract（原名 iPhoneMirror）的重要變更均記錄於此。已發布版本遵循[語意化版本](https://semver.org/)規範。
 
-## [GPU 補幀元件 1.0.0-test1](docs/releases/frames-v1.0.0-test1.zh-TW.md) - 2026-12-15
+## [frames-v1.0.0-test1] - 2026-12-15
+
+[GPU 補幀元件 1.0.0-test1](docs/releases/frames-v1.0.0-test1.zh-TW.md)
 
 獨立發佈包含兩款 RIFE 模型、DLSS 與 FSR 的 Windows x64 元件包。主程式版本不變。
 

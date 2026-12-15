@@ -3,7 +3,9 @@
 All notable changes to Mirract, formerly iPhoneMirror, are documented here. The project follows
 [Semantic Versioning](https://semver.org/) for published releases.
 
-## [GPU interpolation component 1.0.0-test1](docs/releases/frames-v1.0.0-test1.md) - 2026-12-15
+## [frames-v1.0.0-test1] - 2026-12-15
+
+[GPU interpolation component 1.0.0-test1](docs/releases/frames-v1.0.0-test1.md)
 
 Published a separate Windows x64 package with two RIFE models, DLSS and FSR. The application release is unchanged.
 
