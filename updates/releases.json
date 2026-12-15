@@ -1,5 +1,57 @@
 [
   {
+    "tag_name": "v1.8.6-pre2",
+    "name": "Mirract v1.8.6-pre2",
+    "body": "### Notes\n\n**Mirract 1.8.6-pre2** is a Windows x64 preview. The stable channel stays on 1.8.5.\n\n### Added\n\n- Enable GPU interpolation in Projection settings and select **Download interpolation components**. One optional 84.31 MiB download installs RIFE 4.22 Lite, RIFE 4.26, NVIDIA DLSS and AMD FSR 3.1. Verified components stay available across app updates.\n- Auto uses RIFE Lite. Choose a GPU and set a custom target or a multiplier. DLSS and FSR are experimental and run at 2× on compatible hardware. Interpolation only affects the local preview and can increase latency.\n- The status bar shows input and preview frame rates separately.\n\n### Fixed\n\n- Select the independent window button again or press Ctrl+Shift+P to return to the main preview without restarting mirroring. Drag an unlocked preview to move it. Use Alt-drag when control is active or the window is locked. The top center remains available for phone input.",
+    "published_at": "2026-12-15T15:13:18Z",
+    "draft": false,
+    "prerelease": true,
+    "assets": [
+      {
+        "name": "Mirract-Setup-v1.8.6-pre2-x64.exe",
+        "size": 203716029,
+        "digest": "sha256:eab0b79a83ba12272db9037c5935a7177ba9f615ab4b4df523e78367288e7025",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-Setup-v1.8.6-pre2-x64.exe"
+      },
+      {
+        "name": "Mirract-v1.8.6-pre2-win-x64.zip",
+        "size": 319138176,
+        "digest": "sha256:26f80575f64fe73dc645140c0062189a307c46a93f3f2590b9f7a69c200194bb",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-v1.8.6-pre2-win-x64.zip"
+      },
+      {
+        "name": "Mirract-UxPlay-v1.8.6-pre2-win-x64.zip",
+        "size": 74118342,
+        "digest": "sha256:0c8dfd8613ec8b28e5609ec96092cbf7be2694af9513d72db1d1f2745fb40c77",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-UxPlay-v1.8.6-pre2-win-x64.zip"
+      },
+      {
+        "name": "Mirract-FrameGeneration-v1.0.0-x64.zip",
+        "size": 88409277,
+        "digest": "sha256:b9eed24415dc166f09866de162b8dd2e14e22add363f85c25a3945eccbac70e4",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-FrameGeneration-v1.0.0-x64.zip"
+      },
+      {
+        "name": "Mirract-v1.8.6-pre2-win-x64-sbom.spdx.json",
+        "size": 798925,
+        "digest": "sha256:a523578e79ee8a6617573c92017bae700dc2126a970ce5832c42b10c48e51dc3",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/Mirract-v1.8.6-pre2-win-x64-sbom.spdx.json"
+      },
+      {
+        "name": "SHA256SUMS.txt",
+        "size": 517,
+        "digest": "sha256:7bd893973968e3b0cbdf24606e7a8da0614bb67143b2fa470a83a0d36f6949c3",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre2/SHA256SUMS.txt"
+      }
+    ],
+    "localized_notes": {
+      "zh-CN": "### 版本说明\n\n**Mirract 1.8.6-pre2** 是 Windows x64 预览版，稳定通道仍为 1.8.5。\n\n### 新增\n\n- 在「设置 → 投屏」开启 GPU 补帧，点击「一键下载补帧组件」，一次安装 RIFE 4.22 Lite、RIFE 4.26、NVIDIA DLSS 和 AMD FSR 3.1。独立组件包约 84.31 MiB，更新主程序后可继续使用。\n- 自动模式使用 RIFE Lite。可选择显卡、自定义目标帧率或设置倍率。DLSS 和 FSR 为实验性功能，支持的显卡上固定为 2 倍。补帧只作用于本地预览，可能增加延迟。\n- 底部状态栏分别显示输入帧率和预览帧率。\n\n### 修复\n\n- 再次点击独立窗口按钮或按 Ctrl+Shift+P，即可返回主窗口，投屏不中断。未固定时可拖动画面移动窗口，开启反控或固定窗口时可按住 Alt 拖动。顶部中间仍留给手机操作。",
+      "zh-HK": "### 版本說明\n\n**Mirract 1.8.6-pre2** 是 Windows x64 預覽版，穩定通道仍為 1.8.5。\n\n### 新增\n\n- 在投屏設定中開啟 GPU 補幀，按一下「一鍵下載補幀組件」即可安裝 RIFE 4.22 Lite、RIFE 4.26、NVIDIA DLSS 和 AMD FSR 3.1。獨立組件包約 84.31 MiB，更新主程式後可繼續使用。\n- 自動模式使用 RIFE Lite。可選擇顯示卡、自訂目標幀率或設定倍率。DLSS 和 FSR 為實驗性功能，在相容硬體上固定為 2 倍。補幀僅適用於本機預覽，可能增加延遲。\n- 底部狀態列分別顯示輸入幀率與預覽幀率。\n\n### 修正\n\n- 再次按一下獨立視窗按鈕或按 Ctrl+Shift+P 可回到主視窗，投屏不中斷。未固定時可拖動畫面移動視窗，啟用反控或固定視窗時可按住 Alt 拖動。頂端中央仍供手機操作。",
+      "zh-TW": "### 版本說明\n\n**Mirract 1.8.6-pre2** 是 Windows x64 預覽版，穩定通道仍為 1.8.5。\n\n### 新增\n\n- 在投影設定開啟 GPU 補幀，按一下「一鍵下載補幀元件」即可安裝 RIFE 4.22 Lite、RIFE 4.26、NVIDIA DLSS 和 AMD FSR 3.1。獨立元件包約 84.31 MiB，更新主程式後可繼續使用。\n- 自動模式使用 RIFE Lite。可選擇顯示卡、自訂目標幀率或設定倍率。DLSS 和 FSR 為實驗性功能，在相容硬體上固定為 2 倍。補幀僅適用於本機預覽，可能增加延遲。\n- 底部狀態列分別顯示輸入幀率與預覽幀率。\n\n### 修正\n\n- 再次按一下獨立視窗按鈕或按 Ctrl+Shift+P 可回到主視窗，投影不中斷。未固定時可拖曳畫面移動視窗，啟用反控或固定視窗時可按住 Alt 拖曳。頂端中央仍供手機操作。",
+      "ja-JP": "### リリース情報\n\n**Mirract 1.8.6-pre2** は Windows x64 向けのプレビュー版です。安定版は引き続き 1.8.5 です。\n\n### 追加\n\n- 投影設定で GPU フレーム補間を有効にし、「補間コンポーネントを一括ダウンロード」を押すと RIFE 4.22 Lite、RIFE 4.26、NVIDIA DLSS、AMD FSR 3.1 をまとめて導入できます。約 84.31 MiB の追加パッケージはアプリ更新後も再利用できます。\n- 自動モードでは RIFE Lite を使用します。GPU と目標フレームレートまたは倍率を選択できます。実験的な DLSS と FSR は対応 GPU で 2 倍固定です。補間はローカルプレビューのみに適用され、遅延が増える場合があります。\n- ステータスバーに入力とプレビューのフレームレートを個別に表示します。\n\n### 修正\n\n- 独立ウィンドウのボタンをもう一度押すか Ctrl+Shift+P で投影を続けたままメイン画面に戻れます。固定していない画面はドラッグで移動でき、端末操作中や固定中は Alt を押しながらドラッグできます。上端中央は端末操作に使えます。"
+    }
+  },
+  {
     "tag_name": "v1.8.6-pre1",
     "name": "Mirract v1.8.6-pre1",
     "body": "### Notes\n\n**Mirract 1.8.6-pre1** is a Windows x64 preview. Keep 1.8.5 if you prefer the stable channel. For a portable installation, extract the entire ZIP into a separate folder.\n\n### Added\n\n- Click the volume, mute or lock buttons on a supported device frame while control is active. Hover to check the action before clicking.\n- Choose a wired and wireless input mode per bound device on iOS or iPadOS 27 and later. Compare the four modes in Control settings. Reconnect control to apply a change during a session.\n- Choose which statistics to display in the bottom status bar.\n\n### Changed\n\n- Manual wired and wireless starts share a limit of three preparation prompts per device. Cancelling counts as one display. The count survives restarts. Device trust and permission checks still apply.\n\n### Fixed\n\n- On iPad and both iPhone Duo displays, the upper or right frame button raises the volume after rotation. Other iPhones keep their original assignments.\n- The Dock shortcut now uses a short swipe from the bottom of the iPad display during wired or wireless control. iPhone ignores the shortcut, including Duo.\n- Fixed extra borders around the input mode selector, improved display tracking during rotation and folding, and restored the previous receiver settings when applying a wireless change fails.",
