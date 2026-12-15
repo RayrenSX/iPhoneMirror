@@ -1,5 +1,51 @@
 [
   {
+    "tag_name": "v1.8.6-pre1",
+    "name": "Mirract v1.8.6-pre1",
+    "body": "### Notes\n\n**Mirract 1.8.6-pre1** is a Windows x64 preview. Keep 1.8.5 if you prefer the stable channel. For a portable installation, extract the entire ZIP into a separate folder.\n\n### Added\n\n- Click the volume, mute or lock buttons on a supported device frame while control is active. Hover to check the action before clicking.\n- Choose a wired and wireless input mode per bound device on iOS or iPadOS 27 and later. Compare the four modes in Control settings. Reconnect control to apply a change during a session.\n- Choose which statistics to display in the bottom status bar.\n\n### Changed\n\n- Manual wired and wireless starts share a limit of three preparation prompts per device. Cancelling counts as one display. The count survives restarts. Device trust and permission checks still apply.\n\n### Fixed\n\n- On iPad and both iPhone Duo displays, the upper or right frame button raises the volume after rotation. Other iPhones keep their original assignments.\n- The Dock shortcut now uses a short swipe from the bottom of the iPad display during wired or wireless control. iPhone ignores the shortcut, including Duo.\n- Fixed extra borders around the input mode selector, improved display tracking during rotation and folding, and restored the previous receiver settings when applying a wireless change fails.",
+    "published_at": "2026-12-15T04:03:23Z",
+    "draft": false,
+    "prerelease": true,
+    "assets": [
+      {
+        "name": "Mirract-Setup-v1.8.6-pre1-x64.exe",
+        "size": 203650144,
+        "digest": "sha256:398fc9d8d5bd3440d39bea3a3952a8e429c0e4d8d54ed1469fc20004381ca3bf",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre1/Mirract-Setup-v1.8.6-pre1-x64.exe"
+      },
+      {
+        "name": "Mirract-v1.8.6-pre1-win-x64.zip",
+        "size": 319065252,
+        "digest": "sha256:6cfa41343f215dae066ef63dfeb9239d6b61b62d65a1fc052ac0740a31a2c51a",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre1/Mirract-v1.8.6-pre1-win-x64.zip"
+      },
+      {
+        "name": "Mirract-UxPlay-v1.8.6-pre1-win-x64.zip",
+        "size": 74118341,
+        "digest": "sha256:aad49dee8e023007f1a6cac030f1eef728411c7ad30b69538db80bf674f3af66",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre1/Mirract-UxPlay-v1.8.6-pre1-win-x64.zip"
+      },
+      {
+        "name": "Mirract-v1.8.6-pre1-win-x64-sbom.spdx.json",
+        "size": 798925,
+        "digest": "sha256:f2535cee84022c0a2dfdec5e6983ef30e28cb12fbdd0a561fa9c1d6f756fe333",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre1/Mirract-v1.8.6-pre1-win-x64-sbom.spdx.json"
+      },
+      {
+        "name": "SHA256SUMS.txt",
+        "size": 412,
+        "digest": "sha256:9f1f46a849c255f14c964392a1bd808c5f998807b609031e7b927cdd177fe401",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre1/SHA256SUMS.txt"
+      }
+    ],
+    "localized_notes": {
+      "zh-CN": "### 版本说明\n\n**Mirract 1.8.6-pre1** 是 Windows x64 预览版。希望使用稳定版的用户可继续使用 1.8.5。试用便携版时，请把整个 ZIP 解压到单独的文件夹。\n\n### 新增\n\n- 开启反控后，可点击支持的机身边框按键调节音量、静音或锁屏。将鼠标悬停在按键上可预览操作。\n- iOS 和 iPadOS 27 及以上的已绑定设备可分别选择反控方式。有线与无线共用选择。在「设置 → 反控」点击标题旁的感叹号对比四种方式，连接期间更改后可点击「重新连接反控」应用。\n- 可自定义底部状态栏显示的统计项目。\n\n### 调整\n\n- 手动开启有线或无线反控时，每台设备合计最多显示三次准备提示。取消也计一次，重启后保留次数。设备信任和权限检查仍然有效。\n\n### 修复\n\n- iPad 和 iPhone Duo 内外屏旋转后，机身音量键按上方或右侧加音量、下方或左侧减音量排列。其他 iPhone 保留原有键位。\n- iPad 有线或无线反控时，「显示 Dock」快捷键从屏幕底部短滑调出程序坞。所有 iPhone，包括 Duo，都会忽略这个快捷键。\n- 去掉反控方式选择器的多余边线，改善旋转和折叠时的画面识别。无线接收设置应用失败时恢复先前配置。",
+      "zh-HK": "### 版本說明\n\n**Mirract 1.8.6-pre1** 是 Windows x64 預覽版。如偏好穩定版，可繼續使用 1.8.5。試用便攜版時，請將整個 ZIP 解壓至獨立資料夾。\n\n### 新增\n\n- 啟用反向控制後，可按裝置外框上的音量、靜音或鎖定按鈕。將游標停在按鈕上即可查看功能。\n- 使用 iOS 或 iPadOS 27 或以上版本時，可為每部已綁定的裝置選擇控制方式。有線和無線共用設定。比較四種方式後，重新連接即可套用變更。\n- 可自訂底部狀態列顯示的統計項目。\n\n### 變更\n\n- 每部裝置手動啟動有線和無線控制時，合共最多顯示三次準備提示。取消亦計一次，重新啟動後保留次數。仍須通過信任及權限檢查。\n\n### 修正\n\n- iPad 和 iPhone Duo 內外螢幕旋轉後，外框上方或右方按鈕可提高音量。其他 iPhone 維持原有配置。\n- 使用有線或無線控制時，iPad 的 Dock 快捷鍵會從螢幕底部短距離向上掃。所有 iPhone（包括 Duo）均會忽略此快捷鍵。\n- 移除控制方式選擇器多餘的框線，改善旋轉及摺疊時的畫面識別。無線接收設定套用失敗時會還原之前的設定。",
+      "zh-TW": "### 版本說明\n\n**Mirract 1.8.6-pre1** 是 Windows x64 預覽版。偏好穩定版的使用者可繼續使用 1.8.5。試用可攜版時，請將整個 ZIP 解壓縮至獨立資料夾。\n\n### 新增\n\n- 啟用反向控制後，可按一下裝置外框上的音量、靜音或鎖定按鈕。將游標停在按鈕上可查看功能。\n- 使用 iOS 或 iPadOS 27 以上版本時，可為每部已綁定的裝置選擇控制方式。有線和無線共用設定。比較四種方式後，重新連線即可套用變更。\n- 可自訂底部狀態列顯示的統計項目。\n\n### 變更\n\n- 每部裝置手動啟動有線和無線控制時，合計最多顯示三次準備提示。取消也會計入，重新啟動後保留次數。仍須通過信任與權限檢查。\n\n### 修正\n\n- iPad 與 iPhone Duo 內外螢幕旋轉後，外框上方或右側按鈕可提高音量。其他 iPhone 維持原有配置。\n- 使用有線或無線控制時，iPad 的 Dock 快速鍵會從螢幕底部短距離上滑。所有 iPhone（包括 Duo）都會忽略此快速鍵。\n- 移除控制方式選擇器多餘的框線，改善旋轉及摺疊時的畫面辨識。無線接收設定套用失敗時會還原先前設定。",
+      "ja-JP": "### リリース情報\n\n**Mirract 1.8.6-pre1** は Windows x64 向けのプレビュー版です。安定版をご希望の場合は 1.8.5 を引き続きご利用ください。ポータブル版を試す際は ZIP 全体を別のフォルダーに展開してください。\n\n### 追加\n\n- 操作中の端末フレームにある音量、消音、ロックの各ボタンをクリックできます。ポインターを合わせると機能が表示されます。\n- iOS または iPadOS 27 以降では、登録した端末ごとに有線と無線で共通の操作方式を選べます。設定画面で 4 種類を比較し、再接続して変更を適用できます。\n- 下部のステータスバーに表示する統計項目を選べます。\n\n### 変更\n\n- 手動で操作を開始する際の準備案内は、有線と無線を合わせて端末ごとに 3 回まで表示されます。キャンセルも 1 回に数え、再起動後も回数を保持します。信頼と権限の確認は引き続き必要です。\n\n### 修正\n\n- iPad と iPhone Duo の内外の画面を回転した後も、フレームの上側または右側のボタンで音量が上がります。他の iPhone の割り当ては変わりません。\n- 有線または無線で操作中の iPad では、Dock のショートカットを押すと画面下端から短く上にスワイプします。Duo を含む iPhone では動作しません。\n- 操作方式の選択欄に余分な枠線が出る問題を修正しました。回転時や折りたたみ時の画面判定を改善し、ワイヤレス受信設定の適用に失敗した場合は元の設定に戻すようにしました。"
+    }
+  },
+  {
     "tag_name": "v1.8.5",
     "name": "Mirract v1.8.5",
     "body": "### Notes\n\n**Mirract 1.8.5** is the Windows x64 stable release. The app was previously published as iPhoneMirror.\n\n### Added\n\n- Discover paired wireless devices, combine wired and wireless availability on one device card, and start experimental CoreDevice video mirroring on eligible devices.\n- Recognize text on the phone screen, send files from the preview, and transfer or install a signed IPA. Installation requires device authorization.\n- Keep audio on the phone with supported USB sources. Use the AirPlay music card for playback controls and Bluetooth audio capture to send supported audio to OBS.\n- Save independent preview layouts and window shortcuts per device.\n- Start mirroring when USB connects, open a separate preview or start an installed virtual camera. Check battery level and temperature on supported devices.\n- Exchange text, images, and files with Safari on a trusted local network. Preview drops also support AirDrop with a separate NekoDrop installation.\n- Build workflows that wait for text, confirm a tap, or swipe along a custom path. Save a shortcut and run the workflow on one or more devices.\n- Copy screenshots, quick-save PNG files, or choose JPEG. Try Bluetooth visual positioning, WASD movement, and mouse look on compatible control connections.\n- Use the app and Driver Manager in Spanish.\n\n### Changed\n\n- The app, Driver Manager, Setup, shortcuts, taskbar and About dialog now use the Mirract name and icon.\n- The default AirPlay receiver is `Mirract AirPlay`. Video casting uses `Mirract Video`, and the virtual camera appears as `Mirract Virtual Camera`.\n- USB mirroring offers native AirPlay and the compatibility Demo mode. Picture settings save automatically.\n- The connection screen shows the active AirPlay name and offers direct links to AirPlay settings and Driver Manager. The experimental Bluetooth audio section has an OBS address copy button.\n\n### Upgrade\n\nUse Setup for an installed copy or extract the entire portable ZIP and open `iPhoneMirror.exe`. This entry point retains its filename for existing desktop installations and portable updates. Existing settings and device profiles carry over.",
