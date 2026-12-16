@@ -736,7 +736,7 @@
     <system:String x:Key="WirelessReceiverNameLabel">接收端名稱</system:String>
     <system:String x:Key="WirelessRaopPortLabel">RAOP 連接埠</system:String>
     <system:String x:Key="WirelessRaopPortHelp">預設為 5001。連接埠被佔用時可變更；套用後重新啟動無線接收，裝置會自動發現新連接埠。</system:String>
-    <system:String x:Key="WirelessRaopPortInvalid">請輸入 1 至 65535 的整數，避開保留的連接埠 5011、7001、7011 和 8090。</system:String>
+    <system:String x:Key="WirelessRaopPortInvalid">請輸入 1 至 65535 的整數，避開保留的連接埠 5011、7001、7011、7100 和 8090。</system:String>
     <system:String x:Key="WirelessRaopPortUnavailableFormat">RAOP 連接埠 {0} 已被佔用或無法使用，請選擇其他連接埠後套用。</system:String>
     <system:String x:Key="WirelessRaopPortChangeFormat">RAOP 連接埠：{0} → {1}</system:String>
     <system:String x:Key="WirelessReceiverRetry">重新啟動無線接收器</system:String>

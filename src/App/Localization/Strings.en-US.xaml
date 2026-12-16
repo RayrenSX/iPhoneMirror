@@ -736,7 +736,7 @@
     <system:String x:Key="WirelessReceiverNameLabel">Receiver name</system:String>
     <system:String x:Key="WirelessRaopPortLabel">RAOP port</system:String>
     <system:String x:Key="WirelessRaopPortHelp">Default: 5001. Change it if occupied; Apply restarts the receiver and devices automatically discover the new port.</system:String>
-    <system:String x:Key="WirelessRaopPortInvalid">Enter a whole number from 1 to 65535. Ports 5011, 7001, 7011 and 8090 are reserved.</system:String>
+    <system:String x:Key="WirelessRaopPortInvalid">Enter a whole number from 1 to 65535. Ports 5011, 7001, 7011, 7100 and 8090 are reserved.</system:String>
     <system:String x:Key="WirelessRaopPortUnavailableFormat">RAOP port {0} is occupied or unavailable. Choose another port and apply.</system:String>
     <system:String x:Key="WirelessRaopPortChangeFormat">RAOP port: {0} → {1}</system:String>
     <system:String x:Key="WirelessReceiverRetry">Restart the wireless receiver</system:String>

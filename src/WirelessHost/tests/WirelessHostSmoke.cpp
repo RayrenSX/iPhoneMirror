@@ -1,3 +1,4 @@
+#include "ReceiverTestPorts.h"
 #include "IpcProtocol.h"
 #include "HttpUrl.h"
 
@@ -260,11 +261,13 @@ int wmain(int argc, wchar_t** argv) {
     const auto connect_result = ConnectNamedPipe(pipe, &connect);
     const auto connect_error = connect_result ? ERROR_SUCCESS : GetLastError();
 
-    auto command = quote(argv[1]) + L" --pipe " + quote(pipe_name) +
+    const auto fixture_ports = receiver_tests::free_port_arguments();
+    if (fixture_ports.empty()) return 20;
+    auto command = quote(argv[1]) + fixture_ports + L" --pipe " + quote(pipe_name) +
         L" --stop-event " + quote(stop_name) + L" --name \"Smoke Test\"" +
         L" --parent-pid " + std::to_wstring(GetCurrentProcessId()) +
         L" --width 1280 --height 720 --fps 30 --mode combined" +
-        L" --raop-port 5001 --airplay-port 7001 --dlna-port 18090" +
+        L" --dlna-port 18090" +
         L" --dlna-ssdp-port 19091 --library " + quote(argv[2]);
     STARTUPINFOW startup{.cb = sizeof(startup)};
     PROCESS_INFORMATION process{};

@@ -42,7 +42,7 @@ def main():
     deadline = time.monotonic() + 5
     while True:
         occupied = []
-        for port in (5001, 5011, 7001, 7011, 8090):
+        for port in (5001, 5011, 7001, 7011, 7100, 8090):
             with socket.socket() as probe:
                 probe.settimeout(0.1)
                 if probe.connect_ex(("127.0.0.1", port)) == 0:

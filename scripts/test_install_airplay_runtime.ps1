@@ -28,7 +28,8 @@ Copy-Item -LiteralPath (Join-Path $root 'third_party\airplay-server\patches\airp
 foreach ($name in @('airplay-hevc.patch', 'airplay-hevc-config.h',
         'Apply-DiagnosticMirrorCodecPatch.ps1', 'airplay-mirror-codec-policy.h',
         'airplay-audio-event-test.h',
-        'Apply-AirPlayDisconnectGracePatch.ps1',
+        'Apply-AirPlayDisconnectGracePatch.ps1', 'Apply-AirPlayMusicPatch.ps1',
+        'airplay-music-callback.h', 'airplay-music-session.h', 'Apply-AirPlayStartupPatch.ps1',
         'Apply-AirPlayRequestPolicyPatch.ps1', 'airplay-request-policy.h', 'airplay-play-request.h',
         'Apply-AirPlayControlPatch.ps1', 'airplay-control.h', 'airplay-control-httpd.h', 'airplay-control-media.h',
         'airplay-scrub-request.h')) {
@@ -97,6 +98,9 @@ foreach ($patch in $installed.AdditionalPatches.PSObject.Properties) {
     if ((Get-FileHash -LiteralPath (Join-Path $vendor ('patches/' + $patch.Name))).Hash -ine $patch.Value) {
         throw "Installed patch provenance disagrees with $($patch.Name)"
     }
+}
+if (-not $installed.AdditionalPatches.'Apply-AirPlayStartupPatch.ps1') {
+    throw 'Startup patch provenance was not installed.'
 }
 if (-not $installed.AdditionalPatches.'airplay-scrub-request.h') {
     throw 'Scrub parser provenance was not installed.'

@@ -1,3 +1,4 @@
+#include "ReceiverTestPorts.h"
 #include "IpcProtocol.h"
 #include <WinSock2.h>
 #include <WS2tcpip.h>
@@ -96,7 +97,9 @@ int wmain(int argc, wchar_t** argv) {
     connect.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     auto connected = ConnectNamedPipe(f.pipe, &connect) != FALSE;
     const auto error = GetLastError();
-    auto command = quote(argv[1]) + L" --pipe " + quote(pipe_name) +
+    const auto fixture_ports = receiver_tests::free_port_arguments();
+    if (fixture_ports.empty()) return 20;
+    auto command = quote(argv[1]) + fixture_ports + L" --pipe " + quote(pipe_name) +
         L" --stop-event " + quote(stop_name) + L" --parent-pid " + std::to_wstring(GetCurrentProcessId()) +
         L" --name \"Smoke Test\" --width 1280 --height 720 --fps 30 --mode combined --dlna-port " + std::to_wstring(port) +
         L" --dlna-ssdp-port 0 --library " + quote(argv[2]);

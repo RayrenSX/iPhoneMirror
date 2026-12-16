@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#include "ReceiverPorts.h"
 #include "IpcProtocol.h"
 #include "DlnaRenderer.h"
 #include "HttpUrl.h"
@@ -1430,6 +1431,12 @@ std::wstring dlna_receiver_name(std::wstring name) {
 }
 
 
+struct WinsockSession {
+    WSADATA data{};
+    int error{WSAStartup(MAKEWORD(2, 2), &data)};
+    ~WinsockSession() { if (error == 0) WSACleanup(); }
+};
+
 struct AirPlayLibraryLoad {
     HMODULE library{};
     DLL_DIRECTORY_COOKIE search_cookie{};
@@ -1709,6 +1716,41 @@ int wmain(int argc, wchar_t** argv) {
         return 5;
     }
 
+    using iPhoneMirror::wireless::MessageType;
+    using iPhoneMirror::wireless::PortIssue;
+    using iPhoneMirror::wireless::ReceiverPorts;
+    ReceiverPorts ports{raop_port, airplay_port};
+#if defined(IPHONEMIRROR_RECEIVER_FIXTURE)
+    // Only the non-installed smoke test executable accepts this option. The
+    // real DLL does not allow relocating its legacy HTTP endpoint.
+    ports.mirror = argument_uint(argc, argv, L"--mirror-port", ports.mirror);
+    SetEnvironmentVariableW(L"IPHONE_MIRROR_FIXTURE_MIRROR_PORT",
+        std::to_wstring(ports.mirror).c_str());
+    constexpr DWORD listener_address = INADDR_LOOPBACK;
+#else
+    constexpr DWORD listener_address = INADDR_ANY;
+#endif
+    const auto failure = [&](std::string_view stage, PortIssue issue) {
+        writer.send_text(MessageType::Log,
+            std::format("wireless_host startup_failed stage={} tcp_port={} "
+                "wsa={} win32={} reason={}", stage, issue.port, issue.wsa,
+                issue.win32, issue.reason));
+    };
+    const auto abort_start = [&](std::string_view stage, PortIssue issue, void* handle = nullptr) {
+        failure(stage, issue);
+        if (handle) stop_server(handle);
+        writer.send_text(MessageType::Log, writer.summary());
+        writer.shutdown();
+        close_airplay_library(loaded_library);
+        CloseHandle(pipe);
+        return 6;
+    };
+    WinsockSession winsock;
+    if (winsock.error)
+        return abort_start("port_preflight", {0, winsock.error, 0, "winsock_start"});
+    if (const auto issue = preflight_ports(ports, listener_address))
+        return abort_start("port_preflight", issue);
+
     AirPlayCallback callback(writer, reinterpret_cast<SendMusicEventCommand>(
         GetProcAddress(library, "fgServerSendMusicEventCommand")));
     auto receiver_name = utf8(effective_receiver_name);
@@ -1724,14 +1766,39 @@ int wmain(int argc, wchar_t** argv) {
             &callback, &AirPlayCallback::musicEvent) :
         start_server(receiver_name.c_str(), raop_port, airplay_port, &callback);
     if (!server) {
-        writer.send_text(iPhoneMirror::wireless::MessageType::Log,
-            "wireless_host airplay_server_start_failed");
-        writer.send_text(iPhoneMirror::wireless::MessageType::Log, writer.summary());
-        writer.shutdown();
-        close_airplay_library(loaded_library);
-        CloseHandle(pipe);
-        return 6;
+        // Optional, additive ABI in the patched DLL. Never infer a Winsock
+        // code from GetLastError after the receiver has torn down its sockets.
+        using StartError = int (__cdecl*)(unsigned*, int*, DWORD*);
+        const auto get_start_error = reinterpret_cast<StartError>(
+            GetProcAddress(library, "fgServerGetStartError"));
+        PortIssue issue{0, 0, 0, "native_start_failed"};
+        if (get_start_error) {
+            switch (get_start_error(&issue.port, &issue.wsa, &issue.win32)) {
+            case 1:
+                issue.reason = iPhoneMirror::wireless::bind_error_reason(issue.wsa);
+                return abort_start("native_bind", issue);
+            case 2:
+                issue.reason = "listen_failed";
+                return abort_start("native_listen", issue);
+            case 3:
+                issue.reason = "listener_worker_failed";
+                return abort_start("native_thread", issue);
+            case 4:
+                issue.reason = "native_registration_failed";
+                return abort_start("dns_registration", issue);
+            }
+        }
+        return abort_start("airplay_start", issue);
     }
+    // The pinned export can return an allocated handle even if start() has
+    // already run stop(). A process, pairing key or a DLNA listener alone
+    // cannot establish AirPlay readiness. All three TCP binds are synchronous.
+    if (const auto issue = verify_ports(ports, listener_address))
+        return abort_start("listener_check", issue, server);
+    writer.send_text(MessageType::Log,
+        std::format("wireless_host listeners_verified mode={} raop_port={} "
+            "airplay_port={} mirror_port={}", utf8(effective_mode), ports.raop,
+            ports.airplay, ports.mirror));
     if (set_playback_state_callback) {
         set_playback_state_callback(server, &callback,
             +[](void* cls, unsigned long long* command) -> int {

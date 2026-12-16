@@ -727,7 +727,7 @@
     <system:String x:Key="WirelessReceiverNameLabel">Nombre del receptor</system:String>
     <system:String x:Key="WirelessRaopPortLabel">Puerto RAOP</system:String>
     <system:String x:Key="WirelessRaopPortHelp">Valor predeterminado: 5001. Cámbialo si está ocupado. Al aplicar el cambio, el receptor se reinicia y los dispositivos detectan el nuevo puerto automáticamente.</system:String>
-    <system:String x:Key="WirelessRaopPortInvalid">Introduce un número entero entre 1 y 65535. Los puertos 5011, 7001, 7011 y 8090 están reservados.</system:String>
+    <system:String x:Key="WirelessRaopPortInvalid">Introduce un número entero entre 1 y 65535. Los puertos 5011, 7001, 7011, 7100 y 8090 están reservados.</system:String>
     <system:String x:Key="WirelessRaopPortUnavailableFormat">El puerto RAOP {0} está ocupado o no está disponible. Elige otro y aplica el cambio.</system:String>
     <system:String x:Key="WirelessRaopPortChangeFormat">Puerto RAOP: {0} → {1}</system:String>
     <system:String x:Key="WirelessReceiverRetry">Reiniciar el receptor inalámbrico</system:String>

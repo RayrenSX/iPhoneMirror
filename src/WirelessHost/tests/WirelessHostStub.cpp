@@ -1,4 +1,6 @@
+#include <winsock2.h>
 #include <Windows.h>
+#include <array>
 
 #include <cstdlib>
 #include <cstring>
@@ -37,12 +39,48 @@ public:
     virtual void log(int, const char*) = 0;
 };
 
-extern "C" void* __cdecl stub_start(const char*, unsigned int, unsigned int,
+namespace {
+std::array<SOCKET, 3> listeners{INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET};
+void close_listeners() {
+    for (auto& s : listeners) {
+        if (s != INVALID_SOCKET) closesocket(s);
+        s = INVALID_SOCKET;
+    }
+}
+bool listen_on_loopback(unsigned raop, unsigned airplay) {
+    wchar_t mirror[8]{};
+    const auto length = GetEnvironmentVariableW(L"IPHONE_MIRROR_FIXTURE_MIRROR_PORT", mirror, 8);
+    if (!length || length >= 8) return false;
+    const std::array ports{raop, airplay, static_cast<unsigned>(_wtoi(mirror))};
+    for (std::size_t i = 0; i < ports.size(); ++i) {
+        auto& s = listeners[i];
+        s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = htons(static_cast<unsigned short>(ports[i]));
+        if (!ports[i] || s == INVALID_SOCKET ||
+            bind(s, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) ||
+            listen(s, 1)) {
+            close_listeners();
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
+extern "C" __declspec(dllexport) BOOL WINAPI IPhoneMirrorAirPlayRecordsReady() {
+    return listeners.back() != INVALID_SOCKET;
+}
+
+extern "C" void* __cdecl stub_start(const char*, unsigned int raop, unsigned int airplay,
     IAirServerCallback* callback) {
     if (!callback) return nullptr;
     const auto environment_value = [](const char* name) {
-        const auto* value = std::getenv(name);
-        return value ? std::string(value) : std::string{};
+        char value[256]{};
+        const auto length = GetEnvironmentVariableA(name, value, sizeof(value));
+        return length && length < sizeof(value) ? std::string(value, length) : std::string{};
     };
     const auto device_id = environment_value("IPHONE_MIRROR_AIRPLAY_DEVICE_ID");
     const auto pairing_seed = environment_value("IPHONE_MIRROR_AIRPLAY_PAIRING_SEED");
@@ -55,6 +93,7 @@ extern "C" void* __cdecl stub_start(const char*, unsigned int, unsigned int,
         callback->log(3, "stub AirPlay environment synchronization failed");
         return nullptr;
     }
+    if (!listen_on_loopback(raop, airplay)) return nullptr;
     SetEnvironmentVariableW(L"IPHONE_MIRROR_AIRPLAY_PUBLIC_KEY",
         L"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
     callback->log(6, "stub protocol log");
@@ -109,4 +148,4 @@ extern "C" void* __cdecl stub_start(const char*, unsigned int, unsigned int,
     return reinterpret_cast<void*>(1);
 }
 
-extern "C" void __cdecl stub_stop(void*) {}
+extern "C" void __cdecl stub_stop(void*) { close_listeners(); }

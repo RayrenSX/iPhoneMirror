@@ -776,7 +776,7 @@ static std::int32_t start_wireless_receiver(const wchar_t* receiver_name,
             L"Wireless receiver name and host path are required");
     if (!iPhoneMirror::capture::valid_raop_port(raop_port))
         return fail(iPhoneMirror::Result::InvalidArgument,
-            L"RAOP port must be 1-65535 excluding reserved ports 5011, 7001, 7011 and 8090");
+            L"RAOP port must be 1-65535 excluding reserved ports 5011, 7001, 7011, 7100 and 8090");
     std::shared_lock initialization_lock(initialization_mutex);
     std::shared_ptr<iPhoneMirror::capture::WirelessReceiverHub> receiver;
     {

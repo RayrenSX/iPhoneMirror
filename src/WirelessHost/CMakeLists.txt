@@ -16,7 +16,7 @@ target_link_libraries(iPhoneMirror.MusicRemote PRIVATE ws2_32 dnsapi)
 
 add_executable(iPhoneMirror.WirelessHost WirelessHost.cpp DlnaRenderer.cpp)
 add_dependencies(iPhoneMirror.WirelessHost iPhoneMirror.DnsSdShim)
-target_link_libraries(iPhoneMirror.WirelessHost PRIVATE iPhoneMirror.MusicRemote bcrypt ws2_32 winhttp)
+target_link_libraries(iPhoneMirror.WirelessHost PRIVATE iPhoneMirror.MusicRemote bcrypt ws2_32 winhttp iphlpapi)
 
 target_compile_definitions(iPhoneMirror.WirelessHost PRIVATE
     UNICODE
@@ -57,6 +57,33 @@ install(TARGETS iPhoneMirror.WirelessHost iPhoneMirror.DnsSdShim
     RUNTIME DESTINATION Wireless)
 
 if(IPHONEMIRROR_BUILD_TESTS)
+    # Non-installed host for the loopback-only test library. No runtime switch
+    # can opt production into the fixture's alternate legacy port or DNS API.
+    add_executable(iPhoneMirror.WirelessHost.Fixture WirelessHost.cpp DlnaRenderer.cpp)
+    target_compile_definitions(iPhoneMirror.WirelessHost.Fixture PRIVATE
+        UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX IPHONEMIRROR_RECEIVER_FIXTURE=1)
+    target_compile_options(iPhoneMirror.WirelessHost.Fixture PRIVATE /W4 /permissive- /utf-8 /EHsc)
+    target_link_libraries(iPhoneMirror.WirelessHost.Fixture PRIVATE
+        iPhoneMirror.MusicRemote bcrypt ws2_32 winhttp iphlpapi)
+    add_executable(iPhoneMirror.ReceiverPorts.Tests tests/ReceiverPortsTests.cpp)
+    target_compile_definitions(iPhoneMirror.ReceiverPorts.Tests PRIVATE
+        UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(iPhoneMirror.ReceiverPorts.Tests PRIVATE /W4 /permissive- /utf-8 /EHsc)
+    target_link_libraries(iPhoneMirror.ReceiverPorts.Tests PRIVATE iphlpapi ws2_32)
+    add_test(NAME ReceiverPortsTests COMMAND iPhoneMirror.ReceiverPorts.Tests)
+    set_tests_properties(ReceiverPortsTests PROPERTIES TIMEOUT 20)
+    add_executable(iPhoneMirror.NativeReceiverStartup.Tests tests/NativeReceiverStartupTests.cpp)
+    target_compile_definitions(iPhoneMirror.NativeReceiverStartup.Tests PRIVATE
+        UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(iPhoneMirror.NativeReceiverStartup.Tests PRIVATE /W4 /permissive- /utf-8 /EHsc)
+    target_link_libraries(iPhoneMirror.NativeReceiverStartup.Tests PRIVATE ws2_32)
+    set(IPHONEMIRROR_AIRPLAY_TEST_DLL "" CACHE FILEPATH "Rebuilt airplay2dll.dll next to runtime dependencies")
+    if(NOT IPHONEMIRROR_AIRPLAY_TEST_DLL)
+        set(IPHONEMIRROR_AIRPLAY_TEST_DLL "${PROJECT_SOURCE_DIR}/third_party/airplay-server/bin/x64/airplay2dll.dll")
+    endif()
+    add_test(NAME NativeReceiverStartupTests COMMAND iPhoneMirror.NativeReceiverStartup.Tests
+        "${IPHONEMIRROR_AIRPLAY_TEST_DLL}")
+    set_tests_properties(NativeReceiverStartupTests PROPERTIES TIMEOUT 30)
     add_executable(iPhoneMirror.MusicRemote.Tests tests/MusicRemoteTests.cpp)
     target_compile_definitions(iPhoneMirror.MusicRemote.Tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(iPhoneMirror.MusicRemote.Tests PRIVATE /W4 /permissive- /utf-8 /EHsc)
@@ -83,9 +110,9 @@ if(IPHONEMIRROR_BUILD_TESTS)
     target_compile_options(iPhoneMirror.DlnaStartupRecovery.Tests PRIVATE /W4 /permissive- /utf-8 /EHsc)
     target_link_libraries(iPhoneMirror.DlnaStartupRecovery.Tests PRIVATE ws2_32)
     add_dependencies(iPhoneMirror.DlnaStartupRecovery.Tests
-        iPhoneMirror.WirelessHost iPhoneMirror.WirelessHost.Stub)
+        iPhoneMirror.WirelessHost.Fixture iPhoneMirror.WirelessHost.Stub)
     add_test(NAME DlnaStartupRecoveryTests COMMAND iPhoneMirror.DlnaStartupRecovery.Tests
-        $<TARGET_FILE:iPhoneMirror.WirelessHost> $<TARGET_FILE:iPhoneMirror.WirelessHost.Stub>)
+        $<TARGET_FILE:iPhoneMirror.WirelessHost.Fixture> $<TARGET_FILE:iPhoneMirror.WirelessHost.Stub>)
     set_tests_properties(DlnaStartupRecoveryTests PROPERTIES TIMEOUT 25)
     add_executable(iPhoneMirror.IpcWriter.Tests
         tests/IpcWriterTests.cpp DlnaRenderer.cpp)
@@ -93,7 +120,7 @@ if(IPHONEMIRROR_BUILD_TESTS)
         UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(iPhoneMirror.IpcWriter.Tests PRIVATE
         /W4 /permissive- /utf-8 /EHsc)
-    target_link_libraries(iPhoneMirror.IpcWriter.Tests PRIVATE iPhoneMirror.MusicRemote bcrypt ws2_32 winhttp)
+    target_link_libraries(iPhoneMirror.IpcWriter.Tests PRIVATE iPhoneMirror.MusicRemote bcrypt ws2_32 winhttp iphlpapi)
     add_test(NAME IpcWriterTests COMMAND iPhoneMirror.IpcWriter.Tests)
     set_tests_properties(IpcWriterTests PROPERTIES TIMEOUT 15)
 
@@ -117,6 +144,7 @@ if(IPHONEMIRROR_BUILD_TESTS)
     add_library(iPhoneMirror.WirelessHost.Stub SHARED
         tests/WirelessHostStub.cpp
         tests/WirelessHostStub.def)
+    target_link_libraries(iPhoneMirror.WirelessHost.Stub PRIVATE ws2_32)
     set_target_properties(iPhoneMirror.WirelessHost.Stub PROPERTIES
         PREFIX ""
         OUTPUT_NAME "airplay2dll.stub")
@@ -130,9 +158,9 @@ if(IPHONEMIRROR_BUILD_TESTS)
         /W4 /permissive- /utf-8 /EHsc)
     target_link_libraries(iPhoneMirror.WirelessHost.Smoke PRIVATE ws2_32 winhttp)
     add_dependencies(iPhoneMirror.WirelessHost.Smoke
-        iPhoneMirror.WirelessHost iPhoneMirror.WirelessHost.Stub)
+        iPhoneMirror.WirelessHost.Fixture iPhoneMirror.WirelessHost.Stub)
     add_test(NAME WirelessHostSmoke COMMAND iPhoneMirror.WirelessHost.Smoke
-        $<TARGET_FILE:iPhoneMirror.WirelessHost>
+        $<TARGET_FILE:iPhoneMirror.WirelessHost.Fixture>
         $<TARGET_FILE:iPhoneMirror.WirelessHost.Stub>)
     set_tests_properties(WirelessHostSmoke PROPERTIES TIMEOUT 20)
     add_test(NAME WirelessHostRuntimePreflight COMMAND

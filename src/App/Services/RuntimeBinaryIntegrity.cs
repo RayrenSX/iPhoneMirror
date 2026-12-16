@@ -14,7 +14,7 @@ internal static class RuntimeBinaryIntegrity
             ["iPhoneMirror.AirPlayControl.dll"] =
                 "85832a1f7805c20060b56ef48426db13831c7c2391e365dbe952e74cb0a70919",
             ["airplay2dll.dll"] =
-                "1de23b0a1d7d9bddd545bf467269fbf5f6884a0b1b2c28f65e1331fc48862420",
+                "f2af9194060fd44e87b8219060c475f49136b10e440f09ccf06ecd5ae6aeb954",
             ["avcodec-58.dll"] =
                 "ca12fe868993903fe36507e23030dd226b2c39f6c905610005f1aeeb2693c959",
             ["avutil-56.dll"] =
