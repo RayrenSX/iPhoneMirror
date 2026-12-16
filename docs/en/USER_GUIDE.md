@@ -70,7 +70,7 @@ To send the video to conferencing apps, [install the virtual camera](#recording-
 
 Choose 30 or 60 fps independently for Original, 1080p, 720p or 540p. The default is 1080p at 60 fps. On an unstable network, try 30 fps before lowering resolution. AirPlay advertises these settings to the phone. Actual quality depends on the phone and network. Applying changes restarts the receiver, so reconnect from Control Center.
 
-The original receiver uses RAOP port 5001 by default. If it is busy, choose an available port from 1 to 65535, excluding 5011, 7001, 7011 and 8090. When you click **Apply**, Mirract waits for the receiver to be ready before saving changes.
+The original receiver uses RAOP port 5001 by default. If it is busy, choose an available port from 1 to 65535, excluding 5011, 7001, 7011, 7100 and 8090. When you click **Apply**, Mirract waits for the receiver to be ready before saving changes.
 
 Setup run as administrator configures a local-subnet firewall rule. The portable build may need a firewall rule for `iPhoneMirror.WirelessHost.exe`. The receiver uses negotiated TCP and UDP media ports.
 

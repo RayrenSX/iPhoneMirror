@@ -13,6 +13,15 @@ same-session TCP reconnection, and sender pause/geometry events over the
 existing logger callback. The public DLL callback ABI and FFmpeg 58 ABI remain
 unchanged; host/core IPC is now version 8.
 
+`patches/Apply-AirPlayStartupPatch.ps1` runs after the music patch. Both start
+exports return a null handle on failure. The caller can query the failure stage,
+port and system error on the same thread with `fgServerGetStartError`.
+WirelessHost checks that it owns the RAOP, AirPlay and legacy TCP listeners
+before reporting readiness. The mirror and media hosts share TCP 7100, which
+is reserved when choosing a custom RAOP port. The default CTest suite runs
+`NativeReceiverStartupTests` against the bundled DLL. Set
+`IPHONEMIRROR_AIRPLAY_TEST_DLL` to test a staged replacement.
+
 `patches/Apply-AirPlayMusicPatch.ps1` adds the optional `fgServerStartWithMusic`
 entry point. It forwards track tags and artwork only for audio-only sessions.
 The wireless host associates DACP credentials with the originating control

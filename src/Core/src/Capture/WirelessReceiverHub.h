@@ -29,10 +29,11 @@ struct MessageHeader;
 
 namespace iPhoneMirror::capture {
 
+// Both receivers use TCP 7100 for legacy mirroring.
 // The media receiver owns 5011/7011/8090 even when started after mirroring.
 constexpr bool valid_raop_port(std::uint32_t port, bool media_only = false) noexcept {
     return port > 0 && port <= 65535 && port != 7001 && port != 7011 &&
-        port != 8090 && (media_only || port != 5011);
+        port != 7100 && port != 8090 && (media_only || port != 5011);
 }
 
 // RAII wrapper for Win32 HANDLEs. The deleter is declared here and defined in

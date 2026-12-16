@@ -15,8 +15,8 @@
   "Runtime": [
     {
       "Name": "airplay2dll.dll",
-      "Size": 458240,
-      "Sha256": "1de23b0a1d7d9bddd545bf467269fbf5f6884a0b1b2c28f65e1331fc48862420"
+      "Size": 458752,
+      "Sha256": "f2af9194060fd44e87b8219060c475f49136b10e440f09ccf06ecd5ae6aeb954"
     },
     {
       "Name": "avcodec-58.dll",
@@ -66,6 +66,7 @@
     "Apply-DiagnosticMirrorCodecPatch.ps1": "be256b05ccada051d3cd5034a1419e4d234142b2b004da6a3d0b928c3a463dec",
     "airplay-control-httpd.h": "3fb3ac5c367fbc23f2abef6218528017567351e5d855a2df4c91bca3e139fe70",
     "airplay-hevc-config.h": "dcd1e49f0796d53ff6abb4fd048e57b0edb751aad5e59b5ffbfcdda69a123022",
-    "airplay-play-request.h": "fb4dc351989f19c5c42ea7aa16bac2be3d1f0ca5c61e712e0f434878f3ddd8de"
+    "airplay-play-request.h": "fb4dc351989f19c5c42ea7aa16bac2be3d1f0ca5c61e712e0f434878f3ddd8de",
+    "Apply-AirPlayStartupPatch.ps1": "112c3ac250f8dcfe337edd80e44295e7ed28998bbbf42b8341e1c11c8777b508"
   }
 }

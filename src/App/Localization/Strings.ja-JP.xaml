@@ -736,7 +736,7 @@
     <system:String x:Key="WirelessReceiverNameLabel">レシーバー名</system:String>
     <system:String x:Key="WirelessRaopPortLabel">RAOPポート</system:String>
     <system:String x:Key="WirelessRaopPortHelp">既定は5001です。使用中の場合は変更できます。適用すると受信機が再起動し、デバイスは新しいポートを自動検出します。</system:String>
-    <system:String x:Key="WirelessRaopPortInvalid">1～65535 の整数を入力してください。5011、7001、7011、8090 は予約済みです。</system:String>
+    <system:String x:Key="WirelessRaopPortInvalid">1～65535 の整数を入力してください。5011、7001、7011、7100、8090 は予約済みです。</system:String>
     <system:String x:Key="WirelessRaopPortUnavailableFormat">RAOPポート{0}は使用中か利用できません。別のポートを選択して適用してください。</system:String>
     <system:String x:Key="WirelessRaopPortChangeFormat">RAOPポート：{0} → {1}</system:String>
     <system:String x:Key="WirelessReceiverRetry">ワイヤレス受信機を再起動</system:String>

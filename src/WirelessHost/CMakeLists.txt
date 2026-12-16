@@ -72,19 +72,18 @@ if(IPHONEMIRROR_BUILD_TESTS)
     target_link_libraries(iPhoneMirror.ReceiverPorts.Tests PRIVATE iphlpapi ws2_32)
     add_test(NAME ReceiverPortsTests COMMAND iPhoneMirror.ReceiverPorts.Tests)
     set_tests_properties(ReceiverPortsTests PROPERTIES TIMEOUT 20)
-    # The DLL tracked by the original release predates the additive error ABI.
-    # Only run this integration test against an explicitly selected rebuilt, staged DLL.
     add_executable(iPhoneMirror.NativeReceiverStartup.Tests tests/NativeReceiverStartupTests.cpp)
     target_compile_definitions(iPhoneMirror.NativeReceiverStartup.Tests PRIVATE
         UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(iPhoneMirror.NativeReceiverStartup.Tests PRIVATE /W4 /permissive- /utf-8 /EHsc)
     target_link_libraries(iPhoneMirror.NativeReceiverStartup.Tests PRIVATE ws2_32)
     set(IPHONEMIRROR_AIRPLAY_TEST_DLL "" CACHE FILEPATH "Rebuilt airplay2dll.dll next to runtime dependencies")
-    if(IPHONEMIRROR_AIRPLAY_TEST_DLL)
-        add_test(NAME NativeReceiverStartupTests COMMAND iPhoneMirror.NativeReceiverStartup.Tests
-            "${IPHONEMIRROR_AIRPLAY_TEST_DLL}")
-        set_tests_properties(NativeReceiverStartupTests PROPERTIES TIMEOUT 30)
+    if(NOT IPHONEMIRROR_AIRPLAY_TEST_DLL)
+        set(IPHONEMIRROR_AIRPLAY_TEST_DLL "${PROJECT_SOURCE_DIR}/third_party/airplay-server/bin/x64/airplay2dll.dll")
     endif()
+    add_test(NAME NativeReceiverStartupTests COMMAND iPhoneMirror.NativeReceiverStartup.Tests
+        "${IPHONEMIRROR_AIRPLAY_TEST_DLL}")
+    set_tests_properties(NativeReceiverStartupTests PROPERTIES TIMEOUT 30)
     add_executable(iPhoneMirror.MusicRemote.Tests tests/MusicRemoteTests.cpp)
     target_compile_definitions(iPhoneMirror.MusicRemote.Tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(iPhoneMirror.MusicRemote.Tests PRIVATE /W4 /permissive- /utf-8 /EHsc)

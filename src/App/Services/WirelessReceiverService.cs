@@ -70,7 +70,7 @@ internal sealed class WirelessDisplayProfile(
 internal static class WirelessReceiverConfiguration
 {
     internal const int DefaultRaopPort = 5001;
-    internal static bool IsValidRaopPort(int port) => port is >= 1 and <= 65535 && port is not (5011 or 7001 or 7011 or 8090);
+    internal static bool IsValidRaopPort(int port) => port is >= 1 and <= 65535 && port is not (5011 or 7001 or 7011 or 7100 or 8090);
     internal static int NormalizeRaopPort(int port) => IsValidRaopPort(port) ? port : DefaultRaopPort;
 
     internal static string? CheckRaopPortAvailability(int port)

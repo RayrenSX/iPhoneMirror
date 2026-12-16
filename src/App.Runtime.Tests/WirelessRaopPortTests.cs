@@ -164,7 +164,7 @@ internal static partial class Program
             File.WriteAllText(legacy, "{}");
             InteractionAssert(new UpdateSettingsStore(legacy).Load().WirelessRaopPort == 5001,
                 "Existing settings lost the default RAOP port.");
-            foreach (var invalid in new[] { 0, -1, 65536, 5011, 7001, 7011, 8090 })
+            foreach (var invalid in new[] { 0, -1, 65536, 5011, 7001, 7011, 7100, 8090 })
             {
                 File.WriteAllText(legacy, $"{{\"WirelessRaopPort\":{invalid}}}");
                 InteractionAssert(new UpdateSettingsStore(legacy).Load().WirelessRaopPort == 5001,
@@ -221,7 +221,7 @@ internal static partial class Program
             SetKeyboardField(app, "_settingsStore", store);
 
             var core = (NativeCore)KeyboardField(vm, "_core");
-            foreach (var invalid in new[] { 0, 65536, 5011, 7001, 7011, 8090 })
+            foreach (var invalid in new[] { 0, 65536, 5011, 7001, 7011, 7100, 8090 })
                 InteractionAssert(!core.StartWirelessReceiver("RAOP port test", Environment.ProcessPath!, 1280, 720, 30, invalid).Success,
                     "Native API accepted an invalid/conflicting port.");
             var argumentsPath = Path.Combine(output, "host-arguments.txt");
@@ -265,6 +265,8 @@ internal static partial class Program
             foreach (var language in new[] { "zh-CN", "zh-TW", "zh-HK", "en-US", "ja-JP", "es-ES" })
             {
                 LocalizationService.SetLanguage(language);
+                InteractionAssert(LocalizationService.Get("WirelessRaopPortInvalid").Contains("7100"),
+                    $"Missing reserved mirror port in {language} validation message.");
                 window.Width = 1100; window.UpdateLayout(); DrainDispatcher();
                 var input = Visuals(window).OfType<TextBox>().First(t => t.IsVisible &&
                     System.Windows.Automation.AutomationProperties.GetAutomationId(t) == "WirelessRaopPortTextBox");
