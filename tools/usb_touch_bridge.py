@@ -129,6 +129,43 @@ except ImportError:  # pragma: no cover - optional in minimal source environment
     _correct_serial = _find_usb_devices = _get_usb_backend = None  # type: ignore[assignment]
     _UsbMuxTransport = _UsbmuxdThread = None
 
+# Split large RemoteXPC requests into HTTP/2 DATA frames.
+# pymobiledevice3 11.3.1 writes a whole request as one DATA frame. A clipboard
+# image is far larger than the device accepts, so it closes the stream. Fixed
+# upstream in pymobiledevice3 11.69.1; remove this override after upgrading.
+from pymobiledevice3.remote import remotexpc as _remotexpc
+from hyperframe.frame import DataFrame as _DataFrame
+
+_HANDSHAKE_MARGIN = 4096  # window already used by the handshake, never accounted upstream
+_original_send_request = RemoteXPCConnection.send_request
+
+
+async def _chunked_send_request(self, data, wanting_reply=False):
+    stream = _remotexpc.ROOT_CHANNEL
+    wrapper = _remotexpc.create_xpc_wrapper(
+        data, message_id=self.next_message_id[stream], wanting_reply=wanting_reply)
+    if len(wrapper) <= _remotexpc.MAX_OUTBOUND_FRAME_SIZE:
+        return await _original_send_request(self, data, wanting_reply=wanting_reply)
+    self._consume_outbound(stream, _HANDSHAKE_MARGIN)
+    offset = 0
+    while offset < len(wrapper):
+        budget = self._outbound_budget(stream)
+        while budget == 0:
+            frame = await asyncio.wait_for(
+                self._pump_one_frame(), _remotexpc.FILE_TRANSFER_WINDOW_TIMEOUT)
+            if isinstance(frame, _DataFrame):
+                self._buffered_data_frames.append(frame)
+            budget = self._outbound_budget(stream)
+        chunk = wrapper[offset:offset + budget]
+        await self._send_frame(_DataFrame(stream_id=stream, data=chunk))
+        self._consume_outbound(stream, len(chunk))
+        offset += len(chunk)
+    await self.writer.drain()
+    self.next_message_id[stream] += 1
+
+
+RemoteXPCConnection.send_request = _chunked_send_request
+
 log = logging.getLogger('iphoneMirror.usb_touch')
 
 
