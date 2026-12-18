@@ -1763,6 +1763,19 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     public bool IsMediaOutputTransitioning => _isMediaOutputTransitioning;
     public bool IsRecordingMediaOutput => OutputFor(SelectedDevice?.Udid)?.IsRecording == true;
     public bool IsStreamingMediaOutput => OutputFor(SelectedDevice?.Udid)?.IsStreaming == true;
+    internal ActiveStreamingMode? CurrentStreamingMode => OutputFor(SelectedDevice?.Udid)?.StreamingMode;
+
+    // Window drafts belong to the selected source, not to the active encoder.
+    // Keep just the two frame-rate controls in memory across dialog opens.
+    private readonly Dictionary<string, (string FrameRate, bool Interpolate)> _streamRateDrafts =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    internal (string FrameRate, bool Interpolate) ReadStreamRateDraft(string? source) =>
+        source is not null && _streamRateDrafts.TryGetValue(source, out var draft) ? draft : ("30", false);
+
+    internal void StoreStreamRateDraft(string source, string frameRate, bool interpolate) =>
+        _streamRateDrafts[source] = (frameRate, interpolate);
+
     internal string? RecordingMicrophone => OutputFor(SelectedDevice?.Udid)?.RecordingMicrophone;
     internal string? StreamingMicrophone => OutputFor(SelectedDevice?.Udid)?.StreamingMicrophone;
     public bool IsVirtualCameraOutputRunning => _virtualCamera.IsRunning;
@@ -6525,7 +6538,9 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         var reader = _core.CreateOutputReader();
         return new MediaOutputService(
             (handle, width, height) => GetOutputNv12Frame(reader, handle, width, height),
-            (handle, afterSequence) => GetOutputAudioPacket(reader, handle, afterSequence));
+            (handle, afterSequence) => GetOutputAudioPacket(reader, handle, afterSequence),
+            (handle, width, height) => reader.GetVideoFrame(FindSessionHandleByRaw(handle),
+                width, height, includeContentTime: true));
     }
 
     private Nv12VideoFrame? GetOutputNv12Frame(NativeOutputReader reader, ulong handle, uint width,
@@ -8348,12 +8363,14 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
 
     internal async Task<(bool Success, string Message)> StartStreamingAsync(
         MediaOutputKind kind, string destination, string authorization,
-        uint width, uint height, int frameRate, int bitrateKbps, string? microphoneDevice = null)
+        uint width, uint height, int frameRate, int bitrateKbps, string? microphoneDevice = null,
+        bool interpolateStream = false)
     {
         if (kind is MediaOutputKind.Recording)
             return (false, LocalizationService.Get("MediaOutputInvalidProtocol"));
         var request = new MediaOutputRequest(kind, destination,
-            width, height, frameRate, bitrateKbps, authorization, microphoneDevice);
+            width, height, frameRate, bitrateKbps, authorization, microphoneDevice,
+            InterpolateStream: interpolateStream);
         return await StartMediaOutputAsync(request);
     }
 
@@ -8697,7 +8714,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                 ("handle", AppLog.Handle(handle)),
                 ("kind", request.Kind),
                 ("size", $"{request.Width}x{request.Height}"),
-                ("fps", request.FollowPreview ? (object)"preview-vfr" : request.FrameRate),
+                ("fps", request.FollowPreview ? (object)"preview-vfr" : request.OutputRate),
                 ("bitrate_kbps", request.BitrateKbps)));
             return (true, message);
         }

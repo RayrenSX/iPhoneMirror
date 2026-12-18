@@ -2,6 +2,7 @@
 #include "Renderer/PreviewRecording.h"
 #include "Renderer/DeviceFrameOrientation.h"
 #include "Renderer/FrameInterpolation.h"
+#include "Renderer/DlssOutput.h"
 #include "Renderer/FrameGenerator.h"
 #include "Renderer/OutputModeState.h"
 
@@ -617,6 +618,94 @@ void main(uint3 id : SV_DispatchThreadID) {
 
 // This output owns independent GPU slots, with no sampling throttle. Snapshot
 // the final SDR content before Present; commit only a successful presentation.
+struct StreamReadback {
+    struct Pending {
+        ComPtr<ID3D11Texture2D> texture;
+        LONGLONG time{};
+        std::int64_t content_ns{};
+        bool generated{};
+    };
+    Pending ring[4];
+    unsigned head{}, count{};
+    LONGLONG next_due{};
+    std::weak_ptr<DlssOutput> owner;
+    ComPtr<ID3D11Texture2D> converted;
+    ComPtr<ID3D11UnorderedAccessView> view;
+    ComPtr<ID3D11Buffer> format[4];
+    bool failed{};
+
+    void initialize(ID3D11Device* device, const DlssOutput& out) {
+        UINT values[]{out.width, out.height, 0, 0};
+        D3D11_BUFFER_DESC desc{};
+        desc.ByteWidth = sizeof(values);
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        D3D11_SUBRESOURCE_DATA data{values};
+        for (UINT turns = 0; turns < 4; ++turns) {
+            values[2] = turns;
+            check(device->CreateBuffer(&desc, &data, &format[turns]), "Output format");
+        }
+        D3D11_TEXTURE2D_DESC tex{};
+        tex.Width = out.width;
+        tex.Height = out.height*3/2;
+        tex.MipLevels = tex.ArraySize = tex.SampleDesc.Count = 1;
+        tex.Format = DXGI_FORMAT_R8_UINT;
+        tex.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        check(device->CreateTexture2D(&tex, nullptr, &converted), "Output texture");
+        check(device->CreateUnorderedAccessView(converted.Get(), nullptr, &view), "Output UAV");
+        tex.Usage = D3D11_USAGE_STAGING;
+        tex.BindFlags = 0;
+        tex.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        for (auto& frame : ring)
+            check(device->CreateTexture2D(&tex, nullptr, &frame.texture), "Output staging");
+    }
+
+    void submit(ID3D11DeviceContext* ctx, ID3D11ComputeShader* shader, ID3D11SamplerState* sampler,
+        ID3D11ShaderResourceView* source, DlssOutput& out, LONGLONG now, bool generated, int turns,
+        std::int64_t content_ns) {
+        while (count) {
+            auto& frame = ring[head];
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            const auto hr = ctx->Map(frame.texture.Get(), 0, D3D11_MAP_READ,
+                D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
+            if (hr == DXGI_ERROR_WAS_STILL_DRAWING) break;
+            check(hr, "Output readback");
+            try { out.publish(GetCurrentThreadId(), mapped.pData, mapped.RowPitch, frame.time, frame.generated, frame.content_ns); }
+            catch (...) { ctx->Unmap(frame.texture.Get(), 0); throw; }
+            ctx->Unmap(frame.texture.Get(), 0);
+            head = (head+1)%4;
+            --count;
+        }
+        if (count == 4) return;
+        // DLSS submits phases in bursts after inference. Allow a second
+        // adjacent submission while bounding average readback to 2x90 Hz.
+        LARGE_INTEGER frequency;
+        QueryPerformanceFrequency(&frequency);
+        const auto interval = frequency.QuadPart/180;
+        if (now + interval < next_due) return;
+        next_due = std::max(now, next_due) + interval;
+        ctx->CSSetShader(shader, nullptr, 0);
+        ctx->CSSetShaderResources(0, 1, &source);
+        ctx->CSSetSamplers(0, 1, &sampler);
+        ctx->CSSetConstantBuffers(0, 1, format[turns].GetAddressOf());
+        ctx->CSSetUnorderedAccessViews(0, 1, view.GetAddressOf(), nullptr);
+        ctx->Dispatch((out.width+15)/16, (out.height+15)/16, 1);
+        ID3D11UnorderedAccessView* empty_view{};
+        ID3D11ShaderResourceView* empty_source{};
+        ID3D11Buffer* empty_format{};
+        ctx->CSSetUnorderedAccessViews(0, 1, &empty_view, nullptr);
+        ctx->CSSetShaderResources(0, 1, &empty_source);
+        ctx->CSSetConstantBuffers(0, 1, &empty_format);
+        ctx->CSSetShader(nullptr, nullptr, 0);
+        auto& frame = ring[(head+count)%4];
+        frame.time = now;
+        frame.content_ns = content_ns;
+        frame.generated = generated;
+        ctx->CopyResource(frame.texture.Get(), converted.Get());
+        ++count;
+    }
+};
+
 struct RecordReadback {
     struct Pending {
         ComPtr<ID3D11Texture2D> staging;
@@ -714,6 +803,33 @@ struct RecordReadback {
 } // namespace
 
 struct D3D11PreviewRenderer::Impl {
+    std::atomic<std::weak_ptr<DlssOutput>> stream_output;
+    StreamReadback stream_reader;
+    ComPtr<ID3D11ComputeShader> stream_shader;
+
+    void send_outputs(ID3D11ShaderResourceView* source, bool generated, int turns, std::int64_t content_ns) {
+        auto out = stream_output.load().lock();
+        if (!out || !out->claim(GetCurrentThreadId(), steady_milliseconds())) return;
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        if (stream_reader.owner.lock() != out) {
+            stream_reader = {};
+            stream_reader.owner = out;
+        }
+        if (stream_reader.failed) return;
+        try {
+            if (!stream_shader) {
+                const auto blob = compile_shader(OutputShader, "main", "cs_5_0");
+                check(device->CreateComputeShader(blob->GetBufferPointer(), blob->GetBufferSize(),
+                    nullptr, &stream_shader), "Output shader");
+            }
+            if (!stream_reader.converted) stream_reader.initialize(device.Get(), *out);
+            stream_reader.submit(context.Get(), stream_shader.Get(), sampler.Get(), source, *out, now.QuadPart, generated, turns, content_ns);
+        } catch (const std::exception& error) {
+            stream_reader.failed = true;
+            logging::write(std::format("dlss_output failed error={}", error.what()));
+        }
+    }
     std::atomic<std::weak_ptr<PreviewRecording>> record_output;
     RecordReadback recorder;
     ComPtr<ID3D11ComputeShader> record_shader;
@@ -890,6 +1006,7 @@ struct D3D11PreviewRenderer::Impl {
     };
     struct Interpolation {
         Surface current, previous, generated;
+        std::int64_t previous_content_ns{}, current_content_ns{};
         bool detail_logged{};
         std::unique_ptr<detail::FrameGenerator> engine;
         detail::InterpolationClock clock;
@@ -1386,6 +1503,8 @@ struct D3D11PreviewRenderer::Impl {
     }
 
     void release_device_resources() noexcept {
+        stream_reader = {};
+        stream_shader.Reset();
         if (recorder.count) {
             if (const auto output = recorder.owner.lock()) output->fail(PreviewRecording::Unavailable);
         }
@@ -2331,6 +2450,8 @@ struct D3D11PreviewRenderer::Impl {
         // Keep DLSS in source space. A 90-degree turn changes the viewport,
         // not the generator, its optical-flow registration or its GPU fences.
         int input_turns = turns;
+        int stream_turns = 0;
+        ID3D11ShaderResourceView* stream_view{};
         const auto original_width = std::min(current_local_width, limited_width);
         const auto original_height = std::min(current_local_height, limited_height);
         auto multiplier = requested_mode == detail::Dlss ? interpolation.dlss.ratio :
@@ -2378,6 +2499,9 @@ struct D3D11PreviewRenderer::Impl {
                     }
                     interpolation.pair_started = sample_time;
                     std::swap(interpolation.current, interpolation.previous);
+                    interpolation.previous_content_ns = interpolation.current_content_ns;
+                    interpolation.current_content_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        frame.received_at.time_since_epoch()).count();
                     source_rate.push(frame.timestamp_100ns);
                     interpolation.clock.push(sample_time, frame.timestamp_100ns, fps);
                 } else {
@@ -2524,6 +2648,10 @@ struct D3D11PreviewRenderer::Impl {
             auto* copy_view = !fps ? render_view.Get() : phase < 1
                 ? interpolation.generated.view.Get()
                 : scaled_inference ? render_view.Get() : interpolation.current.view.Get();
+            if (fps && interpolation.mode == detail::Dlss) {
+                stream_view = copy_view;
+                stream_turns = draw_turns;
+            }
             const bool correct_generated = fps && requested_mode == detail::Dlss && phase > 0 && phase < 1;
             if (correct_generated) {
                 ID3D11ShaderResourceView* refs[] = {
@@ -2622,6 +2750,10 @@ struct D3D11PreviewRenderer::Impl {
         }
         interpolation.busy_rate_ema *= 0.95;
         if (!interpolation_failed) active_interpolation_mode.store(fps ? interpolation.mode : 0U, std::memory_order_relaxed);
+        if (stream_view)
+            send_outputs(stream_view, phase < 1, stream_turns,
+                stream_phase_time(interpolation.previous_content_ns, interpolation.current_content_ns, phase));
+        else if (stream_reader.converted) stream_reader = {};
         if (requested_mode == detail::Dlss && fps && phase == 1 && interpolation.pending) {
             const auto prev_ceiling = interpolation.dlss.ceiling;
             const auto elapsed = std::chrono::steady_clock::now()-interpolation.pair_started;
@@ -2752,6 +2884,7 @@ struct D3D11PreviewRenderer::Impl {
                 }
 #endif
                 if (recorder.converted && recorder.owner.expired()) recorder = {};
+                if (stream_reader.converted && stream_reader.owner.expired()) stream_reader = {};
                 drain_recording();
                 report_cadence(iteration_started);
                 sample_rate(iteration_started);
@@ -3319,6 +3452,10 @@ double D3D11PreviewRenderer::preview_fps() const noexcept {
 
 std::uint32_t D3D11PreviewRenderer::active_interpolation_mode() const noexcept {
     return impl_ ? impl_->active_interpolation_mode.load(std::memory_order_relaxed) : 0;
+}
+
+void D3D11PreviewRenderer::set_dlss_output(std::weak_ptr<DlssOutput> output) noexcept {
+    if (impl_) impl_->stream_output.store(std::move(output));
 }
 
 void D3D11PreviewRenderer::set_preview_recording(std::weak_ptr<PreviewRecording> output) noexcept {

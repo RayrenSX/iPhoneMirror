@@ -116,6 +116,10 @@ target_link_libraries(iPhoneMirror.UsbConfigurationSwitch PRIVATE
 
 if(IPHONEMIRROR_BUILD_TESTS)
     enable_testing()
+    add_executable(iPhoneMirror.DlssOutput.Tests tests/DlssOutputTests.cpp)
+    target_include_directories(iPhoneMirror.DlssOutput.Tests PRIVATE src)
+    target_compile_options(iPhoneMirror.DlssOutput.Tests PRIVATE /W4 /permissive- /utf-8 /EHsc)
+    add_test(NAME DlssOutputTests COMMAND iPhoneMirror.DlssOutput.Tests)
     add_executable(iPhoneMirror.DlssSchedule.Tests tests/DlssScheduleTests.cpp)
     target_include_directories(iPhoneMirror.DlssSchedule.Tests PRIVATE src)
     add_test(NAME DlssScheduleTests COMMAND iPhoneMirror.DlssSchedule.Tests)

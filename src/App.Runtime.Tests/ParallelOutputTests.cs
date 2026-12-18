@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using IPhoneMirror.App.Services;
@@ -116,9 +116,35 @@ internal static partial class Program
             foreach (var name in new[] { "RecordWidthBox", "RecordHeightBox", "StreamWidthBox", "StreamHeightBox" })
                 ((TextBox)window.FindName(name)).Text = "160";
             // The loaded handler is intentionally disabled in this fixture.
-            InteractionAssert(window.FindName("StreamFpsBox") is TextBox { IsReadOnly: false },
-                "The upstream stream frame rate remains editable.");
-            foreach (var name in new[] { "RecordFpsBox", "StreamFpsBox" }) ((TextBox)window.FindName(name)).Text = "20";
+            ((TextBox)window.FindName("RecordFpsBox")).Text = "20";
+            var interpolate = (CheckBox)window.FindName("StreamInterpolateBox");
+            var manualRate = (TextBox)window.FindName("StreamFpsBox");
+            var interpolatedRate = (TextBox)window.FindName("InterpolatedStreamFpsBox");
+            var description = (TextBlock)window.FindName("StreamInterpolationDescription");
+            window.Resources["InterfaceDescriptionsVisibility"] = Visibility.Visible;
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+            InteractionAssert(description.Visibility == Visibility.Visible, "The streaming explanation must be visible when enabled.");
+            window.Resources["InterfaceDescriptionsVisibility"] = Visibility.Collapsed;
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+            InteractionAssert(description.Visibility == Visibility.Collapsed && interpolate.Visibility == Visibility.Visible,
+                "Hiding interface descriptions must hide only the explanation, not the opt-in checkbox.");
+            window.Resources.Remove("InterfaceDescriptionsVisibility");
+            InteractionAssert(interpolate.IsChecked == false &&
+                manualRate is { IsReadOnly: false, Text: "30", Visibility: Visibility.Visible } &&
+                interpolatedRate.Visibility == Visibility.Collapsed, "Original streaming defaults to an editable 30 fps.");
+            manualRate.Text = "47";
+            interpolate.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+            InteractionAssert(interpolatedRate is { IsReadOnly: true, Text: "90", Visibility: Visibility.Visible } &&
+                manualRate is { Text: "47", Visibility: Visibility.Collapsed }, "Opt-in must show 90 fps without overwriting the draft.");
+            tabs.SelectedIndex = 1;
+            Capture("stream-90-opt-in");
+            tabs.SelectedIndex = 0;
+            interpolate.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+            InteractionAssert(manualRate is { IsReadOnly: false, Text: "47", Visibility: Visibility.Visible } &&
+                interpolatedRate.Visibility == Visibility.Collapsed, "Opting out must restore the user's chosen original rate.");
+            interpolate.SetCurrentValue(CheckBox.IsCheckedProperty, true);
             foreach (var name in new[] { "RecordBitrateBox", "StreamBitrateBox" }) ((TextBox)window.FindName(name)).Text = "500";
             ((TextBox)window.FindName("StreamDestinationBox")).Text = "rtmp://127.0.0.1/live/test";
             KeyboardCall(window, "UpdateStartButtons");
@@ -136,6 +162,8 @@ internal static partial class Program
             WaitReviewTask(secondOutputs.StartAsync(812,
                 new(MediaOutputKind.Recording, "unused", 160, 160, 20, 500, MicrophoneDevice: "other-record"), capabilities));
             deviceBox.SelectedIndex = 1;
+            InteractionAssert(interpolate.IsChecked == false && !interpolate.IsEnabled && manualRate is { Text: "20", IsReadOnly: true },
+                "An already-live device must display its own locked 20 FPS mode, not another device's draft.");
             InteractionAssert(Equals(streamingMicrophone.SelectedValue, "other-live") &&
                 Equals(recordMicrophone.SelectedValue, "other-record"),
                 "Switching devices must show both active microphones even when neither was enumerated.");
@@ -153,6 +181,9 @@ internal static partial class Program
                 streamingMicrophone.Items.Count == 2, "Active microphones leaked into the other device's draft or inventory.");
             InteractionAssert(vm.SelectedDevice?.Udid == primary.Udid && addressBox.Text == "rtmp://127.0.0.1/live/test",
                 "Switching back must restore the first device's settings.");
+            InteractionAssert(interpolate.IsChecked == true && manualRate.Text == "47",
+                "Returning to a device must restore both the opt-in and the original FPS draft.");
+            interpolate.SetCurrentValue(CheckBox.IsCheckedProperty, false);
             if (int.TryParse(Environment.GetEnvironmentVariable("MIRRACT_REVIEW_OUTPUT_SECONDS"), out var seconds) &&
                 seconds is > 0 and <= 60)
             {
@@ -244,12 +275,37 @@ internal static partial class Program
             InteractionAssert(streamingMicrophone.SelectedValue is "" && Equals(recordMicrophone.SelectedValue, microphoneId),
                 "The external stream's microphone replaced the idle draft after stop.");
             ((TextBox)window.FindName("StreamWidthBox")).Text = "160";
+            interpolate.SetCurrentValue(CheckBox.IsCheckedProperty, true);
             streamButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
             window.UpdateLayout();
             InteractionAssert(vm.IsStreamingMediaOutput && Equals(streamButton.Content, window.FindResource("StopStreamingOnly")) &&
                 streamBounds == streamButton.TransformToAncestor(window).TransformBounds(new Rect(streamButton.RenderSize)),
                 "Streaming did not restart with the same in-place action.");
+            InteractionAssert(streaming.LastRequest is { InterpolateStream: true, OutputRate: 90 } &&
+                !interpolate.IsEnabled, "Starting with opt-in must request 90 fps and freeze the active mode.");
+            var liveReopened = new MediaOutputSettingsWindow(vm) { ShowInTaskbar = false, ShowActivated = false };
+            liveReopened.Loaded -= (RoutedEventHandler)Delegate.CreateDelegate(typeof(RoutedEventHandler), liveReopened,
+                liveReopened.GetType().GetMethod("OnLoaded", KeyboardTestMembers | System.Reflection.BindingFlags.DeclaredOnly)!);
+            try
+            {
+                liveReopened.Show();
+                Visuals(liveReopened).OfType<TabControl>().First().SelectedIndex = 1;
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+                InteractionAssert(recording.IsRunning &&
+                    liveReopened.FindName("StreamInterpolateBox") is CheckBox { IsChecked: true, IsEnabled: false } &&
+                    liveReopened.FindName("InterpolatedStreamFpsBox") is TextBox { Text: "90", Visibility: Visibility.Visible },
+                    "Reopening during parallel recording must show the active 90 FPS stream, not idle defaults.");
+            }
+            finally { liveReopened.Close(); }
+            streamButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+            InteractionAssert(interpolate.IsEnabled, "Stopping must permit changing the mode again.");
+            interpolate.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+            streamButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+            InteractionAssert(streaming.LastRequest is { InterpolateStream: false, OutputRate: 47 },
+                "Restarting with opt-out must use the original 47 fps.");
             WaitReviewTask(vm.StopRecordingAsync());
             start = Start(MediaOutputKind.Recording);
             WaitReviewTask(start);
@@ -304,7 +360,7 @@ internal static partial class Program
             var secondRecord = vm.StartRecordingAsync(160, 160, 20, 500);
             WaitReviewTask(secondRecord);
             InteractionAssert(secondLive.Result.Success && secondRecord.Result.Success &&
-                secondStream.LastRequest?.FrameRate == 20 && secondRecording.LastRequest?.FrameRate == 20 &&
+                secondStream.LastRequest is { FrameRate: 20, InterpolateStream: false } && secondRecording.LastRequest?.FrameRate == 20 &&
                 recording.IsRunning && streaming.IsRunning && secondRecording.SessionHandle == 813 && secondStream.SessionHandle == 813,
                 "Each mirrored device must own its own recording and live stream.");
             var firstDestination = recording.LastRequest!.Destination;

@@ -134,6 +134,7 @@ struct DeviceFrameArtwork {
     std::vector<std::uint8_t> screen_mask;
 };
 
+class DlssOutput;
 class PreviewRecording;
 class D3D11PreviewRenderer {
 public:
@@ -161,6 +162,7 @@ public:
     [[nodiscard]] std::uint32_t active_interpolation_mode() const noexcept;
     void set_interpolation(std::uint32_t fps, std::uint32_t mode, std::uint32_t adapter, std::uint32_t multiplier = 0) noexcept;
     std::uint32_t interpolation_target() const noexcept;
+    void set_dlss_output(std::weak_ptr<DlssOutput> output) noexcept;
     void set_preview_recording(std::weak_ptr<PreviewRecording> output) noexcept;
     // Successful local video submissions per second, or -1 before the first sample.
     [[nodiscard]] double preview_fps() const noexcept;

@@ -880,6 +880,9 @@
     <system:String x:Key="MediaOutputUnavailableFormat">La salida no está disponible: {0}</system:String>
     <system:String x:Key="MediaOutputInvalidProtocol">Elige un protocolo de transmisión compatible.</system:String>
     <system:String x:Key="MediaOutputNoSession">Inicia la duplicación de un dispositivo antes de iniciar la salida.</system:String>
+    <system:String x:Key="StreamInterpolationMode">Emisión a 90 FPS con fotogramas DLSS</system:String>
+    <system:String x:Key="StreamInterpolationDescription">Fija la emisión a 90 FPS. Usa fotogramas de la vista previa DLSS activa del dispositivo cuando coinciden en el tiempo; en caso contrario, usa los fotogramas originales decodificados.</system:String>
+    <system:String x:Key="MediaOutputInvalidStreamingSettings">Escribe un tamaño de salida par y una tasa de bits de 500 a 50000 kbps.</system:String>
     <system:String x:Key="MediaOutputInvalidSettings">Escribe un tamaño de salida par, 10-60 fps y una tasa de bits de 500 a 50000 kbps.</system:String>
     <system:String x:Key="MediaOutputStopping">Deteniendo la salida y cerrando el archivo o la transmisión…</system:String>
     <system:String x:Key="MediaOutputRecording">Grabando</system:String>

@@ -12,6 +12,9 @@ internal interface IMediaOutputSession : IAsyncDisposable
     Task StopAsync();
 }
 
+// Only display fields; do not retain a stream key, destination or credentials here.
+internal sealed record ActiveStreamingMode(bool InterpolateStream, int FrameRate);
+
 // One recording and one stream may share a source, with independent encoders,
 // audio cursors and cancellation. Virtual camera exclusivity stays with the VM.
 internal sealed class MediaOutputCoordinator : IAsyncDisposable
@@ -19,6 +22,7 @@ internal sealed class MediaOutputCoordinator : IAsyncDisposable
     private readonly IMediaOutputSession _recording;
     private readonly IMediaOutputSession _streaming;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private ActiveStreamingMode? _streamMode;
     private bool _disposed;
 
     internal MediaOutputCoordinator(IMediaOutputSession recording, IMediaOutputSession streaming)
@@ -34,6 +38,7 @@ internal sealed class MediaOutputCoordinator : IAsyncDisposable
     internal ulong SessionHandle => IsRecording ? _recording.SessionHandle : _streaming.SessionHandle;
     internal string? RecordingMicrophone { get; private set; }
     internal string? StreamingMicrophone { get; private set; }
+    internal ActiveStreamingMode? StreamingMode => IsStreaming ? Volatile.Read(ref _streamMode) : null;
     internal bool IsRunning => IsRecording || IsStreaming;
     internal event Action<string, bool>? StatusChanged;
 
@@ -57,9 +62,22 @@ internal sealed class MediaOutputCoordinator : IAsyncDisposable
             if (request.Kind == MediaOutputKind.Recording)
                 RecordingMicrophone = request.MicrophoneDevice;
             else
+            {
                 StreamingMicrophone = request.MicrophoneDevice;
-            await (request.Kind == MediaOutputKind.Recording ? _recording : _streaming)
-                .StartAsync(sessionHandle, request, capabilities, cancellationToken);
+                // The service may notify the window synchronously before StartAsync returns.
+                Volatile.Write(ref _streamMode, new(request.InterpolateStream, request.OutputRate));
+            }
+            try
+            {
+                await (request.Kind == MediaOutputKind.Recording ? _recording : _streaming)
+                    .StartAsync(sessionHandle, request, capabilities, cancellationToken);
+            }
+            catch
+            {
+                if (request.Kind != MediaOutputKind.Recording && !IsStreaming)
+                    Volatile.Write(ref _streamMode, null);
+                throw;
+            }
         }
         finally { _gate.Release(); }
     }
@@ -77,7 +95,11 @@ internal sealed class MediaOutputCoordinator : IAsyncDisposable
             }
             finally
             {
-                if (kind is not MediaOutputKind.Recording) await _streaming.StopAsync();
+                if (kind is not MediaOutputKind.Recording)
+                {
+                    try { await _streaming.StopAsync(); }
+                    finally { if (!IsStreaming) Volatile.Write(ref _streamMode, null); }
+                }
             }
         }
         finally { _gate.Release(); }
@@ -103,6 +125,7 @@ internal sealed class MediaOutputCoordinator : IAsyncDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            Volatile.Write(ref _streamMode, null);
             _recording.StatusChanged -= OnStatusChanged;
             _streaming.StatusChanged -= OnStatusChanged;
             await Task.WhenAll(_recording.DisposeAsync().AsTask(), _streaming.DisposeAsync().AsTask());

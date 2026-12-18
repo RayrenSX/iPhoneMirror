@@ -308,7 +308,10 @@ public sealed record VideoFrame(uint Width, uint Height, uint Stride, long Times
     internal int? DeviceOrientationTurns { get; init; }
 }
 internal sealed record Nv12VideoFrame(uint Width, uint Height, uint Stride,
-    long Timestamp100Ns, byte[] Pixels);
+    long Timestamp100Ns, byte[] Pixels)
+{
+    internal long ContentTimeNs { get; init; }
+}
 internal sealed record AudioPacket(ulong Sequence, uint SampleRate,
     ushort Channels, ushort BitsPerSample, byte[] Pcm);
 internal sealed record MediaCastRequest(ulong CommandId, MediaCastCommand Command,
@@ -334,6 +337,60 @@ internal struct NativeWirelessMusicInfo
 internal sealed partial class NativeCore : IDisposable
 {
     private const string Library = "iPhoneMirror.Core";
+
+    internal sealed class DlssOutput : SafeHandle
+    {
+        public DlssOutput() : base(0, true) { }
+        public override bool IsInvalid => handle == 0;
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern DlssOutput im_session_open_dlss_output(ulong session,
+            uint width, uint height);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int im_read_dlss_output(DlssOutput output,
+            long time, long interval, [Out] byte[] pixels, uint size);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int im_read_dlss_output_timed(DlssOutput output,
+            long time, long interval, [Out] byte[] pixels, uint size, out long contentNs);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void im_close_dlss_output(nint output);
+
+        internal static DlssOutput? Open(ulong session, uint width, uint height, bool requireTiming = false)
+        {
+            if (session == 0) return null;
+            try
+            {
+                var result = im_session_open_dlss_output(session, width, height);
+                if (!result.IsInvalid)
+                {
+                    // Probe the additive ABI without consuming a frame. Older cores
+                    // fall back to raw-only output instead of mixing unorderable sources.
+                    try
+                    {
+                        if (requireTiming) im_read_dlss_output_timed(result, 0, 0, [], 0, out _);
+                        return result;
+                    }
+                    catch { result.Dispose(); throw; }
+                }
+                result.Dispose();
+            }
+            catch (EntryPointNotFoundException) { } // Previous core without preview output support.
+            catch (DllNotFoundException) { }
+            return null;
+        }
+
+        internal int Read(long time, long interval, byte[] pixels) =>
+            im_read_dlss_output(this, time, interval, pixels, (uint)pixels.Length);
+
+        internal int ReadTimed(long time, long interval, byte[] pixels, out long contentNs) =>
+            im_read_dlss_output_timed(this, time, interval, pixels, (uint)pixels.Length, out contentNs);
+
+        protected override bool ReleaseHandle()
+        {
+            im_close_dlss_output(handle);
+            return true;
+        }
+    }
 
     internal sealed class PreviewRecording : SafeHandle
     {
@@ -576,6 +633,10 @@ internal sealed partial class NativeCore : IDisposable
     private static extern int im_session_copy_latest_video_frame_nv12(ulong handle,
         ref NativeVideoFrameInfo info, [Out] byte[]? buffer, ref uint bufferSize,
         uint outputWidth, uint outputHeight);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int im_session_copy_latest_video_frame_nv12_timed(ulong handle,
+        ref NativeVideoFrameInfo info, [Out] byte[]? buffer, ref uint bufferSize,
+        uint outputWidth, uint outputHeight, out long contentNs);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int im_session_copy_next_audio_packet(ulong handle,
         ulong afterSequence, ref NativeAudioPacketInfo info, [Out] byte[]? buffer,
@@ -1465,7 +1526,8 @@ internal sealed partial class NativeCore : IDisposable
     // A retained reader belongs to one output. The convenience methods above
     // return owned snapshots for callers that do not retain a reader.
     internal NativeOutputReader CreateOutputReader() => new(
-        im_session_copy_latest_video_frame_nv12, im_session_copy_next_audio_packet);
+        im_session_copy_latest_video_frame_nv12, im_session_copy_next_audio_packet,
+        im_session_copy_latest_video_frame_nv12_timed);
 
     private static string GetLastError(string fallback)
     {
@@ -1485,18 +1547,22 @@ internal sealed partial class NativeCore : IDisposable
 // reused by the next video read on this reader; copy them into the output's
 // FrameLatch before that next read. Other readers never touch these buffers.
 internal sealed class NativeOutputReader(NativeOutputReader.CopyVideo copyVideo,
-    NativeOutputReader.CopyAudio copyAudio)
+    NativeOutputReader.CopyAudio copyAudio, NativeOutputReader.CopyTimedVideo? copyTimedVideo = null)
 {
     internal delegate int CopyVideo(ulong handle, ref NativeVideoFrameInfo info,
         byte[]? buffer, ref uint size, uint width, uint height);
+    internal delegate int CopyTimedVideo(ulong handle, ref NativeVideoFrameInfo info,
+        byte[]? buffer, ref uint size, uint width, uint height, out long contentNs);
     internal delegate int CopyAudio(ulong handle, ulong afterSequence,
         ref NativeAudioPacketInfo info, byte[]? buffer, ref uint size);
     private byte[]? _videoBuffer;
     private byte[]? _audioBuffer;
 
-    internal Nv12VideoFrame? GetVideoFrame(NativeSessionHandle? handle, uint width, uint height)
+    internal Nv12VideoFrame? GetVideoFrame(NativeSessionHandle? handle, uint width, uint height,
+        bool includeContentTime = false)
     {
-        if (handle is null || handle.IsClosed || handle.IsInvalid) return null;
+        if (handle is null || handle.IsClosed || handle.IsInvalid ||
+            (includeContentTime && copyTimedVideo is null)) return null;
         bool added = false;
         handle.DangerousAddRef(ref added);
         try
@@ -1506,16 +1572,23 @@ internal sealed class NativeOutputReader(NativeOutputReader.CopyVideo copyVideo,
                 StructSize = (uint)Marshal.SizeOf<NativeVideoFrameInfo>(),
             };
             uint size = (uint)(_videoBuffer?.Length ?? 0);
-            var result = copyVideo(handle.RawHandle, ref info, _videoBuffer, ref size, width, height);
+            long contentNs = 0;
+            int Copy()
+            {
+                return includeContentTime
+                    ? copyTimedVideo!(handle.RawHandle, ref info, _videoBuffer, ref size, width, height, out contentNs)
+                    : copyVideo(handle.RawHandle, ref info, _videoBuffer, ref size, width, height);
+            }
+            var result = Copy();
             if (result == (int)NativeResult.BufferTooSmall)
             {
                 _videoBuffer = new byte[size];
                 info.StructSize = (uint)Marshal.SizeOf<NativeVideoFrameInfo>();
-                result = copyVideo(handle.RawHandle, ref info, _videoBuffer, ref size, width, height);
+                result = Copy();
             }
             if (result != 0 || _videoBuffer is null || info.PixelFormat != 2) return null;
             return new Nv12VideoFrame(info.Width, info.Height, info.Stride,
-                info.Timestamp100Ns, _videoBuffer);
+                info.Timestamp100Ns, _videoBuffer) { ContentTimeNs = contentNs };
         }
         finally { if (added) handle.DangerousRelease(); }
     }
