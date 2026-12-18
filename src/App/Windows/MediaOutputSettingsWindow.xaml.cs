@@ -365,11 +365,13 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
             await PromptToSaveRecordingAsync(force: true);
             return;
         }
+        var followPreview = RecordFollowPreviewBox.IsChecked == true;
         if (!TryReadOutputSettings(RecordWidthBox, RecordHeightBox, RecordFpsBox,
-                RecordBitrateBox, out var width, out var height, out var fps, out var bitrate))
+                RecordBitrateBox, out var width, out var height, out var fps, out var bitrate, followPreview))
             return;
-        var result = await _viewModel.StartRecordingAsync(
-            width, height, fps, bitrate, microphoneDevice: RecordMicrophoneBox.SelectedValue is string { Length: > 0 } id ? id : null);
+        var result = await _viewModel.StartRecordingAsync(width, height, followPreview ? 30 : fps, bitrate,
+            microphoneDevice: RecordMicrophoneBox.SelectedValue is string { Length: > 0 } id ? id : null,
+            followPreview: followPreview);
         SetFeedback(result.Message, result.Success ? StatusTone.Success : StatusTone.Error);
     }
 
@@ -618,16 +620,17 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
 
     private bool TryReadOutputSettings(TextBox widthBox, TextBox heightBox,
         TextBox fpsBox, TextBox bitrateBox, out uint width, out uint height,
-        out int fps, out int bitrate)
+        out int fps, out int bitrate, bool followPreview = false)
     {
         width = height = 0;
         fps = bitrate = 0;
         if (uint.TryParse(widthBox.Text, out width) &&
             uint.TryParse(heightBox.Text, out height) &&
-            int.TryParse(fpsBox.Text, out fps) &&
+            (followPreview || int.TryParse(fpsBox.Text, out fps)) &&
             int.TryParse(bitrateBox.Text, out bitrate) &&
             width is >= 160 and <= 3840 && height is >= 160 and <= 2160 &&
-            (width & 1U) == 0 && (height & 1U) == 0 && fps is >= 10 and <= 60 &&
+            (width & 1U) == 0 && (height & 1U) == 0 &&
+            (followPreview || fps is >= 10 and <= 60) &&
             bitrate is >= 500 and <= 50000)
             return true;
         SetFeedback(LocalizationService.Get("MediaOutputInvalidSettings"), StatusTone.Warning);

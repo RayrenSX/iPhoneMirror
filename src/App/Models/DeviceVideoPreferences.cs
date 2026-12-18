@@ -15,6 +15,7 @@ internal sealed record DeviceVideoPreferences(uint Width, uint Height, int Frame
     public bool InterpolationEnabled { get; init; }
     public int InterpolationFps { get; init; } = 120;
     public int InterpolationMultiplier { get; init; }
+    public int DlssMultiplier { get; init; } = 2;
     public int InterpolationMode { get; init; }
     public uint InterpolationAdapter { get; init; }
     public bool SyncAudioPreview { get; init; }
@@ -27,7 +28,8 @@ internal sealed record DeviceVideoPreferences(uint Width, uint Height, int Frame
             UsbProjectionMode = state.UsbProjectionMode, SyncAudioPreview = state.SyncAudioPreview,
             AudioBuffer = state.AudioBuffer, InterpolationEnabled = state.InterpolationEnabled,
             InterpolationFps = state.InterpolationFps, InterpolationMode = state.InterpolationMode,
-            InterpolationMultiplier = state.InterpolationMultiplier, InterpolationAdapter = state.InterpolationAdapter
+            InterpolationMultiplier = state.InterpolationMultiplier, InterpolationAdapter = state.InterpolationAdapter,
+            DlssMultiplier = state.DlssMultiplier
         };
     internal void Apply(DeviceCaptureState state)
     {
@@ -38,6 +40,7 @@ internal sealed record DeviceVideoPreferences(uint Width, uint Height, int Frame
         state.InterpolationFps = InterpolationFps is >= 1 and <= 1000 ? InterpolationFps : 120;
         state.InterpolationMode = InterpolationMode is 5 or 6 or 11 or 12 ? InterpolationMode : 0;
         state.InterpolationMultiplier = InterpolationMultiplier is >= 2 and <= 4 ? InterpolationMultiplier : 0;
+        state.DlssMultiplier = DlssMultiplier is 0 or (>= 2 and <= 6) ? DlssMultiplier : 2;
         state.InterpolationAdapter = InterpolationAdapter;
         state.SyncAudioPreview = SyncAudioPreview;
         state.AudioBuffer = Enum.IsDefined(AudioBuffer) ? AudioBuffer : default;

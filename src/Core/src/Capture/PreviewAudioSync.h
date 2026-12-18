@@ -32,14 +32,26 @@ public:
     [[nodiscard]] std::shared_ptr<const media::DecodedFrame> select(
         const std::shared_ptr<const media::DecodedFrame>& latest, std::uint32_t delay_ms,
         std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) const noexcept {
-        if (!latest || count_ == 0 || delay_ms == 0) return latest;
-        const auto due = now - std::chrono::milliseconds(delay_ms);
-        if (latest->received_at <= due) return latest;
+        if (!latest) return nullptr;
+        if (count_ == 0 || delay_ms == 0) {
+            latest->present_after.store({});
+            return latest;
+        }
+        const auto hold = std::chrono::milliseconds(delay_ms);
+        const auto due = now - hold;
+        auto mark = [&](const std::shared_ptr<const media::DecodedFrame>& chosen) noexcept {
+            if (chosen && chosen->received_at.time_since_epoch().count() != 0) {
+                const auto eligible = chosen->received_at + hold;
+                chosen->present_after.store(eligible <= now ? eligible : now);
+            }
+            return chosen;
+        };
+        if (latest->received_at <= due) return mark(latest);
         for (std::size_t age = 1; age <= count_; ++age) {
             const auto& frame = frames_[(next_ + frames_.size() - age) % frames_.size()];
-            if (frame->received_at <= due || age == count_) return frame;
+            if (frame->received_at <= due || age == count_) return mark(frame);
         }
-        return latest;
+        return mark(latest);
     }
 
 private:

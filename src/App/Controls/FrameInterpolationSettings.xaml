@@ -99,6 +99,9 @@
                                 <DataTrigger Binding="{Binding CanChooseInterpolationRate}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed"/>
                                 </DataTrigger>
+                                <DataTrigger Binding="{Binding InterpolationMode}" Value="3">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
@@ -107,6 +110,26 @@
                 </Border>
             </Grid>
             <StackPanel>
+                <ComboBox x:Name="DlssRate" AutomationProperties.AutomationId="DlssRate"
+                          AutomationProperties.Name="{DynamicResource InterpolationTargetLabel}"
+                          SelectedIndex="{Binding DlssRateIndex, Mode=TwoWay}">
+                    <ComboBox.Style>
+                        <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding InterpolationMode}" Value="3">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ComboBox.Style>
+                    <ComboBoxItem Content="{DynamicResource DlssDisplayMatch}"/>
+                    <ComboBoxItem Content="2×"/>
+                    <ComboBoxItem Content="3×"/>
+                    <ComboBoxItem Content="4×"/>
+                    <ComboBoxItem Content="5×"/>
+                    <ComboBoxItem Content="6×"/>
+                </ComboBox>
                 <Border Background="{DynamicResource ControlHoverBrush}" CornerRadius="11">
                     <ListBox x:Name="RatePolicy" IsEnabled="{Binding CanChooseInterpolationRate}"
                              ItemContainerStyle="{DynamicResource RatePolicyTabItem}"
@@ -170,6 +193,9 @@
                             </DataTrigger>
                             <DataTrigger Binding="{Binding CanChooseInterpolationRate}" Value="False">
                                 <Setter Property="Text" Value="{DynamicResource InterpolationDoubleHelp}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding InterpolationMode}" Value="3">
+                                <Setter Property="Text" Value="{DynamicResource DlssRateHelp}"/>
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>

@@ -389,7 +389,7 @@ internal static partial class Program
                     {
                         var action = (Button)panel.FindName("DownloadFrames");
                         var help = (TextBlock)panel.FindName("DownloadDescription");
-                        InteractionAssert(action.IsEnabled && action.Content as string == LocalizationService.Get("FrameDownloadButton")
+                        InteractionAssert(action.IsEnabled && action.Content as string == vm.FrameDownloadAction
                             && help.Visibility == (vm.HideInterfaceDescriptions ? Visibility.Collapsed : Visibility.Visible),
                             "Download button or help did not match the initial settings.");
                     }
@@ -531,18 +531,34 @@ internal static partial class Program
                             var fixedRate = (TextBlock)panel.FindName("FixedRate");
                             var label = (TextBlock)panel.FindName("RateLabel");
                             double Center(TextBlock text) => text.TranslatePoint(new Point(0, text.ActualHeight / 2), panel).Y;
-                            InteractionAssert(label.ActualHeight > 0 && fixedRate.ActualHeight > 0 &&
-                                Math.Abs(Center(label) - Center(fixedRate)) <= 1, "Fixed 2x label is vertically misaligned.");
+                            var dlssRate = (ComboBox)panel.FindName("DlssRate");
+                            InteractionAssert((dlssRate.Visibility == Visibility.Visible) == (mode == 3) &&
+                                (mode == 3 ? dlssRate.Items.Count == 6 && dlssRate.SelectedIndex == 1 :
+                                label.ActualHeight > 0 && fixedRate.ActualHeight > 0 &&
+                                Math.Abs(Center(label) - Center(fixedRate)) <= 1), "Invalid DLSS or FSR rate selector.");
                             InteractionAssert(fixedRate.Visibility == Visibility.Visible &&
                                 policy.Visibility == Visibility.Collapsed && !policy.IsEnabled && policy.SelectedIndex == 1 && rate.IsReadOnly &&
                                 ((Grid)panel.FindName("CustomRate")).Visibility == Visibility.Collapsed && rate.Text == "143" && help.Text == LocalizationService.Get(key + "Help") &&
-                                rateHelp.Text == LocalizationService.Get("InterpolationDoubleHelp") &&
+                                rateHelp.Text == LocalizationService.Get(mode == 3 ? "DlssRateHelp" : "InterpolationDoubleHelp") &&
                                 help.Visibility == (hidden ? Visibility.Collapsed : Visibility.Visible) &&
                                 rateHelp.Visibility == help.Visibility &&
                                 vm.InterpolationWarningVisibility == (hidden ? Visibility.Visible : Visibility.Collapsed) &&
                                 vm.InterpolationStatus == (hidden ? LocalizationService.Get(key + "Error") :
                                     LocalizationService.Format("InterpolationActiveFormat", LocalizationService.Get(key))),
                                 "SDK descriptions, fixed rate or status did not follow the selected engine.");
+                        }
+                    }
+                    if (mode == 3)
+                    {
+                        var selector = (ComboBox)floatingInterpolation.FindName("DlssRate");
+                        foreach (var index in new[] { 0, 2, 3, 4, 5, 1 })
+                        {
+                            selector.SetCurrentValue(ComboBox.SelectedIndexProperty, index);
+                            DrainDispatcher();
+                            store.Load().DeviceVideoPreferences[device.Udid].Apply(copy);
+                            InteractionAssert(copy.PreviewInterpolation.Multiplier == (index == 0 ? 0 : index + 1) &&
+                                ((ComboBox)mainInterpolation.FindName("DlssRate")).SelectedIndex == index,
+                                "DLSS selection must persist and update both windows.");
                         }
                     }
                     modeSelector.SetCurrentValue(ComboBox.SelectedIndexProperty, 2);

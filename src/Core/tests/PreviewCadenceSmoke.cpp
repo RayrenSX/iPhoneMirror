@@ -460,7 +460,7 @@ void run_surface(bool composition, const RECT& work, const wchar_t* class_name, 
             for (unsigned mode : {5U, 6U, 12U, 11U}) {
                 std::cout << name << " starting engine=" << mode << std::endl;
                 // Exercise Auto GPU with a concrete SDK engine, including hybrid laptops.
-                preview.set_interpolation(144, mode, mode >= 11 ? 0U : key, mode >= 11 ? 4 : 0);
+                preview.set_interpolation(144, mode, mode >= 11 ? 0U : key, mode == 11 ? 2 : mode == 12 ? 4 : 0);
                 const auto ready = Clock::now() + 35s;
                 while (Clock::now() < ready && preview.active_interpolation_mode() != mode && preview.active_interpolation_mode() != 8) {
                     pump(); std::this_thread::sleep_for(2ms);

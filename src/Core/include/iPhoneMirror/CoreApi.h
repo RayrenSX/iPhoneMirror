@@ -467,8 +467,8 @@ IM_API void IM_CALL im_session_detach_preview(iPhoneMirror::SessionHandle handle
 IM_API std::int32_t IM_CALL im_session_set_video_preferences(
     iPhoneMirror::SessionHandle handle, std::uint32_t max_width,
     std::uint32_t max_height, std::uint32_t max_fps);
-// Local preview only. Zero disables GPU interpolation, 1..1000 sets the output clock.
-// Modes: 0 auto, 5 RIFE Lite, 6 RIFE, 11 DLSS-G and 12 FSR FG (fixed 2x). Adapter 0 prefers the Windows high-performance GPU.
+// Local preview (and optional recording of that preview). Zero disables GPU interpolation.
+// Modes: 0 auto, 5 RIFE Lite, 6 RIFE, 11 DLSS-G (0 display match, 2..6), 12 FSR FG (fixed 2x). Adapter 0 prefers the Windows high-performance GPU.
 // Status also returns 8 for unavailable, 9 for unsupported format, 10 for overload.
 // Key readings by preview HWND so detached windows cannot change the main status bar.
 IM_API double IM_CALL im_session_preview_rate(iPhoneMirror::SessionHandle handle,
@@ -476,10 +476,19 @@ IM_API double IM_CALL im_session_preview_rate(iPhoneMirror::SessionHandle handle
 IM_API std::uint32_t IM_CALL im_session_interpolation_mode(iPhoneMirror::SessionHandle handle);
 IM_API std::int32_t IM_CALL im_session_set_interpolation(
     iPhoneMirror::SessionHandle handle, std::uint32_t fps, std::uint32_t mode, std::uint32_t adapter);
-// Multiplier 0 uses the custom rate. 2, 3 and 4 track the decoded cadence.
+// DLSS uses display matching at 0 and source-relative rates at 2..6.
 IM_API std::int32_t IM_CALL im_session_set_interpolation_ex(iPhoneMirror::SessionHandle handle,
     std::uint32_t fps, std::uint32_t mode, std::uint32_t adapter, std::uint32_t multiplier);
 IM_API std::uint32_t IM_CALL im_session_interpolation_target(iPhoneMirror::SessionHandle handle);
+IM_API void* IM_CALL im_session_open_preview_recording(iPhoneMirror::SessionHandle handle,
+    unsigned width, unsigned height);
+IM_API int IM_CALL im_arm_preview_recording(void* handle, std::int64_t epoch);
+IM_API void IM_CALL im_stop_preview_recording(void* handle, std::int64_t cutoff);
+// Returns 1/2 = original/generated with QPC, 0 = waiting, 3 = drained with stop QPC,
+// or negative on loss.
+IM_API int IM_CALL im_read_preview_recording(void* handle, void* pixels, unsigned size,
+    std::int64_t* qpc, std::uint64_t* submitted, unsigned timeout);
+IM_API void IM_CALL im_close_preview_recording(void* handle);
 // Bit 0: NVIDIA GPU, bit 1: NGX frame generation, bit 2: FidelityFX FG 3.1.
 IM_API std::int32_t IM_CALL im_set_frame_runtime(const wchar_t* directory);
 IM_API std::uint32_t IM_CALL im_get_preview_adapter_capabilities(std::uint32_t key);

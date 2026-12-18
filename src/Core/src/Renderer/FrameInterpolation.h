@@ -64,6 +64,20 @@ public:
     unsigned target(unsigned multiplier) const noexcept {
         return std::min(1000U, (rate_ ? rate_ : 60U) * multiplier);
     }
+    double median_interval_ms() const noexcept {
+        if (count_ == 0) return 1000.0 / (rate_ ? rate_ : 60U);
+        auto sorted = intervals_;
+        std::sort(sorted.begin(), sorted.begin() + count_);
+        return sorted[count_ / 2] * 1000.0;
+    }
+    double jitter_ms() const noexcept {
+        if (count_ < 3) return 0.5;
+        auto sorted = intervals_;
+        std::sort(sorted.begin(), sorted.begin() + count_);
+        const unsigned lo = count_ / 4;
+        const unsigned hi = std::min(count_ - 1, count_ - 1 - lo);
+        return std::max(0.0, (sorted[hi] - sorted[lo]) * 500.0);
+    }
 };
 
 // The renderer samples a pair on the output clock. Keep the fractional part
@@ -96,6 +110,539 @@ public:
         if (period_ == 0) return 1;
         const double value = (Seconds(now - start_).count() + offset_ + 1.0 / fps) / period_;
         return value >= 0.995 ? 1.0F : static_cast<float>(std::clamp(value, 0.0, 1.0));
+    }
+};
+
+// Fixed modes are upper bounds. Auto picks a whole multiplier for this monitor.
+// Keep the ratio stable for the lifetime of each submitted NGX batch.
+struct DlssSchedule {
+    unsigned ratio{2}, index{}, ceiling{6}, late{}, good{};
+    std::int64_t previous_pts{};
+    // Sample CPU-backed NV12 without a GPU readback. Ignore small local changes.
+    std::array<unsigned char, 16*9> luma{};
+    bool sampled{};
+    bool scene_cut(const unsigned char* data, std::size_t bytes, unsigned width, unsigned height, int stride) noexcept {
+        if (!data || !width || !height || stride<=0 || unsigned(stride)<width ||
+            std::uint64_t(stride)*height>bytes) {
+            sampled=false;
+            return false;
+        }
+        unsigned changed=0;
+        for (unsigned y=0; y<9; ++y) for (unsigned x=0; x<16; ++x) {
+            const auto row = (2ULL*y+1)*height/18;
+            const auto col = (2ULL*x+1)*width/32;
+            auto& prior = luma[y*16+x];
+            const auto value = data[row*stride+col];
+            changed += std::abs(int(value)-int(prior))>64;
+            prior=value;
+        }
+        return std::exchange(sampled,true) && changed>luma.size()*3/4;
+    }
+    static unsigned select(unsigned requested, unsigned hz, unsigned source, unsigned maximum) noexcept {
+        const auto automatic = (hz + 1U) / std::max(1U,source);
+        return std::clamp(requested ? requested : automatic, 2U, std::clamp(maximum,2U,6U));
+    }
+    void begin(unsigned selected, std::int64_t pts) noexcept {
+        ratio=selected;
+        index=previous_pts>0 && pts>previous_pts && pts-previous_pts<1'000'000 ? 1U : ratio;
+        previous_pts=pts;
+    }
+    void observe(bool overloaded) noexcept {
+        if (overloaded) {
+            good=0;
+            if (++late>=6 && ratio>2) {
+                ceiling=ratio-1;
+                late=0;
+            }
+        } else {
+            late=0;
+            if (++good>=180) { ceiling=std::min(6U,ceiling+1); good=0; }
+        }
+    }
+};
+
+// Native-frame-first low-latency scheduler for DLSS multi-frame generation.
+// Uses absolute monotonic deadlines anchored to effective frame release time,
+// separates sustained upstream latency from real backlog bursts, recovers from
+// transient GPU spikes under explicit budgets, preserves smooth multi-rate
+// display cadence, and maps display target times onto the 100ns media PTS axis.
+struct DlssLatencyConfig {
+    bool enabled{true};
+    double budget_ms{0.0}; // 0 = full-ratio native-first; >0 = explicit deadline budget (ms)
+};
+
+// Tracks sustained upstream hold/pipeline latency (e.g., PreviewAudioSync or
+// steady decode/network offset) and separates it from sudden backlog bursts.
+class UpstreamLatencyTracker {
+    std::array<double, 16> window_{};
+    std::array<double, 4> recent_high_{};
+    unsigned count_{};
+    unsigned cursor_{};
+    unsigned high_streak_{};
+    double baseline_ms_{};
+
+public:
+    void reset() noexcept {
+        window_.fill(0.0);
+        recent_high_.fill(0.0);
+        count_ = 0;
+        cursor_ = 0;
+        high_streak_ = 0;
+        baseline_ms_ = 0.0;
+    }
+
+    // Observe raw pickup age (ms) and return only the burst backlog above the
+    // sustained baseline. Sustained delays (including >100 ms) converge smoothly
+    // while 1-3 frame spikes remain flagged as real backlog.
+    double observe_burst_ms(double raw_age_ms) noexcept {
+        const double age = std::clamp(raw_age_ms, 0.0, 2000.0);
+        if (count_ == 0) {
+            window_[0] = age;
+            count_ = 1;
+            cursor_ = 1;
+            baseline_ms_ = age;
+            high_streak_ = 0;
+            return 0.0;
+        }
+        window_[cursor_] = age;
+        cursor_ = (cursor_ + 1U) % static_cast<unsigned>(window_.size());
+        if (count_ < window_.size()) ++count_;
+
+        if (age <= baseline_ms_ + 1.0) {
+            // Latency dropped (e.g., audio sync reduced or disabled): track down immediately.
+            high_streak_ = 0;
+            if (age < baseline_ms_) baseline_ms_ = age;
+            return std::max(0.0, age - baseline_ms_);
+        }
+
+        // Age is above baseline: check whether this is a transient 1-3 frame burst
+        // or a sustained step-up (4+ consecutive frames).
+        recent_high_[high_streak_ % static_cast<unsigned>(recent_high_.size())] = age;
+        ++high_streak_;
+        if (high_streak_ >= 4U) {
+            const double new_base = *std::min_element(recent_high_.begin(), recent_high_.end());
+            baseline_ms_ = new_base;
+            for (unsigned i = 0; i < recent_high_.size(); ++i) window_[i] = recent_high_[i];
+            count_ = static_cast<unsigned>(recent_high_.size());
+            cursor_ = count_ % static_cast<unsigned>(window_.size());
+            high_streak_ = 0;
+            return std::max(0.0, age - baseline_ms_);
+        }
+
+        auto sorted = window_;
+        std::sort(sorted.begin(), sorted.begin() + count_);
+        const double p20 = sorted[count_ / 5U];
+        if (p20 < baseline_ms_) baseline_ms_ = p20;
+        return std::max(0.0, age - baseline_ms_);
+    }
+
+    [[nodiscard]] double baseline_ms() const noexcept { return baseline_ms_; }
+};
+
+// Bounded exponential backoff + hysteresis recovery for explicit budget mode
+// when a transient GPU spike pushes estimated_first_ready_ms above budget.
+struct DlssBudgetRecovery {
+    static constexpr unsigned InitialProbeInterval = 15U;
+    static constexpr unsigned MaxProbeInterval = 120U;
+    static constexpr unsigned HealthyHysteresis = 2U;
+
+    unsigned consecutive_skips{};
+    unsigned probe_interval{InitialProbeInterval};
+    unsigned healthy_streak{};
+    std::uint64_t probe_count{};
+
+    void reset() noexcept {
+        consecutive_skips = 0;
+        probe_interval = InitialProbeInterval;
+        healthy_streak = 0;
+        probe_count = 0;
+    }
+
+    // Returns true if this skipped frame should be converted into a controlled
+    // non-blocking 2X recovery probe to sample fresh GPU timing.
+    bool on_gpu_budget_skip() noexcept {
+        healthy_streak = 0;
+        ++consecutive_skips;
+        if (consecutive_skips >= probe_interval) {
+            consecutive_skips = 0;
+            ++probe_count;
+            probe_interval = std::min(MaxProbeInterval, probe_interval * 2U);
+            return true;
+        }
+        return false;
+    }
+
+    void on_normal_generation() noexcept {
+        consecutive_skips = 0;
+        if (healthy_streak < HealthyHysteresis) ++healthy_streak;
+        if (healthy_streak >= HealthyHysteresis) probe_interval = InitialProbeInterval;
+    }
+};
+
+struct DlssPairPlan {
+    using Clock = std::chrono::steady_clock;
+    using TimePoint = Clock::time_point;
+
+    TimePoint received_at{};       // Original decode/capture arrival (never mutated)
+    TimePoint release_at{};        // Effective scheduling base: max(received_at, present_after)
+    TimePoint pair_started{};
+    TimePoint original_deadline{};
+    TimePoint g1_gpu_ready{};
+    TimePoint media_window_start{}; // Local steady_clock anchor for pts_prev
+    TimePoint media_window_end{};   // Local steady_clock anchor for pts_curr (original_deadline)
+    std::int64_t pts_prev{};
+    std::int64_t pts_curr{};
+    double source_period_ms{16.667};
+    double media_span_ms{16.667};
+    double display_period_ms{3.333};
+    double slot_min_ms{2.7};
+    double burst_backlog_ms{0.0};
+    unsigned requested_ratio{2};
+    unsigned planned_ratio{2};
+    unsigned last_presented_idx{0}; // 0 = A, 1..planned_ratio-1 = Gi, planned_ratio = B
+    unsigned budget_trimmed{0};
+    bool explicit_budget{false};
+    bool skip_generation{false};
+    bool skip_due_to_gpu_budget{false};
+    bool is_recovery_probe{false};
+    bool media_pts_valid{false};
+    bool active{false};
+};
+
+struct DlssNextStep {
+    unsigned next_index{}; // 1..planned_ratio-1 for Gi, planned_ratio for native B
+    DlssPairPlan::TimePoint due{};
+    unsigned skipped_generated{};
+    bool expired{};
+};
+
+class DlssLowLatencyScheduler {
+public:
+    using Clock = std::chrono::steady_clock;
+    using TimePoint = Clock::time_point;
+
+    static Clock::duration from_ms(double ms) noexcept {
+        return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(ms));
+    }
+
+    static double to_ms(Clock::duration d) noexcept {
+        return std::chrono::duration<double, std::milli>(d).count();
+    }
+
+    // Map a local monotonic target display timestamp onto the 100ns media PTS
+    // timeline [pts_prev, pts_curr], returning normalized phase alpha in [0, 1].
+    // Never mixes clock domains or cancels out algebraically.
+    static double media_alpha_for_display_time(const DlssPairPlan& plan, TimePoint target_display_time) noexcept {
+        TimePoint anchor_start = plan.media_window_start;
+        if (anchor_start.time_since_epoch().count() == 0) {
+            if (plan.release_at.time_since_epoch().count() != 0) anchor_start = plan.release_at;
+            else if (plan.received_at.time_since_epoch().count() != 0) anchor_start = plan.received_at;
+            else anchor_start = plan.pair_started;
+        }
+        const double local_offset_ms = std::max(0.0, to_ms(target_display_time - anchor_start));
+        const std::int64_t dt_pts_ticks = plan.pts_curr - plan.pts_prev;
+        const bool valid_pts = plan.media_pts_valid ||
+            (plan.pts_curr > plan.pts_prev && dt_pts_ticks >= 10'000 && dt_pts_ticks <= 2'000'000);
+        if (valid_pts) {
+            // Convert local steady_clock offset (ms) into 100ns media PTS ticks,
+            // then compute normalized progress within [pts_prev, pts_curr].
+            const double target_pts = static_cast<double>(plan.pts_prev) + local_offset_ms * 10000.0;
+            return std::clamp((target_pts - static_cast<double>(plan.pts_prev)) /
+                static_cast<double>(dt_pts_ticks), 0.0, 1.0);
+        }
+        const double span = std::clamp(plan.media_span_ms > 0.5 ? plan.media_span_ms : plan.source_period_ms, 4.0, 200.0);
+        return std::clamp(local_offset_ms / span, 0.0, 1.0);
+    }
+
+    static DlssPairPlan plan_pair(
+        TimePoint now,
+        TimePoint received_at,
+        TimePoint present_after,
+        TimePoint prev_native_display_at,
+        std::int64_t pts_prev,
+        std::int64_t pts_curr,
+        double source_period_ms,
+        double jitter_ms,
+        double est_first_ready_ms,
+        unsigned display_hz,
+        unsigned requested_ratio,
+        double busy_rate,
+        const DlssLatencyConfig& config,
+        UpstreamLatencyTracker* latency_tracker = nullptr,
+        DlssBudgetRecovery* budget_recovery = nullptr) noexcept {
+        DlssPairPlan plan{};
+        plan.active = true;
+        plan.pair_started = now;
+        plan.received_at = (received_at.time_since_epoch().count() != 0 && received_at <= now)
+            ? received_at : now;
+        // Separate original receipt time from audio-sync release time without mutating received_at.
+        if (present_after.time_since_epoch().count() != 0 && present_after <= now &&
+            present_after > plan.received_at) {
+            plan.release_at = present_after;
+        } else {
+            plan.release_at = plan.received_at;
+        }
+
+        // Compute raw pickup age relative to release_at, then separate sustained upstream
+        // delay from genuine backlog bursts (no arbitrary 100ms cliff reset).
+        const double raw_age_ms = std::max(0.0, to_ms(now - plan.release_at));
+        const double effective_elapsed_ms = latency_tracker
+            ? latency_tracker->observe_burst_ms(raw_age_ms)
+            : raw_age_ms;
+        plan.burst_backlog_ms = effective_elapsed_ms;
+        // Anchor scheduling deadlines to effective scheduling start (now - burst_backlog_ms),
+        // preserving exact behavior when burst_backlog_ms == raw_age_ms and eliminating
+        // false expiration under sustained audio-sync or fixed upstream latency.
+        const TimePoint sched_anchor = now - from_ms(effective_elapsed_ms);
+
+        plan.pts_prev = pts_prev;
+        plan.pts_curr = pts_curr;
+        plan.source_period_ms = std::clamp(source_period_ms, 4.0, 100.0);
+        const std::int64_t dt_pts_ticks = pts_curr - pts_prev;
+        plan.media_pts_valid = pts_curr > pts_prev && dt_pts_ticks >= 10'000 && dt_pts_ticks <= 2'000'000;
+        plan.media_span_ms = plan.media_pts_valid
+            ? static_cast<double>(dt_pts_ticks) / 10000.0
+            : plan.source_period_ms;
+        plan.display_period_ms = 1000.0 / static_cast<double>(std::max(30U, display_hz));
+        plan.requested_ratio = std::clamp(requested_ratio, 2U, 6U);
+        plan.planned_ratio = plan.requested_ratio;
+        plan.explicit_budget = config.budget_ms > 0.0;
+
+        // Protect physical display cadence: avoid sub-millisecond Present bursts.
+        const double cadence_factor = busy_rate > 0.15 ? 1.05 : 0.80;
+        plan.slot_min_ms = std::max(2.0, plan.display_period_ms * cadence_factor);
+        const double safe_gpu_first = std::clamp(est_first_ready_ms, 1.0, 40.0);
+        plan.g1_gpu_ready = now + from_ms(safe_gpu_first);
+
+        const double jitter_guard = std::clamp(jitter_ms * 0.5, 0.25, 1.5);
+        // Leave enough margin before the next native frame arrives to avoid pipeline backlog.
+        const double max_safe_deadline_ms = std::max(
+            plan.display_period_ms,
+            plan.source_period_ms - (plan.explicit_budget ? std::max(1.2, jitter_guard) : std::max(0.85, jitter_guard * 0.6)));
+        const double ideal_wait_ms = plan.source_period_ms *
+            static_cast<double>(plan.requested_ratio - 1U) / static_cast<double>(plan.requested_ratio);
+
+        double deadline_ms = 0.0;
+        if (plan.explicit_budget) {
+            deadline_ms = std::min(config.budget_ms, max_safe_deadline_ms);
+        } else {
+            // Full-ratio native-first mode: preserve even cadence across all source rates
+            // (24/30/44/60 FPS) while keeping high-ratio 60->300 within the safe period cap.
+            const double target_step_ms = plan.source_period_ms / static_cast<double>(plan.requested_ratio);
+            const double per_step_min = plan.requested_ratio >= 5 ? 2.15 : std::min(plan.slot_min_ms, 2.25);
+            const double full_min_ms = effective_elapsed_ms + safe_gpu_first +
+                static_cast<double>(plan.requested_ratio - 1U) * per_step_min;
+            // For lower source rates (e.g. 24/30/44 FPS 2X/3X), align B to the midpoint between
+            // CPU-submit cadence (ideal_wait_ms) and GPU-completion cadence so neither CPU nor
+            // GPU-facing intervals alternate short/long.
+            const double cadence_target_ms = (target_step_ms > safe_gpu_first + 2.0)
+                ? (ideal_wait_ms + std::min(safe_gpu_first * 0.45, target_step_ms * 0.25))
+                : (ideal_wait_ms + 0.3);
+            deadline_ms = std::min(max_safe_deadline_ms, std::max(cadence_target_ms, full_min_ms));
+        }
+        plan.original_deadline = sched_anchor + from_ms(deadline_ms);
+        plan.media_window_end = plan.original_deadline;
+
+        // Anchor the media PTS window [media_window_start, media_window_end] in steady_clock.
+        if (prev_native_display_at.time_since_epoch().count() != 0 &&
+            prev_native_display_at < plan.original_deadline) {
+            const double gap_ms = to_ms(plan.original_deadline - prev_native_display_at);
+            if (gap_ms >= plan.media_span_ms * 0.35 && gap_ms <= plan.media_span_ms * 2.2) {
+                plan.media_window_start = prev_native_display_at;
+            } else {
+                plan.media_window_start = sched_anchor;
+            }
+        } else {
+            plan.media_window_start = sched_anchor;
+        }
+
+        const double remaining_after_g1_ms = deadline_ms - (effective_elapsed_ms + safe_gpu_first);
+
+        if (plan.explicit_budget) {
+            // Pre-trim doomed subframes before NGX batch submission to save GPU work
+            // while respecting whole-batch NGX multiplier constraints.
+            if (remaining_after_g1_ms < 0.8) {
+                const bool has_budget_without_gpu = (deadline_ms - effective_elapsed_ms) >= 1.5;
+                if (has_budget_without_gpu && budget_recovery && budget_recovery->on_gpu_budget_skip()) {
+                    // Controlled non-blocking 2X recovery probe after consecutive GPU-budget skips.
+                    plan.skip_generation = false;
+                    plan.skip_due_to_gpu_budget = false;
+                    plan.is_recovery_probe = true;
+                    plan.planned_ratio = 2U;
+                    plan.budget_trimmed = plan.requested_ratio > 2U ? (plan.requested_ratio - 2U) : 0U;
+                } else {
+                    plan.skip_generation = true;
+                    plan.skip_due_to_gpu_budget = has_budget_without_gpu;
+                    plan.planned_ratio = 1U;
+                    plan.budget_trimmed = plan.requested_ratio - 1U;
+                }
+            } else {
+                if (budget_recovery) budget_recovery->on_normal_generation();
+                const unsigned fit_gen = std::max(1U, static_cast<unsigned>(
+                    std::floor((remaining_after_g1_ms + plan.slot_min_ms * 0.30) / plan.slot_min_ms)));
+                plan.planned_ratio = std::clamp(fit_gen + 1U, 2U, plan.requested_ratio);
+                plan.budget_trimmed = plan.requested_ratio > plan.planned_ratio
+                    ? (plan.requested_ratio - plan.planned_ratio) : 0U;
+            }
+        } else {
+            // In full-ratio mode, only skip generation if there is genuine burst backlog
+            // above the steady upstream baseline; never stall on sustained audio sync.
+            if (effective_elapsed_ms >= max_safe_deadline_ms * 0.85) {
+                plan.skip_generation = true;
+                plan.planned_ratio = 1U;
+                plan.budget_trimmed = 0;
+            }
+        }
+        return plan;
+    }
+
+    // Backwards-compatible overload for existing unit tests and callers without
+    // present_after / prev_native_display_at / tracker / recovery parameters.
+    static DlssPairPlan plan_pair(
+        TimePoint now,
+        TimePoint received_at,
+        std::int64_t pts_prev,
+        std::int64_t pts_curr,
+        double source_period_ms,
+        double jitter_ms,
+        double est_first_ready_ms,
+        unsigned display_hz,
+        unsigned requested_ratio,
+        double busy_rate,
+        const DlssLatencyConfig& config) noexcept {
+        return plan_pair(now, received_at, TimePoint{}, TimePoint{},
+            pts_prev, pts_curr, source_period_ms, jitter_ms,
+            est_first_ready_ms, display_hz, requested_ratio, busy_rate, config,
+            nullptr, nullptr);
+    }
+
+    // Choose the best next subframe index (1..planned_ratio-1) or native endpoint
+    // (planned_ratio) and its absolute presentation time, strictly advancing forward.
+    static DlssNextStep select_next(
+        const DlssPairPlan& plan,
+        TimePoint now,
+        bool is_async,
+        bool new_native_arrived,
+        TimePoint new_native_received_at) noexcept {
+        DlssNextStep step{};
+        const unsigned M = plan.planned_ratio;
+        const unsigned last = plan.last_presented_idx;
+        const unsigned total_gen = M > 1 ? (M - 1U) : 0U;
+        const unsigned avail_gen = last < total_gen ? (total_gen - last) : 0U;
+
+        if (avail_gen == 0) {
+            // All chosen intermediate frames are done; schedule native endpoint B.
+            step.next_index = M;
+            if (new_native_arrived) {
+                step.due = now;
+                return step;
+            }
+            const auto anchor = (is_async && last == 1 && plan.g1_gpu_ready > now) ? plan.g1_gpu_ready : now;
+            // Never queue native B ahead of G1's GPU completion + minimum display separation,
+            // while honoring original_deadline so 24/30/44/60 FPS keep uniform cadence and
+            // high-ratio (e.g. 5X) finishes B promptly on deadline after G4.
+            const double min_sep = plan.explicit_budget
+                ? std::min(plan.slot_min_ms * 0.75, 2.0)
+                : (last > 1U ? 1.35 : std::max(1.5, std::min(plan.slot_min_ms, 2.3)));
+            const auto earliest = anchor + from_ms(min_sep);
+            if (plan.original_deadline > earliest) {
+                step.due = std::max(now, plan.original_deadline);
+            } else if (anchor >= plan.original_deadline) {
+                step.due = std::max(now, anchor + from_ms(last > 1U ? 1.25 : 1.5));
+            } else {
+                step.due = std::max(now, earliest);
+            }
+            return step;
+        }
+
+        // If a newer real native frame has already arrived, remaining intermediate
+        // frames of the older pair are immediately stale.
+        if (new_native_arrived) {
+            (void)new_native_received_at;
+            step.next_index = M;
+            step.due = now;
+            step.skipped_generated = avail_gen;
+            step.expired = true;
+            return step;
+        }
+
+        const auto anchor = (is_async && last == 1 && plan.g1_gpu_ready > now) ? plan.g1_gpu_ready : now;
+        const double rem_ms = to_ms(plan.original_deadline - anchor);
+        const double effective_slot = plan.explicit_budget
+            ? plan.slot_min_ms
+            : std::min(plan.slot_min_ms, std::max(1.20, rem_ms / static_cast<double>(avail_gen + 1U)));
+
+        // If past deadline or not enough room for another intermediate + native endpoint,
+        // drop remaining generated frames and present native B.
+        const double expire_ratio = plan.explicit_budget ? 0.55 : 0.40;
+        if (rem_ms <= effective_slot * expire_ratio) {
+            step.next_index = M;
+            step.due = now >= plan.original_deadline ? now : std::min(plan.original_deadline, anchor + from_ms(std::max(0.0, rem_ms)));
+            step.skipped_generated = avail_gen;
+            step.expired = true;
+            return step;
+        }
+
+        // How many additional generated frames can still fit before original_deadline?
+        // Each remaining generated frame plus the final native B needs one slot step.
+        const double fit_margin = plan.explicit_budget ? 0.15 : 0.25;
+        unsigned k_fit = static_cast<unsigned>(std::floor((rem_ms + effective_slot * fit_margin) / effective_slot));
+        if (k_fit == 0) {
+            step.next_index = M;
+            step.due = plan.original_deadline;
+            step.skipped_generated = avail_gen;
+            step.expired = true;
+            return step;
+        }
+        const unsigned max_gen_slots = k_fit >= 2 ? (k_fit - 1U) : 0U;
+        if (max_gen_slots == 0) {
+            step.next_index = M;
+            step.due = std::max(now, plan.original_deadline);
+            step.skipped_generated = avail_gen;
+            step.expired = true;
+            return step;
+        }
+
+        if (max_gen_slots >= avail_gen) {
+            // Enough budget to present every remaining generated frame in order.
+            step.next_index = last + 1U;
+            step.due = anchor + from_ms(rem_ms / static_cast<double>(avail_gen + 1U));
+            return step;
+        }
+
+        // Budget-aware media-time subframe selection (e.g. A -> G2 -> G3 -> B):
+        // Map the next local steady_clock display slot onto the 100ns media PTS
+        // timeline [pts_prev, pts_curr] and pick the nearest strictly-advancing index.
+        const unsigned k_rem = max_gen_slots;
+        const auto target_due = anchor + from_ms(rem_ms / static_cast<double>(k_rem + 1U));
+        const double alpha_target = media_alpha_for_display_time(plan, target_due);
+
+        const unsigned min_idx = last + 1U;
+        const unsigned max_idx = M - k_rem; // ensure room for subsequent strictly increasing frames
+        const auto ideal_idx = static_cast<long>(std::lround(alpha_target * static_cast<double>(M)));
+        const unsigned chosen = static_cast<unsigned>(std::clamp<long>(ideal_idx, min_idx, max_idx));
+        step.next_index = chosen;
+        step.skipped_generated = chosen - min_idx;
+        step.due = target_due;
+        return step;
+    }
+
+    // Select the first intermediate frame index when a full batch is already
+    // generated or when deciding which index to present first.
+    static unsigned select_initial_index(const DlssPairPlan& plan, TimePoint now) noexcept {
+        if (plan.skip_generation || plan.planned_ratio < 2) return plan.planned_ratio;
+        const double rem_ms = to_ms(plan.original_deadline - plan.g1_gpu_ready);
+        const unsigned M = plan.planned_ratio;
+        const unsigned total_gen = M - 1U;
+        if (!plan.explicit_budget || total_gen <= 1) return 1U;
+        const unsigned k_fit = static_cast<unsigned>(std::floor((rem_ms + plan.slot_min_ms * 0.25) / plan.slot_min_ms));
+        if (k_fit == 0) return M;
+        if (k_fit >= total_gen) return 1U;
+        // Map first ready display time onto the 100ns media PTS timeline [pts_prev, pts_curr].
+        const auto first_display = std::max(now, plan.g1_gpu_ready);
+        const double alpha = media_alpha_for_display_time(plan, first_display);
+        const auto ideal = static_cast<long>(std::lround(alpha * static_cast<double>(M)));
+        return static_cast<unsigned>(std::clamp<long>(ideal, 1L, static_cast<long>(M - k_fit)));
     }
 };
 

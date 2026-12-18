@@ -24,7 +24,8 @@ internal sealed record MediaOutputRequest(
     int FrameRate,
     int BitrateKbps,
     string Authorization = "",
-    string? MicrophoneDevice = null);
+    string? MicrophoneDevice = null,
+    bool FollowPreview = false);
 
 internal sealed record MediaOutputCapabilities(
     bool FfmpegAvailable,
@@ -236,8 +237,13 @@ internal sealed class MediaOutputService : IMediaOutputSession
                 : null;
             NamedPipeServerStream? audioPipe = null;
             Process? process = null;
+            NativeCore.PreviewRecording? preview = null;
+            var encoderProgress = request.FollowPreview ? new PreviewEncoderProgress() : null;
             try
             {
+                if (request.FollowPreview)
+                    preview = NativeCore.PreviewRecording.Open(sessionHandle, request.Width, request.Height)
+                        ?? throw new InvalidOperationException(LocalizationService.Get("PreviewRecordingUnavailable"));
                 audioPipe = audioPipeName is null ? null : new NamedPipeServerStream(
                     audioPipeName, PipeDirection.Out, 1, PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous, 64 * 1024, 64 * 1024);
@@ -249,7 +255,7 @@ internal sealed class MediaOutputService : IMediaOutputSession
                         includeAudio: includeAudio));
                 process.ErrorDataReceived += (_, args) =>
                 {
-                    if (string.IsNullOrWhiteSpace(args.Data)) return;
+                    if (string.IsNullOrWhiteSpace(args.Data) || encoderProgress?.Observe(args.Data) == true) return;
                     var (priority, message) = DescribeOutputError(args.Data);
                     if (priority < _lastErrorPriority) return;
                     _lastErrorPriority = priority;
@@ -290,17 +296,19 @@ internal sealed class MediaOutputService : IMediaOutputSession
                 var activeProcess = process;
                 var activeAudioPipe = audioPipe;
                 var activeRecordingStagingPath = recordingStagingPath;
+                var activePreview = preview;
                 _process = activeProcess;
                 SessionHandle = sessionHandle;
                 _runCancellation = runCancellation;
                 _runTask = Task.Run(() => PumpAsync(activeProcess,
                     activeAudioPipe, sessionHandle, request, firstAudio,
                     audioSampleRate, audioChannels, activeRecordingStagingPath,
-                    runCancellation.Token),
+                    activePreview, encoderProgress, runCancellation.Token),
                     CancellationToken.None);
                 process = null;
                 audioPipe = null;
                 recordingStagingPath = null;
+                preview = null;
                 StatusChanged?.Invoke(request.Kind == MediaOutputKind.Recording
                     ? "Recording" : "Live", false);
             }
@@ -314,6 +322,7 @@ internal sealed class MediaOutputService : IMediaOutputSession
             {
                 if (process is not null) await DisposeFailedStartAsync(process);
                 audioPipe?.Dispose();
+                preview?.Dispose();
                 if (recordingStagingPath is not null)
                     TryDeleteFile(recordingStagingPath);
             }
@@ -341,12 +350,14 @@ internal sealed class MediaOutputService : IMediaOutputSession
     private async Task PumpAsync(Process process, NamedPipeServerStream? audioPipe,
         ulong sessionHandle, MediaOutputRequest request, AudioPacket? firstAudio,
         uint audioSampleRate, ushort audioChannels, string? recordingStagingPath,
+        NativeCore.PreviewRecording? preview, PreviewEncoderProgress? encoderProgress,
         CancellationToken cancellationToken)
     {
         Exception? failure = null;
         Task<long>? videoTask = null;
         Task? audioTask = null;
         var recordingShort = false;
+        long drainedFrames = 0;
         var outputClock = new Stopwatch();
         using var pumpCancellation =
             CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -361,8 +372,14 @@ internal sealed class MediaOutputService : IMediaOutputSession
                 firstAudio = ReadNewestAvailableAudioPacket(
                     cursor => _audioProvider(sessionHandle, cursor), firstAudio?.Sequence ?? 0) ?? firstAudio;
             outputClock.Start();
-            videoTask = PumpVideoAsync(process, sessionHandle, request,
-                outputClock, pumpCancellation.Token, recordingWrites?.Token ?? pumpCancellation.Token);
+            var epoch = preview is not null ? Stopwatch.GetTimestamp() - outputClock.ElapsedTicks : 0L;
+            if (preview is not null && !preview.Arm(epoch))
+                throw new InvalidOperationException(LocalizationService.Get("PreviewRecordingUnavailable"));
+            videoTask = preview is null
+                ? PumpVideoAsync(process, sessionHandle, request,
+                    outputClock, pumpCancellation.Token, recordingWrites?.Token ?? pumpCancellation.Token)
+                : Task.Run(() => PumpPreviewRecordingAsync(process, request, preview, epoch,
+                    pumpCancellation.Token, recordingWrites!.Token), CancellationToken.None);
             audioTask = audioPipe is not null
                 ? PumpAudioAsync(process, audioPipe, sessionHandle,
                     firstAudio, audioSampleRate, audioChannels,
@@ -395,10 +412,15 @@ internal sealed class MediaOutputService : IMediaOutputSession
                 recordingWrites.CancelAfter(TimeSpan.FromSeconds(MaximumVideoCatchUpSeconds));
                 try
                 {
-                    var frames = await videoTask.WaitAsync(recordingWrites.Token);
-                    recordingShort = IsRecordingShort(outputClock.Elapsed, request.FrameRate, frames);
+                    drainedFrames = await videoTask.WaitAsync(recordingWrites.Token);
+                    if (preview is null)
+                        recordingShort = IsRecordingShort(outputClock.Elapsed, request.FrameRate, drainedFrames);
                 }
-                catch (OperationCanceledException) { recordingShort = true; }
+                catch (OperationCanceledException)
+                {
+                    if (preview is null) recordingShort = true;
+                    else failure = new TimeoutException(LocalizationService.Get("PreviewRecordingFailed"));
+                }
                 catch (Exception error) { failure = error; }
             }
             try { process.StandardInput.Close(); }
@@ -447,6 +469,15 @@ internal sealed class MediaOutputService : IMediaOutputSession
                         ? $"FFmpeg exited with code {exitCode} while finalizing output."
                         : _lastError);
             }
+            if (preview is not null)
+            {
+                var encoded = encoderProgress?.FinalFrames ?? -1;
+                DiagnosticLogger.Info("media_output", "preview_recording_encoder",
+                    ("written", drainedFrames), ("encoded", encoded), ("success", failure is null && encoded == drainedFrames && drainedFrames > 0));
+                if (failure is null && (encoded != drainedFrames || drainedFrames <= 0))
+                    failure = new InvalidDataException(LocalizationService.Get("PreviewRecordingFailed"));
+                preview.Dispose();
+            }
             if (recordingStagingPath is not null)
             {
                 var finalized = failure is null;
@@ -467,7 +498,14 @@ internal sealed class MediaOutputService : IMediaOutputSession
                             error);
                     }
                 }
-                if (!finalized) TryDeleteFile(recordingStagingPath);
+                if (!finalized)
+                {
+                    if (request.FollowPreview && File.Exists(recordingStagingPath) &&
+                        new FileInfo(recordingStagingPath).Length > 0)
+                        failure = new IOException(LocalizationService.Format("PreviewRecordingPartial",
+                            recordingStagingPath, failure?.Message ?? string.Empty), failure);
+                    else TryDeleteFile(recordingStagingPath);
+                }
             }
             process.Dispose();
             await _lifecycleGate.WaitAsync();
@@ -487,6 +525,84 @@ internal sealed class MediaOutputService : IMediaOutputSession
                 DiagnosticLogger.Exception("media_output", "session_failed", failure,
                     ("kind", request.Kind), ("handle", AppLog.Handle(sessionHandle)));
             StatusChanged?.Invoke(failure?.Message ?? "Stopped", failure is not null);
+        }
+    }
+
+    private sealed class PreviewEncoderProgress
+    {
+        private long _frames = -1, _finalFrames = -1;
+        internal long FinalFrames => Interlocked.Read(ref _finalFrames);
+
+        internal bool Observe(string line)
+        {
+            var i = line.IndexOf('=');
+            if (i < 1) return false;
+            var key = line[..i].Trim();
+            var value = line[(i+1)..].Trim();
+            if (key == "frame")
+            {
+                if (long.TryParse(value, out var frames)) Interlocked.Exchange(ref _frames, frames);
+                return true;
+            }
+            if (key == "progress")
+            {
+                if (value == "end") Interlocked.Exchange(ref _finalFrames, Interlocked.Read(ref _frames));
+                return true;
+            }
+            return key is "fps" or "bitrate" or "total_size" or "out_time_us" or "out_time_ms" or "out_time" or
+                "dup_frames" or "drop_frames" or "speed" || key.StartsWith("stream_", StringComparison.Ordinal);
+        }
+    }
+
+    private static async Task<long> PumpPreviewRecordingAsync(Process process, MediaOutputRequest request,
+        NativeCore.PreviewRecording preview, long epoch, CancellationToken stop, CancellationToken writes)
+    {
+        using var cutoff = stop.Register(() => preview.Stop(Stopwatch.GetTimestamp()));
+        var writer = new PreviewRecordingMatroska(process.StandardInput.BaseStream, request.Width, request.Height);
+        var pixels = new byte[checked((int)(request.Width*request.Height*3/2))];
+        var pending = new byte[pixels.Length];
+        long pendingTime = -1;
+        long TimestampUs(long qpc) => checked((long)((Int128)(qpc - epoch) * 1_000_000 / Stopwatch.Frequency));
+        var lastFrame = Stopwatch.StartNew();
+        ulong submitted = 0;
+        long original = 0, generated = 0;
+        try
+        {
+            await writer.StartAsync(writes);
+            while (true)
+            {
+                writes.ThrowIfCancellationRequested();
+                if (process.HasExited) throw new InvalidOperationException(LocalizationService.Get("PreviewRecordingFailed"));
+                var status = preview.Read(pixels, out var time, out submitted);
+                if (status == 0)
+                {
+                    if (lastFrame.Elapsed > TimeSpan.FromSeconds(5))
+                        throw new TimeoutException(LocalizationService.Get("PreviewRecordingNoFrames"));
+                    continue;
+                }
+                if (status == 3)
+                {
+                    var count = original + generated;
+                    if (submitted != (ulong)count || count == 0)
+                        throw new InvalidDataException(LocalizationService.Get("PreviewRecordingFailed"));
+                    await writer.WriteAsync(pendingTime, pending, writes, TimestampUs(time));
+                    return count;
+                }
+                if (status is not (1 or 2))
+                    throw new InvalidDataException(LocalizationService.Get(status == -2 ?
+                        "PreviewRecordingOverloaded" : "PreviewRecordingFailed"));
+                // Keep one frame until we know whether it closes the recording.
+                if (pendingTime >= 0) await writer.WriteAsync(pendingTime, pending, writes);
+                pendingTime = TimestampUs(time);
+                (pending, pixels) = (pixels, pending);
+                if (status == 1) ++original; else ++generated;
+                lastFrame.Restart();
+            }
+        }
+        finally
+        {
+            DiagnosticLogger.Info("media_output", "preview_recording_frames",
+                ("presented", submitted), ("original", original), ("generated", generated));
         }
     }
 
@@ -911,14 +1027,19 @@ internal sealed class MediaOutputService : IMediaOutputSession
                 "-i", audioPipePath,
             ]);
         }
-        args.AddRange([
-            "-f", "rawvideo", "-pixel_format", "nv12",
-            "-video_size", $"{request.Width}x{request.Height}",
-            "-framerate", request.FrameRate.ToString(),
-            "-color_range", "pc", "-colorspace", "bt709",
-            "-color_primaries", "bt709", "-color_trc", "bt709",
-            "-i", "pipe:0",
-        ]);
+        if (request.FollowPreview)
+            args.AddRange(["-copyts", "-nostats", "-progress", "pipe:2", "-f", "matroska",
+                "-color_range", "pc", "-colorspace", "bt709", "-color_primaries", "bt709",
+                "-color_trc", "bt709", "-i", "pipe:0"]);
+        else
+            args.AddRange([
+                "-f", "rawvideo", "-pixel_format", "nv12",
+                "-video_size", $"{request.Width}x{request.Height}",
+                "-framerate", request.FrameRate.ToString(),
+                "-color_range", "pc", "-colorspace", "bt709",
+                "-color_primaries", "bt709", "-color_trc", "bt709",
+                "-i", "pipe:0",
+            ]);
         if (includeAudio)
         {
             // FFmpeg opens inputs sequentially. Opening the named audio pipe
@@ -945,6 +1066,9 @@ internal sealed class MediaOutputService : IMediaOutputSession
         }
         args.AddRange(["-c:v", capabilities.PreferredH264Encoder]);
         AddEncoderOptions(args, capabilities.PreferredH264Encoder, request.Kind);
+        if (request.FollowPreview)
+            args.AddRange(["-fps_mode", "passthrough", "-enc_time_base", "1:1000000",
+                "-video_track_timescale", "1000000", "-movie_timescale", "1000000", "-bf", "0"]);
         args.AddRange([
             "-color_range", "pc", "-colorspace", "bt709",
             "-color_primaries", "bt709", "-color_trc", "bt709",
@@ -1157,6 +1281,8 @@ internal sealed class MediaOutputService : IMediaOutputSession
 
     private static void Validate(MediaOutputRequest request, MediaOutputCapabilities capabilities)
     {
+        if (request.FollowPreview && request.Kind != MediaOutputKind.Recording)
+            throw new ArgumentException(nameof(request.FollowPreview));
         if (!capabilities.FfmpegAvailable || !capabilities.HasH264Encoder)
             throw new InvalidOperationException(LocalizationService.Get("FfmpegEncoderUnavailable"));
         if (!capabilities.Supports(request.Kind))

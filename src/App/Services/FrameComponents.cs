@@ -6,7 +6,13 @@ namespace IPhoneMirror.App.Services;
 
 internal static class FrameComponents
 {
+#if MIRRACT_MFG_PREVIEW
+    internal static bool OfflineOnly => true;
+    internal static string CacheRoot => Path.Combine(AppContext.BaseDirectory, "Components", "FrameGeneration");
+#else
+    internal static bool OfflineOnly => false;
     internal static string CacheRoot => Path.Combine(UpdateSettingsStore.UserDataDirectory, "Components", "FrameGeneration");
+#endif
     internal static ComponentDescriptor Package { get; } = ReadPackage();
 
     private static ComponentDescriptor ReadPackage()
@@ -17,7 +23,8 @@ internal static class FrameComponents
         if (package.Schema != 1 || !SemanticVersion.TryParse(package.Version, out _) ||
             !package.ReleaseTag.StartsWith('v') || !SemanticVersion.TryParse(package.ReleaseTag, out _) ||
             package.Name != $"Mirract-FrameGeneration-v{package.Version}-x64.zip" ||
-            package.Url != $"https://github.com/RayrenSX/iPhoneMirror/releases/download/{package.ReleaseTag}/{package.Name}" ||
+            package.Url != (OfflineOnly ? "" :
+                $"https://github.com/RayrenSX/iPhoneMirror/releases/download/{package.ReleaseTag}/{package.Name}") ||
             package.Sha256.Length != 64 || !package.Sha256.All(Uri.IsHexDigit) || package.Size is <= 0 or > 500_000_000)
             throw new InvalidDataException("Invalid frame generation package.");
         foreach (var file in package.Files) ComponentCache.ValidateRelativePath(file.Path);
@@ -46,6 +53,8 @@ internal static class FrameComponents
         {
             if (offlinePackage is null)
             {
+                // Experimental builds use only a separately supplied, pinned archive.
+                if (OfflineOnly) throw new FileNotFoundException("Missing offline frame generation archive.", Package.Name);
                 var release = await client.ResolveFrameReleaseAsync(Package, allowMirrors, token);
                 ComponentCache.EnsureNoLinks(Path.Combine(cacheRoot, "Downloads", release.TagName));
                 var result = await client.DownloadAsync(release, progress, token, allowMirrors,

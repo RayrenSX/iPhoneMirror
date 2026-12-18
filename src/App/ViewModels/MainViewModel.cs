@@ -1339,6 +1339,16 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
 
     private int _liveInterpolationTarget;
     public bool CanChooseInterpolationRate => InterpolationMode is not (3 or 4);
+    public int DlssRateIndex
+    {
+        get => Math.Max(0, (CurrentDeviceSession?.DlssMultiplier ?? 2) - 1);
+        set
+        {
+            if (InterpolationMode == 3 && value is >= 0 and <= 5 &&
+                CurrentDeviceSession is { } state && value != DlssRateIndex)
+                ChangeInterpolation(state, dlssMultiplier: value == 0 ? 0 : value + 1);
+        }
+    }
     public int InterpolationRateIndex
     {
         get => !CanChooseInterpolationRate ? 1 : Math.Max(0, (CurrentDeviceSession?.InterpolationMultiplier ?? 0) - 1);
@@ -1377,7 +1387,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     }
 
     private void ChangeInterpolation(DeviceCaptureState state, bool? enabled = null, int? fps = null,
-        int? mode = null, uint? adapter = null, int? multiplier = null)
+        int? mode = null, uint? adapter = null, int? multiplier = null, int? dlssMultiplier = null)
     {
         if (!CanChangeDecoderPipeline || state.IsStarting || state.IsStopping)
         {
@@ -1385,12 +1395,13 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             return;
         }
         var previous = (state.InterpolationEnabled, state.InterpolationFps,
-            state.InterpolationMode, state.InterpolationAdapter, state.InterpolationMultiplier);
+            state.InterpolationMode, state.InterpolationAdapter, state.InterpolationMultiplier, state.DlssMultiplier);
         var oldOptions = _framesReady ? state.PreviewInterpolation : default;
         state.InterpolationEnabled = enabled ?? state.InterpolationEnabled;
         state.InterpolationFps = fps ?? state.InterpolationFps;
         state.InterpolationMode = mode ?? state.InterpolationMode;
         state.InterpolationMultiplier = multiplier ?? state.InterpolationMultiplier;
+        state.DlssMultiplier = dlssMultiplier ?? state.DlssMultiplier;
         state.InterpolationAdapter = adapter ?? state.InterpolationAdapter;
         var options = _framesReady ? state.PreviewInterpolation : default;
         var handle = state.HasSession && options != oldOptions ? state.Handle : null;
@@ -1399,7 +1410,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         if (!applied.Success || !PersistDeviceVideoPreferences(state))
         {
             (state.InterpolationEnabled, state.InterpolationFps,
-                state.InterpolationMode, state.InterpolationAdapter, state.InterpolationMultiplier) = previous;
+                state.InterpolationMode, state.InterpolationAdapter, state.InterpolationMultiplier, state.DlssMultiplier) = previous;
             if (!applied.Success) SetRawSettingsStatus(applied.Message);
             else if (handle is not null) _core.SetDeviceInterpolation(handle, oldOptions);
         }
@@ -1415,6 +1426,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         UpdateInterpolationTarget(0);
         OnPropertyChanged(nameof(CanChooseInterpolationRate));
         OnPropertyChanged(nameof(InterpolationRateIndex));
+        OnPropertyChanged(nameof(DlssRateIndex));
         OnPropertyChanged(nameof(InterpolationRateLocked));
         OnPropertyChanged(nameof(InterpolationMode));
         OnPropertyChanged(nameof(SelectedInterpolationAdapter));
@@ -1818,7 +1830,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             ? LocalizationService.Get("ResolutionNativeShort") : SelectedResolutionPreset.Label);
     private int EffectivePreviewRate => CurrentDeviceSession is { InterpolationEnabled: true } state
         && _framesReady && !InterpolationFailed
-        ? state.PreviewInterpolation.Multiplier > 0 ? _liveInterpolationTarget : state.InterpolationFps
+        ? InterpolationRateLocked ? _liveInterpolationTarget : state.InterpolationFps
         : SelectedFrameRate;
     public string TargetFpsDisplay => IsAudioOnlyAirPlay
         ? LocalizationService.Get("WirelessMusicNoVideo")
@@ -1827,7 +1839,9 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             MediaCastReceiverController.AdvertisedFrameRate)
         : _framesReady && InterpolationEnabled && !InterpolationFailed
             ? LocalizationService.Format("PreviewTargetFormat", EffectivePreviewRate > 0
-                ? EffectivePreviewRate.ToString(CultureInfo.InvariantCulture) : $"{InterpolationRateIndex + 1}×")
+                ? EffectivePreviewRate.ToString(CultureInfo.InvariantCulture)
+                : InterpolationMode != 3 ? $"{InterpolationRateIndex + 1}×"
+                : DlssRateIndex == 0 ? LocalizationService.Get("DlssDisplayMatch") : $"{DlssRateIndex + 1}×")
             : LocalizationService.Format("TargetFpsFormat", SelectedFrameRate);
     public string LogText { get => _logText; private set => Set(ref _logText, value); }
     public string LogPathDisplay => _logReader.Path;
@@ -8257,7 +8271,8 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             _virtualCameraCapabilities.UpdateRequired ? "VirtualCameraUpdateRequired" : "VirtualCameraReady");
 
     internal async Task<(bool Success, string Message)> StartRecordingAsync(
-        uint width, uint height, int frameRate, int bitrateKbps, string? source = null, string? microphoneDevice = null)
+        uint width, uint height, int frameRate, int bitrateKbps, string? source = null, string? microphoneDevice = null,
+        bool followPreview = false)
     {
         var device = source is null ? SelectedDevice :
             Devices.FirstOrDefault(item => DeviceViewModel.UdidEquals(item.Udid, source));
@@ -8272,7 +8287,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             return (false, LocalizationService.Get("RecordingSaveRetry"));
         }
         var request = new MediaOutputRequest(MediaOutputKind.Recording, path,
-            width, height, frameRate, bitrateKbps, MicrophoneDevice: microphoneDevice);
+            width, height, frameRate, bitrateKbps, MicrophoneDevice: microphoneDevice, FollowPreview: followPreview);
         var result = await StartMediaOutputForSourceAsync(request, device);
         if (!result.Success && !string.Equals(path, _pendingRecordings.GetValueOrDefault(device.Udid),
                 StringComparison.OrdinalIgnoreCase))
@@ -8682,7 +8697,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                 ("handle", AppLog.Handle(handle)),
                 ("kind", request.Kind),
                 ("size", $"{request.Width}x{request.Height}"),
-                ("fps", request.FrameRate),
+                ("fps", request.FollowPreview ? (object)"preview-vfr" : request.FrameRate),
                 ("bitrate_kbps", request.BitrateKbps)));
             return (true, message);
         }

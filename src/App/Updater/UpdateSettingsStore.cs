@@ -344,7 +344,11 @@ internal sealed class UpdateSettingsStore
 
     internal static string UserDataDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+#if MIRRACT_MFG_PREVIEW
+        "Mirract-MFG");
+#else
         "iPhoneMirror");
+#endif
 
     internal UpdateSettingsStore(string? path = null)
     {
