@@ -58,25 +58,39 @@ internal sealed class PreviewRecordingMatroska(Stream stream, uint width, uint h
         return stream.WriteAsync(header.ToArray().AsMemory(), token).AsTask();
     }
 
-    internal async Task WriteAsync(long timestampUs, byte[] pixels, CancellationToken token)
+    internal async Task WriteAsync(long timestampUs, byte[] pixels, CancellationToken token,
+        long? endUs = null)
     {
-        if (timestampUs <= _last || pixels.Length != checked(width*height*3/2))
+        if (timestampUs <= _last || endUs < timestampUs || pixels.Length != checked(width*height*3/2))
             throw new InvalidDataException("Invalid preview record frame timestamp or size.");
         _last = timestampUs;
         var block = checked((ulong)pixels.Length + 4);
-        var cluster = 10UL + 1UL + (ulong)SizeWidth(block) + block; // fixed-width Cluster timestamp
+        var element = 1UL + (ulong)SizeWidth(block) + block;
+        // The final sample has no following PTS. Give it a BlockDuration
+        // through Stop without inventing an extra presentation.
+        var group = element + 10UL;
+        var cluster = 10UL + (endUs.HasValue ? 1UL + (ulong)SizeWidth(group) + group : element);
         var n = WriteId(_prefix, 0x1F43B675);
         n += WriteSize(_prefix.AsSpan(n), cluster);
         _prefix[n++] = 0xe7;
         _prefix[n++] = 0x88;
         BinaryPrimitives.WriteInt64BigEndian(_prefix.AsSpan(n), timestampUs);
         n += sizeof(long);
-        _prefix[n++] = 0xa3;
+        if (endUs is long end)
+        {
+            _prefix[n++] = 0xa0; // BlockGroup
+            n += WriteSize(_prefix.AsSpan(n), group);
+            _prefix[n++] = 0x9b; // BlockDuration
+            _prefix[n++] = 0x88;
+            BinaryPrimitives.WriteInt64BigEndian(_prefix.AsSpan(n), Math.Max(1, end - timestampUs));
+            n += sizeof(long);
+        }
+        _prefix[n++] = endUs.HasValue ? (byte)0xa1 : (byte)0xa3;
         n += WriteSize(_prefix.AsSpan(n), block);
         _prefix[n++] = 0x81;
         _prefix[n++] = 0;
         _prefix[n++] = 0;
-        _prefix[n++] = 0x80;
+        _prefix[n++] = endUs.HasValue ? (byte)0 : (byte)0x80;
         await stream.WriteAsync(_prefix.AsMemory(0, n), token);
         await stream.WriteAsync(pixels.AsMemory(), token);
     }

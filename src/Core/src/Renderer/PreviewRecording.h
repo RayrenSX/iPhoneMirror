@@ -51,6 +51,13 @@ public:
         ++in_flight;
         return true;
     }
+    // A static source may never deliver another decoded frame. Repaint the
+    // cached endpoint while recording, including immediately after arming.
+    bool needs_refresh(std::chrono::steady_clock::time_point now) {
+        std::lock_guard lock(mutex);
+        return started && !stopped && !failure &&
+            (!accepted || now - last_present >= std::chrono::seconds(1));
+    }
     bool accept(std::int64_t qpc, bool presented) {
         std::lock_guard lock(mutex);
         if (!presented || (stopped && (!stop_qpc || qpc > stop_qpc)) || failure) {
@@ -65,6 +72,7 @@ public:
             return false;
         }
         last_qpc = qpc;
+        last_present = std::chrono::steady_clock::now();
         ++accepted;
         return true;
     }
@@ -98,7 +106,11 @@ public:
                 [this] { return count || failure || (stopped && in_flight == 0); });
             submitted = accepted;
             if (failure) return failure;
-            if (!count) return stopped && in_flight == 0 ? Done : Pending;
+            if (!count) {
+                if (!stopped || in_flight) return Pending;
+                qpc = stop_qpc;
+                return Done;
+            }
             std::swap(consumer, slots[head]);
             head = (head+1)%slots.size();
             --count;
@@ -112,6 +124,7 @@ private:
     std::mutex mutex;
     std::condition_variable changed;
     std::int64_t started{}, last_qpc{}, stop_qpc{};
+    std::chrono::steady_clock::time_point last_present{};
     bool stopped{};
     unsigned in_flight{};
     std::uint64_t accepted{};

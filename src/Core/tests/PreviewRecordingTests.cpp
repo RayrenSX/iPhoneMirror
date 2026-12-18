@@ -10,11 +10,18 @@ int main() {
     std::uint64_t expected{};
     std::int64_t time{};
     PreviewRecording output(2,2);
+    const auto now = std::chrono::steady_clock::now();
+    if (output.needs_refresh(now)) return 14;
     if (output.reserve() || !output.arm(1000) || output.arm(999)) return 1;
+    if (!output.needs_refresh(now)) return 15;
     if (!output.reserve() || output.accept(1200,false)) return 2;
     if (output.read(data.data(),data.size(),time,expected,0) != 0 || expected != 0) return 3;
     if (!output.reserve() || !output.accept(1300,true) || !output.reserve()) return 4;
+    const auto presented = std::chrono::steady_clock::now();
+    if (output.needs_refresh(presented) ||
+        !output.needs_refresh(presented + std::chrono::seconds(6))) return 16;
     output.stop(1450);
+    if (output.needs_refresh(presented + std::chrono::seconds(6))) return 17;
     if (output.reserve() || !output.accept(1395,true) ||
         output.read(data.data(),data.size(),time,expected,0)!=0 || expected!=2) return 5;
     output.publish(padded.data(),4,1300,false);
@@ -22,7 +29,7 @@ int main() {
     if (output.read(data.data(),data.size(),time,expected,0)!=1 || time!=1300 || expected!=2 ||
         data[2]!=30 || data[5]!=129) return 6;
     if (output.read(data.data(),data.size(),time,expected,0)!=2 || time!=1395 || expected!=2 ||
-        output.read(data.data(),data.size(),time,expected,0)!=3) return 7;
+        output.read(data.data(),data.size(),time,expected,0)!=3 || time!=1450) return 7;
     PreviewRecording canceled(2,2);
     if (!canceled.arm(1000) || !canceled.reserve()) return 8;
     canceled.stop(1200);

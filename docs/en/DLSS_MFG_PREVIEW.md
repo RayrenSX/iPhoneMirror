@@ -6,6 +6,8 @@ DLSS uses the decoded source dimensions for inference. Generated preview frames 
 
 In **Recording and streaming → Recording**, enable **Follow the DLSS preview** for the selected mirrored device. Keep an SDR DLSS preview of that device visible. This mode saves the frames the preview renderer successfully submitted, including their original timing. It does not use a fixed frame rate or measure what the monitor scanned out. Size and bitrate still apply. If the encoder cannot keep up, recording stops with an error rather than silently dropping frames. A nonempty unfinished file is retained.
 
+When the source stays still, the visible preview redraws once a second during recording. The last frame stays on screen until the recording stops, including in video-only files.
+
 The option is off by default. Ordinary recording, streaming and the virtual camera continue to use decoded source frames and keep their existing frame-rate settings.
 
 ## Offline experimental components

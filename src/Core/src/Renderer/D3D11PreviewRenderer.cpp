@@ -3048,8 +3048,15 @@ struct D3D11PreviewRenderer::Impl {
                     continue;
                 }
                 const bool reuse = fps && interpolation.cached.matches(frame);
-                if (!force_refresh && !target_resized && !output_mode_changed &&
-                    last_presented_frame.matches(frame) && !(fps && interpolation.pending)) {
+                const bool duplicate = !force_refresh && !target_resized && !output_mode_changed &&
+                    last_presented_frame.matches(frame) && !(fps && interpolation.pending);
+                bool repaint = false;
+                if (duplicate) {
+                    if (const auto output = record_output.load().lock())
+                        repaint = output->needs_refresh(iteration_started);
+                    if (repaint && fps) interpolation.force_original = true;
+                }
+                if (duplicate && !repaint) {
                     ++cadence.duplicate_waits;
                     if (dlss && dlss_latency_config.enabled &&
                         interpolation.last_new_frame_at.time_since_epoch().count() != 0) {

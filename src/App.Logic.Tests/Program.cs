@@ -5062,6 +5062,20 @@ Equal(true, previewRecordingArguments.Contains("matroska") && previewRecordingAr
     !previewRecordingArguments.Contains("-framerate"),
     "preview recording preserves VFR instead of applying the normal recording clock");
 
+using (var recording = new MemoryStream())
+{
+    var mux = new PreviewRecordingMatroska(recording, 2, 2);
+    await mux.StartAsync(default);
+    await mux.WriteAsync(0, new byte[6], default);
+    var offset = (int)recording.Length;
+    await mux.WriteAsync(1_000_000, new byte[6], default, endUs: 4_000_000);
+    var lastCluster = recording.ToArray()[offset..];
+    Equal(true, lastCluster.AsSpan().SequenceEqual(Convert.FromHexString(
+        "1F43B675A2" + "E78800000000000F4240" + "A096" +
+        "9B8800000000002DC6C0" + "A18A81000000000000000000")),
+        "final preview sample holds for three seconds without adding frames");
+}
+
 foreach (var streamKind in new[] { MediaOutputKind.Rtmp, MediaOutputKind.Srt, MediaOutputKind.Whip })
 {
     var originalStreamArguments = MediaOutputService.BuildArguments(

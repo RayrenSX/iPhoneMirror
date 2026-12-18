@@ -484,7 +484,7 @@ IM_API void* IM_CALL im_session_open_preview_recording(iPhoneMirror::SessionHand
     unsigned width, unsigned height);
 IM_API int IM_CALL im_arm_preview_recording(void* handle, std::int64_t epoch);
 IM_API void IM_CALL im_stop_preview_recording(void* handle, std::int64_t cutoff);
-// Returns 1/2 = original/generated with QPC, 0 = waiting, 3 = drained,
+// Returns 1/2 = original/generated with QPC, 0 = waiting, 3 = drained with stop QPC,
 // or negative on loss.
 IM_API int IM_CALL im_read_preview_recording(void* handle, void* pixels, unsigned size,
     std::int64_t* qpc, std::uint64_t* submitted, unsigned timeout);

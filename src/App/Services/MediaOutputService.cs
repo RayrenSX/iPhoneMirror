@@ -560,6 +560,9 @@ internal sealed class MediaOutputService : IMediaOutputSession
         using var cutoff = stop.Register(() => preview.Stop(Stopwatch.GetTimestamp()));
         var writer = new PreviewRecordingMatroska(process.StandardInput.BaseStream, request.Width, request.Height);
         var pixels = new byte[checked((int)(request.Width*request.Height*3/2))];
+        var pending = new byte[pixels.Length];
+        long pendingTime = -1;
+        long TimestampUs(long qpc) => checked((long)((Int128)(qpc - epoch) * 1_000_000 / Stopwatch.Frequency));
         var lastFrame = Stopwatch.StartNew();
         ulong submitted = 0;
         long original = 0, generated = 0;
@@ -582,13 +585,16 @@ internal sealed class MediaOutputService : IMediaOutputSession
                     var count = original + generated;
                     if (submitted != (ulong)count || count == 0)
                         throw new InvalidDataException(LocalizationService.Get("PreviewRecordingFailed"));
+                    await writer.WriteAsync(pendingTime, pending, writes, TimestampUs(time));
                     return count;
                 }
                 if (status is not (1 or 2))
                     throw new InvalidDataException(LocalizationService.Get(status == -2 ?
                         "PreviewRecordingOverloaded" : "PreviewRecordingFailed"));
-                var timestamp = checked((long)((Int128)(time - epoch) * 1_000_000 / Stopwatch.Frequency));
-                await writer.WriteAsync(timestamp, pixels, writes);
+                // Keep one frame until we know whether it closes the recording.
+                if (pendingTime >= 0) await writer.WriteAsync(pendingTime, pending, writes);
+                pendingTime = TimestampUs(time);
+                (pending, pixels) = (pixels, pending);
                 if (status == 1) ++original; else ++generated;
                 lastFrame.Restart();
             }
