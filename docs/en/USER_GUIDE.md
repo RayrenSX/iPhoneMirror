@@ -179,7 +179,7 @@ Select a wired or wireless device, then enable **Settings → Projection → Pic
 | NVIDIA DLSS (experimental) | Selects an NVIDIA adapter and calls DLSS Frame Generation through NGX. Requires GPU and driver support for frame generation and hardware optical flow. |
 | AMD FSR (experimental) | Runs FSR 3.1 Frame Generation through FidelityFX on compatible GPUs, including non-AMD adapters. |
 
-DLSS and FSR run at 2× in this build. A 60 fps input targets 120 fps. Switch back to RIFE for custom rates such as 144 or 165 fps. Your previous rate is preserved. Choosing Auto for the GPU keeps your selected engine and prefers a compatible high-performance GPU. Mirract checks DLSS and FSR support through their SDKs and disables incompatible GPUs. If you switch engines and the selected GPU is incompatible, the GPU selection returns to Auto.
+FSR and older DLSS components run at up to 2×. A 60 fps input targets 120 fps. The [DLSS MFG preview](DLSS_MFG_PREVIEW.md) explains the optional 2×–6× components and recording that follows the preview. Switch back to RIFE for custom rates such as 144 or 165 fps. Your previous rate is preserved. Choosing Auto for the GPU keeps your selected engine and prefers a compatible high-performance GPU. Mirract checks DLSS and FSR support through their SDKs and disables incompatible GPUs. If you switch engines and the selected GPU is incompatible, the GPU selection returns to Auto.
 
 Mirrored video lacks game depth and motion vectors. The integration uses a flat depth plane and NVIDIA Optical Flow on supported NVIDIA GPUs. Other GPUs use FSR's internal optical flow. Fast scrolling, abrupt brightness changes and scene cuts can produce ghosting or repeated frames. The target is not a measurement of displayed frames.
 

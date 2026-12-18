@@ -9,6 +9,9 @@
 #include <filesystem>
 #include <format>
 #include <mutex>
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
 #include <stdexcept>
 
 #pragma warning(push)
@@ -194,42 +197,265 @@ fs::path ngx_cache() {
     return cache;
 }
 
+int env_int_or(const wchar_t* name, int fallback) noexcept {
+    wchar_t buf[32]{};
+    const auto len = GetEnvironmentVariableW(name, buf, static_cast<DWORD>(std::size(buf)));
+    if (!len || len >= std::size(buf)) return fallback;
+    wchar_t* end{};
+    const long val = std::wcstol(buf, &end, 10);
+    return end == buf ? fallback : static_cast<int>(val);
+}
+
 struct VendorEngine final : FrameGenerator, GpuBridge {
+    static constexpr unsigned QueryRingSize = 8;
+    static constexpr unsigned QueriesPerSlot = 8;
+    static constexpr unsigned AllocRingSize = 2;
+    static constexpr unsigned MaxChunks = 5;
+    struct QuerySlot {
+        UINT64 fence_value{};
+        UINT64 entry_qpc{};
+        UINT64 cal_gpu{};
+        UINT64 cal_cpu{};
+        double predicted_first_ready_ms{};
+        unsigned count{};
+        bool active{};
+        bool calibrated{};
+        bool uses_out_fence{};
+    };
+    struct FrameSlot {
+        ComPtr<ID3D12CommandAllocator> allocators[MaxChunks];
+        ComPtr<ID3D12GraphicsCommandList> lists[MaxChunks];
+        UINT64 end_fence{};
+    };
     unsigned engine{};
     fs::path directory{runtime()}, cache;
     Library module;
     std::unique_ptr<NvidiaFlow> flow;
     bool use_hardware_flow{};
+    bool async_pipeline{};
+    int split_mode{1}; // 0=single, 1=1+rest, 2=2+rest, 3=per-frame
     GenerateFrame generate{module.get<GenerateFrame>("fg_run")};
     DestroyProvider destroy{module.get<DestroyProvider>("fg_close")};
     void* instance{};
     ComPtr<ID3D12CommandAllocator> allocator;
     ComPtr<ID3D12GraphicsCommandList> commands;
-    ComPtr<ID3D11Texture2D> shared[4];
-    ComPtr<ID3D12Resource> images[4];
+    // Separate unidirectional D3D12->D3D11 output fence for async GPU-side wait.
+    // GpuBridge::fence (D3D11->D3D12) is only signaled by D3D11; fence_out is only signaled by D3D12.
+    ComPtr<ID3D12Fence> fence_out;
+    ComPtr<ID3D11Fence> fence_out11;
+    UINT64 sequence_out{};
+    FrameSlot frame_slots[AllocRingSize]{};
+    unsigned slot_cursor{};
+    UINT64 frame_ready_fence[6]{};
+    UINT64 last_batch_end_fence{};
+    UINT64 d3d11_waited_out_fence{};
+    // Three inputs followed by up to five distinct ordered outputs.
+    ComPtr<ID3D11Texture2D> shared[8];
+    ComPtr<ID3D12Resource> images[8];
+    GenerateIndexedFrame indexed{};
+    unsigned maximum{2}, cached_count{};
+    unsigned max_multiplier() const noexcept override { return maximum; }
     ComPtr<ID3D11RenderTargetView> motion, depth;
     UINT64 serial{};
     INT64 pts{}, last{};
     ID3D11Resource* last_frame{};
 
+    // Low-overhead deferred timestamp query ring & CPU stage telemetry.
+    ComPtr<ID3D12QueryHeap> query_heap;
+    ComPtr<ID3D12Resource> query_readback;
+    const UINT64* query_mapped{};
+    UINT64 gpu_freq{};
+    UINT64 qpc_freq{};
+    QuerySlot query_slots[QueryRingSize]{};
+    unsigned query_cursor{};
+    mutable std::mutex telemetry_mutex;
+    GenerationTelemetry stats{};
+    std::uint64_t reset_epoch{};
+    double ema_first_ready_ms{5.5};
+    double ema_batch_ready_ms{6.5};
+    UINT64 last_gpu_sample_qpc{};
+    std::uint64_t total_first_frame_samples{};
+#ifdef IPHONEMIRROR_PREVIEW_TEST_HOOKS
+    std::uint64_t test_spike_sample_idx{};
+    double test_spike_ms{};
+    bool test_spike_armed{};
+#endif
+
+    bool is_async() const noexcept override { return async_pipeline; }
+    bool is_frame_ready(unsigned index) const noexcept override {
+        if (!async_pipeline || !fence_out || index == 0 || index > 5) return true;
+        const auto target = frame_ready_fence[index];
+        if (!target) return true;
+        const auto done = fence_out->GetCompletedValue();
+        return done != UINT64_MAX && done >= target;
+    }
+    double estimated_first_ready_ms() const noexcept override {
+        drain_completed_queries();
+        std::lock_guard lock(telemetry_mutex);
+        return ema_first_ready_ms;
+    }
+    double estimated_batch_ready_ms() const noexcept override {
+        drain_completed_queries();
+        std::lock_guard lock(telemetry_mutex);
+        return ema_batch_ready_ms;
+    }
+    double last_sample_age_ms() const noexcept override {
+        std::lock_guard lock(telemetry_mutex);
+        if (!last_gpu_sample_qpc) return 0.0;
+        return qpc_ms(last_gpu_sample_qpc, now_qpc());
+    }
+#ifdef IPHONEMIRROR_PREVIEW_TEST_HOOKS
+    void inject_first_ready_spike_for_test(std::uint64_t sample_idx, double spike_ms) noexcept override {
+        std::lock_guard lock(telemetry_mutex);
+        test_spike_sample_idx = sample_idx;
+        test_spike_ms = spike_ms;
+        test_spike_armed = spike_ms > 0.0;
+    }
+#endif
+
+    static UINT64 now_qpc() noexcept {
+        LARGE_INTEGER v{};
+        QueryPerformanceCounter(&v);
+        return static_cast<UINT64>(v.QuadPart);
+    }
+    double qpc_ms(UINT64 start, UINT64 end) const noexcept {
+        return qpc_freq ? static_cast<double>(end - start) * 1000.0 / static_cast<double>(qpc_freq) : 0.0;
+    }
+
     explicit VendorEngine(unsigned mode) : engine(mode),
-        module(directory / (mode==Dlss ? L"Mirract.Dlss.dll" : L"Mirract.Fsr.dll")) {}
+        module(directory / (mode==Dlss ? L"Mirract.Dlss.dll" : L"Mirract.Fsr.dll")) {
+        LARGE_INTEGER f{};
+        QueryPerformanceFrequency(&f);
+        qpc_freq = static_cast<UINT64>(f.QuadPart);
+        if (engine == Dlss) {
+            async_pipeline = env_int_or(L"MIRRACT_DLSS_ASYNC_PIPELINE", 1) != 0;
+            split_mode = std::clamp(env_int_or(L"MIRRACT_DLSS_SPLIT_MODE", 1), 0, 3);
+        }
+    }
+    void drain_out() {
+        if (queue && fence_out && completed && SUCCEEDED(queue->Signal(fence_out.Get(), ++sequence_out)) &&
+            SUCCEEDED(fence_out->SetEventOnCompletion(sequence_out, completed)))
+            WaitForSingleObject(completed, 5000);
+    }
     ~VendorEngine() override {
+        drain_out();
         drain();
+        if (query_readback && query_mapped) {
+            D3D12_RANGE written{0, 0};
+            query_readback->Unmap(0, &written);
+            query_mapped = nullptr;
+        }
         flow.reset();
         if (instance) destroy(instance);
     }
     unsigned mode() const noexcept override { return engine; }
     void timestamp(INT64 value) override { pts=value; }
+
+    void drain_completed_queries() const noexcept {
+        if (!query_mapped || !gpu_freq || !fence) return;
+        const UINT64 done_in = fence->GetCompletedValue();
+        const UINT64 done_out = fence_out ? fence_out->GetCompletedValue() : 0;
+        if (done_in == UINT64_MAX || done_out == UINT64_MAX) return;
+        auto* self = const_cast<VendorEngine*>(this);
+        std::lock_guard lock(telemetry_mutex);
+        for (unsigned s = 0; s < QueryRingSize; ++s) {
+            auto& slot = self->query_slots[s];
+            if (!slot.active) continue;
+            const UINT64 done = slot.uses_out_fence ? done_out : done_in;
+            if (slot.fence_value > done) continue;
+            const UINT64* ts = query_mapped + s * QueriesPerSlot;
+            const unsigned n = slot.count;
+            if (n >= 1 && n <= 5 && ts[1] >= ts[0] && ts[n + 1] >= ts[0]) {
+                const double inv_gpu_ms = 1000.0 / static_cast<double>(gpu_freq);
+                const double first_ms = static_cast<double>(ts[1] - ts[0]) * inv_gpu_ms;
+                double extra_ms = 0.0;
+                for (unsigned i = 2; i <= n; ++i) {
+                    if (ts[i] >= ts[i - 1]) extra_ms += static_cast<double>(ts[i] - ts[i - 1]) * inv_gpu_ms;
+                }
+                const double batch_ms = static_cast<double>(ts[n + 1] - ts[0]) * inv_gpu_ms;
+                self->stats.gpu_dlss_first_ms += first_ms;
+                self->stats.gpu_dlss_extra_ms += extra_ms;
+                self->stats.gpu_extra_frames += (n > 1 ? n - 1 : 0);
+                self->stats.gpu_batch_total_ms += batch_ms;
+                ++self->stats.gpu_samples;
+                if (slot.calibrated && qpc_freq) {
+                    const double cal_offset_ms =
+                        static_cast<double>(static_cast<INT64>(slot.cal_cpu - slot.entry_qpc)) * 1000.0 / static_cast<double>(qpc_freq);
+                    const double g1_ready = cal_offset_ms +
+                        static_cast<double>(static_cast<INT64>(ts[1] - slot.cal_gpu)) * inv_gpu_ms;
+                    const double batch_ready = cal_offset_ms +
+                        static_cast<double>(static_cast<INT64>(ts[n + 1] - slot.cal_gpu)) * inv_gpu_ms;
+                    if (g1_ready >= 0.0 && g1_ready < 500.0 && batch_ready >= 0.0 && batch_ready < 500.0) {
+                        self->stats.first_frame_ready_ms += g1_ready;
+                        self->stats.batch_ready_ms += batch_ready;
+                        ++self->stats.first_frame_samples;
+                        ++self->total_first_frame_samples;
+                        self->stats.last_actual_first_ready_ms = g1_ready;
+                        if (slot.predicted_first_ready_ms > 0.0 && self->total_first_frame_samples > 2) {
+                            self->stats.first_ready_pred_err_ms += std::abs(slot.predicted_first_ready_ms - g1_ready);
+                            ++self->stats.first_ready_pred_samples;
+                        }
+                        // Ignore cold-start shader/NGX warmup spikes in the latency estimator.
+                        if (self->total_first_frame_samples > 2) {
+                            double observed_g1 = g1_ready;
+#ifdef IPHONEMIRROR_PREVIEW_TEST_HOOKS
+                            if (self->test_spike_armed && self->stats.first_frame_samples >= self->test_spike_sample_idx) {
+                                observed_g1 = self->test_spike_ms;
+                                self->test_spike_armed = false;
+                            }
+#endif
+                            const double clamped_g1 = std::clamp(observed_g1, 1.0, 40.0);
+                            const double clamped_batch = std::clamp(std::max(batch_ready, clamped_g1), clamped_g1, 45.0);
+                            const UINT64 cur_qpc = now_qpc();
+                            const double sample_gap_ms = self->last_gpu_sample_qpc
+                                ? qpc_ms(self->last_gpu_sample_qpc, cur_qpc) : 0.0;
+                            self->last_gpu_sample_qpc = cur_qpc;
+                            // Fast recovery weighting when fresh GPU feedback arrives after a stale skip gap
+                            // (>200 ms), so a single probe immediately heals an outdated transient spike EMA.
+                            const double alpha_first = (sample_gap_ms > 200.0)
+                                ? (clamped_g1 < self->ema_first_ready_ms ? 0.80 : 0.45)
+                                : 0.25;
+                            const double alpha_batch = (sample_gap_ms > 200.0)
+                                ? (clamped_batch < self->ema_batch_ready_ms ? 0.80 : 0.45)
+                                : 0.25;
+                            self->ema_first_ready_ms = self->ema_first_ready_ms * (1.0 - alpha_first) + clamped_g1 * alpha_first;
+                            self->ema_batch_ready_ms = self->ema_batch_ready_ms * (1.0 - alpha_batch) + clamped_batch * alpha_batch;
+                            self->stats.current_est_first_ready_ms = self->ema_first_ready_ms;
+                        }
+                    }
+                }
+            }
+            slot.active = false;
+        }
+    }
+
+    GenerationTelemetry telemetry() const noexcept override {
+        drain_completed_queries();
+        std::lock_guard lock(telemetry_mutex);
+        return stats;
+    }
+
+    void reset_telemetry() noexcept override {
+        drain_completed_queries();
+        std::lock_guard lock(telemetry_mutex);
+        stats = {};
+        for (auto& slot : query_slots) slot.active = false;
+    }
+
     void check(unsigned code, const char* stage) const {
         if (code) throw std::runtime_error(std::format("{} {} failed: {:08X}",
             engine==Dlss ? "DLSS-G" : "FSR FG",stage,code));
     }
-    void submit() {
+    void submit(double* submit_ms = nullptr, double* fence_wait_ms = nullptr) {
+        const auto t0 = now_qpc();
         hr(commands->Close(),"FG close");
         ID3D12CommandList* lists[]{commands.Get()};
         queue->ExecuteCommandLists(1,lists);
+        const auto t1 = now_qpc();
+        if (submit_ms) *submit_ms = qpc_ms(t0, t1);
         await_output();
+        const auto t2 = now_qpc();
+        if (fence_wait_ms) *fence_wait_ms = qpc_ms(t1, t2);
     }
     void initialize(ID3D11Device* device, UINT w, UINT h, bool nvidia) {
         connect(device);
@@ -248,8 +474,234 @@ struct VendorEngine final : FrameGenerator, GpuBridge {
         ProviderConfig config{gpu.Get(),commands.Get(),directory.c_str(),cache.c_str(),w,h};
         check(module.get<CreateProvider>("fg_open")(&config,&instance),"initialization");
         submit();
+        if (engine == Dlss) {
+            auto limit = reinterpret_cast<MaxGeneratedFrames>(GetProcAddress(module.module, "fg_max_generated"));
+            indexed = reinterpret_cast<GenerateIndexedFrame>(GetProcAddress(module.module, "fg_run_indexed"));
+            if (limit && indexed) maximum = 1 + std::clamp(limit(instance), 1U, 5U);
+            for (unsigned i=4; i<maximum+2; ++i)
+                share_image(device,w,h,formats[3],true,shared[i],images[i]);
+            if (async_pipeline) {
+                ComPtr<ID3D11Device5> dev5;
+                hr(device->QueryInterface(IID_PPV_ARGS(&dev5)), "D3D11 device5 for async output fence");
+                hr(gpu->CreateFence(0, D3D12_FENCE_FLAG_SHARED, IID_PPV_ARGS(&fence_out)), "GPU output fence");
+                HANDLE handle{};
+                hr(gpu->CreateSharedHandle(fence_out.Get(), nullptr, GENERIC_ALL, nullptr, &handle), "GPU output fence share");
+                const auto open_res = dev5->OpenSharedFence(handle, IID_PPV_ARGS(&fence_out11));
+                CloseHandle(handle);
+                hr(open_res, "Open GPU output fence");
+                for (unsigned s = 0; s < AllocRingSize; ++s) {
+                    for (unsigned c = 0; c < MaxChunks; ++c) {
+                        hr(gpu->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                            IID_PPV_ARGS(&frame_slots[s].allocators[c])), "FG ring allocator");
+                        hr(gpu->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
+                            frame_slots[s].allocators[c].Get(), nullptr,
+                            IID_PPV_ARGS(&frame_slots[s].lists[c])), "FG ring list");
+                        hr(frame_slots[s].lists[c]->Close(), "FG ring list close");
+                    }
+                }
+            }
+            // Initialize deferred timestamp query heap + readback ring for GPU timing.
+            if (SUCCEEDED(queue->GetTimestampFrequency(&gpu_freq)) && gpu_freq > 0) {
+                D3D12_QUERY_HEAP_DESC qhd{};
+                qhd.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+                qhd.Count = QueryRingSize * QueriesPerSlot;
+                if (SUCCEEDED(gpu->CreateQueryHeap(&qhd, IID_PPV_ARGS(&query_heap)))) {
+                    D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_READBACK};
+                    D3D12_RESOURCE_DESC rd{};
+                    rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+                    rd.Width = UINT64(QueryRingSize * QueriesPerSlot) * sizeof(UINT64);
+                    rd.Height = 1;
+                    rd.DepthOrArraySize = 1;
+                    rd.MipLevels = 1;
+                    rd.SampleDesc.Count = 1;
+                    rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+                    if (SUCCEEDED(gpu->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
+                            D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&query_readback)))) {
+                        void* mapped{};
+                        if (SUCCEEDED(query_readback->Map(0, nullptr, &mapped)))
+                            query_mapped = static_cast<const UINT64*>(mapped);
+                    }
+                }
+            }
+            logging::write(std::format("d3d_preview DLSS-G maximum={}x async={} split={}",
+                maximum, async_pipeline ? 1 : 0, split_mode));
+        }
     }
-    void evaluate(ID3D11Resource* frame, bool reset, float ms) {
+
+    void wait_fence_out_cpu(UINT64 target, double* wait_ms = nullptr) {
+        if (!target || !fence_out) return;
+        const auto done = fence_out->GetCompletedValue();
+        if (done == UINT64_MAX) throw std::runtime_error("GPU device lost or stalled");
+        if (done >= target) return;
+        const auto t0 = now_qpc();
+        hr(fence_out->SetEventOnCompletion(target, completed), "GPU output fence completion");
+        if (WaitForSingleObject(completed, 5000) != WAIT_OBJECT_0 || fence_out->GetCompletedValue() == UINT64_MAX)
+            throw std::runtime_error("GPU device lost or stalled");
+        if (wait_ms) *wait_ms += qpc_ms(t0, now_qpc());
+    }
+
+    void gpu_wait_output_fence(UINT64 target) {
+        if (!async_pipeline || !target || target <= d3d11_waited_out_fence) return;
+        hr(context->Wait(fence_out11.Get(), target), "D3D11 GPU wait for DLSS output");
+        d3d11_waited_out_fence = target;
+    }
+
+    void evaluate_async(ID3D11Resource* frame, bool reset, float ms, unsigned count, UINT64 entry_qpc, bool record_telemetry) {
+        if (record_telemetry) drain_completed_queries();
+        // Ensure previous D3D12 batch finished reading shared[0..2] and writing shared[3..7] on GPU
+        // before D3D11 overwrites shared[0] or motion/depth.
+        gpu_wait_output_fence(last_batch_end_fence);
+
+        const auto t_copy0 = now_qpc();
+        context->CopyResource(shared[0].Get(), frame);
+        if (!serial || reset) {
+            constexpr float flat[]{.9f,0,0,0}, stationary[4]{};
+            context->ClearRenderTargetView(motion.Get(), stationary);
+            context->ClearRenderTargetView(depth.Get(), flat);
+        }
+        const auto t_copy1 = now_qpc();
+        await_input();
+        const auto t_in = now_qpc();
+
+        // Pick next command allocator ring slot; wait on CPU only if that older slot is still in flight.
+        auto& fslot = frame_slots[slot_cursor];
+        slot_cursor = (slot_cursor + 1) % AllocRingSize;
+        double fence_wait_ms = 0.0;
+        wait_fence_out_cpu(fslot.end_fence, &fence_wait_ms);
+
+        // Partition generated subframes into chunks for early G1 release.
+        std::pair<unsigned, unsigned> chunks[MaxChunks]{};
+        unsigned chunk_count = 0;
+        if (count == 1 || split_mode == 0) {
+            chunks[chunk_count++] = {1, count};
+        } else if (split_mode == 1) {
+            chunks[chunk_count++] = {1, 1};
+            chunks[chunk_count++] = {2, count};
+        } else if (split_mode == 2) {
+            const unsigned first_end = std::min(2U, count);
+            chunks[chunk_count++] = {1, first_end};
+            if (count > first_end) chunks[chunk_count++] = {first_end + 1, count};
+        } else {
+            for (unsigned i = 1; i <= count; ++i) chunks[chunk_count++] = {i, i};
+        }
+
+        const bool use_queries = record_telemetry && query_heap && query_mapped && count >= 1 && count <= 5;
+        unsigned qslot_idx = 0;
+        UINT base_q = 0;
+        bool qslot_available = false;
+        if (use_queries) {
+            qslot_idx = query_cursor;
+            if (!query_slots[qslot_idx].active) {
+                base_q = qslot_idx * QueriesPerSlot;
+                qslot_available = true;
+            }
+        }
+        UINT64 cal_gpu = 0, cal_cpu = 0;
+        const bool calibrated = qslot_available && SUCCEEDED(queue->GetClockCalibration(&cal_gpu, &cal_cpu));
+
+        const UINT64 cur_serial = ++serial;
+        double dlss_first_ms = 0.0, dlss_extra_ms = 0.0, submit_ms = 0.0;
+        for (unsigned c = 0; c < chunk_count; ++c) {
+            const auto [lo, hi] = chunks[c];
+            auto* alloc = fslot.allocators[c].Get();
+            auto* cmd = fslot.lists[c].Get();
+            hr(alloc->Reset(), "FG ring allocator reset");
+            hr(cmd->Reset(alloc, nullptr), "FG ring list reset");
+
+            D3D12_RESOURCE_BARRIER barriers[8]{};
+            unsigned nb = 0;
+            for (unsigned r = 0; r < 3; ++r) {
+                barriers[nb++].Transition = {images[r].Get(),
+                    D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COMMON,
+                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};
+            }
+            for (unsigned idx = lo; idx <= hi; ++idx) {
+                barriers[nb++].Transition = {images[2 + idx].Get(),
+                    D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COMMON,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS};
+            }
+            cmd->ResourceBarrier(nb, barriers);
+            if (qslot_available && c == 0)
+                cmd->EndQuery(query_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base_q);
+
+            VideoFrameInput input{cmd, images[0].Get(), images[1].Get(), images[2].Get(),
+                images[3].Get(), cur_serial, ms, reset};
+            if (count == 1) {
+                const auto d0 = now_qpc();
+                check(generate(instance, &input), "dispatch");
+                dlss_first_ms = qpc_ms(d0, now_qpc());
+                if (qslot_available)
+                    cmd->EndQuery(query_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base_q + 1);
+            } else {
+                for (unsigned idx = lo; idx <= hi; ++idx) {
+                    input.output = images[2 + idx].Get();
+                    const auto d0 = now_qpc();
+                    check(indexed(instance, &input, count, idx), "multi-frame dispatch");
+                    const double d_ms = qpc_ms(d0, now_qpc());
+                    if (idx == 1) dlss_first_ms = d_ms;
+                    else dlss_extra_ms += d_ms;
+                    if (qslot_available)
+                        cmd->EndQuery(query_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base_q + idx);
+                }
+            }
+
+            for (unsigned k = 0; k < nb; ++k)
+                std::swap(barriers[k].Transition.StateBefore, barriers[k].Transition.StateAfter);
+            cmd->ResourceBarrier(nb, barriers);
+            if (qslot_available && c + 1 == chunk_count) {
+                cmd->EndQuery(query_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base_q + count + 1);
+                cmd->ResolveQueryData(query_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base_q, count + 2,
+                    query_readback.Get(), UINT64(base_q) * sizeof(UINT64));
+            }
+
+            const auto s0 = now_qpc();
+            hr(cmd->Close(), "FG ring close");
+            ID3D12CommandList* cl[]{cmd};
+            queue->ExecuteCommandLists(1, cl);
+            hr(queue->Signal(fence_out.Get(), ++sequence_out), "GPU output signal");
+            submit_ms += qpc_ms(s0, now_qpc());
+            for (unsigned idx = lo; idx <= hi; ++idx) frame_ready_fence[idx] = sequence_out;
+        }
+        fslot.end_fence = sequence_out;
+        last_batch_end_fence = sequence_out;
+
+        if (qslot_available) {
+            auto& qslot = query_slots[qslot_idx];
+            qslot.fence_value = sequence_out;
+            qslot.entry_qpc = entry_qpc;
+            qslot.cal_gpu = cal_gpu;
+            qslot.cal_cpu = cal_cpu;
+            {
+                std::lock_guard lock(telemetry_mutex);
+                qslot.predicted_first_ready_ms = ema_first_ready_ms;
+            }
+            qslot.count = count;
+            qslot.calibrated = calibrated;
+            qslot.uses_out_fence = true;
+            qslot.active = true;
+            query_cursor = (query_cursor + 1) % QueryRingSize;
+        }
+        if (record_telemetry) {
+            drain_completed_queries();
+            std::lock_guard lock(telemetry_mutex);
+            stats.cpu_copy_in_ms += qpc_ms(t_copy0, t_copy1);
+            stats.cpu_handoff_in_ms += qpc_ms(t_copy1, t_in);
+            stats.cpu_dlss_first_ms += dlss_first_ms;
+            stats.cpu_dlss_extra_ms += dlss_extra_ms;
+            stats.cpu_submit_ms += submit_ms;
+            stats.cpu_fence_wait_ms += fence_wait_ms;
+            ++stats.batches;
+            stats.generated_frames += count;
+        }
+    }
+
+    void evaluate(ID3D11Resource* frame, bool reset, float ms, unsigned count = 1, UINT64 entry_qpc = 0, bool record_telemetry = false) {
+        if (async_pipeline && engine == Dlss) {
+            evaluate_async(frame, reset, ms, count, entry_qpc, record_telemetry);
+            return;
+        }
+        if (record_telemetry) drain_completed_queries();
+        const auto t_copy0 = now_qpc();
         context->CopyResource(shared[0].Get(),frame);
         if (!serial || reset) {
             // Video has neither a depth buffer nor per-object motion vectors.
@@ -258,26 +710,111 @@ struct VendorEngine final : FrameGenerator, GpuBridge {
             context->ClearRenderTargetView(motion.Get(),stationary);
             context->ClearRenderTargetView(depth.Get(),flat);
         }
+        const auto t_copy1 = now_qpc();
         await_input();
+        const auto t_in = now_qpc();
         hr(allocator->Reset(),"FG allocator reset");
         hr(commands->Reset(allocator.Get(),nullptr),"FG reset");
-        D3D12_RESOURCE_BARRIER transitions[4]{};
+        D3D12_RESOURCE_BARRIER transitions[8]{};
+        const unsigned resources = 3 + count;
         if (engine==Dlss) {
-            for (int i=0;i<4;++i) transitions[i].Transition = {images[i].Get(),
+            for (unsigned i=0;i<resources;++i) transitions[i].Transition = {images[i].Get(),
                 D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_STATE_COMMON,
-                i==3 ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};
-            commands->ResourceBarrier(4,transitions);
+                i>=3 ? D3D12_RESOURCE_STATE_UNORDERED_ACCESS : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};
+            commands->ResourceBarrier(resources,transitions);
         }
+        const bool use_queries = record_telemetry && engine == Dlss && query_heap && query_mapped && count >= 1 && count <= 5;
+        unsigned slot_idx = 0;
+        UINT base_q = 0;
+        if (use_queries) {
+            slot_idx = query_cursor;
+            if (!query_slots[slot_idx].active) {
+                base_q = slot_idx * QueriesPerSlot;
+                commands->EndQuery(query_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base_q);
+            }
+        }
+        const bool slot_available = use_queries && !query_slots[slot_idx].active;
         VideoFrameInput input{commands.Get(),images[0].Get(),images[1].Get(),images[2].Get(),
             images[3].Get(),++serial,ms,reset};
-        check(generate(instance,&input),"dispatch");
-        if (engine==Dlss) {
-            for (auto& t : transitions) std::swap(t.Transition.StateBefore,t.Transition.StateAfter);
-            commands->ResourceBarrier(4,transitions);
+        double dlss_first_ms = 0.0, dlss_extra_ms = 0.0;
+        if (count == 1) {
+            const auto d0 = now_qpc();
+            check(generate(instance,&input),"dispatch");
+            dlss_first_ms = qpc_ms(d0, now_qpc());
+            if (slot_available) commands->EndQuery(query_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base_q + 1);
+        } else for (unsigned i=1; i<=count; ++i) {
+            // All subframes share one real backbuffer ID, flow field and timestamp.
+            input.output = images[2+i].Get();
+            const auto d0 = now_qpc();
+            check(indexed(instance,&input,count,i),"multi-frame dispatch");
+            const double d_ms = qpc_ms(d0, now_qpc());
+            if (i == 1) dlss_first_ms = d_ms;
+            else dlss_extra_ms += d_ms;
+            if (slot_available) commands->EndQuery(query_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base_q + i);
         }
-        submit();
+        if (engine==Dlss) {
+            for (unsigned i=0;i<resources;++i)
+                std::swap(transitions[i].Transition.StateBefore,transitions[i].Transition.StateAfter);
+            commands->ResourceBarrier(resources,transitions);
+        }
+        if (slot_available) {
+            commands->EndQuery(query_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base_q + count + 1);
+            commands->ResolveQueryData(query_heap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, base_q, count + 2,
+                query_readback.Get(), UINT64(base_q) * sizeof(UINT64));
+        }
+        UINT64 cal_gpu = 0, cal_cpu = 0;
+        const bool calibrated = slot_available && SUCCEEDED(queue->GetClockCalibration(&cal_gpu, &cal_cpu));
+        double submit_ms = 0.0, fence_wait_ms = 0.0;
+        submit(&submit_ms, &fence_wait_ms);
+        if (slot_available) {
+            auto& slot = query_slots[slot_idx];
+            slot.fence_value = sequence;
+            slot.entry_qpc = entry_qpc;
+            slot.cal_gpu = cal_gpu;
+            slot.cal_cpu = cal_cpu;
+            {
+                std::lock_guard lock(telemetry_mutex);
+                slot.predicted_first_ready_ms = ema_first_ready_ms;
+            }
+            slot.count = count;
+            slot.calibrated = calibrated;
+            slot.uses_out_fence = false;
+            slot.active = true;
+            query_cursor = (query_cursor + 1) % QueryRingSize;
+        }
+        if (record_telemetry) {
+            drain_completed_queries();
+            std::lock_guard lock(telemetry_mutex);
+            stats.cpu_copy_in_ms += qpc_ms(t_copy0, t_copy1);
+            stats.cpu_handoff_in_ms += qpc_ms(t_copy1, t_in);
+            stats.cpu_dlss_first_ms += dlss_first_ms;
+            stats.cpu_dlss_extra_ms += dlss_extra_ms;
+            stats.cpu_submit_ms += submit_ms;
+            stats.cpu_fence_wait_ms += fence_wait_ms;
+            ++stats.batches;
+            stats.generated_frames += count;
+        }
     }
     void run(ID3D11Resource* previous, ID3D11Resource* current, ID3D11Resource* output, float) override {
+        generate_pair(previous,current,output,2,1);
+    }
+    void generate_pair(ID3D11Resource* previous, ID3D11Resource* current, ID3D11Resource* output,
+                       unsigned multiplier, unsigned index) override {
+        if (multiplier < 2 || multiplier > maximum || index == 0 || index >= multiplier)
+            throw std::invalid_argument("Invalid frame generation index");
+        const bool cache_hit = last_frame == current && pts == last && cached_count == multiplier - 1;
+        if (cache_hit) {
+            const auto t0 = now_qpc();
+            gpu_wait_output_fence(frame_ready_fence[index]);
+            context->CopyResource(output,shared[2+index].Get());
+            const double out_ms = qpc_ms(t0, now_qpc());
+            std::lock_guard lock(telemetry_mutex);
+            stats.cpu_handoff_out_ms += out_ms;
+            return;
+        }
+        if (index > 1 && last_frame == current && pts == last)
+            throw std::logic_error("Stale DLSS-G frame pair");
+        const auto entry_qpc = now_qpc();
         // Register CUDA interop on the preview thread only. Registering on the
         // model loader while this device is presenting can deadlock D3D11.
         if (use_hardware_flow && !serial) {
@@ -295,9 +832,25 @@ struct VendorEngine final : FrameGenerator, GpuBridge {
         const float ms=continuous ? float(pts-last)/10000.f : 1000.f/60;
         const bool reset=previous!=last_frame || !continuous;
         if (reset) evaluate(previous,true,ms);
+        // Ensure previous D3D12 batch is done reading shared[1] (motion) before NvidiaFlow writes it.
+        gpu_wait_output_fence(last_batch_end_fence);
+        const auto t_flow0 = now_qpc();
         if (flow) check(flow->run(flow->instance,context.Get(),previous,current,reset),"hardware optical flow");
-        evaluate(current,false,ms);
-        context->CopyResource(output,shared[3].Get());
+        const auto t_flow1 = now_qpc();
+        if (flow) {
+            std::lock_guard lock(telemetry_mutex);
+            stats.cpu_flow_ms += qpc_ms(t_flow0, t_flow1);
+        }
+        evaluate(current,false,ms,multiplier-1,entry_qpc,true);
+        cached_count=multiplier-1;
+        const auto t_out0 = now_qpc();
+        gpu_wait_output_fence(frame_ready_fence[index]);
+        context->CopyResource(output,shared[2+index].Get());
+        const double out_ms = qpc_ms(t_out0, now_qpc());
+        {
+            std::lock_guard lock(telemetry_mutex);
+            stats.cpu_handoff_out_ms += out_ms;
+        }
         last_frame=current;
         last=pts;
     }

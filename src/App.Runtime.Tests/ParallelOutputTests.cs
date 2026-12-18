@@ -98,6 +98,15 @@ internal static partial class Program
             var tabs = Visuals(window).OfType<TabControl>().First();
             var recordButton = (Button)window.FindName("StartRecordingButton");
             var streamButton = (Button)window.FindName("StartStreamingButton");
+            var follow = (CheckBox)window.FindName("RecordFollowPreviewBox");
+            var recordingRate = (TextBox)window.FindName("RecordFpsBox");
+            InteractionAssert(follow.IsChecked == false && recordingRate.Visibility == Visibility.Visible,
+                "Raw fixed-rate recording remains the default.");
+            follow.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+            InteractionAssert(recordingRate.Visibility == Visibility.Hidden,
+                "The fixed-rate setting must not imply CFR when following preview.");
+            follow.SetCurrentValue(CheckBox.IsCheckedProperty, false);
             var cameraButton = (Button)window.FindName("StartVirtualCameraButton");
             var recordMicrophone = (ComboBox)window.FindName("RecordMicrophoneBox");
             InteractionAssert(recordMicrophone.SelectedValue is "", "The recording microphone must default to off.");
@@ -106,11 +115,18 @@ internal static partial class Program
             recordMicrophone.SelectedValue = microphoneId;
             foreach (var name in new[] { "RecordWidthBox", "RecordHeightBox", "StreamWidthBox", "StreamHeightBox" })
                 ((TextBox)window.FindName(name)).Text = "160";
+            // The loaded handler is intentionally disabled in this fixture.
+            InteractionAssert(window.FindName("StreamFpsBox") is TextBox { IsReadOnly: false },
+                "The upstream stream frame rate remains editable.");
             foreach (var name in new[] { "RecordFpsBox", "StreamFpsBox" }) ((TextBox)window.FindName(name)).Text = "20";
             foreach (var name in new[] { "RecordBitrateBox", "StreamBitrateBox" }) ((TextBox)window.FindName(name)).Text = "500";
             ((TextBox)window.FindName("StreamDestinationBox")).Text = "rtmp://127.0.0.1/live/test";
             KeyboardCall(window, "UpdateStartButtons");
             Capture("record-idle");
+            follow.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+            Capture("record-follow-preview");
+            follow.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
             var deviceBox = (ComboBox)window.FindName("OutputDeviceBox");
             var addressBox = (TextBox)window.FindName("StreamDestinationBox");
             var streamingMicrophone = (ComboBox)window.FindName("MicrophoneBox");
@@ -210,9 +226,13 @@ internal static partial class Program
                 "Stopping recording stopped or hid the remaining stream.");
             InteractionAssert(Equals(recordButton.Content, window.FindResource("StartRecording")), "Recording button did not reset after stop.");
             ((TextBox)window.FindName("RecordWidthBox")).Text = "160";
+            follow.SetCurrentValue(CheckBox.IsCheckedProperty, true);
             recordButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
-            InteractionAssert(vm.IsRecordingMediaOutput, "The same recording action could not start a new run.");
+            InteractionAssert(vm.IsRecordingMediaOutput && recording.LastRequest?.FollowPreview == true &&
+                streaming.LastRequest?.FollowPreview == false,
+                "The opt-in recording setting did not reach its own output request.");
+            follow.SetCurrentValue(CheckBox.IsCheckedProperty, false);
             tabs.SelectedIndex = 1; window.UpdateLayout();
             var streamBounds = streamButton.TransformToAncestor(window).TransformBounds(new Rect(streamButton.RenderSize));
             Capture("stream-running");
@@ -284,6 +304,7 @@ internal static partial class Program
             var secondRecord = vm.StartRecordingAsync(160, 160, 20, 500);
             WaitReviewTask(secondRecord);
             InteractionAssert(secondLive.Result.Success && secondRecord.Result.Success &&
+                secondStream.LastRequest?.FrameRate == 20 && secondRecording.LastRequest?.FrameRate == 20 &&
                 recording.IsRunning && streaming.IsRunning && secondRecording.SessionHandle == 813 && secondStream.SessionHandle == 813,
                 "Each mirrored device must own its own recording and live stream.");
             var firstDestination = recording.LastRequest!.Destination;

@@ -2,6 +2,7 @@
 
 #include "Media/CoreMedia.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -101,6 +102,25 @@ struct SdrRgb {
 
 } // namespace detail
 
+struct AtomicMonotonicTime {
+    mutable std::atomic<std::int64_t> ticks{};
+    AtomicMonotonicTime() noexcept = default;
+    AtomicMonotonicTime(const AtomicMonotonicTime& other) noexcept
+        : ticks(other.ticks.load(std::memory_order_relaxed)) {}
+    AtomicMonotonicTime& operator=(const AtomicMonotonicTime& other) noexcept {
+        ticks.store(other.ticks.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        return *this;
+    }
+    void store(std::chrono::steady_clock::time_point tp) const noexcept {
+        ticks.store(tp.time_since_epoch().count(), std::memory_order_release);
+    }
+    [[nodiscard]] std::chrono::steady_clock::time_point load() const noexcept {
+        const auto v = ticks.load(std::memory_order_acquire);
+        return v ? std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(v))
+                 : std::chrono::steady_clock::time_point{};
+    }
+};
+
 struct DecodedFrame {
     std::uint32_t width{};
     std::uint32_t height{};
@@ -109,6 +129,10 @@ struct DecodedFrame {
     std::int32_t stride{};
     std::int64_t timestamp_100ns{};
     std::chrono::steady_clock::time_point received_at{};
+    // Earliest monotonic time this frame is allowed to be presented when
+    // preview audio sync intentionally holds frames (zero when unsynced).
+    // Kept separate from received_at so end-to-end timing stays untouched.
+    AtomicMonotonicTime present_after;
     PixelFormat pixel_format{PixelFormat::Nv12};
     coremedia::VideoColorDescription color;
     // Physical orientation relative to the portrait artwork, if supplied by capture.

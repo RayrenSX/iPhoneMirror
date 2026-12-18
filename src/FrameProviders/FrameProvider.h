@@ -24,6 +24,9 @@ struct ProviderConfig {
 using QueryProvider = bool(*)(IDXGIAdapter*, const ProviderConfig*);
 using CreateProvider = unsigned(*)(const ProviderConfig*, void**);
 using GenerateFrame = unsigned(*)(void*, const VideoFrameInput*);
+// Optional DLSS-G extension. Keep the original ABI usable with 2x-only packages.
+using MaxGeneratedFrames = unsigned(*)(void*);
+using GenerateIndexedFrame = unsigned(*)(void*, const VideoFrameInput*, unsigned, unsigned);
 using DestroyProvider = void(*)(void*);
 
 #ifdef MIRRACT_PROVIDER

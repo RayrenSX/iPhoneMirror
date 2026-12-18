@@ -5054,6 +5054,24 @@ Equal(true, softwareRecordingArguments.Contains("-color_range", StringComparer.O
         softwareRecordingArguments.Contains("pc", StringComparer.Ordinal),
     "software recording preserves full-range video metadata");
 
+var previewRecordingArguments = MediaOutputService.BuildArguments(
+    new(MediaOutputKind.Recording, "test-preview.mp4", 640, 360, 30, 6000, FollowPreview: true),
+    ffmpegCapabilities);
+Equal(true, previewRecordingArguments.Contains("matroska") && previewRecordingArguments.Contains("passthrough") &&
+    previewRecordingArguments.Contains("1:1000000") && previewRecordingArguments.Contains("-movie_timescale") &&
+    !previewRecordingArguments.Contains("-framerate"),
+    "preview recording preserves VFR instead of applying the normal recording clock");
+
+foreach (var streamKind in new[] { MediaOutputKind.Rtmp, MediaOutputKind.Srt, MediaOutputKind.Whip })
+{
+    var originalStreamArguments = MediaOutputService.BuildArguments(
+        new(streamKind, "test-stream", 640, 360, 41, 6000), ffmpegCapabilities);
+    Sequence(["-f", "rawvideo", "-pixel_format", "nv12", "-video_size", "640x360", "-framerate", "41"],
+        originalStreamArguments.SkipWhile(arg => arg != "rawvideo").Skip(1).Prepend("rawvideo").Prepend("-f").Take(8),
+        $"{streamKind} still consumes decoded raw frames at the selected rate");
+    Sequence(["-g", "82"], originalStreamArguments.SkipWhile(arg => arg != "-g").Take(2),
+        $"{streamKind} keeps the selected stream's two-second GOP");
+}
 var silentRecordingArguments = MediaOutputService.BuildArguments(
     new MediaOutputRequest(MediaOutputKind.Recording, "silent.mp4", 1280, 720, 30, 6000),
     ffmpegCapabilities, audioPipePath: null, includeAudio: false);
@@ -5278,6 +5296,13 @@ foreach (var outputKind in Enum.GetValues<MediaOutputKind>())
             outputKind == MediaOutputKind.Whip ? "token" : ""),
         outputKind == MediaOutputKind.Whip ? ffmpegCapabilities : mediaFoundationOnly,
         audioPipePath: null, includeAudio: false);
+    const int outputRate = 30;
+    Sequence(["-framerate", outputRate.ToString()],
+        outputArguments.SkipWhile(argument => argument != "-framerate").Take(2),
+        $"{outputKind} uses the expected input clock");
+    Sequence(["-g", (2 * outputRate).ToString()],
+        outputArguments.SkipWhile(argument => argument != "-g").Take(2),
+        $"{outputKind} keeps a two-second GOP");
     Equal(true, outputArguments.Count(argument => argument == "-color_range") >= 2 &&
             outputArguments.Count(argument => argument == "pc") >= 2 &&
             outputArguments.Count(argument => argument == "-colorspace") >= 2 &&

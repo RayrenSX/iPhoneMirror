@@ -116,6 +116,46 @@ target_link_libraries(iPhoneMirror.UsbConfigurationSwitch PRIVATE
 
 if(IPHONEMIRROR_BUILD_TESTS)
     enable_testing()
+    add_executable(iPhoneMirror.DlssSchedule.Tests tests/DlssScheduleTests.cpp)
+    target_include_directories(iPhoneMirror.DlssSchedule.Tests PRIVATE src)
+    add_test(NAME DlssScheduleTests COMMAND iPhoneMirror.DlssSchedule.Tests)
+    add_executable(iPhoneMirror.PreviewRecording.Tests tests/PreviewRecordingTests.cpp)
+    target_include_directories(iPhoneMirror.PreviewRecording.Tests PRIVATE src)
+    add_test(NAME PreviewRecordingTests COMMAND iPhoneMirror.PreviewRecording.Tests)
+    add_executable(iPhoneMirror.DlssR2Regression.Tests tests/DlssR2RegressionTests.cpp)
+    target_include_directories(iPhoneMirror.DlssR2Regression.Tests PRIVATE src include)
+    target_compile_definitions(iPhoneMirror.DlssR2Regression.Tests PRIVATE
+        UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(iPhoneMirror.DlssR2Regression.Tests PRIVATE /W4 /permissive- /utf-8 /EHsc)
+    add_test(NAME DlssR2RegressionTests COMMAND iPhoneMirror.DlssR2Regression.Tests)
+    # Opt-in hardware test. Supply the verified component directory as argv[1].
+    add_executable(iPhoneMirror.DlssMultiFrame.Smoke EXCLUDE_FROM_ALL
+        tests/DlssMultiFrameSmoke.cpp src/Renderer/FrameGenerator.cpp src/Logging.cpp)
+    target_include_directories(iPhoneMirror.DlssMultiFrame.Smoke PRIVATE src include)
+    target_compile_definitions(iPhoneMirror.DlssMultiFrame.Smoke PRIVATE
+        UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(iPhoneMirror.DlssMultiFrame.Smoke PRIVATE /utf-8 /EHsc)
+    target_link_libraries(iPhoneMirror.DlssMultiFrame.Smoke PRIVATE
+        d3d11 d3d12 dxgi d3dcompiler bcrypt)
+    # Opt-in reproducible low-latency benchmark. Supply the verified component directory as argv[1].
+    add_executable(iPhoneMirror.DlssLatency.Bench EXCLUDE_FROM_ALL
+        tests/DlssLatencyBench.cpp
+        src/Renderer/D3D11PreviewRenderer.cpp
+        src/Renderer/FrameGenerator.cpp
+        src/Media/MediaFoundationDecoder.cpp
+        src/Media/BundledH264Decoder.cpp
+        src/Media/CoreMedia.cpp
+        src/Media/H264.cpp
+        src/Media/ScreenContentGeometry.cpp
+        src/Protocol/QuickTimePacket.cpp
+        src/Logging.cpp)
+    target_include_directories(iPhoneMirror.DlssLatency.Bench PRIVATE
+        src include ${PROJECT_SOURCE_DIR}/src/WirelessHost)
+    target_compile_definitions(iPhoneMirror.DlssLatency.Bench PRIVATE
+        UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX IPHONEMIRROR_PREVIEW_TEST_HOOKS)
+    target_compile_options(iPhoneMirror.DlssLatency.Bench PRIVATE /W4 /permissive- /utf-8 /EHsc)
+    target_link_libraries(iPhoneMirror.DlssLatency.Bench PRIVATE
+        d3d11 d3d12 dxgi dcomp d3dcompiler mfplat mf mfuuid wmcodecdspuuid ole32 oleaut32 advapi32 bcrypt)
     add_executable(iPhoneMirror.IdleEnvironment.Tests tests/IdleEnvironmentTests.cpp)
     target_include_directories(iPhoneMirror.IdleEnvironment.Tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include)

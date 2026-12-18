@@ -24,6 +24,9 @@
     <PlatformTarget>x64</PlatformTarget>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AssemblyName>iPhoneMirror</AssemblyName>
+    <DefineConstants Condition="'$(MirractMfgPreview)' == 'true'">$(DefineConstants);MIRRACT_MFG_PREVIEW</DefineConstants>
+    <FrameComponentManifest Condition="'$(MirractMfgPreview)' == 'true'">$(MSBuildProjectDirectory)\..\..\config\frame-components.mfg1.json</FrameComponentManifest>
+    <FrameComponentManifest Condition="'$(MirractMfgPreview)' != 'true'">$(MSBuildProjectDirectory)\..\..\config\frame-components.json</FrameComponentManifest>
     <RootNamespace>IPhoneMirror.App</RootNamespace>
     <Version>1.8.6-pre2</Version>
     <AssemblyVersion>1.8.6.0</AssemblyVersion>
@@ -171,7 +174,7 @@
     <EmbeddedResource Include="Assets\Donation\wechat.png" LogicalName="IPhoneMirror.App.Donation.wechat.png" />
     <EmbeddedResource Include="Assets\Donation\alipay.png" LogicalName="IPhoneMirror.App.Donation.alipay.png" />
     <EmbeddedResource Include="Assets\Donation\paypal.png" LogicalName="IPhoneMirror.App.Donation.paypal.png" />
-    <EmbeddedResource Include="..\..\config\frame-components.json" LogicalName="IPhoneMirror.App.Components.FrameGeneration.json" />
+    <EmbeddedResource Include="$(FrameComponentManifest)" LogicalName="IPhoneMirror.App.Components.FrameGeneration.json" />
     <Content Include="native\iPhoneMirror.Core.dll" Condition="Exists('native\iPhoneMirror.Core.dll')">
       <Link>iPhoneMirror.Core.dll</Link>
       <TargetPath>iPhoneMirror.Core.dll</TargetPath>

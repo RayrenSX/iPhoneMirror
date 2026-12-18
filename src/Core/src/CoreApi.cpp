@@ -10,6 +10,7 @@
 #include "Logging.h"
 #include "Media/SdrBgraConverter.h"
 #include "Renderer/D3D11PreviewRenderer.h"
+#include "Renderer/PreviewRecording.h"
 #include "Renderer/FrameGenerator.h"
 #include "Transport/LibUsb0Readiness.h"
 #include "Transport/Socket.h"
@@ -59,6 +60,7 @@ struct MultiSessionContext {
     std::mutex renderers_mutex;
     std::shared_ptr<iPhoneMirror::capture::ICaptureSession> capture;
     std::unordered_map<HWND, std::unique_ptr<iPhoneMirror::renderer::D3D11PreviewRenderer>> renderers;
+    std::weak_ptr<iPhoneMirror::renderer::PreviewRecording> preview_recording;
     iPhoneMirror::capture::CapturePreferences preferences;
     std::uint32_t interpolation_fps{}, interpolation_mode{}, interpolation_adapter{}, interpolation_multiplier{};
     float corner_radius{0.1784F};
@@ -2072,9 +2074,57 @@ std::uint32_t IM_CALL im_session_interpolation_target(iPhoneMirror::SessionHandl
     return 0;
 }
 
+using PreviewRecordingHandle = std::shared_ptr<iPhoneMirror::renderer::PreviewRecording>;
+void* IM_CALL im_session_open_preview_recording(iPhoneMirror::SessionHandle handle, unsigned width, unsigned height) {
+    if (width < 2 || height < 2 || width > 3840 || height > 2160 || ((width | height) & 1U)) return nullptr;
+    try {
+        const auto context = find_multi_session(handle);
+        if (!context) return nullptr;
+        std::scoped_lock lock(context->renderers_mutex);
+        if (!context->preview_recording.expired()) return nullptr;
+        iPhoneMirror::renderer::D3D11PreviewRenderer* selected{};
+        int best{};
+        const auto foreground = GetForegroundWindow();
+        for (const auto& [hwnd, renderer] : context->renderers) {
+            if (!renderer || renderer->active_interpolation_mode() != 11 || !IsWindowVisible(hwnd)) continue;
+            const auto top = GetAncestor(hwnd, GA_ROOT);
+            if (IsIconic(top)) continue;
+            const int rank = top == foreground ? 3 : GetPropW(hwnd, L"iPhoneMirrorMainPreview") ? 2 : 1;
+            if (rank > best) { best = rank; selected = renderer.get(); }
+        }
+        if (!selected) return nullptr;
+        auto output = std::make_shared<iPhoneMirror::renderer::PreviewRecording>(width, height);
+        auto result = std::make_unique<PreviewRecordingHandle>(output);
+        context->preview_recording = output;
+        selected->set_preview_recording(output);
+        return result.release();
+    } catch (...) { return nullptr; }
+}
+int IM_CALL im_arm_preview_recording(void* handle, std::int64_t epoch) {
+    if (!handle) return 0;
+    try { return (*static_cast<PreviewRecordingHandle*>(handle))->arm(epoch) ? 1 : 0; }
+    catch (...) { return 0; }
+}
+void IM_CALL im_stop_preview_recording(void* handle, std::int64_t cutoff) {
+    if (!handle) return;
+    try { (*static_cast<PreviewRecordingHandle*>(handle))->stop(cutoff); } catch (...) {}
+}
+int IM_CALL im_read_preview_recording(void* handle, void* pixels, unsigned size,
+    std::int64_t* qpc, std::uint64_t* submitted, unsigned timeout) {
+    if (!handle || !qpc || !submitted) return -1;
+    try { return (*static_cast<PreviewRecordingHandle*>(handle))->read(pixels, size, *qpc, *submitted,
+        std::min(timeout, 100U)); }
+    catch (...) { return -1; }
+}
+void IM_CALL im_close_preview_recording(void* handle) {
+    im_stop_preview_recording(handle, 0);
+    delete static_cast<PreviewRecordingHandle*>(handle);
+}
+
 std::int32_t IM_CALL im_session_set_interpolation_ex(iPhoneMirror::SessionHandle handle,
     std::uint32_t fps, std::uint32_t mode, std::uint32_t adapter, std::uint32_t multiplier) {
-    if (fps > 1000 || (mode && mode != 11 && mode != 12 && (mode < 5 || mode > 6)) || multiplier == 1 || multiplier > 4)
+    if (fps > 1000 || (mode && mode != 11 && mode != 12 && (mode < 5 || mode > 6)) ||
+        multiplier == 1 || multiplier > (mode == 11 ? 6U : 4U))
         return fail(iPhoneMirror::Result::InvalidArgument, L"Invalid interpolation settings");
     auto context = find_multi_session(handle);
     if (!context) return fail(iPhoneMirror::Result::InvalidArgument, L"Unknown session handle");

@@ -334,6 +334,49 @@ internal struct NativeWirelessMusicInfo
 internal sealed partial class NativeCore : IDisposable
 {
     private const string Library = "iPhoneMirror.Core";
+
+    internal sealed class PreviewRecording : SafeHandle
+    {
+        public PreviewRecording() : base(0, true) { }
+        public override bool IsInvalid => handle == 0;
+
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern PreviewRecording im_session_open_preview_recording(ulong session,
+            uint width, uint height);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int im_arm_preview_recording(PreviewRecording handle, long epoch);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void im_stop_preview_recording(PreviewRecording handle, long cutoff);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int im_read_preview_recording(PreviewRecording handle,
+            [Out] byte[] pixels, uint size, out long time, out ulong submitted, uint timeout);
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void im_close_preview_recording(nint handle);
+
+        internal static PreviewRecording? Open(ulong session, uint width, uint height)
+        {
+            try
+            {
+                var result = im_session_open_preview_recording(session, width, height);
+                if (!result.IsInvalid) return result;
+                result.Dispose();
+            }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
+            return null;
+        }
+
+        internal bool Arm(long epoch) => im_arm_preview_recording(this, epoch) != 0;
+        internal void Stop(long cutoff) => im_stop_preview_recording(this, cutoff);
+        internal int Read(byte[] pixels, out long time, out ulong submitted) =>
+            im_read_preview_recording(this, pixels, (uint)pixels.Length, out time, out submitted, 50);
+        protected override bool ReleaseHandle()
+        {
+            im_close_preview_recording(handle);
+            return true;
+        }
+    }
+
     private bool _initialized;
     private byte[]? _frameBuffer;
     private byte[]? _outputFrameBuffer;

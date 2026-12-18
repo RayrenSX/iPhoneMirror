@@ -103,7 +103,29 @@
                                     <TextBlock Text="{DynamicResource OutputFps}" Style="{StaticResource DetailLabel}"/>
                                     <Grid>
                                         <Grid.RowDefinitions><RowDefinition Height="Auto" SharedSizeGroup="OutputFieldHeight"/></Grid.RowDefinitions>
-                                        <TextBox AutomationProperties.Name="{DynamicResource OutputFps}" x:Name="RecordFpsBox" Style="{StaticResource OutputTextField}"/>
+                                        <TextBox AutomationProperties.Name="{DynamicResource OutputFps}" x:Name="RecordFpsBox">
+                                            <TextBox.Style>
+                                                <Style TargetType="TextBox" BasedOn="{StaticResource OutputTextField}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsChecked, ElementName=RecordFollowPreviewBox}" Value="True">
+                                                            <Setter Property="Visibility" Value="Hidden"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBox.Style>
+                                        </TextBox>
+                                        <TextBlock Text="{DynamicResource PreviewRecordingVariableRate}" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsChecked, ElementName=RecordFollowPreviewBox}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </Grid>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
@@ -114,6 +136,11 @@
                                     </Grid>
                                 </StackPanel>
                             </Grid>
+                            <CheckBox x:Name="RecordFollowPreviewBox" Margin="0,8,0,0"
+                                      Content="{DynamicResource PreviewRecordingMode}"
+                                      IsChecked="False" IsEnabled="{Binding CanStartRecording}"/>
+                            <TextBlock Style="{StaticResource SettingsDescription}"
+                                       Text="{DynamicResource PreviewRecordingDescription}" TextWrapping="Wrap"/>
                             <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,8"/>
                             <TextBlock Text="{DynamicResource RecordingMicrophone}" Style="{StaticResource OutputSectionHeading}"/>
                             <Grid>

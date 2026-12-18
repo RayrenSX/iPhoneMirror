@@ -14,6 +14,7 @@ struct Dlss {
     NVSDK_NGX_FeatureCommonInfo info{};
     const wchar_t* directory{};
     bool owned{};
+    unsigned max_generated{1};
 
     ~Dlss() {
         if (feature) NVSDK_NGX_D3D12_ReleaseFeature(feature);
@@ -38,6 +39,9 @@ struct Dlss {
         params->Get(NVSDK_NGX_Parameter_FrameGeneration_Available,&available);
         params->Get(NVSDK_NGX_Parameter_FrameGeneration_Available,&wide);
         if (!available && !wide) return ERROR_NOT_SUPPORTED;
+        unsigned supported{};
+        if (NVSDK_NGX_SUCCEED(params->Get(NVSDK_NGX_DLSSG_Parameter_MultiFrameCountMax, &supported))
+            && supported > 1) max_generated = supported > 5 ? 5 : supported;
 
         params->Set(NVSDK_NGX_DLSSG_Parameter_ResourceAlwaysProvided_Flags, unsigned(
             NVSDK_NGX_DLSSG_ResourceFlags_Backbuffer | NVSDK_NGX_DLSSG_ResourceFlags_MVecs |
@@ -52,7 +56,6 @@ struct Dlss {
 
         // Fixed projection for a flat SDR video plane. No game camera data is available.
         auto& o = options;
-        o.multiFrameCount = o.multiFrameIndex = 1;
         o.cameraNear = .1f;
         o.cameraFar = 1000;
         o.cameraFOV = 1.5707963f;
@@ -79,7 +82,10 @@ struct Dlss {
         return 0;
     }
 
-    unsigned run(const VideoFrameInput& f) {
+    unsigned run(const VideoFrameInput& f, unsigned count = 1, unsigned index = 1) {
+        if (!index || index > count || count > max_generated) return ERROR_INVALID_PARAMETER;
+        options.multiFrameCount = count;
+        options.multiFrameIndex = index;
         NVSDK_NGX_D3D12_DLSSG_Eval_Params frame{};
         frame.pBackbuffer = f.color;
         frame.pDepth = f.depth;
@@ -112,4 +118,8 @@ FG_EXPORT bool fg_supported(IDXGIAdapter* adapter, const ProviderConfig* cfg) {
 
 FG_EXPORT unsigned fg_open(const ProviderConfig* cfg, void** out) { return create_provider<Dlss>(cfg,out); }
 FG_EXPORT unsigned fg_run(void* ctx,const VideoFrameInput* f) { return static_cast<Dlss*>(ctx)->run(*f); }
+FG_EXPORT unsigned fg_max_generated(void* ctx) { return static_cast<Dlss*>(ctx)->max_generated; }
+FG_EXPORT unsigned fg_run_indexed(void* ctx, const VideoFrameInput* f, unsigned count, unsigned index) {
+    return static_cast<Dlss*>(ctx)->run(*f, count, index);
+}
 FG_EXPORT void fg_close(void* ctx) { delete static_cast<Dlss*>(ctx); }
