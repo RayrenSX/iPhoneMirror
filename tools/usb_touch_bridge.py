@@ -93,6 +93,7 @@ from pymobiledevice3.remote.module_imports import start_tunnel
 from pymobiledevice3.remote.remote_service_discovery import RemoteServiceDiscoveryService
 from pymobiledevice3.remote.remote_service import RemoteService
 from pymobiledevice3.dtx_service_provider import DtxServiceProvider
+from pymobiledevice3.remote import remotexpc
 from pymobiledevice3.remote.remotexpc import RemoteXPCConnection
 from pymobiledevice3.remote.tunnel_service import (
     CoreDeviceTunnelProxy,
@@ -102,7 +103,7 @@ from pymobiledevice3.remote.tunnel_service import (
 from mdns_discovery import MdnsDiscoveryError, browse_remotepairing
 from pymobiledevice3.remote.core_device.device_info import DeviceInfoService
 from pymobiledevice3.remote.core_device.display_service import DisplayService
-from pymobiledevice3.remote.core_device.pasteboard_service import PasteboardService
+from pymobiledevice3.remote.core_device.pasteboard_service import PasteboardService as UpstreamPasteboardService
 try:
     from pymobiledevice3.remote.core_device.pasteboard_service import POLICY_PROMISE_SECONDARY
 except ImportError:  # pragma: no cover - older packaged pymobiledevice3
@@ -141,6 +142,45 @@ class BridgeUserActionRequired(RuntimeError):
 
 class PasteboardHandshakeError(ConnectionError):
     """The pasteboard service closed before accepting the request."""
+
+
+class _PasteboardConnection(RemoteXPCConnection):
+    """Backport request framing for the pinned pymobiledevice3 11.3.1 pasteboard."""
+
+    async def _send_frame(self, frame):
+        await super()._send_frame(frame)
+        # The handshake sends DATA on both channels. Each spends its own
+        # stream window and the shared connection window, even before SETTINGS.
+        if isinstance(frame, DataFrame) and frame.stream_id in (remotexpc.ROOT_CHANNEL, remotexpc.REPLY_CHANNEL):
+            self._consume_outbound(frame.stream_id, len(frame.data))
+
+    async def send_request(self, data: dict, wanting_reply: bool = False) -> None:
+        stream = remotexpc.ROOT_CHANNEL
+        wrapper = remotexpc.create_xpc_wrapper(
+            data, message_id=self.next_message_id[stream], wanting_reply=wanting_reply)
+        offset = 0
+        while offset < len(wrapper):
+            budget = self._outbound_budget(stream)
+            while budget == 0:
+                frame = await asyncio.wait_for(self._pump_one_frame(), remotexpc.FILE_TRANSFER_WINDOW_TIMEOUT)
+                # In 11.3.1 the file-transfer helper discards interleaved DATA.
+                # Preserve it for receive_response() on this request.
+                if isinstance(frame, DataFrame):
+                    self._buffered_data_frames.append(frame)
+                budget = self._outbound_budget(stream)
+            chunk = wrapper[offset:offset + budget]
+            await self._send_frame(DataFrame(stream_id=stream, data=chunk))
+            offset += len(chunk)
+        self.next_message_id[stream] += 1
+
+
+class PasteboardService(UpstreamPasteboardService):
+    async def connect(self) -> None:
+        # Use the RSD tunnel and current advertised port, leaving HID and
+        # all other RemoteXPC services on the SDK's original send path.
+        address = (self.rsd.service.address[0], self.rsd.get_service_port(self.service_name))
+        self._service = _PasteboardConnection(address, open_connection=self.rsd.open_connection)
+        await self._service.connect()
 
 
 class MediaAuthenticationError(ConnectionError):
