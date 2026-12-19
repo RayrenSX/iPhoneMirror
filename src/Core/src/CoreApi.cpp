@@ -11,6 +11,7 @@
 #include "Media/SdrBgraConverter.h"
 #include "Renderer/D3D11PreviewRenderer.h"
 #include "Renderer/PreviewRecording.h"
+#include "Renderer/DlssOutput.h"
 #include "Renderer/FrameGenerator.h"
 #include "Transport/LibUsb0Readiness.h"
 #include "Transport/Socket.h"
@@ -60,6 +61,7 @@ struct MultiSessionContext {
     std::mutex renderers_mutex;
     std::shared_ptr<iPhoneMirror::capture::ICaptureSession> capture;
     std::unordered_map<HWND, std::unique_ptr<iPhoneMirror::renderer::D3D11PreviewRenderer>> renderers;
+    std::weak_ptr<iPhoneMirror::renderer::DlssOutput> stream_output;
     std::weak_ptr<iPhoneMirror::renderer::PreviewRecording> preview_recording;
     iPhoneMirror::capture::CapturePreferences preferences;
     std::uint32_t interpolation_fps{}, interpolation_mode{}, interpolation_adapter{}, interpolation_multiplier{};
@@ -1953,6 +1955,7 @@ std::int32_t IM_CALL im_session_attach_preview(iPhoneMirror::SessionHandle handl
             renderer->set_max_fps(context->preferences.target_fps);
             renderer->set_interpolation(context->interpolation_fps,
                 context->interpolation_mode, context->interpolation_adapter, context->interpolation_multiplier);
+            renderer->set_dlss_output(context->stream_output);
             renderer->set_corner_profile(context->corner_radius, context->corner_exponent);
             renderer->set_color_output_preference(
                 context->preferences.color_output_preference);
@@ -2119,6 +2122,43 @@ int IM_CALL im_read_preview_recording(void* handle, void* pixels, unsigned size,
 void IM_CALL im_close_preview_recording(void* handle) {
     im_stop_preview_recording(handle, 0);
     delete static_cast<PreviewRecordingHandle*>(handle);
+}
+
+using DlssOutputHandle = std::shared_ptr<iPhoneMirror::renderer::DlssOutput>;
+
+void* IM_CALL im_session_open_dlss_output(iPhoneMirror::SessionHandle handle, unsigned width, unsigned height) {
+    if (!iPhoneMirror::renderer::DlssOutput::valid_size(width, height)) return nullptr;
+    try {
+        auto context = find_multi_session(handle);
+        if (!context) return nullptr;
+        auto output = std::make_shared<iPhoneMirror::renderer::DlssOutput>(width, height);
+        auto result = std::make_unique<DlssOutputHandle>(output);
+        std::scoped_lock lock(context->renderers_mutex);
+        context->stream_output = output;
+        for (const auto& [_, renderer] : context->renderers)
+            renderer->set_dlss_output(output);
+        return result.release();
+    } catch (...) { return nullptr; }
+}
+
+int IM_CALL im_read_dlss_output(void* output, std::int64_t time, std::int64_t tick,
+    void* pixels, unsigned size) {
+    if (!output) return 0;
+    try { return (*static_cast<DlssOutputHandle*>(output))->read(time, tick, pixels, size); }
+    catch (...) { return 0; }
+}
+
+int IM_CALL im_read_dlss_output_timed(void* output, std::int64_t time, std::int64_t tick,
+    void* pixels, unsigned size, std::int64_t* content_ns) {
+    if (!content_ns) return 0;
+    *content_ns = 0;
+    if (!output || tick <= 0 || tick > INT32_MAX || time < 2*tick || time > INT64_MAX-2*tick) return 0;
+    try { return (*static_cast<DlssOutputHandle*>(output))->read(time, tick, pixels, size, content_ns); }
+    catch (...) { return 0; }
+}
+
+void IM_CALL im_close_dlss_output(void* output) {
+    delete static_cast<DlssOutputHandle*>(output);
 }
 
 std::int32_t IM_CALL im_session_set_interpolation_ex(iPhoneMirror::SessionHandle handle,
@@ -2361,10 +2401,11 @@ std::int32_t IM_CALL im_session_copy_latest_video_frame_with_orientation(
     return copy_session_video_frame(handle, info, buffer, buffer_size, max_width, max_height, orientation_turns);
 }
 
-std::int32_t IM_CALL im_session_copy_latest_video_frame_nv12(
+static std::int32_t copy_session_video_frame_nv12(
     iPhoneMirror::SessionHandle handle, iPhoneMirror::VideoFrameInfo* info,
     std::uint8_t* buffer, std::uint32_t* buffer_size,
-    std::uint32_t output_width, std::uint32_t output_height) {
+    std::uint32_t output_width, std::uint32_t output_height, std::int64_t* content_ns) {
+    if (content_ns) *content_ns = 0;
     if (!info || info->struct_size != sizeof(iPhoneMirror::VideoFrameInfo) ||
         !buffer_size || output_width == 0 || output_height == 0 ||
         (output_width & 1U) != 0 || (output_height & 1U) != 0) {
@@ -2399,12 +2440,29 @@ std::int32_t IM_CALL im_session_copy_latest_video_frame_nv12(
     *buffer_size = *required;
     if (!buffer || capacity < *required)
         return static_cast<std::int32_t>(iPhoneMirror::Result::BufferTooSmall);
-    return iPhoneMirror::media::detail::copy_nv12_frame_letterboxed_sdr(
-        *frame, std::span<std::uint8_t>(buffer, *required), output_width,
-        output_height)
-        ? static_cast<std::int32_t>(iPhoneMirror::Result::Ok)
-        : fail(iPhoneMirror::Result::ProtocolError,
-            L"Invalid decoded NV12/P010 frame");
+    if (!iPhoneMirror::media::detail::copy_nv12_frame_letterboxed_sdr(
+            *frame, std::span<std::uint8_t>(buffer, *required), output_width, output_height))
+        return fail(iPhoneMirror::Result::ProtocolError, L"Invalid decoded NV12/P010 frame");
+    if (content_ns)
+        *content_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            frame->received_at.time_since_epoch()).count();
+    return static_cast<std::int32_t>(iPhoneMirror::Result::Ok);
+}
+
+std::int32_t IM_CALL im_session_copy_latest_video_frame_nv12(
+    iPhoneMirror::SessionHandle handle, iPhoneMirror::VideoFrameInfo* info,
+    std::uint8_t* buffer, std::uint32_t* buffer_size,
+    std::uint32_t output_width, std::uint32_t output_height) {
+    return copy_session_video_frame_nv12(handle, info, buffer, buffer_size, output_width, output_height, nullptr);
+}
+
+std::int32_t IM_CALL im_session_copy_latest_video_frame_nv12_timed(
+    iPhoneMirror::SessionHandle handle, iPhoneMirror::VideoFrameInfo* info,
+    std::uint8_t* buffer, std::uint32_t* buffer_size,
+    std::uint32_t output_width, std::uint32_t output_height, std::int64_t* content_ns) {
+    if (!content_ns)
+        return fail(iPhoneMirror::Result::InvalidArgument, L"Missing content timestamp");
+    return copy_session_video_frame_nv12(handle, info, buffer, buffer_size, output_width, output_height, content_ns);
 }
 
 std::int32_t IM_CALL im_session_copy_next_audio_packet(

@@ -25,14 +25,18 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
     private (bool Recording, bool Streaming) _activeMicrophoneSlots;
     private string? _idleRecordingMicrophone, _idleStreamingMicrophone;
     private sealed record OutputDraft(string RecordWidth, string RecordHeight, string RecordFps, string RecordBitrate,
-        string StreamWidth, string StreamHeight, string StreamFps, string StreamBitrate,
+        string StreamWidth, string StreamHeight, string StreamBitrate,
         int Protocol, string Destination, string Authorization, string? RecordingMicrophone, string? StreamingMicrophone);
     private readonly Dictionary<string, OutputDraft> _drafts = new(StringComparer.OrdinalIgnoreCase);
+    private bool _showingLiveStreamMode;
     private string? _draftSource;
 
     internal MediaOutputSettingsWindow(MainViewModel viewModel, bool previewOnly = false)
     {
         InitializeComponent();
+        StreamFpsBox.Text = "30";
+        InterpolatedStreamFpsBox.Text = MediaOutputRequest.InterpolatedStreamRate.ToString();
+        StreamInterpolateBox.IsEnabled = !previewOnly;
         UpdateStreamingFields();
         _viewModel = viewModel;
         _previewOnly = previewOnly;
@@ -40,6 +44,8 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         OutputDeviceBox.IsEnabled = !previewOnly;
         _draftSource = viewModel.SelectedDevice?.Udid;
         DataContext = viewModel;
+        RestoreRateDraft();
+        SynchronizeStreamMode();
         LocalizationService.RefreshWhenLanguageChanges(this, () =>
         {
             FeedbackText.Text = LocalizationService.RefreshText(FeedbackText.Text);
@@ -56,9 +62,10 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         ApplyPreviewOutputDefaults(force: true);
-        RecordFpsBox.Text = StreamFpsBox.Text = "30";
+        RecordFpsBox.Text = "30";
         RecordBitrateBox.Text = StreamBitrateBox.Text = "6000";
         VirtualCameraFpsBox.SelectedIndex = 0;
+        SynchronizeStreamMode();
         if (_viewModel.IsVirtualCameraOutputRunning) CameraTab.IsSelected = true;
         if (_previewOnly)
         {
@@ -81,6 +88,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        RememberRateDraft();
         Loaded -= OnLoaded;
         Closing -= OnClosing;
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -93,9 +101,10 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         var source = _viewModel.SelectedDevice?.Udid;
         if (string.Equals(source, _draftSource, StringComparison.OrdinalIgnoreCase)) return;
         RememberIdleMicrophones();
+        RememberRateDraft();
         if (_draftSource is not null)
             _drafts[_draftSource] = new(RecordWidthBox.Text, RecordHeightBox.Text, RecordFpsBox.Text, RecordBitrateBox.Text,
-                StreamWidthBox.Text, StreamHeightBox.Text, StreamFpsBox.Text, StreamBitrateBox.Text,
+                StreamWidthBox.Text, StreamHeightBox.Text, StreamBitrateBox.Text,
                 StreamProtocolBox.SelectedIndex, StreamDestinationBox.Text, StreamAuthorizationBox.Text,
                 _idleRecordingMicrophone, _idleStreamingMicrophone);
         _draftSource = source;
@@ -113,7 +122,9 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         }
         else SelectFirstSupportedProtocol();
         RecordFpsBox.Text = draft?.RecordFps ?? "30";
-        StreamFpsBox.Text = draft?.StreamFps ?? "30";
+        _showingLiveStreamMode = false;
+        RestoreRateDraft();
+        SynchronizeStreamMode();
         RecordBitrateBox.Text = draft?.RecordBitrate ?? "6000";
         StreamBitrateBox.Text = draft?.StreamBitrate ?? "6000";
         StreamDestinationBox.Text = draft?.Destination ?? "";
@@ -121,6 +132,40 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         _idleRecordingMicrophone = draft?.RecordingMicrophone;
         _idleStreamingMicrophone = draft?.StreamingMicrophone;
         ApplyMicrophoneChoices();
+    }
+
+    private void RememberRateDraft()
+    {
+        if (!_previewOnly && !_showingLiveStreamMode && _draftSource is { } source)
+            _viewModel.StoreStreamRateDraft(source, StreamFpsBox.Text, StreamInterpolateBox.IsChecked == true);
+    }
+
+    private void RestoreRateDraft()
+    {
+        var draft = _viewModel.ReadStreamRateDraft(_draftSource);
+        StreamFpsBox.Text = draft.FrameRate;
+        StreamInterpolateBox.SetCurrentValue(CheckBox.IsCheckedProperty, draft.Interpolate);
+    }
+
+    private void SynchronizeStreamMode()
+    {
+        if (_viewModel.CurrentStreamingMode is { } mode)
+        {
+            if (!_showingLiveStreamMode) RememberRateDraft();
+            _showingLiveStreamMode = true;
+            StreamInterpolateBox.SetCurrentValue(CheckBox.IsCheckedProperty, mode.InterpolateStream);
+            if (!mode.InterpolateStream) StreamFpsBox.Text = mode.FrameRate.ToString();
+            else InterpolatedStreamFpsBox.Text = mode.FrameRate.ToString();
+        }
+        else if (_showingLiveStreamMode)
+        {
+            _showingLiveStreamMode = false;
+            RestoreRateDraft();
+        }
+
+        var editable = !_previewOnly && !_viewModel.IsStreamingMediaOutput && !_viewModel.IsMediaOutputTransitioning;
+        StreamInterpolateBox.IsEnabled = editable;
+        StreamFpsBox.IsReadOnly = !editable;
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -156,6 +201,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
             nameof(MainViewModel.CanStopMediaOutput) or
             nameof(MainViewModel.IsRecordingMediaOutput) or
             nameof(MainViewModel.IsStreamingMediaOutput) or
+            nameof(MainViewModel.IsMediaOutputTransitioning) or
             nameof(MainViewModel.IsVirtualCameraOutputRunning) or
             nameof(MainViewModel.CanDiscardRecording))
             UpdateStartButtons();
@@ -310,6 +356,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
             ? _viewModel.CanStopStreaming : _viewModel.CanStartStreaming && SelectedProtocolSupported());
         StartVirtualCameraButton.IsEnabled = !_previewOnly && (_viewModel.IsVirtualCameraOutputRunning
             ? _viewModel.CanStopVirtualCamera : _viewModel.CanUseVirtualCamera);
+        SynchronizeStreamMode();
         StopAllOutputsButton.IsEnabled = !_previewOnly && _viewModel.CanStopMediaOutput;
         DiscardRecordingButton.Visibility = RecordingTab.IsSelected && pendingRecording ? Visibility.Visible : Visibility.Collapsed;
         InstallVirtualCameraButton.Visibility = CameraTab.IsSelected
@@ -383,8 +430,11 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
             await RunAsync(() => _viewModel.StopStreamingAsync());
             return;
         }
+        RememberRateDraft();
+        var interpolateStream = StreamInterpolateBox.IsChecked == true;
         if (!TryReadOutputSettings(StreamWidthBox, StreamHeightBox, StreamFpsBox,
-                StreamBitrateBox, out var width, out var height, out var fps, out var bitrate))
+                StreamBitrateBox, out var width, out var height, out var fps, out var bitrate,
+                interpolateStream: interpolateStream))
             return;
         var kind = StreamProtocolBox.SelectedIndex switch
         {
@@ -394,7 +444,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         };
         var result = await _viewModel.StartStreamingAsync(kind,
             StreamDestinationBox.Text.Trim(), kind == MediaOutputKind.Whip ? StreamAuthorizationBox.Text.Trim() : "",
-            width, height, fps, bitrate, MicrophoneBox.SelectedValue as string);
+            width, height, fps, bitrate, MicrophoneBox.SelectedValue as string, interpolateStream);
         SetFeedback(result.Message, result.Success ? StatusTone.Success : StatusTone.Error);
     }
 
@@ -620,20 +670,22 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
 
     private bool TryReadOutputSettings(TextBox widthBox, TextBox heightBox,
         TextBox fpsBox, TextBox bitrateBox, out uint width, out uint height,
-        out int fps, out int bitrate, bool followPreview = false)
+        out int fps, out int bitrate, bool followPreview = false, bool interpolateStream = false)
     {
         width = height = 0;
-        fps = bitrate = 0;
+        fps = interpolateStream ? MediaOutputRequest.InterpolatedStreamRate : 0;
+        bitrate = 0;
         if (uint.TryParse(widthBox.Text, out width) &&
             uint.TryParse(heightBox.Text, out height) &&
-            (followPreview || int.TryParse(fpsBox.Text, out fps)) &&
+            (interpolateStream || followPreview || int.TryParse(fpsBox.Text, out fps)) &&
             int.TryParse(bitrateBox.Text, out bitrate) &&
             width is >= 160 and <= 3840 && height is >= 160 and <= 2160 &&
             (width & 1U) == 0 && (height & 1U) == 0 &&
-            (followPreview || fps is >= 10 and <= 60) &&
+            (interpolateStream || followPreview || fps is >= 10 and <= 60) &&
             bitrate is >= 500 and <= 50000)
             return true;
-        SetFeedback(LocalizationService.Get("MediaOutputInvalidSettings"), StatusTone.Warning);
+        SetFeedback(LocalizationService.Get(interpolateStream ? "MediaOutputInvalidStreamingSettings" :
+            "MediaOutputInvalidSettings"), StatusTone.Warning);
         return false;
     }
 }

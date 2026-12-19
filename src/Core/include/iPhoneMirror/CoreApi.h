@@ -489,6 +489,17 @@ IM_API void IM_CALL im_stop_preview_recording(void* handle, std::int64_t cutoff)
 IM_API int IM_CALL im_read_preview_recording(void* handle, void* pixels, unsigned size,
     std::int64_t* qpc, std::uint64_t* submitted, unsigned timeout);
 IM_API void IM_CALL im_close_preview_recording(void* handle);
+// Optional live-stream tap: nearest full-range NV12 at a QPC slot, 0 for a
+// miss, 1 for a preview original and 2 for a DLSS-generated frame. This
+// subscription is independent of preview recording and virtual camera.
+IM_API void* IM_CALL im_session_open_dlss_output(iPhoneMirror::SessionHandle handle,
+    unsigned width, unsigned height);
+IM_API int IM_CALL im_read_dlss_output(void* output, std::int64_t time_qpc,
+    std::int64_t tick_qpc, void* pixels, unsigned size);
+IM_API void IM_CALL im_close_dlss_output(void* output);
+// Returns the selected frame's monotonic decoder content time along with its pixels.
+IM_API int IM_CALL im_read_dlss_output_timed(void* output, std::int64_t time_qpc,
+    std::int64_t tick_qpc, void* pixels, unsigned size, std::int64_t* content_ns);
 // Bit 0: NVIDIA GPU, bit 1: NGX frame generation, bit 2: FidelityFX FG 3.1.
 IM_API std::int32_t IM_CALL im_set_frame_runtime(const wchar_t* directory);
 IM_API std::uint32_t IM_CALL im_get_preview_adapter_capabilities(std::uint32_t key);
@@ -539,6 +550,11 @@ IM_API std::int32_t IM_CALL im_session_copy_latest_video_frame_nv12(
     iPhoneMirror::SessionHandle handle, iPhoneMirror::VideoFrameInfo* info,
     std::uint8_t* buffer, std::uint32_t* buffer_size,
     std::uint32_t output_width, std::uint32_t output_height);
+// Pixel copy and monotonic content time are read from the same decoder frame.
+IM_API std::int32_t IM_CALL im_session_copy_latest_video_frame_nv12_timed(
+    iPhoneMirror::SessionHandle handle, iPhoneMirror::VideoFrameInfo* info,
+    std::uint8_t* buffer, std::uint32_t* buffer_size,
+    std::uint32_t output_width, std::uint32_t output_height, std::int64_t* content_ns);
 // Copies the oldest buffered PCM packet newer than after_sequence. Audio is
 // signed little-endian interleaved PCM. Callers retain sequence and request
 // the next packet; a slow caller may skip packets evicted by the bounded queue.

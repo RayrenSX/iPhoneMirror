@@ -889,6 +889,9 @@
     <system:String x:Key="MediaOutputUnavailableFormat">メディア出力は利用できません: {0}</system:String>
     <system:String x:Key="MediaOutputInvalidProtocol">対応している配信プロトコルを選んでください。</system:String>
     <system:String x:Key="MediaOutputNoSession">メディア出力を開始する前に、デバイスのミラーリングを開始してください。</system:String>
+    <system:String x:Key="StreamInterpolationMode">DLSS フレームで 90 FPS 配信</system:String>
+    <system:String x:Key="StreamInterpolationDescription">配信を 90 FPS に固定します。デバイスの DLSS プレビューで時刻の合うフレームがあれば使用し、なければデコードした元のフレームを使用します。</system:String>
+    <system:String x:Key="MediaOutputInvalidStreamingSettings">出力サイズは偶数、ビットレートは500〜50000kbpsで入力してください。</system:String>
     <system:String x:Key="MediaOutputInvalidSettings">出力サイズは偶数、フレームレートは10〜60fps、ビットレートは500〜50000kbpsで入力してください。</system:String>
     <system:String x:Key="MediaOutputStopping">出力を停止し、ファイルまたはストリームの最終処理をしています…</system:String>
     <system:String x:Key="MediaOutputRecording">録画中</system:String>

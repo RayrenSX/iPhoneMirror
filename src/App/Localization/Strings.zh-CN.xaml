@@ -889,6 +889,9 @@
     <system:String x:Key="MediaOutputUnavailableFormat">媒体输出不可用：{0}</system:String>
     <system:String x:Key="MediaOutputInvalidProtocol">请选择受支持的推流协议。</system:String>
     <system:String x:Key="MediaOutputNoSession">请先开始设备投屏，再启动媒体输出。</system:String>
+    <system:String x:Key="StreamInterpolationMode">90 FPS 补帧推流</system:String>
+    <system:String x:Key="StreamInterpolationDescription">推流时间轴固定为 90 FPS。优先使用同一设备 DLSS 预览中时间匹配的画面，否则使用解码原帧。</system:String>
+    <system:String x:Key="MediaOutputInvalidStreamingSettings">请输入偶数输出尺寸，以及 500-50000 kbps 的码率。</system:String>
     <system:String x:Key="MediaOutputInvalidSettings">请输入偶数输出尺寸、10-60 fps 帧率以及 500-50000 kbps 码率。</system:String>
     <system:String x:Key="MediaOutputStopping">正在停止输出并完成文件或推流收尾…</system:String>
     <system:String x:Key="MediaOutputRecording">正在录制</system:String>

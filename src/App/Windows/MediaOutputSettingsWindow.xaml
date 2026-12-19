@@ -246,7 +246,29 @@
                                     <TextBlock Text="{DynamicResource OutputFps}" Style="{StaticResource DetailLabel}"/>
                                     <Grid>
                                         <Grid.RowDefinitions><RowDefinition Height="Auto" SharedSizeGroup="OutputFieldHeight"/></Grid.RowDefinitions>
-                                        <TextBox AutomationProperties.Name="{DynamicResource OutputFps}" x:Name="StreamFpsBox" Style="{StaticResource OutputTextField}"/>
+                                        <TextBox AutomationProperties.Name="{DynamicResource OutputFps}" x:Name="StreamFpsBox">
+                                            <TextBox.Style>
+                                                <Style TargetType="TextBox" BasedOn="{StaticResource OutputTextField}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsChecked, ElementName=StreamInterpolateBox}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBox.Style>
+                                        </TextBox>
+                                        <TextBox AutomationProperties.Name="{DynamicResource OutputFps}" x:Name="InterpolatedStreamFpsBox" IsReadOnly="True">
+                                            <TextBox.Style>
+                                                <Style TargetType="TextBox" BasedOn="{StaticResource OutputTextField}">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsChecked, ElementName=StreamInterpolateBox}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBox.Style>
+                                        </TextBox>
                                     </Grid>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
@@ -257,6 +279,10 @@
                                     </Grid>
                                 </StackPanel>
                             </Grid>
+                            <CheckBox x:Name="StreamInterpolateBox" Margin="0,8,0,0" IsChecked="False"
+                                      Content="{DynamicResource StreamInterpolationMode}"/>
+                            <TextBlock x:Name="StreamInterpolationDescription" Style="{StaticResource SettingsDescription}"
+                                       Text="{DynamicResource StreamInterpolationDescription}" TextWrapping="Wrap"/>
                             <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,8"/>
                             <TextBlock Text="{DynamicResource StreamMicrophone}" Style="{StaticResource OutputSectionHeading}"/>
                             <Grid>

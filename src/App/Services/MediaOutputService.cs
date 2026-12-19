@@ -25,7 +25,13 @@ internal sealed record MediaOutputRequest(
     int BitrateKbps,
     string Authorization = "",
     string? MicrophoneDevice = null,
-    bool FollowPreview = false);
+    bool FollowPreview = false,
+    bool InterpolateStream = false)
+{
+    internal const int InterpolatedStreamRate = 90;
+    internal int OutputRate => Kind != MediaOutputKind.Recording && InterpolateStream
+        ? InterpolatedStreamRate : FrameRate;
+}
 
 internal sealed record MediaOutputCapabilities(
     bool FfmpegAvailable,
@@ -71,6 +77,7 @@ internal sealed class MediaOutputService : IMediaOutputSession
     private const int MaximumAudioDrainPackets = 512;
     private const int MaximumVideoCatchUpSeconds = 2;
     private readonly Func<ulong, uint, uint, Nv12VideoFrame?> _frameProvider;
+    private readonly Func<ulong, uint, uint, Nv12VideoFrame?>? _timedFrameProvider;
     private readonly Func<ulong, ulong, AudioPacket?> _audioProvider;
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private CancellationTokenSource? _runCancellation;
@@ -96,10 +103,12 @@ internal sealed class MediaOutputService : IMediaOutputSession
     Task IMediaOutputSession.StopAsync() => StopAsync();
 
     internal MediaOutputService(Func<ulong, uint, uint, Nv12VideoFrame?> frameProvider,
-        Func<ulong, ulong, AudioPacket?> audioProvider)
+        Func<ulong, ulong, AudioPacket?> audioProvider,
+        Func<ulong, uint, uint, Nv12VideoFrame?>? timedFrameProvider = null)
     {
         _frameProvider = frameProvider;
         _audioProvider = audioProvider;
+        _timedFrameProvider = timedFrameProvider;
     }
 
     internal static async Task<MediaOutputCapabilities> ProbeAsync(
@@ -375,11 +384,13 @@ internal sealed class MediaOutputService : IMediaOutputSession
             var epoch = preview is not null ? Stopwatch.GetTimestamp() - outputClock.ElapsedTicks : 0L;
             if (preview is not null && !preview.Arm(epoch))
                 throw new InvalidOperationException(LocalizationService.Get("PreviewRecordingUnavailable"));
-            videoTask = preview is null
-                ? PumpVideoAsync(process, sessionHandle, request,
-                    outputClock, pumpCancellation.Token, recordingWrites?.Token ?? pumpCancellation.Token)
-                : Task.Run(() => PumpPreviewRecordingAsync(process, request, preview, epoch,
-                    pumpCancellation.Token, recordingWrites!.Token), CancellationToken.None);
+            videoTask = request.InterpolateStream
+                ? PumpStreamVideoAsync(process, sessionHandle, request, outputClock, pumpCancellation.Token)
+                : preview is null
+                    ? PumpVideoAsync(process, sessionHandle, request, outputClock,
+                        pumpCancellation.Token, recordingWrites?.Token ?? pumpCancellation.Token)
+                    : Task.Run(() => PumpPreviewRecordingAsync(process, request, preview, epoch,
+                        pumpCancellation.Token, recordingWrites!.Token), CancellationToken.None);
             audioTask = audioPipe is not null
                 ? PumpAudioAsync(process, audioPipe, sessionHandle,
                     firstAudio, audioSampleRate, audioChannels,
@@ -679,6 +690,184 @@ internal sealed class MediaOutputService : IMediaOutputSession
                 await process.StandardInput.BaseStream.WriteAsync(lastFrame, writeToken);
                 ++framesWritten;
             }
+        }
+    }
+
+    private async Task<long> PumpStreamVideoAsync(Process process, ulong sessionHandle,
+        MediaOutputRequest request, Stopwatch outputClock, CancellationToken cancellationToken)
+    {
+        using var stopClock = cancellationToken.Register(outputClock.Stop);
+        const int rate = MediaOutputRequest.InterpolatedStreamRate;
+        var epoch = Stopwatch.GetTimestamp() - outputClock.ElapsedTicks;
+        var tick = Stopwatch.Frequency / rate;
+        using var preview = _timedFrameProvider is null ? null :
+            NativeCore.DlssOutput.Open(sessionHandle, request.Width, request.Height, requireTiming: true);
+        var bytes = checked((int)(request.Width * request.Height * 3 / 2));
+        var timedOriginals = preview is null ? null : new TimedOriginalQueue(bytes);
+        var originals = preview is null ? new FrameLatch() : null;
+        byte[]? scratch = preview is null ? null : new byte[bytes];
+        byte[]? held = preview is null ? null : new byte[bytes];
+        // Match the tap's short GPU readback delay without moving the encoder/PCM clock.
+        var delay = preview is null ? TimeSpan.Zero : TimeSpan.FromMilliseconds(32);
+        using var readerCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var sourceInterval = TimeSpan.FromSeconds(1.0 / 60);
+        var readerTask = Task.Run(() => timedOriginals is not null
+            ? OrderedFrameReaderAsync(sessionHandle, request, timedOriginals, sourceInterval, readerCts.Token)
+            : FrameReaderAsync(sessionHandle, request.Width, request.Height, originals!, sourceInterval, readerCts.Token),
+            CancellationToken.None);
+        var firstFrameWait = Stopwatch.StartNew();
+        long framesWritten = 0, generated = 0, previewOriginal = 0, raw = 0, repeated = 0, staleTap = 0;
+        var content = new StreamContentOrder();
+        ReadOnlyMemory<byte> lastFrame = default;
+        try
+        {
+            using var timer = new CameraFrameTimer(TimeSpan.FromSeconds(1.0 / rate));
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                if (process.HasExited)
+                    throw new InvalidOperationException(string.IsNullOrWhiteSpace(_lastError)
+                        ? LocalizationService.Format("FfmpegExitedFormat", process.ExitCode) : _lastError);
+                var elapsed = outputClock.Elapsed - delay;
+                var plan = CalculateVideoWritePlan(elapsed, rate, framesWritten);
+                for (long i = 0; i < plan.FramesToWrite; ++i)
+                {
+                    var time = epoch + (long)(framesWritten * (double)Stopwatch.Frequency / rate);
+                    int selected = 0;
+                    if (preview is not null)
+                    {
+                        var kind = preview.ReadTimed(time, tick, scratch!, out var timestamp);
+                        if (kind is 1 or 2 && content.TryAdvance(timestamp))
+                            selected = kind;
+                        else
+                        {
+                            if (kind != 0) ++staleTap;
+                            if (timedOriginals!.TryCopy(time, content.Current, scratch!, out timestamp) &&
+                                content.TryAdvance(timestamp))
+                                selected = 3;
+                        }
+                        // Never expose the previously encoded pixels to a discarded
+                        // tap read. The scratch and held buffers exchange ownership.
+                        if (selected != 0)
+                        {
+                            (scratch, held) = (held, scratch);
+                            lastFrame = held!;
+                        }
+                    }
+                    else
+                    {
+                        // Legacy core or no preview subscription: a single raw source cannot
+                        // race a delayed tap, so retain the existing raw-only fallback.
+                        var original = originals!.Get();
+                        if (!original.IsEmpty)
+                        {
+                            if (!original.Equals(lastFrame)) selected = 3;
+                            lastFrame = original;
+                        }
+                    }
+                    if (lastFrame.IsEmpty)
+                    {
+                        if (firstFrameWait.Elapsed > TimeSpan.FromSeconds(5))
+                            throw new TimeoutException(LocalizationService.Get("MediaOutputFrameTimeout"));
+                        break;
+                    }
+                    await process.StandardInput.BaseStream.WriteAsync(lastFrame, cancellationToken);
+                    ++framesWritten;
+                    if (selected == 2) ++generated;
+                    else if (selected == 1) ++previewOriginal;
+                    else if (selected == 3) ++raw;
+                    else ++repeated;
+                }
+            }
+        }
+        finally
+        {
+            readerCts.Cancel();
+            DiagnosticLogger.Info("media_output", "stream_frames", ("fps", rate),
+                ("written", framesWritten), ("dlss_generated", generated), ("dlss_original", previewOriginal),
+                ("raw_original", raw), ("repeated", repeated), ("stale_tap", staleTap));
+            try { await readerTask.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+            catch { /* Reader teardown should not hide the output's original error. */ }
+        }
+        return framesWritten;
+    }
+
+    private async Task OrderedFrameReaderAsync(ulong sessionHandle, MediaOutputRequest request,
+        TimedOriginalQueue originals, TimeSpan interval, CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(interval);
+        while (await timer.WaitForNextTickAsync(cancellationToken))
+        {
+            try
+            {
+                var sampledAt = Stopwatch.GetTimestamp();
+                var frame = _timedFrameProvider!(sessionHandle, request.Width, request.Height);
+                if (frame is { ContentTimeNs: > 0 })
+                    originals.Publish(GetNv12FramePayload(frame, request.Width, request.Height),
+                        sampledAt, frame.ContentTimeNs);
+            }
+            catch (Exception error)
+            {
+                DiagnosticLogger.ExceptionOnce("stream-ordered-original", "media_output",
+                    "stream_original_read_failed", error);
+            }
+        }
+    }
+
+    internal sealed class StreamContentOrder
+    {
+        internal long Current { get; private set; }
+
+        internal bool TryAdvance(long contentNs)
+        {
+            if (contentNs <= Current) return false;
+            Current = contentNs;
+            return true;
+        }
+    }
+
+    // Raw frames are sampled into a short history. The encoder only uses
+    // samples available by its (delayed) slot, not the latest wall-clock frame.
+    // The separate content floor is shared with frames from the preview tap.
+    internal sealed class TimedOriginalQueue(int bytes)
+    {
+        private sealed record Item(byte[] Pixels, long SampledAt, long ContentNs);
+        private readonly object _gate = new();
+        private readonly Item?[] _items = new Item?[Math.Clamp(64 * 1024 * 1024 / bytes, 2, 6)];
+        private int _next, _count;
+        private long _lastContent;
+
+        internal void Publish(ReadOnlyMemory<byte> frame, long sampledAt, long contentNs)
+        {
+            if (frame.Length != bytes || sampledAt <= 0) return;
+            lock (_gate)
+            {
+                if (contentNs <= _lastContent) return;
+                var pixels = _items[_next]?.Pixels ?? new byte[bytes];
+                frame.Span.CopyTo(pixels);
+                _items[_next] = new(pixels, sampledAt, contentNs);
+                _next = (_next + 1) % _items.Length;
+                _count = Math.Min(_count + 1, _items.Length);
+                _lastContent = contentNs;
+            }
+        }
+
+        internal bool TryCopy(long slot, long afterContent, byte[] pixels, out long contentNs)
+        {
+            lock (_gate)
+            {
+                for (var age = 1; age <= _count; ++age)
+                {
+                    var item = _items[(_next + _items.Length - age) % _items.Length]!;
+                    if (item.ContentNs <= afterContent) break;
+                    if (item.SampledAt > slot) continue;
+                    item.Pixels.CopyTo(pixels, 0);
+                    contentNs = item.ContentNs;
+                    return true;
+                }
+            }
+            contentNs = 0;
+            return false;
         }
     }
 
@@ -1035,7 +1224,7 @@ internal sealed class MediaOutputService : IMediaOutputSession
             args.AddRange([
                 "-f", "rawvideo", "-pixel_format", "nv12",
                 "-video_size", $"{request.Width}x{request.Height}",
-                "-framerate", request.FrameRate.ToString(),
+                "-framerate", request.OutputRate.ToString(),
                 "-color_range", "pc", "-colorspace", "bt709",
                 "-color_primaries", "bt709", "-color_trc", "bt709",
                 "-i", "pipe:0",
@@ -1073,7 +1262,7 @@ internal sealed class MediaOutputService : IMediaOutputSession
             "-color_range", "pc", "-colorspace", "bt709",
             "-color_primaries", "bt709", "-color_trc", "bt709",
             "-pix_fmt", EncoderPixelFormat(capabilities.PreferredH264Encoder),
-            "-g", (request.FrameRate * 2).ToString(),
+            "-g", (request.OutputRate * 2).ToString(),
             "-b:v", $"{request.BitrateKbps}k", "-maxrate", $"{request.BitrateKbps}k",
             "-bufsize", $"{request.BitrateKbps * 2}k",
         ]);
@@ -1283,6 +1472,8 @@ internal sealed class MediaOutputService : IMediaOutputSession
     {
         if (request.FollowPreview && request.Kind != MediaOutputKind.Recording)
             throw new ArgumentException(nameof(request.FollowPreview));
+        if (request.InterpolateStream && request.Kind == MediaOutputKind.Recording)
+            throw new ArgumentException(nameof(request.InterpolateStream));
         if (!capabilities.FfmpegAvailable || !capabilities.HasH264Encoder)
             throw new InvalidOperationException(LocalizationService.Get("FfmpegEncoderUnavailable"));
         if (!capabilities.Supports(request.Kind))
@@ -1290,7 +1481,8 @@ internal sealed class MediaOutputService : IMediaOutputSession
         if (request.Width is < 160 or > 3840 || request.Height is < 160 or > 2160 ||
             (request.Width & 1) != 0 || (request.Height & 1) != 0)
             throw new ArgumentOutOfRangeException(nameof(request), LocalizationService.Get("MediaOutputInvalidDimensions"));
-        if (request.FrameRate is < 10 or > 60 || request.BitrateKbps is < 500 or > 50000)
+        if ((!request.InterpolateStream && request.FrameRate is < 10 or > 60) ||
+            request.BitrateKbps is < 500 or > 50000)
             throw new ArgumentOutOfRangeException(nameof(request));
         if (string.IsNullOrWhiteSpace(request.Destination))
             throw new ArgumentException(LocalizationService.Get("MediaOutputDestinationRequired"), nameof(request));

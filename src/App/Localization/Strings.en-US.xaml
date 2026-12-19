@@ -889,6 +889,9 @@
     <system:String x:Key="MediaOutputUnavailableFormat">Media output is unavailable: {0}</system:String>
     <system:String x:Key="MediaOutputInvalidProtocol">Select a supported streaming protocol.</system:String>
     <system:String x:Key="MediaOutputNoSession">Start mirroring a device before starting media output.</system:String>
+    <system:String x:Key="StreamInterpolationMode">90 FPS streaming with DLSS frames</system:String>
+    <system:String x:Key="StreamInterpolationDescription">Fixes the streaming clock at 90 FPS. Uses matching frames from the device’s active DLSS preview when available, and decoded original frames otherwise.</system:String>
+    <system:String x:Key="MediaOutputInvalidStreamingSettings">Enter an even output size and a bitrate from 500 to 50000 kbps.</system:String>
     <system:String x:Key="MediaOutputInvalidSettings">Enter an even output size, 10-60 fps, and a bitrate from 500 to 50000 kbps.</system:String>
     <system:String x:Key="MediaOutputStopping">Stopping output and finalizing the file or stream…</system:String>
     <system:String x:Key="MediaOutputRecording">Recording</system:String>

@@ -17,6 +17,12 @@ using IPhoneMirror.App.Updater;
 using IPhoneMirror.Shared.Networking;
 using IPhoneMirror.SharedUI.Services;
 
+if (args is ["--streaming-mode"])
+{
+    await VerifyStreamingModesAsync();
+    return;
+}
+
 if (args is ["--explorer-mapping"])
 {
     ExplorerWebDavLocksTests.Run();
@@ -244,6 +250,69 @@ static void Throws<TException>(Action action, string name)
         return;
     }
     throw new InvalidOperationException($"{name}: expected {typeof(TException).Name}");
+}
+
+static async Task VerifyStreamingModesAsync()
+{
+    var order = new MediaOutputService.StreamContentOrder();
+    var originals = new MediaOutputService.TimedOriginalQueue(4);
+    byte[] selected = new byte[4];
+    Equal(true, order.TryAdvance(90), "accept the initial generated content time");
+    originals.Publish(new byte[] { 1, 1, 1, 1 }, 100, 100);
+    originals.Publish(new byte[] { 2, 2, 2, 2 }, 130, 130);
+    Equal(true, originals.TryCopy(115, order.Current, selected, out var rawTime),
+        "select an original from the delayed slot");
+    Equal(100L, rawTime, "do not pull a future raw frame");
+    Equal((byte)1, selected[0], "the raw pixels match its timestamp");
+    Equal(true, order.TryAdvance(rawTime), "advance the common content floor after fallback");
+    Equal(false, order.TryAdvance(95), "reject late DLSS content behind the raw fallback");
+    Equal(false, order.TryAdvance(rawTime), "do not treat the same content as a new frame");
+    Equal(false, order.TryAdvance(0), "reject missing metadata from either pipeline");
+    Equal(false, originals.TryCopy(126, order.Current, selected, out _),
+        "hold the last frame until new eligible content arrives");
+    Equal(true, order.TryAdvance(124), "resume generated content without moving backwards");
+
+    var capabilities = new MediaOutputCapabilities(true, true, true, true, true, true, true,
+        "h264_nvenc", "not-used", "");
+    var service = new MediaOutputService((_, _, _) => null, (_, _) => null);
+    foreach (var (kind, destination) in new[]
+    {
+        (MediaOutputKind.Rtmp, "rtmp://127.0.0.1/live/fixture"),
+        (MediaOutputKind.Srt, "srt://127.0.0.1:9000"),
+        (MediaOutputKind.Whip, "http://127.0.0.1:8889/fixture/whip"),
+    })
+    {
+        var original = new MediaOutputRequest(kind, destination, 1280, 720, 47, 7312);
+        Equal(false, original.InterpolateStream, $"{kind} defaults to decoded originals");
+        var interpolated = original with { InterpolateStream = true };
+        foreach (var (request, rate) in new[] { (original, 47), (interpolated, 90) })
+        {
+            var args = MediaOutputService.BuildArguments(request, capabilities,
+                audioPipePath: null, includeAudio: false);
+            Sequence(["-framerate", rate.ToString()],
+                args.SkipWhile(argument => argument != "-framerate").Take(2), $"{kind} input clock");
+            Sequence(["-g", (rate * 2).ToString()],
+                args.SkipWhile(argument => argument != "-g").Take(2), $"{kind} keyframe interval");
+            Sequence(["-video_size", "1280x720"],
+                args.SkipWhile(argument => argument != "-video_size").Take(2), $"{kind} resolution");
+            Sequence(["-b:v", "7312k"],
+                args.SkipWhile(argument => argument != "-b:v").Take(2), $"{kind} bitrate");
+        }
+        await ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            service.StartAsync(1, original with { FrameRate = 90 }, capabilities),
+            $"{kind} without opt-in retains the original frame-rate range");
+    }
+
+    var recording = new MediaOutputRequest(MediaOutputKind.Recording, "capture.mp4", 1280, 720, 29, 7312);
+    Equal(29, recording.OutputRate, "decoded recording keeps its configured rate");
+    await ThrowsAsync<ArgumentException>(() =>
+        service.StartAsync(1, recording with { InterpolateStream = true }, capabilities),
+        "90 FPS streaming cannot start a recording");
+    var preview = MediaOutputService.BuildArguments(recording with { FollowPreview = true }, capabilities,
+        audioPipePath: null, includeAudio: false);
+    Equal(true, preview.Contains("matroska") && preview.Contains("passthrough") &&
+        !preview.Contains("-framerate"), "preview-based recording stays VFR");
+    Console.WriteLine("Streaming opt-in: legacy selected rate, fixed 90 FPS, size/bitrate and recording isolation passed.");
 }
 
 static async Task ThrowsAsync<TException>(Func<Task> action, string name)
@@ -5276,6 +5345,8 @@ finally
 {
     Directory.Delete(pendingDirectory, recursive: true);
 }
+
+await VerifyStreamingModesAsync();
 
 var rtmpArguments = MediaOutputService.BuildArguments(
     new MediaOutputRequest(MediaOutputKind.Rtmp, "rtmps://example.test/live", 1920, 1080,
