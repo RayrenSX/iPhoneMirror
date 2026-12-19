@@ -797,13 +797,16 @@ internal sealed class NativePreviewWindow : IDisposable
     {
         if (_lastNormalBounds is not { } bounds) return null;
         var layout = new IndependentWindowLayout(bounds.Left, bounds.Top,
-            bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, _freezeFixedBounds);
+            bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, _freezeFixedBounds, _cornersEnabled);
         return layout.IsValid ? layout : null;
     }
 
     private bool ApplyInitialLayout(IndependentWindowLayout? layout, bool resizeRestoredLayout)
     {
         if (layout is not { IsValid: true }) layout = new();
+        // Restore the underlying preference while hidden, even if phone artwork masks it.
+        if (_managedContent is null && _sessionHandle != 0)
+            SetCornersEnabled(layout.CornersEnabled);
         _usesAutomaticBounds = _managedContent is null && !layout.HasPosition && !layout.HasSize;
         _aspectController.PlaceAutomaticBounds = _usesAutomaticBounds ? PlaceAutomaticBounds : null;
         if (_managedContent is null && !layout.HasPosition) MoveHiddenWindowToStartupMonitor();
@@ -2223,8 +2226,12 @@ internal sealed class NativePreviewWindow : IDisposable
 
     private void ToggleCorners()
     {
-        if (!CanToggleCorners) return;
-        var enabled = !_cornersEnabled;
+        if (CanToggleCorners) SetCornersEnabled(!_cornersEnabled);
+    }
+
+    private void SetCornersEnabled(bool enabled)
+    {
+        if (enabled == _cornersEnabled) return;
         if (!_setCornerProfile(_sessionHandle, _handle, enabled ? _cornerRadius : 0, _cornerExponent)) return;
         _cornersEnabled = enabled;
         UpdateContextMenuLabels();
