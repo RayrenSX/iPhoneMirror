@@ -1776,7 +1776,21 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     internal ActiveStreamingMode? CurrentStreamingMode => OutputFor(SelectedDevice?.Udid)?.StreamingMode;
 
     // Window drafts belong to the selected source, not to the active encoder.
-    // Keep just the two frame-rate controls in memory across dialog opens.
+    // Keep rate and audio timing drafts in memory across dialog opens.
+    private readonly Dictionary<string, (string Recording, string Streaming)> _audioOffsetDrafts =
+        new(StringComparer.OrdinalIgnoreCase);
+    internal (string Recording, string Streaming) ReadAudioOffsets(string? source)
+    {
+        var draft = source is not null && _audioOffsetDrafts.TryGetValue(source, out var value)
+            ? value : (Recording: "0", Streaming: "0");
+        var output = OutputFor(source);
+        return (output?.IsRecording == true ? output.RecordingAudioOffsetMs.ToString() : draft.Recording,
+            output?.IsStreaming == true ? output.StreamingAudioOffsetMs.ToString() : draft.Streaming);
+    }
+
+    internal void StoreAudioOffsets(string source, string recording, string streaming) =>
+        _audioOffsetDrafts[source] = (recording, streaming);
+
     private readonly Dictionary<string, (string FrameRate, bool Interpolate)> _streamRateDrafts =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -8336,7 +8350,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
 
     internal async Task<(bool Success, string Message)> StartRecordingAsync(
         uint width, uint height, int frameRate, int bitrateKbps, string? source = null, string? microphoneDevice = null,
-        bool followPreview = false)
+        bool followPreview = false, int deviceAudioOffsetMs = 0)
     {
         var device = source is null ? SelectedDevice :
             Devices.FirstOrDefault(item => DeviceViewModel.UdidEquals(item.Udid, source));
@@ -8351,7 +8365,8 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             return (false, LocalizationService.Get("RecordingSaveRetry"));
         }
         var request = new MediaOutputRequest(MediaOutputKind.Recording, path,
-            width, height, frameRate, bitrateKbps, MicrophoneDevice: microphoneDevice, FollowPreview: followPreview);
+            width, height, frameRate, bitrateKbps, MicrophoneDevice: microphoneDevice, FollowPreview: followPreview,
+            DeviceAudioOffsetMs: deviceAudioOffsetMs);
         var result = await StartMediaOutputForSourceAsync(request, device);
         if (!result.Success && !string.Equals(path, _pendingRecordings.GetValueOrDefault(device.Udid),
                 StringComparison.OrdinalIgnoreCase))
@@ -8413,13 +8428,13 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     internal async Task<(bool Success, string Message)> StartStreamingAsync(
         MediaOutputKind kind, string destination, string authorization,
         uint width, uint height, int frameRate, int bitrateKbps, string? microphoneDevice = null,
-        bool interpolateStream = false)
+        bool interpolateStream = false, int deviceAudioOffsetMs = 0)
     {
         if (kind is MediaOutputKind.Recording)
             return (false, LocalizationService.Get("MediaOutputInvalidProtocol"));
         var request = new MediaOutputRequest(kind, destination,
             width, height, frameRate, bitrateKbps, authorization, microphoneDevice,
-            InterpolateStream: interpolateStream);
+            InterpolateStream: interpolateStream, DeviceAudioOffsetMs: deviceAudioOffsetMs);
         return await StartMediaOutputAsync(request);
     }
 

@@ -45,6 +45,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         _draftSource = viewModel.SelectedDevice?.Udid;
         DataContext = viewModel;
         RestoreRateDraft();
+        RestoreAudioOffsets();
         SynchronizeStreamMode();
         LocalizationService.RefreshWhenLanguageChanges(this, () =>
         {
@@ -89,6 +90,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         RememberRateDraft();
+        RememberAudioOffsets();
         Loaded -= OnLoaded;
         Closing -= OnClosing;
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -102,12 +104,14 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         if (string.Equals(source, _draftSource, StringComparison.OrdinalIgnoreCase)) return;
         RememberIdleMicrophones();
         RememberRateDraft();
+        RememberAudioOffsets();
         if (_draftSource is not null)
             _drafts[_draftSource] = new(RecordWidthBox.Text, RecordHeightBox.Text, RecordFpsBox.Text, RecordBitrateBox.Text,
                 StreamWidthBox.Text, StreamHeightBox.Text, StreamBitrateBox.Text,
                 StreamProtocolBox.SelectedIndex, StreamDestinationBox.Text, StreamAuthorizationBox.Text,
                 _idleRecordingMicrophone, _idleStreamingMicrophone);
         _draftSource = source;
+        RestoreAudioOffsets();
         SetFeedback("");
         var draft = source is null ? null : _drafts.GetValueOrDefault(source);
         _lastDefaultSize = null;
@@ -138,6 +142,33 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
     {
         if (!_previewOnly && !_showingLiveStreamMode && _draftSource is { } source)
             _viewModel.StoreStreamRateDraft(source, StreamFpsBox.Text, StreamInterpolateBox.IsChecked == true);
+    }
+
+    private void RememberAudioOffsets()
+    {
+        if (!_previewOnly && _draftSource is { } source)
+            _viewModel.StoreAudioOffsets(source, RecordOffsetBox.Text, StreamOffsetBox.Text);
+    }
+
+    private void RestoreAudioOffsets()
+    {
+        var offsets = _viewModel.ReadAudioOffsets(_draftSource);
+        RecordOffsetBox.Text = offsets.Recording;
+        StreamOffsetBox.Text = offsets.Streaming;
+    }
+
+    private bool TryReadAudioOffset(TextBox box, out int value)
+    {
+        if (int.TryParse(box.Text.Replace('\u2212', '-'), out value) &&
+            value is >= -MediaOutputRequest.MaxAudioOffsetMs and <= MediaOutputRequest.MaxAudioOffsetMs)
+        {
+            RememberAudioOffsets();
+            return true;
+        }
+        SetFeedback(LocalizationService.Get("OutputAudioOffsetInvalid"), StatusTone.Warning);
+        box.Focus();
+        box.SelectAll();
+        return false;
     }
 
     private void RestoreRateDraft()
@@ -354,6 +385,8 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
             ? _viewModel.CanStopRecording : pendingRecording || _viewModel.CanStartRecording && _viewModel.CanRecordMediaOutput);
         StartStreamingButton.IsEnabled = !_previewOnly && (_viewModel.IsStreamingMediaOutput
             ? _viewModel.CanStopStreaming : _viewModel.CanStartStreaming && SelectedProtocolSupported());
+        RecordOffsetBox.IsEnabled = !_previewOnly && _viewModel.CanStartRecording;
+        StreamOffsetBox.IsEnabled = !_previewOnly && _viewModel.CanStartStreaming;
         StartVirtualCameraButton.IsEnabled = !_previewOnly && (_viewModel.IsVirtualCameraOutputRunning
             ? _viewModel.CanStopVirtualCamera : _viewModel.CanUseVirtualCamera);
         SynchronizeStreamMode();
@@ -413,12 +446,13 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
             return;
         }
         var followPreview = RecordFollowPreviewBox.IsChecked == true;
+        if (!TryReadAudioOffset(RecordOffsetBox, out var audioOffset)) return;
         if (!TryReadOutputSettings(RecordWidthBox, RecordHeightBox, RecordFpsBox,
                 RecordBitrateBox, out var width, out var height, out var fps, out var bitrate, followPreview))
             return;
         var result = await _viewModel.StartRecordingAsync(width, height, followPreview ? 30 : fps, bitrate,
             microphoneDevice: RecordMicrophoneBox.SelectedValue is string { Length: > 0 } id ? id : null,
-            followPreview: followPreview);
+            followPreview: followPreview, deviceAudioOffsetMs: audioOffset);
         SetFeedback(result.Message, result.Success ? StatusTone.Success : StatusTone.Error);
     }
 
@@ -431,6 +465,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
             return;
         }
         RememberRateDraft();
+        if (!TryReadAudioOffset(StreamOffsetBox, out var audioOffset)) return;
         var interpolateStream = StreamInterpolateBox.IsChecked == true;
         if (!TryReadOutputSettings(StreamWidthBox, StreamHeightBox, StreamFpsBox,
                 StreamBitrateBox, out var width, out var height, out var fps, out var bitrate,
@@ -444,7 +479,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         };
         var result = await _viewModel.StartStreamingAsync(kind,
             StreamDestinationBox.Text.Trim(), kind == MediaOutputKind.Whip ? StreamAuthorizationBox.Text.Trim() : "",
-            width, height, fps, bitrate, MicrophoneBox.SelectedValue as string, interpolateStream);
+            width, height, fps, bitrate, MicrophoneBox.SelectedValue as string, interpolateStream, audioOffset);
         SetFeedback(result.Message, result.Success ? StatusTone.Success : StatusTone.Error);
     }
 

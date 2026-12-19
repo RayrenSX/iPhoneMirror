@@ -1392,6 +1392,9 @@
     <system:String x:Key="BluetoothHidAdvertisingFormat">Bluetooth HID control is advertising ({0}).</system:String>
     <system:String x:Key="BluetoothHidSubscribedFormat">Selected iPhone/iPad subscribed to the {0}.</system:String>
     <system:String x:Key="BluetoothHidWheelMultiplierFormat">HID wheel resolution multiplier set to {0}.</system:String>
+    <system:String x:Key="OutputAudioOffset">Device audio offset (ms)</system:String>
+    <system:String x:Key="OutputAudioOffsetDescription">Use a positive value if sound is early, a negative value if late, or 0 for no adjustment. Only device audio in this output shifts. Microphone timing stays unchanged.</system:String>
+    <system:String x:Key="OutputAudioOffsetInvalid">Enter a whole number from −1000 to 1000 ms.</system:String>
     <system:String x:Key="RecordingMicrophone">Recording microphone</system:String>
     <system:String x:Key="StreamMicrophone">Stream microphone</system:String>
     <system:String x:Key="MicrophoneOff">No microphone</system:String>

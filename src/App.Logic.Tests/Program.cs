@@ -5271,6 +5271,19 @@ Equal(true, MediaOutputMicrophone.MixFilter.Contains("amix=inputs=2:duration=fir
 var recordingMicrophoneRequest = new MediaOutputRequest(MediaOutputKind.Recording, "recording.mp4",
     1280, 720, 30, 6000, MicrophoneDevice: "@device:mic-two");
 var recordingMicrophoneArguments = MediaOutputService.BuildArguments(recordingMicrophoneRequest, ffmpegCapabilities);
+var deviceTrack = recordingMicrophoneRequest with { MicrophoneDevice = null };
+Equal(false, MediaOutputService.BuildArguments(deviceTrack, ffmpegCapabilities).Contains("-af"),
+    "A zero device offset preserves the original audio path");
+Equal(true, MediaOutputService.BuildArguments(deviceTrack with { DeviceAudioOffsetMs = 195 },
+    ffmpegCapabilities).Contains("adelay=195:all=1"), "Delay all device audio channels");
+Equal(true, MediaOutputService.BuildArguments(deviceTrack with { DeviceAudioOffsetMs = -120 },
+    ffmpegCapabilities, audioSampleRate: 44100).Contains("atrim=start_sample=5292,asetpts=PTS-STARTPTS"),
+    "Advancing audio trims the requested time at the source rate and resets PTS");
+Equal(true, MediaOutputService.BuildArguments(recordingMicrophoneRequest with { DeviceAudioOffsetMs = 125 },
+    ffmpegCapabilities).Any(arg => arg.StartsWith("[0:a]adelay=125:all=1,aresample=") &&
+        arg.Contains("[2:a]aresample=48000")), "Offset the device track before mixing an unshifted microphone");
+Throws<ArgumentOutOfRangeException>(() => MediaOutputService.BuildArguments(
+    deviceTrack with { DeviceAudioOffsetMs = -1001 }, ffmpegCapabilities), "Reject excessive audio offsets");
 var amfRecording = MediaOutputService.BuildArguments(recordingMicrophoneRequest,
     ffmpegCapabilities with { PreferredH264Encoder = "h264_amf" });
 Equal(true, amfRecording.Contains("lowlatency") && !amfRecording.Contains("high_quality"),

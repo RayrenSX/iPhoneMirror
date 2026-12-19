@@ -142,6 +142,16 @@
                             <TextBlock Style="{StaticResource SettingsDescription}"
                                        Text="{DynamicResource PreviewRecordingDescription}" TextWrapping="Wrap"/>
                             <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,8"/>
+                            <DockPanel>
+                                <TextBox x:Name="RecordOffsetBox" DockPanel.Dock="Right" Width="92" Margin="12,0,0,0"
+                                         Style="{StaticResource OutputTextField}" Text="0"
+                                         AutomationProperties.Name="{DynamicResource OutputAudioOffset}"/>
+                                <TextBlock Text="{DynamicResource OutputAudioOffset}" Style="{StaticResource BodyText}"
+                                           TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock x:Name="RecordOffsetDescription" Style="{StaticResource SettingsDescription}"
+                                       Margin="0,4,0,0" TextWrapping="Wrap" Text="{DynamicResource OutputAudioOffsetDescription}"/>
+                            <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,8"/>
                             <TextBlock Text="{DynamicResource RecordingMicrophone}" Style="{StaticResource OutputSectionHeading}"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -283,6 +293,16 @@
                                       Content="{DynamicResource StreamInterpolationMode}"/>
                             <TextBlock x:Name="StreamInterpolationDescription" Style="{StaticResource SettingsDescription}"
                                        Text="{DynamicResource StreamInterpolationDescription}" TextWrapping="Wrap"/>
+                            <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,8"/>
+                            <DockPanel>
+                                <TextBox x:Name="StreamOffsetBox" DockPanel.Dock="Right" Width="92" Margin="12,0,0,0"
+                                         Style="{StaticResource OutputTextField}" Text="0"
+                                         AutomationProperties.Name="{DynamicResource OutputAudioOffset}"/>
+                                <TextBlock Text="{DynamicResource OutputAudioOffset}" Style="{StaticResource BodyText}"
+                                           TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock x:Name="StreamOffsetDescription" Style="{StaticResource SettingsDescription}"
+                                       Margin="0,4,0,0" TextWrapping="Wrap" Text="{DynamicResource OutputAudioOffsetDescription}"/>
                             <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,8"/>
                             <TextBlock Text="{DynamicResource StreamMicrophone}" Style="{StaticResource OutputSectionHeading}"/>
                             <Grid>

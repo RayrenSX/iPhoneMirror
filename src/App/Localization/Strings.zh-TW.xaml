@@ -1392,6 +1392,9 @@
     <system:String x:Key="BluetoothHidAdvertisingFormat">藍牙 HID 控制正在廣播（{0}）。</system:String>
     <system:String x:Key="BluetoothHidSubscribedFormat">所選 iPhone/iPad 已訂閱{0}。</system:String>
     <system:String x:Key="BluetoothHidWheelMultiplierFormat">HID 滾輪解析度倍數已設為 {0}。</system:String>
+    <system:String x:Key="OutputAudioOffset">裝置聲音偏移（毫秒）</system:String>
+    <system:String x:Key="OutputAudioOffsetDescription">聲音太早請填正數，太晚請填負數。0 表示不調整。只影響此輸出的裝置聲音，麥克風不變。</system:String>
+    <system:String x:Key="OutputAudioOffsetInvalid">請輸入 −1000 到 1000 之間的整數（毫秒）。</system:String>
     <system:String x:Key="RecordingMicrophone">錄影麥克風</system:String>
     <system:String x:Key="StreamMicrophone">直播麥克風</system:String>
     <system:String x:Key="MicrophoneOff">不使用麥克風</system:String>

@@ -38,6 +38,8 @@ internal sealed class MediaOutputCoordinator : IAsyncDisposable
     internal ulong SessionHandle => IsRecording ? _recording.SessionHandle : _streaming.SessionHandle;
     internal string? RecordingMicrophone { get; private set; }
     internal string? StreamingMicrophone { get; private set; }
+    internal int RecordingAudioOffsetMs { get; private set; }
+    internal int StreamingAudioOffsetMs { get; private set; }
     internal ActiveStreamingMode? StreamingMode => IsStreaming ? Volatile.Read(ref _streamMode) : null;
     internal bool IsRunning => IsRecording || IsStreaming;
     internal event Action<string, bool>? StatusChanged;
@@ -60,10 +62,14 @@ internal sealed class MediaOutputCoordinator : IAsyncDisposable
             if (!CanStart(request.Kind, sessionHandle))
                 throw new InvalidOperationException(LocalizationService.Get("MediaOutputAlreadyRunning"));
             if (request.Kind == MediaOutputKind.Recording)
+            {
                 RecordingMicrophone = request.MicrophoneDevice;
+                RecordingAudioOffsetMs = request.DeviceAudioOffsetMs;
+            }
             else
             {
                 StreamingMicrophone = request.MicrophoneDevice;
+                StreamingAudioOffsetMs = request.DeviceAudioOffsetMs;
                 // The service may notify the window synchronously before StartAsync returns.
                 Volatile.Write(ref _streamMode, new(request.InterpolateStream, request.OutputRate));
             }

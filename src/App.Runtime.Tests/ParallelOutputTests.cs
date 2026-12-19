@@ -122,6 +122,10 @@ internal static partial class Program
             var manualRate = (TextBox)window.FindName("StreamFpsBox");
             var interpolatedRate = (TextBox)window.FindName("InterpolatedStreamFpsBox");
             var description = (TextBlock)window.FindName("StreamInterpolationDescription");
+            var recordOffset = (TextBox)window.FindName("RecordOffsetBox");
+            var streamOffset = (TextBox)window.FindName("StreamOffsetBox");
+            InteractionAssert(recordOffset.Text == "0" && streamOffset.Text == "0",
+                "A new source must not shift either audio track.");
             window.Resources["InterfaceDescriptionsVisibility"] = Visibility.Visible;
             AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
             InteractionAssert(description.Visibility == Visibility.Visible, "The streaming explanation must be visible when enabled.");
@@ -129,7 +133,25 @@ internal static partial class Program
             AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
             InteractionAssert(description.Visibility == Visibility.Collapsed && interpolate.Visibility == Visibility.Visible,
                 "Hiding interface descriptions must hide only the explanation, not the opt-in checkbox.");
+            foreach (var section in new[] { "Record", "Stream" })
+                InteractionAssert(((TextBlock)window.FindName(section + "OffsetDescription")).Visibility == Visibility.Collapsed &&
+                    ((TextBox)window.FindName(section + "OffsetBox")).Visibility == Visibility.Visible,
+                    "The offset must remain editable with its description hidden.");
             window.Resources.Remove("InterfaceDescriptionsVisibility");
+            recordOffset.Text = "200";
+            streamOffset.Text = "−150";
+            if (output is not null)
+            {
+                tabs.SelectedIndex = 0;
+                window.UpdateLayout();
+                recordOffset.BringIntoView();
+                Capture("record-audio-offset");
+                tabs.SelectedIndex = 1;
+                window.UpdateLayout();
+                streamOffset.BringIntoView();
+                Capture("stream-audio-offset");
+                tabs.SelectedIndex = 0;
+            }
             InteractionAssert(interpolate.IsChecked == false &&
                 manualRate is { IsReadOnly: false, Text: "30", Visibility: Visibility.Visible } &&
                 interpolatedRate.Visibility == Visibility.Collapsed, "Original streaming defaults to an editable 30 fps.");
@@ -163,6 +185,8 @@ internal static partial class Program
             WaitReviewTask(secondOutputs.StartAsync(812,
                 new(MediaOutputKind.Recording, "unused", 160, 160, 20, 500, MicrophoneDevice: "other-record"), capabilities));
             deviceBox.SelectedIndex = 1;
+            InteractionAssert(recordOffset.Text == "0" && streamOffset.Text == "0",
+                "Audio offset drafts leaked to a second device.");
             InteractionAssert(interpolate.IsChecked == false && !interpolate.IsEnabled && manualRate is { Text: "20", IsReadOnly: true },
                 "An already-live device must display its own locked 20 FPS mode, not another device's draft.");
             InteractionAssert(Equals(streamingMicrophone.SelectedValue, "other-live") &&
@@ -182,6 +206,8 @@ internal static partial class Program
                 streamingMicrophone.Items.Count == 2, "Active microphones leaked into the other device's draft or inventory.");
             InteractionAssert(vm.SelectedDevice?.Udid == primary.Udid && addressBox.Text == "rtmp://127.0.0.1/live/test",
                 "Switching back must restore the first device's settings.");
+            InteractionAssert(recordOffset.Text == "200" && streamOffset.Text == "−150",
+                "Switching devices lost separate recording and streaming offsets.");
             InteractionAssert(interpolate.IsChecked == true && manualRate.Text == "47",
                 "Returning to a device must restore both the opt-in and the original FPS draft.");
             interpolate.SetCurrentValue(CheckBox.IsCheckedProperty, false);
@@ -259,9 +285,13 @@ internal static partial class Program
             InteractionAssert(Equals(recordButton.Content, window.FindResource("StartRecording")), "Recording button did not reset after stop.");
             ((TextBox)window.FindName("RecordWidthBox")).Text = "160";
             follow.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+            recordOffset.Text = "1001";
+            recordButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            InteractionAssert(!vm.IsRecordingMediaOutput, "An invalid audio offset started the encoder.");
+            recordOffset.Text = "200";
             recordButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
-            InteractionAssert(vm.IsRecordingMediaOutput && recording.LastRequest?.FollowPreview == true &&
+            InteractionAssert(vm.IsRecordingMediaOutput && recording.LastRequest is { FollowPreview: true, DeviceAudioOffsetMs: 200 } &&
                 streaming.LastRequest?.FollowPreview == false,
                 "The opt-in recording setting did not reach its own output request.");
             follow.SetCurrentValue(CheckBox.IsCheckedProperty, false);
@@ -283,7 +313,7 @@ internal static partial class Program
             InteractionAssert(vm.IsStreamingMediaOutput && Equals(streamButton.Content, window.FindResource("StopStreamingOnly")) &&
                 streamBounds == streamButton.TransformToAncestor(window).TransformBounds(new Rect(streamButton.RenderSize)),
                 "Streaming did not restart with the same in-place action.");
-            InteractionAssert(streaming.LastRequest is { InterpolateStream: true, OutputRate: 90 } &&
+            InteractionAssert(streaming.LastRequest is { InterpolateStream: true, OutputRate: 90, DeviceAudioOffsetMs: -150 } &&
                 !interpolate.IsEnabled, "Starting with opt-in must request 90 fps and freeze the active mode.");
             var liveReopened = new MediaOutputSettingsWindow(vm) { ShowInTaskbar = false, ShowActivated = false };
             liveReopened.Loaded -= (RoutedEventHandler)Delegate.CreateDelegate(typeof(RoutedEventHandler), liveReopened,
@@ -294,6 +324,8 @@ internal static partial class Program
                 Visuals(liveReopened).OfType<TabControl>().First().SelectedIndex = 1;
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
                 InteractionAssert(recording.IsRunning &&
+                    liveReopened.FindName("StreamOffsetBox") is TextBox { Text: "-150", IsEnabled: false } &&
+                    liveReopened.FindName("RecordOffsetBox") is TextBox { Text: "200", IsEnabled: false } &&
                     liveReopened.FindName("StreamInterpolateBox") is CheckBox { IsChecked: true, IsEnabled: false } &&
                     liveReopened.FindName("InterpolatedStreamFpsBox") is TextBox { Text: "90", Visibility: Visibility.Visible },
                     "Reopening during parallel recording must show the active 90 FPS stream, not idle defaults.");

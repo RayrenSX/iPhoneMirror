@@ -1392,6 +1392,9 @@
     <system:String x:Key="BluetoothHidAdvertisingFormat">Bluetooth HID操作はアドバタイズ中です（{0}）。</system:String>
     <system:String x:Key="BluetoothHidSubscribedFormat">選択したiPhone/iPadが{0}を購読しました。</system:String>
     <system:String x:Key="BluetoothHidWheelMultiplierFormat">HIDホイール解像度の倍率を{0}に設定しました。</system:String>
+    <system:String x:Key="OutputAudioOffset">デバイス音声のオフセット（ミリ秒）</system:String>
+    <system:String x:Key="OutputAudioOffsetDescription">音が早い場合は正の値、遅い場合は負の値を入力します。0 で調整を解除します。この出力のデバイス音声だけを調整し、マイク音声は変更しません。</system:String>
+    <system:String x:Key="OutputAudioOffsetInvalid">−1000 から 1000 までの整数をミリ秒単位で入力してください。</system:String>
     <system:String x:Key="RecordingMicrophone">録画用マイク</system:String>
     <system:String x:Key="StreamMicrophone">マイクを配信</system:String>
     <system:String x:Key="MicrophoneOff">マイクなし</system:String>

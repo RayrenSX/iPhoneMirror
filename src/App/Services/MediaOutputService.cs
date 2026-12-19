@@ -26,8 +26,10 @@ internal sealed record MediaOutputRequest(
     string Authorization = "",
     string? MicrophoneDevice = null,
     bool FollowPreview = false,
-    bool InterpolateStream = false)
+    bool InterpolateStream = false,
+    int DeviceAudioOffsetMs = 0)
 {
+    internal const int MaxAudioOffsetMs = 1000;
     internal const int InterpolatedStreamRate = 90;
     internal int OutputRate => Kind != MediaOutputKind.Recording && InterpolateStream
         ? InterpolatedStreamRate : FrameRate;
@@ -1201,6 +1203,8 @@ internal sealed class MediaOutputService : IMediaOutputSession
         uint audioSampleRate = 48000, ushort audioChannels = 2,
         bool includeAudio = true)
     {
+        if (request.DeviceAudioOffsetMs is < -MediaOutputRequest.MaxAudioOffsetMs or > MediaOutputRequest.MaxAudioOffsetMs)
+            throw new ArgumentOutOfRangeException(nameof(request.DeviceAudioOffsetMs));
         var args = new List<string>
         {
             "-hide_banner", "-loglevel", "warning", "-nostdin",
@@ -1233,6 +1237,15 @@ internal sealed class MediaOutputService : IMediaOutputSession
             ]);
         if (includeAudio)
         {
+            // Shift only the device track, before any microphone mix. Reset
+            // trimmed timestamps so advancing a late track also works in MP4.
+            var offset = request.DeviceAudioOffsetMs;
+            var filter = offset switch
+            {
+                > 0 => FormattableString.Invariant($"adelay={offset}:all=1"),
+                < 0 => FormattableString.Invariant($"atrim=start_sample={(-(long)offset * audioSampleRate + 500) / 1000},asetpts=PTS-STARTPTS"),
+                _ => "",
+            };
             // FFmpeg opens inputs sequentially. Opening the named audio pipe
             // first lets StartAsync complete its handshake before video data
             // is pumped into stdin.
@@ -1244,12 +1257,15 @@ internal sealed class MediaOutputService : IMediaOutputSession
                 args.AddRange([
                     "-thread_queue_size", "128", "-f", "dshow",
                     "-audio_buffer_size", "50", "-i", "audio=" + request.MicrophoneDevice,
-                    "-filter_complex", MediaOutputMicrophone.MixFilter,
+                    "-filter_complex", MediaOutputMicrophone.BuildMixFilter(filter),
                     "-map", "1:v:0", "-map", "[mixed]",
                 ]);
             }
             else
+            {
                 args.AddRange(["-map", "1:v:0", "-map", "0:a:0"]);
+                if (filter.Length > 0) args.AddRange(["-af", filter]);
+            }
         }
         else
         {

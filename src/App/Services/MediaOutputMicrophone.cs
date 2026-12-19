@@ -10,8 +10,11 @@ internal static class MediaOutputMicrophone
 {
     // The phone stream supplies silence when the device has no audio. Its EOF
     // owns the mix lifetime, so stopping output also closes a live microphone.
-    internal const string MixFilter =
-        "[0:a]aresample=48000,asetpts=PTS-STARTPTS[phone];" +
+    internal static string MixFilter => BuildMixFilter("");
+
+    internal static string BuildMixFilter(string deviceFilter) =>
+        "[0:a]" + (deviceFilter.Length == 0 ? "" : deviceFilter + ",") +
+        "aresample=48000,asetpts=PTS-STARTPTS[phone];" +
         "[2:a]aresample=48000:async=1:first_pts=0,asetpts=PTS-STARTPTS[mic];" +
         "[phone][mic]amix=inputs=2:duration=first:dropout_transition=0:normalize=0," +
         "alimiter=limit=0.95:level=0[mixed]";

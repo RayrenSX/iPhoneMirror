@@ -1383,6 +1383,9 @@
     <system:String x:Key="BluetoothHidAdvertisingFormat">El control Bluetooth HID se está anunciando ({0}).</system:String>
     <system:String x:Key="BluetoothHidSubscribedFormat">El iPhone/iPad seleccionado se suscribió al {0}.</system:String>
     <system:String x:Key="BluetoothHidWheelMultiplierFormat">Multiplicador de resolución de la rueda HID ajustado a {0}.</system:String>
+    <system:String x:Key="OutputAudioOffset">Desfase de audio del dispositivo (ms)</system:String>
+    <system:String x:Key="OutputAudioOffsetDescription">Usa un valor positivo si el sonido se adelanta, uno negativo si se retrasa o 0 para no ajustarlo. Solo afecta al audio del dispositivo en esta salida. El micrófono no cambia.</system:String>
+    <system:String x:Key="OutputAudioOffsetInvalid">Introduce un número entero entre −1000 y 1000 ms.</system:String>
     <system:String x:Key="RecordingMicrophone">Micrófono de grabación</system:String>
     <system:String x:Key="StreamMicrophone">Micrófono para la transmisión</system:String>
     <system:String x:Key="MicrophoneOff">Sin micrófono</system:String>
