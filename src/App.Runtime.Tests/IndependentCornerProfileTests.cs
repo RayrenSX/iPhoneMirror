@@ -106,6 +106,53 @@ internal static partial class Program
         }
         Console.WriteLine("PASS saved per-device corner choice, disk reload, phone frame, native profile and menu.");
 
+        const string historyDevice = "corner-layout";
+        var layoutPath = Path.Combine(Path.GetFullPath(output), "corner-layout.json");
+        File.WriteAllText(layoutPath, """
+            {"IndependentWindowLayouts":{"corner-layout":{"X":100,"Y":120,"Width":320,"Height":640},
+              "pr-square":{"Width":320,"Height":640,"CornersEnabled":false},
+              "pr-rounded":{"Width":320,"Height":640,"CornersEnabled":true}}}
+            """);
+        var historyStore = new UpdateSettingsStore(layoutPath);
+        SetKeyboardField(app, "_settingsStore", historyStore);
+        app.RestoreUpdateSettings(historyStore.Load());
+        InteractionAssert(app.UpdateSettings.IndependentWindowLayouts["pr-square"].RemoveCorners &&
+            !app.UpdateSettings.IndependentWindowLayouts["pr-rounded"].RemoveCorners,
+            "Loading the alternate corner preference inverted a saved preset.");
+        app.UpdateSettings.IndependentWindowStartupMode = IndependentWindowLayoutMode.Preset;
+        NativePreviewWindow OpenLayout()
+        {
+            var window = CreateAttachedPreview();
+            window.UpdateDeviceAppearance("iPhone18,3", DeviceAppearance.Unknown);
+            KeyboardCall(window, "ShowWithInitialLayout", MultiDevicePreviewManager.GetStartupLayout(historyDevice),
+                MultiDevicePreviewManager.GetLayoutMode() == IndependentWindowLayoutMode.Last);
+            MultiDevicePreviewManager.TrackLayoutHistory(historyDevice, window);
+            return window;
+        }
+
+        using (var original = OpenLayout())
+        {
+            InteractionAssert(applied.Radius > 0, "A legacy preset should keep the device corners.");
+            KeyboardCall(original, "ToggleCorners");
+            app.UpdateSettings.IndependentWindowLayouts[historyDevice] = original.GetCurrentLayout()
+                ?? throw new InvalidOperationException("Cannot capture the independent window layout.");
+        }
+        historyStore.Save(app.UpdateSettings);
+        InteractionAssert(!File.ReadAllText(layoutPath).Contains("\"CornersEnabled\""),
+            "Saving a layout should only write one corner setting.");
+        app.RestoreUpdateSettings(historyStore.Load());
+        foreach (var mode in new[] { IndependentWindowLayoutMode.Last, IndependentWindowLayoutMode.Preset })
+        {
+            app.UpdateSettings.IndependentWindowStartupMode = mode;
+            using var restored = OpenLayout();
+            var item = (System.Windows.Controls.MenuItem)KeyboardField(restored, "_cornerItem");
+            InteractionAssert(applied.Radius == 0 && Equals(item.Header, LocalizationService.Get("IndependentWindowKeepCorners")),
+                $"{mode} lost the remove-corners preference after reload.");
+            KeyboardCall(restored, "ToggleCorners");
+            InteractionAssert(applied.Radius > 0, "Restoring corners lost the device profile.");
+        }
+        Console.WriteLine("PASS removed corners survive disk reload in Last and Preset, independently of later toggles.");
+
         using var preview = CreateAttachedPreview();
         try
         {

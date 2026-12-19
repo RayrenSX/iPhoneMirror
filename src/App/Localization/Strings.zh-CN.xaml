@@ -2410,7 +2410,7 @@
     <system:String x:Key="IndependentWindowLayoutPresetEmpty">此设备还没有预设，打开时使用自动布局。</system:String>
     <system:String x:Key="IndependentWindowLayoutCustomEmpty">此设备还没有自定义布局，打开时使用自动布局。</system:String>
     <system:String x:Key="IndependentWindowLayoutPresetHelp">预设保存当前设备的窗口位置、大小和圆角选择。更改后请重新保存预设。</system:String>
-    <system:String x:Key="IndependentWindowLayoutUseLastHelp">恢复上次关闭前的位置、大小和固定状态。没有上次布局时使用自动布局。</system:String>
+    <system:String x:Key="IndependentWindowLayoutUseLastHelp">恢复此设备上次关闭前的位置、大小、固定状态和圆角选择。没有上次布局时使用自动布局。</system:String>
     <system:String x:Key="IndependentWindowLayoutHelp">自定义坐标和尺寸以屏幕像素为单位。留空一组可使用自动定位或自动尺寸。</system:String>
     <system:String x:Key="IndependentWindowLayoutX">X 坐标</system:String>
     <system:String x:Key="IndependentWindowLayoutY">Y 坐标</system:String>

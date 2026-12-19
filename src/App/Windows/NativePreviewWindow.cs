@@ -805,17 +805,15 @@ internal sealed class NativePreviewWindow : IDisposable
         return false;
     }
 
-    // Only an explicit preset captures the corner choice. Closing the window
-    // continues to record just its normal bounds and lock state.
     internal IndependentWindowLayout? GetCurrentLayout() =>
-        ObserveNormalBounds() && GetNormalLayout() is { } layout
-            ? layout with { RemoveCorners = !_cornersEnabled } : null;
+        ObserveNormalBounds() ? GetNormalLayout() : null;
 
     private IndependentWindowLayout? GetNormalLayout()
     {
         if (_lastNormalBounds is not { } bounds) return null;
         var layout = new IndependentWindowLayout(bounds.Left, bounds.Top,
-            bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, _freezeFixedBounds);
+            bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, _freezeFixedBounds,
+            RemoveCorners: !_cornersEnabled);
         return layout.IsValid ? layout : null;
     }
 
@@ -824,8 +822,8 @@ internal sealed class NativePreviewWindow : IDisposable
         if (layout is not { IsValid: true }) layout = new();
         // Restore the base outline before the first visible frame. A phone
         // frame can temporarily mask it until the user hides the artwork.
-        if (layout.RemoveCorners && _managedContent is null && _sessionHandle != 0)
-            SetCornersEnabled(false);
+        if (_managedContent is null && _sessionHandle != 0)
+            SetCornersEnabled(!layout.RemoveCorners);
         _usesAutomaticBounds = _managedContent is null && !layout.HasPosition && !layout.HasSize;
         _aspectController.PlaceAutomaticBounds = _usesAutomaticBounds ? PlaceAutomaticBounds : null;
         if (_managedContent is null && !layout.HasPosition) MoveHiddenWindowToStartupMonitor();
@@ -2279,6 +2277,7 @@ internal sealed class NativePreviewWindow : IDisposable
 
     private void SetCornersEnabled(bool enabled)
     {
+        if (enabled == _cornersEnabled) return;
         if (!_setCornerProfile(_sessionHandle, _handle, enabled ? _cornerRadius : 0, _cornerExponent)) return;
         _cornersEnabled = enabled;
         UpdateContextMenuLabels();

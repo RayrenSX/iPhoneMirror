@@ -2410,7 +2410,7 @@ Pair, select and save.</system:String>
     <system:String x:Key="IndependentWindowLayoutPresetEmpty">This device uses automatic layout until you save a preset.</system:String>
     <system:String x:Key="IndependentWindowLayoutCustomEmpty">This device uses automatic layout until you save a custom layout.</system:String>
     <system:String x:Key="IndependentWindowLayoutPresetHelp">The preset saves the window position, size and corner setting for this device. Save it again after making changes.</system:String>
-    <system:String x:Key="IndependentWindowLayoutUseLastHelp">Restores the previous position, size and locked state. Uses automatic layout when there is no previous layout.</system:String>
+    <system:String x:Key="IndependentWindowLayoutUseLastHelp">Restores the previous position, size, lock state and corner choice for this device. Uses automatic layout if no previous layout exists.</system:String>
     <system:String x:Key="IndependentWindowLayoutHelp">Custom coordinates and dimensions use screen pixels. Leave either pair blank for automatic placement or sizing.</system:String>
     <system:String x:Key="IndependentWindowLayoutX">X position</system:String>
     <system:String x:Key="IndependentWindowLayoutY">Y position</system:String>

@@ -2410,7 +2410,7 @@
     <system:String x:Key="IndependentWindowLayoutPresetEmpty">此裝置尚無預設，開啟時使用自動配置。</system:String>
     <system:String x:Key="IndependentWindowLayoutCustomEmpty">此裝置尚無自訂版面，開啟時使用自動配置。</system:String>
     <system:String x:Key="IndependentWindowLayoutPresetHelp">預設會儲存目前裝置的視窗位置、大小和圓角設定。變更後請重新儲存預設。</system:String>
-    <system:String x:Key="IndependentWindowLayoutUseLastHelp">恢復上次關閉前的位置、大小和固定狀態。沒有上次版面時會自動配置。</system:String>
+    <system:String x:Key="IndependentWindowLayoutUseLastHelp">恢復此裝置上次關閉前的位置、大小、固定狀態和圓角設定。沒有上次版面時會自動配置。</system:String>
     <system:String x:Key="IndependentWindowLayoutHelp">自訂座標與尺寸以螢幕像素為單位。留空一組即可使用自動定位或自動尺寸。</system:String>
     <system:String x:Key="IndependentWindowLayoutX">X 座標</system:String>
     <system:String x:Key="IndependentWindowLayoutY">Y 座標</system:String>

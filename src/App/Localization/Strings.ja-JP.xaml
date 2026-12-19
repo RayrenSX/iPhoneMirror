@@ -2410,7 +2410,7 @@ BluetoothとAssistiveTouchが必要です。
     <system:String x:Key="IndependentWindowLayoutPresetEmpty">このデバイスはプリセットを保存するまで自動配置を使用します。</system:String>
     <system:String x:Key="IndependentWindowLayoutCustomEmpty">このデバイスはカスタム配置を保存するまで自動配置を使用します。</system:String>
     <system:String x:Key="IndependentWindowLayoutPresetHelp">このデバイスのウィンドウの位置、サイズ、角丸設定を保存します。変更後はプリセットを保存し直してください。</system:String>
-    <system:String x:Key="IndependentWindowLayoutUseLastHelp">前回の位置、サイズ、固定状態を復元します。前回の配置がない場合は自動で配置します。</system:String>
+    <system:String x:Key="IndependentWindowLayoutUseLastHelp">このデバイスの前回の位置、サイズ、固定状態、角の丸みを復元します。前回の配置がない場合は自動で配置します。</system:String>
     <system:String x:Key="IndependentWindowLayoutHelp">座標とサイズは画面ピクセルで指定します。どちらかの組を空欄にすると、その項目は自動設定になります。</system:String>
     <system:String x:Key="IndependentWindowLayoutX">X 座標</system:String>
     <system:String x:Key="IndependentWindowLayoutY">Y 座標</system:String>

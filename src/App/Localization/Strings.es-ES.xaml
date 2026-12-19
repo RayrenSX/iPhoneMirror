@@ -2391,7 +2391,7 @@
     <system:String x:Key="IndependentWindowLayoutPresetEmpty">Este dispositivo utiliza el diseño automático hasta que guarde un preset.</system:String>
     <system:String x:Key="IndependentWindowLayoutCustomEmpty">Este dispositivo utiliza el diseño automático hasta que guarde un diseño personalizado.</system:String>
     <system:String x:Key="IndependentWindowLayoutPresetHelp">El preset guarda la posición, el tamaño y el ajuste de las esquinas de la ventana de este dispositivo. Vuelve a guardarlo después de realizar cambios.</system:String>
-    <system:String x:Key="IndependentWindowLayoutUseLastHelp">Restaura la posición anterior, tamaño y estado bloqueado. Usa el diseño automático cuando no hay diseño previo.</system:String>
+    <system:String x:Key="IndependentWindowLayoutUseLastHelp">Restaura la posición, el tamaño, el bloqueo y las esquinas de la última ventana del dispositivo. Si no hay un diseño previo, se usa el automático.</system:String>
     <system:String x:Key="IndependentWindowLayoutHelp">Las coordenadas y dimensiones personalizadas utilizan píxeles de pantalla. Dejar ambos pares en blanco para la colocación automática o el tamaño.</system:String>
     <system:String x:Key="IndependentWindowLayoutX">Posición X</system:String>
     <system:String x:Key="IndependentWindowLayoutY">Y posición</system:String>
