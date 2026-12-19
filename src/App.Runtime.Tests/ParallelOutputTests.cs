@@ -20,6 +20,7 @@ internal static partial class Program
 
     private static void TestParallelMediaOutputUiCore(string? output)
     {
+        TestStopDrainsRecordingBeforePreviewDetach();
         using var fixture = new CaptureReviewFixture();
         var vm = (MainViewModel)fixture.Vm;
         fixture.State("parallel-output-test", 811);
@@ -449,6 +450,44 @@ internal static partial class Program
         }
     }
 
+    private static void TestStopDrainsRecordingBeforePreviewDetach()
+    {
+        CheckStopPreviewLifetime(MediaOutputKind.Recording);
+        CheckStopPreviewLifetime(MediaOutputKind.Rtmp);
+    }
+
+    private static void CheckStopPreviewLifetime(MediaOutputKind kind)
+    {
+        using var fixture = new CaptureReviewFixture();
+        var vm = (MainViewModel)fixture.Vm;
+        const string source = "preview-stop-test";
+        fixture.State(source, 813);
+        var device = (Models.DeviceViewModel)fixture.Device(source);
+        vm.Devices.Add(device);
+        SetKeyboardField(vm, "_selectedDevice", device);
+        var drain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = new ParallelOutputSession { Drain = drain.Task };
+        var recording = kind == MediaOutputKind.Recording;
+        var idle = new ParallelOutputSession();
+        var outputs = recording ? new MediaOutputCoordinator(pending, idle) : new MediaOutputCoordinator(idle, pending);
+        var byDevice = (Dictionary<string, MediaOutputCoordinator>)KeyboardField(vm, "_deviceOutputs");
+        byDevice[source] = outputs;
+        WaitReviewTask(outputs.StartAsync(813,
+            new(kind, "unused", 160, 160, 30, 500, FollowPreview: recording),
+            new MediaOutputCapabilities(true, true, true, true, true, true, true, "libx264", "unused", "")));
+
+        var stop = (Task)KeyboardCall(vm, "StopAsync")!;
+        var waiting = !stop.IsCompleted && pending.StopRequested && fixture.Stops == 0;
+        var previewHandle = vm.CurrentSessionHandle;
+        drain.SetResult();
+        WaitReviewTask(stop);
+        InteractionAssert(waiting, "Capture teardown did not wait for media output.");
+        InteractionAssert(previewHandle == (recording ? 813UL : 0UL),
+            "Only a pending recording should keep the preview attached during stop.");
+        InteractionAssert(!pending.IsRunning && vm.CurrentSessionHandle == 0 &&
+            fixture.Stops == 1 && fixture.Destroys == 1, "Capture must stop exactly once after drain.");
+    }
+
     private sealed class ParallelOutputSession : IMediaOutputSession
     {
         public bool IsRunning { get; private set; }
@@ -464,12 +503,15 @@ internal static partial class Program
             StatusChanged?.Invoke("started", false);
             return Task.CompletedTask;
         }
-        public Task StopAsync()
+        internal Task Drain { get; init; } = Task.CompletedTask;
+        internal bool StopRequested { get; private set; }
+        public async Task StopAsync()
         {
+            StopRequested = true;
+            await Drain;
             IsRunning = false;
             SessionHandle = 0;
             StatusChanged?.Invoke("Stopped", false);
-            return Task.CompletedTask;
         }
         public ValueTask DisposeAsync() => new(StopAsync());
     }
