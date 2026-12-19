@@ -34,6 +34,16 @@ public partial class MainWindow
         foreach (var (action, shortcut) in shortcuts)
         {
             if (action == BluetoothShortcutAction.ReverseControl) continue;
+            if (action is BluetoothShortcutAction.TwoFingerTouch or BluetoothShortcutAction.ThreeFingerTouch)
+            {
+                // Reserve the modifier prefix. The native pointer handler supplies
+                // the location and owns the contact until button-up.
+                bindings.Add(new(shortcut, action.ToString(),
+                    () => !_mappingClosing && _mappingWindow?.IsEditing != true && _shortcutSettingsWindow is null &&
+                        !_mappingCapture.Waiting && _viewModel.IsUsbControlTarget(ActiveInputDeviceUdid) &&
+                        IsControlKeyboardForeground, static () => { }));
+                continue;
+            }
             bool Available() => !_mappingClosing && _mappingWindow?.IsEditing != true && _shortcutSettingsWindow is null && !_mappingCapture.Waiting &&
                 (action != BluetoothShortcutAction.SwipeBack ||
                     (_keyboardRouter.Mode != KeyboardInputMode.None && _viewModel.IsUsbControlTarget(ActiveInputDeviceUdid))) &&
@@ -157,7 +167,7 @@ public partial class MainWindow
         if (data.ExtraInformation == KeyboardReplayTag) return false;
         var down = message is 0x100 or 0x104;
         if (!down && message is not (0x101 or 0x105)) return false;
-        if (_workflow?.HasHotkeyFocus == true) return false;
+        if (_workflow?.HasHotkeyFocus == true || _deviceWorkflows.Values.Any(w => w.HasHotkeyFocus)) return false;
         if (data.VirtualKey == 0xE7) // VK_PACKET: ScanCode is a UTF-16 code unit.
             return TryQueueControlText(down ? ((char)data.ScanCode).ToString() : string.Empty);
         var scan = (int)data.ScanCode;
@@ -167,6 +177,7 @@ public partial class MainWindow
         if ((data.Flags & 0x12) != 0 &&
             PreviewWindowsHotkeysFor(_keyboardForegroundWindow()) is null &&
             !CanForwardControlKeyboard(ActiveInputDeviceUdid, GetControlKeyboardWindow(ActiveInputDeviceUdid)) &&
+            !IsLocalFullScreenExit(key.VirtualKey) &&
             (down || (!_keyboardRouter.HasPressedKey(key) && !_mappingCapture.HasHeldKeys)))
         {
             diagnose?.Invoke(new("injected_input_guard"));
@@ -181,6 +192,13 @@ public partial class MainWindow
             _secondaryMirrors.FindWindow(_keyboardForegroundWindow())?.RefreshAltWindowMove();
         return handled;
     }
+
+    // A hidden settings pane still blocks forwarding typed input to the phone.
+    // Allow only the focused preview's own exit shortcuts through that guard.
+    private bool IsLocalFullScreenExit(int key) =>
+        _isFullScreen && key is 0x1B or 0x7A && _keyboardForegroundWindow() == _windowSource?.Handle &&
+        _keyboardRouter.PressedModifiers == 0 && !IsGameCameraLocked &&
+        _keyboardRouter.Shortcuts.Match(key, 0)?.Name is "ExitFullScreen" or "FullScreen";
 
     private bool RouteKeyboardEvent(MappedKey key, bool down, string? target, nint window)
         => RouteObservedKeyboardEvent(key, down, target, window,

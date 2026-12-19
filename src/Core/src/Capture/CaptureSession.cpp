@@ -887,18 +887,24 @@ std::optional<detail::VideoDimensions> detail::read_usb_diagnostic_display_overr
     return result;
 }
 
-static bool fixed_landscape_canvas(std::wstring_view model, std::uint32_t width, std::uint32_t height) noexcept {
-    if (width <= height || height == 0) return false;
-    if (model == L"iPad14,1") return true;
-    if (model == L"iPad14,2") return width == 2266 && height == 1488;
-    if (model != L"iPad16,3") return false;
+static bool ipad_landscape_canvas(std::wstring_view model, std::uint32_t width, std::uint32_t height) noexcept {
+    if (width <= height || height == 0 || (!model.empty() && !model.starts_with(L"iPad"))) return false;
 
-    // A scaled or codec-aligned M4 panel can still have the same reference
-    // orientation. Use the 1% panel aspect tolerance from ScreenContentGeometry
-    // to exclude other formats such as a 16:9 video.
-    constexpr auto panel = devices::find_apple_display(L"iPad16,3");
-    return std::abs(static_cast<double>(height) * panel->height /
-        (static_cast<double>(width) * panel->width) - 1.0) <= 0.01;
+    // Native USB may scale the physical panel and align its edges for the
+    // codec. Match ScreenContentGeometry's 1% tolerance, excluding e.g. 16:9
+    // video. Never substitute another iPad's aspect for a known model.
+    const auto matches = [=](const devices::AppleDisplay& panel) {
+        const double expected = static_cast<double>(width) * panel.width / panel.height;
+        const double tolerance = expected * 0.01;
+        return std::abs(height - expected) <= (model.empty() ? std::min(2.0, tolerance) : tolerance);
+    };
+    if (const auto* panel = devices::find_apple_display(model)) return matches(*panel);
+
+    // ProductType can be unavailable when restarting capture. Without even
+    // a device family, allow only rounding to an even encoder dimension.
+    for (const auto& panel : devices::AppleDisplays)
+        if (panel.product_type.starts_with(L"iPad") && matches(panel)) return true;
+    return false;
 }
 
 detail::AppliedVideoOrientation detail::apply_video_input_metadata(
@@ -913,12 +919,16 @@ detail::AppliedVideoOrientation detail::apply_video_input_metadata(
     const bool orientation_unavailable = native_airplay && !rotation;
     const auto direction = orientation_unavailable ? last_native_direction : rotation;
     auto pixel_turns = direction;
-    // SpringBoard directions are relative to portrait. The iPad mini in
-    // #109 encodes the portrait Dock on the right. Use that same reference
-    // for the iPad Pro M4's native 2420x1668 stream so direction 3 leaves
-    // the landscape pixels in place. Keep the physical direction for artwork.
-    if (native_airplay && direction && fixed_landscape_canvas(product_type, frame.width, frame.height))
+    // SpringBoard uses portrait as its reference. A landscape iPad canvas
+    // has the portrait Dock on the right (#109), so direction 3 is already
+    // upright. Correct pixels once, keeping the physical side for artwork.
+    if (native_airplay && direction && ipad_landscape_canvas(product_type, frame.width, frame.height))
         pixel_turns = (*direction + 1U) % 4U;
+    // On a fresh connection the system observer may still be starting.
+    // A verified transform on this exact sample can orient the pixels, but
+    // must not become the physical side or be reused for another timestamp.
+    if (native_airplay && !direction && input)
+        pixel_turns = input->canvas_turns;
     const bool portrait_input = frame.height > frame.width;
     if (pixel_turns && !media::detail::rotate_decoded_frame(frame, *pixel_turns, rotation_scratch))
         return {FrameOrientationResult::InvalidPixels, std::nullopt};
@@ -1291,6 +1301,7 @@ Snapshot CaptureSession::snapshot() const {
     if (status.state == State::Streaming && status.message == L"投屏中") {
         if (!latest_frame_) {
             status.message = L"VIDEO_FRAME_PENDING";
+            status.width = status.height = 0;
         } else {
             switch (orientation_warning_.notice(std::chrono::steady_clock::now())) {
             case detail::UsbOrientationWarningState::Notice::Banner:
@@ -1707,7 +1718,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
             std::vector<std::uint8_t> rotation_scratch;
             std::shared_ptr<media::Nv12FrameBufferPool> bundled_frame_buffers;
             std::optional<unsigned> reported_artwork_rotation;
-            std::optional<std::array<std::uint32_t, 10>> reported_geometry;
+            std::optional<std::array<std::uint32_t, 11>> reported_geometry;
             std::optional<std::array<std::uint32_t, 8>> reported_active_area;
             media::ScreenContentGeometry screen_content;
             const bool screen_content_enabled = native.model_known &&
@@ -2093,7 +2104,8 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                                     : "unknown"));
                     }
                     input_times.push({timestamp_100ns, pending.received_at,
-                        pending.rotation_turns, pending.native_airplay, pending.physical_turns});
+                        pending.rotation_turns, pending.native_airplay, pending.physical_turns,
+                        coremedia::display_rotation_turns(sample.display_rotation)});
                     const double decode_ms = std::chrono::duration<double, std::milli>(
                         std::chrono::steady_clock::now() - decode_started).count();
                     const bool report_decode = video_decode_count % 120 == 0 ||
@@ -2167,24 +2179,27 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                                     active.has_value(), cpu_available, decoded_frame.timestamp_100ns));
                             }
                         }
-                        const std::array<std::uint32_t, 10> geometry{
+                        const std::array<std::uint32_t, 11> geometry{
                             format.width, format.height, decoded_width, decoded_height,
                             rotated_width, rotated_height, decoded_frame.width, decoded_frame.height, rotation_turns,
-                            native_frame ? 1U : 0U};
+                            native_frame ? 1U : 0U, orientation_unavailable ? 1U : 0U};
                         if (reported_geometry != geometry) {
                             reported_geometry = geometry;
                             const auto physical = decoded_frame.device_orientation_turns;
                             const int offset = native_frame && physical && orientation_result.pixel_turns
                                 ? static_cast<int>((rotation_turns + 4U - *physical) % 4U) : -1;
+                            const auto source = !native_frame ? "quicktime" :
+                                !orientation_unavailable ? "springboard" : physical ? "retained" :
+                                orientation_result.pixel_turns ? "attachment" : "unavailable";
                             logging::write(std::format(
-                                "usb_geometry requested={}x{} encoded={}x{} decoded={}x{} rotated={}x{} display={}x{} rotation_turns={} native_airplay={} timestamp={} device_turns={} canvas_offset_turns={}",
+                                "usb_geometry requested={}x{} encoded={}x{} decoded={}x{} rotated={}x{} display={}x{} rotation_turns={} native_airplay={} timestamp={} device_turns={} canvas_offset_turns={} orientation_source={}",
                                 active_display_request.width, active_display_request.height,
                                 format.width, format.height, decoded_width, decoded_height,
                                 rotated_width, rotated_height, decoded_frame.width, decoded_frame.height,
                                 rotation_turns == std::numeric_limits<std::uint32_t>::max()
                                     ? -1 : static_cast<int>(rotation_turns),
                                 native_frame, decoded_frame.timestamp_100ns,
-                                physical ? static_cast<int>(*physical) : -1, offset));
+                                physical ? static_cast<int>(*physical) : -1, offset, source));
                         }
                         if (orientation_result.pixel_turns && reported_rotation != orientation_result.pixel_turns) {
                             reported_rotation = orientation_result.pixel_turns;
@@ -2448,7 +2463,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
             if (!quicktime_active()) {
                 const bool activation_acknowledged =
                     transport::QtUsbConnection::enable_quicktime_configuration(
-                        *qt_context, identity);
+                        *qt_context, identity, stop_token);
                 configuration_restore.arm([&, use_usbdk, identity] {
                     configuration_restore_attempted = true;
                     configuration_restore_result = restore_qt_configuration(
@@ -2762,6 +2777,8 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                     {
                         std::scoped_lock lock(mutex_);
                         content_session_generation.fetch_add(1, std::memory_order_acq_rel);
+                        latest_frame_.reset();
+                        snapshot_.width = snapshot_.height = 0;
                         preview_audio_sync_.clear();
                     }
                     stop_audio_renderer();
@@ -3137,18 +3154,15 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                         fps_sample_frames = snapshot_.video_frames;
                         fps_sample_at = now;
                     }
-                    if (protocol.video_format()) {
-                        if (protocol.video_format()->width == 0 || protocol.video_format()->height == 0) {
-                            failure_stage = FailureStage::VideoStream;
-                            failure_kind = FailureKind::InvalidVideoDimensions;
-                            failure_code = -2106;
-                            throw std::runtime_error(
-                                "QuickTime video stream reported invalid zero dimensions");
-                        }
-                        if (!latest_frame_) {
-                            snapshot_.width = protocol.video_format()->width;
-                            snapshot_.height = protocol.video_format()->height;
-                        }
+                    // The encoded canvas can be portrait throughout a landscape
+                    // game. Publish only decoded, rotated and cropped dimensions.
+                    if (protocol.video_format() &&
+                        (protocol.video_format()->width == 0 || protocol.video_format()->height == 0)) {
+                        failure_stage = FailureStage::VideoStream;
+                        failure_kind = FailureKind::InvalidVideoDimensions;
+                        failure_code = -2106;
+                        throw std::runtime_error(
+                            "QuickTime video stream reported invalid zero dimensions");
                     }
                     if (protocol.audio_format() && protocol.audio_format()->audio) {
                         if (!video_protected || audio_active) {

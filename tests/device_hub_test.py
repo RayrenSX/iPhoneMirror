@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from device_hub import CoreDeviceMirror, DeviceHub, stop_display_media
 from device_management import ACTIONS, HubError
+from pymobiledevice3.exceptions import InvalidServiceError
 
 STOP_FEATURE = 'com.apple.coredevice.feature.stopmediastream'
 STOP_ACTION = 'com.apple.coredevice.action.mediastreamstop'
@@ -153,6 +154,127 @@ class HubTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(stopped['sharesControlMedia'])
             mirror.close.assert_awaited_once()
             self.assertIsNone(self.hub.mirror)
+
+    async def test_standby_subscribes_once_filters_and_retires_on_suspend(self):
+        updates = asyncio.Queue()
+        async def stream(feature, args):
+            self.assertEqual(feature, 'com.apple.coredevice.feature.streamstandbystate')
+            self.assertEqual(args, {})
+            while True:
+                yield await updates.get()
+                updates.task_done()
+
+        self.assertEqual(ACTIONS['standby_state'], {'readOnly': True, 'public': True, 'timeout': 6})
+        channel = media_channel()
+        channel.stream_invoke = stream
+        with patch('device_hub.DeviceInfoService', return_value=channel) as factory:
+            with self.assertRaises(ValueError):
+                await self.hub.request('standby_state', {'id': 'other'})
+            for locked in (True, False):
+                state = {'standByVisible': False, 'lockScreenVisible': locked}
+                await updates.put(dict(state, ignored='private'))
+                if not locked:
+                    await asyncio.wait_for(updates.join(), 1)
+                self.assertEqual(await self.hub.request('standby_state', {}), state)
+            factory.assert_called_once_with(self.owner.rsd)
+            await self.hub.suspend()
+            channel.close.assert_awaited_once()
+            self.assertIsNone(self.hub.standby.value)
+
+    async def test_standby_rejects_malformed_status(self):
+        async def stream(*_):
+            yield {'standByVisible': False, 'lockScreenVisible': 'unknown'}
+        channel = media_channel()
+        channel.stream_invoke = stream
+        with patch('device_hub.DeviceInfoService', return_value=channel):
+            with self.assertRaises(HubError) as failure:
+                await self.hub.request('standby_state', {})
+            self.assertEqual(failure.exception.code, 'DEVICE_HUB_UNAVAILABLE')
+            await self.hub.close()
+            channel.close.assert_awaited_once()
+
+    async def test_standby_distinguishes_missing_service_from_connection_failure(self):
+        for error, code in [(InvalidServiceError('deviceinfo', 'fixture', '27.0'), 'CAPABILITY_NOT_SUPPORTED'),
+                            (ConnectionResetError(), 'DEVICE_HUB_UNAVAILABLE')]:
+            channel = media_channel()
+            channel.connect.side_effect = error
+            with patch('device_hub.DeviceInfoService', return_value=channel):
+                with self.assertRaises(HubError) as failure:
+                    await self.hub.request('standby_state', {})
+                self.assertEqual(failure.exception.code, code)
+                channel.close.assert_awaited_once()
+        await self.hub.close()
+
+    async def test_video_reports_preserve_idle_screen_and_detect_lost_tunnel(self):
+        mirror = CoreDeviceMirror(self.owner, 'iPhoneMirror.CoreDevice.' + 'e' * 32, 0, 0)
+        mirror.session_id = uuid.uuid4()
+        mirror.close = AsyncMock()
+        mirror.pipeline.last_video = now = 0
+        feedback = SimpleNamespace(last_sr_at=0)
+        mirror.pipeline.feedback[0] = feedback
+        self.hub.mirror = mirror
+        probes = []
+
+        async def tick(_):
+            nonlocal now
+            now += 1
+            self.assertLessEqual(now, 66)
+            if now <= 40:
+                feedback.last_sr_at = now
+
+        async def query(*_):
+            probes.append(now)
+            if len(probes) == 1:
+                feedback.last_sr_at = now  # resumed during the query
+                return 'ended'
+            return 'unreachable'
+
+        with (patch('device_hub.time', SimpleNamespace(monotonic=lambda: now)),
+              patch('device_hub.asyncio.sleep', side_effect=tick),
+              patch('device_hub._media_session_state', side_effect=query)):
+            await self.hub._watch_mirror(mirror)
+        self.assertEqual(probes, [46, 52, 58, 64])
+        mirror.close.assert_awaited_once()
+
+    async def test_active_silent_session_resets_transport_failures(self):
+        mirror = CoreDeviceMirror(self.owner, 'iPhoneMirror.CoreDevice.' + 'e' * 32, 0, 0)
+        mirror.session_id = uuid.uuid4()
+        mirror.close = AsyncMock()
+        self.hub.mirror = mirror
+        mirror.pipeline.last_video = now = 0
+        feedback = SimpleNamespace(last_sr_at=0)
+        mirror.pipeline.feedback[0] = feedback
+        active = media_status(str(mirror.session_id))
+        responses = [active] * 5 + [TimeoutError(), ConnectionResetError(), active,
+                     TimeoutError(), EOFError(), {'sessions': [{}]}, TimeoutError(),
+                     ConnectionResetError(), TimeoutError()]
+        probes = []
+
+        async def tick(_):
+            nonlocal now
+            now += 1
+            self.assertLessEqual(now, 5 + 6 * len(responses))
+            if now <= 5:
+                feedback.last_sr_at = now
+
+        async def query():
+            response = responses[len(probes)]
+            probes.append(now)
+            if isinstance(response, Exception):
+                raise response
+            return response
+
+        def channel(_):
+            service = media_channel()
+            service.get_media_stream_server_status.side_effect = query
+            return service
+
+        with (patch('device_hub.time', SimpleNamespace(monotonic=lambda: now)),
+              patch('device_hub.asyncio.sleep', side_effect=tick),
+              patch('device_hub.DisplayService', side_effect=channel)):
+            await self.hub._watch_mirror(mirror)
+        self.assertEqual(probes, [5 + 6 * i for i in range(1, len(responses) + 1)])
+        mirror.close.assert_awaited_once()
 
     async def test_mirror_survives_video_silence_and_stops_on_pipe_failure(self):
         mirror = CoreDeviceMirror(self.owner, 'iPhoneMirror.CoreDevice.' + 'e' * 32, 0, 0)

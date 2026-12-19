@@ -752,12 +752,67 @@ void test_ipad_native_usb_orientation() {
             }
         }
     };
-    // At device turns 3 the mini (#109) and Pro already encode upright
-    // landscape pixels. Air 5 and A16 still need three clockwise turns.
+    // Even, quarter-scale dimensions keep the repeated pixel rotations cheap.
+    for (const auto& panel : iPhoneMirror::devices::AppleDisplays) {
+        const auto short_edge = (panel.width + 4U) / 8U * 2U;
+        const auto long_edge = (panel.height + 4U) / 8U * 2U;
+        if (panel.product_type.starts_with(L"iPhone")) {
+            verify_native_canvas(panel.product_type, short_edge, long_edge, 0,
+                "iPhone portrait canvas keeps its original physical rotation");
+            // A known phone must never receive the tablet correction, even
+            // for a landscape video with exactly the aspect of an iPad.
+            for (unsigned direction = 0; direction < 4; ++direction) {
+                auto frame = make_frame(512, 384, encoded[direction]);
+                const auto result = apply_video_input_metadata(frame,
+                    VideoInputMetadata{0, now, direction, true}, true, now,
+                    std::nullopt, nullptr, panel.product_type);
+                check(result.pixel_turns == direction && corners_of(frame) == upright &&
+                        frame.device_orientation_turns == direction,
+                    "iPhone 4:3 video retains its own rotation in all directions");
+            }
+            continue;
+        }
+        if (!panel.product_type.starts_with(L"iPad")) continue;
+        verify_native_canvas(panel.product_type, long_edge, short_edge, 1,
+            "iPad fixed landscape canvas follows all four physical directions");
+        verify_native_canvas(panel.product_type, short_edge, long_edge, 0,
+            "iPad fixed portrait canvas follows all four physical directions");
+        for (unsigned direction = 0; direction < 4; ++direction) {
+            const auto width = direction & 1U ? long_edge : short_edge;
+            const auto height = direction & 1U ? short_edge : long_edge;
+            auto frame = make_frame(width, height, upright);
+            const auto result = apply_video_input_metadata(frame,
+                VideoInputMetadata{0, now, std::nullopt, false, direction}, false, now,
+                std::nullopt, nullptr, panel.product_type);
+            check(result.status == FrameOrientationResult::Applied && !result.pixel_turns &&
+                    frame.width == width && frame.height == height && corners_of(frame) == upright &&
+                    frame.device_orientation_turns == direction,
+                "iPad demo keeps device-oriented pixels unchanged in every direction");
+        }
+    }
+    // Replay actual full-resolution canvases, including scaled and aligned input.
     verify_native_canvas(L"iPad14,1", 2266, 1488, 1,
         "iPad mini native USB restores upright content and dimensions from a fixed landscape canvas");
     verify_native_canvas(L"iPad14,2", 2266, 1488, 1,
         "iPad mini cellular with the same native landscape canvas uses the same pixel transform");
+    verify_native_canvas(L"iPad8,1", 2778, 1940, 1,
+        "2018 iPad Pro 11 keeps the reported USB landscape canvas upright through physical rotations");
+    verify_native_canvas(L"iPad8,4", 2388, 1668, 1,
+        "2018 iPad Pro 11 also handles a panel-sized landscape canvas");
+    verify_native_canvas(L"iPad14,3", 2778, 1940, 1,
+        "#125 M2 landscape canvas keeps both horizontal sides upright");
+    verify_native_canvas(L"iPad14,3", 3094, 2160, 1,
+        "#125 M2 scaled landscape canvas applies the panel offset exactly once");
+    verify_native_canvas(L"iPad14,3", 2388, 1668, 1,
+        "#125 M2 panel-sized canvas restores both portrait orientations");
+    verify_native_canvas(L"", 2778, 1940, 1,
+        "the reported USB canvas still follows rotation when product metadata is missing");
+    verify_native_canvas(L"", 1125, 2436, 0,
+        "iPhone 12 mini retains its portrait reference during an anonymous USB start");
+    verify_native_canvas(L"iPhone18,3", 1206, 2622, 0,
+        "iPhone 17 native AirPlay uses its portrait reference");
+    verify_native_canvas(L"iPad99,1", 2048, 1536, 1,
+        "an uncatalogued iPad can use a known tablet aspect");
     verify_native_canvas(L"iPad16,3", 2420, 1668, 1,
         "iPad Pro M4 native USB keeps the 2420x1668 canvas upright at device turns 3 and follows rotation");
     verify_native_canvas(L"iPad16,3", 1920, 1324, 1,
@@ -792,12 +847,42 @@ void test_ipad_native_usb_orientation() {
             !unknown.device_orientation_turns && corners_of(unknown) == encoded[1],
         "a session with no physical observation preserves its encoded canvas");
 
+    // A new landscape game can reuse the previous connection's PTS. Its
+    // own sample attachment is a pixel transform, not a SpringBoard value.
+    for (unsigned turns : {1U, 3U}) {
+        VideoInputMetadataQueue queue;
+        queue.push({0, now, 0U, true});
+        queue.clear();
+        const auto wire = turns == 1 ? 4U : 7U;
+        queue.push({0, now, std::nullopt, true, std::nullopt,
+            iPhoneMirror::coremedia::display_rotation_turns(wire)});
+        auto game = make_frame(390, 844, encoded[turns]);
+        const auto first = apply_video_input_metadata(game, queue.take(0), true, now,
+            std::nullopt, nullptr, L"iPhone13,1");
+        check(first.status == FrameOrientationResult::OrientationUnavailable &&
+            first.pixel_turns == turns && game.width == 844 && game.height == 390 &&
+            corners_of(game) == upright && !game.device_orientation_turns,
+            "#132 a reopened game uses its own attachment until the system observer is ready");
+        auto resumed = make_frame(390, 844, encoded[turns]);
+        const auto verified = apply_video_input_metadata(resumed,
+            VideoInputMetadata{0, now, turns, true, std::nullopt, 0U}, true, now);
+        check(verified.status == FrameOrientationResult::Applied && verified.pixel_turns == turns &&
+            resumed.device_orientation_turns == turns && corners_of(resumed) == upright,
+            "verified SpringBoard direction supersedes a conflicting attachment");
+    }
+    auto tablet = make_frame(1194, 834, upright);
+    const auto waiting = apply_video_input_metadata(tablet,
+        VideoInputMetadata{0, now, std::nullopt, true, std::nullopt, 0U}, true, now,
+        std::nullopt, nullptr, L"iPad14,3");
+    check(waiting.pixel_turns == 0U && !tablet.device_orientation_turns && corners_of(tablet) == upright,
+        "an attachment on a landscape iPad canvas does not get another quarter turn");
+
     const auto check_identity = [&](std::wstring_view model, bool native, unsigned width, unsigned height) {
         auto frame = make_frame(width, height, upright);
         const auto result = apply_video_input_metadata(frame, VideoInputMetadata{0, now, 0U, native},
             native, now, std::nullopt, nullptr, model);
         check(result.pixel_turns == 0U && frame.width == width && frame.height == height && corners_of(frame) == upright,
-            "canvas correction is limited to the verified native USB model and landscape input");
+            "canvas correction requires native USB and a matching landscape iPad panel");
     };
     check_identity(L"iPad14,1", false, 2266, 1488);
     check_identity(L"iPad14,1", true, 1488, 2266);
@@ -805,13 +890,24 @@ void test_ipad_native_usb_orientation() {
     check_identity(L"iPad14,2", false, 2266, 1488);
     check_identity(L"iPad14,2", true, 1488, 2266);
     check_identity(L"iPad14,2", true, 1920, 1080);
+    check_identity(L"iPad8,1", false, 1718, 1200);
+    check_identity(L"iPad8,1", false, 2778, 1940);
+    check_identity(L"iPad8,1", true, 1940, 2778);
+    check_identity(L"iPad8,1", true, 1920, 1080);
+    check_identity(L"iPad8,5", true, 2778, 1940);
+    check_identity(L"iPhone13,4", true, 2778, 1940);
+    check_identity(L"", true, 1920, 1080);
+    check_identity(L"", true, 2778, 1950);
+    check_identity(L"iPad99,1", true, 1920, 1080);
+    check_identity(L"", false, 2778, 1940);
     check_identity(L"iPad16,3", false, 2420, 1668);
     check_identity(L"iPad16,3", true, 1668, 2420);
     check_identity(L"iPad16,3", true, 1324, 1920);
     check_identity(L"iPad16,3", false, 1920, 1324);
     check_identity(L"iPad16,3", true, 1080, 1080);
     check_identity(L"iPad16,3", true, 1920, 1080);
-    check_identity(L"iPad15,7", true, 2420, 1668);
+    verify_native_canvas(L"iPad15,7", 2420, 1668, 1,
+        "a landscape canvas within 1% of the A16 panel uses the same reference as other iPads");
     check_identity(L"iPad15,7", true, 2266, 1488);
 }
 

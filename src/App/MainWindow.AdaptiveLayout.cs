@@ -17,7 +17,15 @@ public partial class MainWindow
     private double _completeResizePreviewWidth;
     private bool _completePreviewAtResizeLimit;
     private bool _completeHorizontalResize;
-    private double WorkspaceReadingScale => TryFindResource("BodyFontSize") is double size ? size / 14 : 1;
+    // Changing the Windows text size does not necessarily resize the workspace.
+    // Observe the same resource as the text, even when no SizeChanged event fires.
+    private static readonly DependencyProperty WorkspaceBodySizeProperty = DependencyProperty.Register(
+        "WorkspaceBodySize", typeof(double), typeof(MainWindow), new PropertyMetadata(14d, (sender, _) =>
+        {
+            if (sender is MainWindow { IsLoaded: true } window)
+                window.OnWorkspaceLayoutChanged(window, new RoutedEventArgs());
+        }));
+    private double WorkspaceReadingScale => (double)GetValue(WorkspaceBodySizeProperty) / 14;
     private double WorkspaceSidebarReadingFactor => 1 + .5 * (WorkspaceReadingScale - 1);
     private double WorkspaceLeftWidth => Controls.WorkspaceRevealPanel.DefaultLeftContentWidth * WorkspaceSidebarReadingFactor;
     private double WorkspaceRightWidth => Controls.WorkspaceRevealPanel.DefaultRightContentWidth * WorkspaceSidebarReadingFactor;

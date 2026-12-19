@@ -17,6 +17,8 @@ public partial class App : Application
     static App()
     {
         WpfLayoutCompatibility.Enable();
+        ToolTipPresentation.Register();
+        IPhoneMirror.UI.Controls.KeyboardFocusCue.Register();
         EventManager.RegisterClassHandler(typeof(ComboBox), Mouse.PreviewMouseWheelEvent,
             new MouseWheelEventHandler(OnComboBoxPreviewMouseWheel));
     }
@@ -199,10 +201,19 @@ public partial class App : Application
         Dispatcher.BeginInvoke(() =>
         {
             if (Interlocked.Exchange(ref _remoteShutdownRequested, 1) != 0) return;
-            DiagnosticLogger.Info("lifecycle", "remote_shutdown_requested");
-            if (MainWindow is MainWindow main) main.ExitApplication();
-            else if (MainWindow is { } window) window.Close();
-            else Shutdown(0);
+            try
+            {
+                DiagnosticLogger.Info("lifecycle", "remote_shutdown_requested");
+                if (MainWindow is MainWindow main) main.ExitApplication();
+                else if (MainWindow is { } window) window.Close();
+                else Shutdown(0);
+            }
+            finally
+            {
+                // A dirty editor can cancel Closing. A later launch must be
+                // able to request another normal shutdown after the user saves.
+                Interlocked.Exchange(ref _remoteShutdownRequested, 0);
+            }
         });
     }
 

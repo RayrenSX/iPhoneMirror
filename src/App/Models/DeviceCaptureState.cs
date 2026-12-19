@@ -74,7 +74,6 @@ internal sealed class DeviceCaptureState
     // shortcut is queued. Comparing only the final size misses that change.
     internal long SourceGeometryRevision { get; private set; }
     internal (uint Width, uint Height) LastDuoPanelGeometry { get; private set; }
-    internal uint RenderedDuoPanelRevision { get; set; }
     internal (uint Width, uint Height) SourceGeometry
     {
         get => _sourceGeometry;
@@ -123,7 +122,6 @@ internal sealed class DeviceCaptureState
         IsMirroring = false;
         SourceGeometry = default;
         LastDuoPanelGeometry = default;
-        RenderedDuoPanelRevision = 0;
         VideoProtected = false;
         HasUsbOrientationWarning = false;
         ProtectedAudioActive = false;

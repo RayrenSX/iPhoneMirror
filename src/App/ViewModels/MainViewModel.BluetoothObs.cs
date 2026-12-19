@@ -8,7 +8,6 @@ internal sealed partial class MainViewModel
 {
     private BluetoothObsRelay? _bluetoothObsRelay;
     private DeviceCaptureState? _bluetoothObsDevice;
-    private bool _restoreBluetoothObsRoute;
     private bool _bluetoothObsStopping;
     private string _bluetoothObsStatus = "BluetoothObsOff";
 
@@ -17,7 +16,7 @@ internal sealed partial class MainViewModel
     public bool CanChangeProjectionAudioRoute => CanSelectDeviceAudio && !BluetoothObsOwnsAudioRoute;
 
     public bool CanToggleBluetoothObs => !_disposed && !_bluetoothObsStopping &&
-        (_bluetoothObsRelay is not null || (CanSelectDeviceAudio && HasCaptureSession));
+        (_bluetoothObsRelay is not null || ProjectionAudioOnDevice);
 
     public bool BluetoothObsEnabled
     {
@@ -30,11 +29,11 @@ internal sealed partial class MainViewModel
         }
     }
 
-    public string BluetoothObsStatus => LocalizationService.Get(_bluetoothObsStatus != "BluetoothObsOff"
-        ? _bluetoothObsStatus
-        : SelectedDevice is null or { IsWireless: true } or { IsMediaCast: true } or { IsPairedNetwork: true } || !HasCaptureSession
-            ? "BluetoothObsOff"
-            : !CanToggleBluetoothObs ? "BluetoothObsUnavailable" : "BluetoothObsAvailable");
+    public string BluetoothObsStatus => LocalizationService.Get(
+        BluetoothObsOwnsAudioRoute ? _bluetoothObsStatus :
+        SelectedDevice is null ? "StatusWaitingDevice" :
+        !ProjectionAudioOnDevice ? "BluetoothObsOff" :
+        _bluetoothObsStatus == "BluetoothObsOff" ? "BluetoothObsAvailable" : _bluetoothObsStatus);
     public string BluetoothObsInput => BluetoothObsRelay.Input;
     public bool ShowBluetoothObsInput => _bluetoothObsStatus == "BluetoothObsReady";
 
@@ -43,20 +42,8 @@ internal sealed partial class MainViewModel
         if (!CanToggleBluetoothObs || SelectedDevice is not { } device || CurrentDeviceSession is not { } state)
             return;
 
-        var restoreRoute = !state.AudioOnDevice;
-        if (restoreRoute)
-        {
-            ProjectionAudioOnDevice = true;
-            if (!state.AudioOnDevice)
-            {
-                UpdateBluetoothObsStatus("BluetoothObsRouteFailed");
-                return;
-            }
-        }
-
         var relay = new BluetoothObsRelay();
         _bluetoothObsDevice = state;
-        _restoreBluetoothObsRoute = restoreRoute;
         _bluetoothObsRelay = relay;
         UpdateBluetoothObsStatus("BluetoothObsStarting");
         relay.Start(device.Name);
@@ -82,22 +69,13 @@ internal sealed partial class MainViewModel
     private async Task StopBluetoothObsAsync(string status = "BluetoothObsOff")
     {
         if (_bluetoothObsRelay is not { } relay) return;
-        var device = _bluetoothObsDevice;
-        var restoreRoute = _restoreBluetoothObsRoute;
         _bluetoothObsRelay = null;
         _bluetoothObsDevice = null;
-        _restoreBluetoothObsRoute = false;
         _bluetoothObsStopping = true;
         UpdateBluetoothObsStatus("BluetoothObsStopping");
         try
         {
             await relay.DisposeAsync();
-            if (restoreRoute && device is not null && device.AudioOnDevice)
-            {
-                if (_disposed || !device.HasSession ||
-                    ApplyProjectionAudio(device, (uint)device.AudioBuffer, device.SyncAudioPreview, deviceOutput: false))
-                    device.AudioOnDevice = false;
-            }
         }
         finally
         {
@@ -127,8 +105,10 @@ internal sealed partial class MainViewModel
     private void UpdateBluetoothObsTarget()
     {
         if (_bluetoothObsDevice is { } state &&
-            (!ReferenceEquals(CurrentDeviceSession, state) || !state.HasSession))
+            (!ReferenceEquals(CurrentDeviceSession, state) || !ProjectionAudioOnDevice))
             _ = StopBluetoothObsAsync();
+        else if (!BluetoothObsOwnsAudioRoute && !ProjectionAudioOnDevice)
+            _bluetoothObsStatus = "BluetoothObsOff";
         NotifyBluetoothObsProperties();
     }
 }

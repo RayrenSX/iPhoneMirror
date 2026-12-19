@@ -98,6 +98,13 @@ public partial class MainWindow
 
     private void ConfigureIndependentAltWindowMove(Windows.NativePreviewWindow preview)
     {
+        preview.BackgroundInputEnabled = () => _viewModel.BackgroundPreviewInput && !_bossKeyHidden &&
+            !_mappingClosing && _mappingWindow?.IsEditing != true && _shortcutSettingsWindow is null;
+        preview.BackgroundPointerInput = input => OnBackgroundPointer(preview, input);
+        preview.ActivationChanged += active =>
+        {
+            if (active) ReleaseBackgroundTouches(preview);
+        };
         preview.ReadAltKeyFromHook = () => _keyboardHook == 0 ? null :
             (_keyboardRouter.PressedModifiers & Services.KeyboardShortcut.Alt) != 0;
         preview.AltPointerModeChanged += active =>

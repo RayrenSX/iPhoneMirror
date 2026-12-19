@@ -139,7 +139,8 @@ public partial class MainWindow
         var (width, height) = MainPreviewDimensions;
         var sourceInput = new PreviewPointerEventArgs(input.Kind, input.X, input.Y, input.Button, input.Wheel,
             input.SurfaceWidth, input.SurfaceHeight, width, height,
-            input.Rotation, input.TouchId, input.SourceWindow) { WindowsButtons = input.WindowsButtons };
+            input.Rotation, input.TouchId, input.SourceWindow)
+        { WindowsButtons = input.WindowsButtons, MouseKeys = input.MouseKeys };
         return PhoneFrameGeometry.MapPointer(frame, rotation, sourceInput);
     }
 }

@@ -72,6 +72,50 @@ var diagnosticTestRoot = args is ["--component-public-uxplay", var componentPubl
 Environment.SetEnvironmentVariable("IPHONE_MIRROR_APP_LOG_DIRECTORY",
     diagnosticTestRoot, EnvironmentVariableTarget.Process);
 
+if (args is ["--ipad-pointer"])
+{
+    VerifyIPadPointerMapping();
+    Console.WriteLine("iPad preview pointer mapping passed.");
+    return;
+}
+
+static void VerifyIPadPointerMapping()
+{
+    // Native capture has already made the picture upright. Only a manual
+    // window rotation must be undone when converting a displayed point.
+    var panels = AppleDisplayCatalog.Products.Where(p => p.Family == "iPad")
+        .Select(p => (p.Width, p.Height)).Append((1940u, 2778u));
+    foreach (var (shortEdge, longEdge) in panels)
+    foreach (var landscape in new[] { false, true })
+    for (var rotation = 0; rotation < 4; ++rotation)
+    {
+        var wide = landscape ^ ((rotation & 1) != 0);
+        var width = wide ? longEdge : shortEdge;
+        var height = wide ? shortEdge : longEdge;
+        // Same device point (1/4, 1/8) after each clockwise window turn.
+        var (x, y) = rotation switch
+        {
+            1 => (0.875, 0.25),
+            2 => (0.75, 0.875),
+            3 => (0.125, 0.75),
+            _ => (0.25, 0.125)
+        };
+        // Use a square client so the shorter axis is letterboxed.
+        var click = PreviewCoordinateMapper.Normalize(x * width + (longEdge - width) / 2.0,
+            y * height + (longEdge - height) / 2.0, longEdge, longEdge, width, height);
+        var point = click ?? throw new InvalidOperationException("iPad click missed the picture");
+        var normal = BluetoothMouseOrientationMapper.MapNormalized(point.X, point.Y, width, height,
+            rotation, BluetoothMouseDirection.Up, BluetoothMouseDirection.Up, false, false);
+        Equal(true, Math.Abs(normal.X - 0.25) < 1e-9 && Math.Abs(normal.Y - 0.125) < 1e-9,
+            "default iPad pointer mapping removes only manual window rotation");
+        var mapped = BluetoothMouseOrientationMapper.MapNormalized(point.X, point.Y, width, height,
+            rotation, BluetoothMouseDirection.Up, BluetoothMouseDirection.Right, false, false);
+        var expected = landscape ? (0.875, 0.25) : (0.25, 0.125);
+        Equal(true, Math.Abs(mapped.X - expected.Item1) < 1e-9 && Math.Abs(mapped.Y - expected.Item2) < 1e-9,
+            $"iPad pointer follows the physical orientation at {width}x{height} with window rotation {rotation}");
+    }
+}
+
 if (args is ["--apple-device-identity"])
 {
     VerifyAppleDeviceIdentity();
@@ -2762,6 +2806,10 @@ Equal(LocalizationService.Get("CaptureActionNativeAirPlayDirection"),
     "native B direction failure explains retry without a low-resolution fallback");
 Equal(LocalizationService.Get("CaptureActionVideoRetry"), compactCaptureGuidance,
     "capture failure prompts tell the user how to recover");
+Equal(LocalizationService.Get("CaptureActionNoFirstFrame"),
+    CaptureErrorGuidance.UserMessage(CaptureFailureKind.NoVideoFrames,
+        CaptureFailureStage.VideoStream, -2105, "QuickTime session established but no video frame arrived"),
+    "a first-frame timeout should suggest unlocking the screen before retrying");
 Equal(false, compactCaptureGuidance.Contains("-42", StringComparison.Ordinal) ||
     compactCaptureGuidance.Contains("1920x1080", StringComparison.Ordinal),
     "short capture status guidance omits raw native details");
@@ -3795,6 +3843,7 @@ bluetoothRoutes.BeginTarget("00008101-DEVICE-D", ["client-f"],
     clearPreviousBinding: true);
 Equal("client-g", bluetoothRoutes.Refresh(["client-f", "client-g"]),
     "explicitly restarting control clears the selected device's stale client binding");
+VerifyIPadPointerMapping();
 var rightFromUp = BluetoothMouseOrientationMapper.Map(0, -10, 1206, 2622, 0,
     BluetoothMouseDirection.Up, BluetoothMouseDirection.Right, false, false);
 Equal((0d, -10d), rightFromUp,
@@ -3839,7 +3888,7 @@ try
     });
     Equal("v1.3.1", fallbackRelease?.TagName,
         "release check falls back to official GitHub Raw metadata when the API fails");
-    Sequence(["api.github.com", "raw.githubusercontent.com"], releaseRequests,
+    Sequence(["api.github.com", "raw.githubusercontent.com", "gitee.com"], releaseRequests,
         "release metadata lookup does not fetch full notes before version comparison");
     Equal("完整中文说明", LocalizedReleaseNotes.Body(fallbackRelease!, "zh-CN"),
         "fallback manifest includes the selected language without a notes request");
@@ -3853,6 +3902,30 @@ try
     Equal(1, releaseRequests.Count(host => host.Equals("raw.githubusercontent.com",
             StringComparison.OrdinalIgnoreCase)),
         "disabled metadata fallback does not add another GitHub Raw request");
+
+    Equal(1, releaseRequests.Count(host => host == "gitee.com"), "disabled mirrors skip Gitee");
+    var allStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var started = 0;
+    var redirectPath = "/RayrenSX/Mirract/raw/main/updates/releases.json";
+    using var parallelHttp = new HttpClient(new StubHttpMessageHandler(async (request, token) =>
+    {
+        if (Interlocked.Increment(ref started) == 3) allStarted.TrySetResult();
+        await allStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+        var uri = request.RequestUri!;
+        if (uri.Host == "api.github.com") throw new IOException("interrupted");
+        if (uri.Host == "raw.githubusercontent.com")
+            return HttpResponse(request, new StringContent(releaseFixture.Replace("1.3.1", "1.3.0")));
+        request.RequestUri = new Uri("https://raw.giteeusercontent.com" + redirectPath + "?signature=test");
+        return HttpResponse(request, new StringContent(releaseFixture));
+    }));
+    using var parallelClient = new GitHubReleaseClient(parallelHttp);
+    var mirrored = new UpdateSettings { AllowMirrorFallback = true, NotifyStableReleases = true,
+        NotifyPrereleaseReleases = false };
+    Equal("v1.3.1", (await parallelClient.GetLatestAsync(mirrored))?.TagName,
+        "concurrent checks select newer Gitee metadata after a trusted redirect");
+    redirectPath = "/other/repo/raw/main/updates/releases.json";
+    Equal("v1.3.0", (await parallelClient.GetLatestAsync(mirrored))?.TagName,
+        "another repository cannot supply Gitee metadata");
 
     var oversizedReleaseList = System.Text.Encoding.UTF8.GetBytes(
         new string('x', 4 * 1024 * 1024 + 1));

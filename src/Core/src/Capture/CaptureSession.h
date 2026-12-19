@@ -51,6 +51,9 @@ struct VideoInputMetadata {
     std::optional<unsigned> rotation_turns;
     bool native_airplay{};
     std::optional<unsigned> physical_turns;
+    // QuickTime attachment 29 is relative to the encoded pixels. It is
+    // distinct from SpringBoard's physical orientation, especially on iPad.
+    std::optional<unsigned> canvas_turns;
 };
 
 class VideoInputMetadataQueue {

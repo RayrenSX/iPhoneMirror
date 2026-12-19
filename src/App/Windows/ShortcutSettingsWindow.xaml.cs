@@ -37,6 +37,7 @@ public partial class ShortcutSettingsWindow : IPhoneMirror.UI.Controls.RoundedWi
             var row = new ShortcutBindingRow(action,
                 shortcuts.TryGetValue(action, out var shortcut)
                     ? shortcut : KeyboardShortcut.DefaultFor(action));
+            if (row.IsTouch) row.AssignTouch = shortcut => TryAssignShortcut(row, shortcut);
             Rows.Add(row);
             var category = GetCategory(action);
             var section = Sections.FirstOrDefault(candidate =>
@@ -101,6 +102,7 @@ public partial class ShortcutSettingsWindow : IPhoneMirror.UI.Controls.RoundedWi
             e.Handled = true;
             return;
         }
+        if (row.IsTouch) return; // Keep normal keyboard navigation in the combo box.
         if (!KeyboardShortcut.TryCreate(key, Keyboard.Modifiers, out var shortcut))
         {
             StatusText = LocalizationService.Get("ShortcutSettingsInvalid");
@@ -120,6 +122,20 @@ public partial class ShortcutSettingsWindow : IPhoneMirror.UI.Controls.RoundedWi
             return;
         }
         if ((sender as FrameworkElement)?.DataContext is not ShortcutBindingRow row) return;
+        if (row.IsTouch)
+        {
+            if (sender is System.Windows.Controls.ComboBox { IsDropDownOpen: true } ||
+                e.ChangedButton == MouseButton.Left && Keyboard.Modifiers == ModifierKeys.None) return;
+            var modifiers = Keyboard.Modifiers;
+            if (e.ChangedButton != MouseButton.Left || (modifiers & (ModifierKeys.Windows | ModifierKeys.Alt)) != 0)
+                StatusText = LocalizationService.Get("TouchShortcutHint");
+            else
+                TryAssignShortcut(row, KeyboardShortcut.TouchShortcut(
+                    (modifiers.HasFlag(ModifierKeys.Shift) ? KeyboardShortcut.Shift : 0) |
+                    (modifiers.HasFlag(ModifierKeys.Control) ? KeyboardShortcut.Control : 0)));
+            e.Handled = true;
+            return;
+        }
         var button = e.ChangedButton switch
         {
             MouseButton.Right => ShortcutMouseButton.Right,
@@ -215,6 +231,7 @@ public partial class ShortcutSettingsWindow : IPhoneMirror.UI.Controls.RoundedWi
             BluetoothShortcutAction.LockScreen => ShortcutBindingCategory.Control,
             BluetoothShortcutAction.BossKey => ShortcutBindingCategory.Control,
             BluetoothShortcutAction.Siri => ShortcutBindingCategory.Assistant,
+            BluetoothShortcutAction.TwoFingerTouch or BluetoothShortcutAction.ThreeFingerTouch => ShortcutBindingCategory.Touch,
             _ => ShortcutBindingCategory.Navigation,
         };
 }
@@ -224,6 +241,7 @@ public enum ShortcutBindingCategory
     Control,
     Navigation,
     Assistant,
+    Touch,
 }
 
 public sealed class ShortcutBindingSection : INotifyPropertyChanged
@@ -235,6 +253,7 @@ public sealed class ShortcutBindingSection : INotifyPropertyChanged
     }
 
     internal ShortcutBindingCategory Category { get; }
+    public bool IsTouch => Category == ShortcutBindingCategory.Touch;
     public ObservableCollection<ShortcutBindingRow> Rows { get; } = [];
     public bool HasBoundRows => Rows.Any(row => row.IsBound);
     public string Title { get; private set; } = string.Empty;
@@ -255,6 +274,7 @@ public sealed class ShortcutBindingSection : INotifyPropertyChanged
         {
             ShortcutBindingCategory.Control => "ShortcutSettingsCategoryControl",
             ShortcutBindingCategory.Navigation => "ShortcutSettingsCategoryNavigation",
+            ShortcutBindingCategory.Touch => "ShortcutSettingsCategoryTouch",
             ShortcutBindingCategory.Assistant => "ShortcutSettingsCategoryAssistant",
             _ => "ShortcutSettingsCategoryControl",
         });
@@ -275,6 +295,22 @@ public sealed class ShortcutBindingRow : INotifyPropertyChanged
         RefreshLabel();
     }
     internal BluetoothShortcutAction Action { get; }
+    public bool IsTouch => Action is BluetoothShortcutAction.TwoFingerTouch or BluetoothShortcutAction.ThreeFingerTouch;
+    private static readonly uint[] TouchModifiers = [0, KeyboardShortcut.Shift, KeyboardShortcut.Control,
+        KeyboardShortcut.Shift | KeyboardShortcut.Control];
+    internal Func<KeyboardShortcut, bool>? AssignTouch { get; set; }
+    public string[] TouchChoices => IsTouch
+        ? TouchModifiers.Select(m => KeyboardShortcut.TouchShortcut(m).DisplayText).ToArray() : [];
+    public int TouchChoice
+    {
+        get => IsTouch ? Array.IndexOf(TouchModifiers, Shortcut.Modifiers) : -1;
+        set
+        {
+            if (!IsTouch || value == TouchChoice || value < 0 || value >= TouchModifiers.Length) return;
+            if (AssignTouch?.Invoke(KeyboardShortcut.TouchShortcut(TouchModifiers[value])) != true)
+                OnPropertyChanged(nameof(TouchChoice));
+        }
+    }
     internal KeyboardShortcut DefaultShortcut { get; }
     public string Label { get; private set; } = string.Empty;
     public string ShortcutText => _shortcut.DisplayText;
@@ -288,6 +324,7 @@ public sealed class ShortcutBindingRow : INotifyPropertyChanged
             _shortcut = value;
             OnPropertyChanged(nameof(ShortcutText));
             OnPropertyChanged(nameof(IsBound));
+            if (IsTouch) OnPropertyChanged(nameof(TouchChoice));
         }
     }
     internal void RefreshLabel()
@@ -301,6 +338,8 @@ public sealed class ShortcutBindingRow : INotifyPropertyChanged
             BluetoothShortcutAction.NotificationCenter => "ShortcutSettingsNotificationCenter",
             BluetoothShortcutAction.AppSwitcher => "ShortcutSettingsAppSwitcher",
             BluetoothShortcutAction.Home => "ShortcutSettingsHome",
+            BluetoothShortcutAction.TwoFingerTouch => "ShortcutTwoFingerTouch",
+            BluetoothShortcutAction.ThreeFingerTouch => "ShortcutThreeFingerTouch",
             BluetoothShortcutAction.SwipeBack => "ShortcutSettingsSwipeBack",
             BluetoothShortcutAction.BossKey => "ShortcutSettingsBossKey",
             BluetoothShortcutAction.Dock => "ShortcutSettingsDock",
@@ -311,6 +350,12 @@ public sealed class ShortcutBindingRow : INotifyPropertyChanged
             _ => "ShortcutSettingsBluetoothControl",
         });
         OnPropertyChanged(nameof(Label));
+        if (IsTouch)
+        {
+            OnPropertyChanged(nameof(TouchChoices));
+            OnPropertyChanged(nameof(TouchChoice));
+        }
+        OnPropertyChanged(nameof(ShortcutText));
     }
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new(name));

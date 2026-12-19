@@ -39,11 +39,13 @@ internal sealed class UsbProjectionModeOption(UsbProjectionMode mode, string lab
 {
     public UsbProjectionMode Mode { get; } = mode;
     public string Label => LocalizationService.Get(labelResourceKey);
+    public string CompactLabel => Mode == UsbProjectionMode.AirPlay ? "AirPlay" : LocalizationService.Get("ProtocolDemoLabel");
     public string Advantage => LocalizationService.Get(advantageResourceKey);
     public string Disadvantage => LocalizationService.Get(disadvantageResourceKey);
     public string Notice => LocalizationService.Get(noticeResourceKey);
     internal void NotifyLanguageChanged()
     {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CompactLabel)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Label)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Advantage)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Disadvantage)));
@@ -452,6 +454,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     internal bool IsUpdatingApplicationDisplayMode { get; private set; }
 
     public bool CanCustomizeInterfaceVisibility => SelectedApplicationDisplayMode == ApplicationDisplayMode.Complete;
+    public string? ApplicationModeToolTip => CanCustomizeInterfaceVisibility ? null : ApplicationModeVisibilityHint;
     public string ApplicationModeVisibilityHint => IsLightweightApplicationMode
         ? LocalizationService.Get("ApplicationModeLightweightVisibilityHint")
         : IsTrayApplicationMode ? LocalizationService.Get("ApplicationModeTrayVisibilityHint") : string.Empty;
@@ -610,6 +613,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             if (Application.Current is App app) app.RefreshInterfaceDescriptionVisibility(HideInterfaceDescriptions);
             OnPropertyChanged(nameof(CanCustomizeInterfaceVisibility));
             OnPropertyChanged(nameof(ApplicationModeVisibilityHint));
+            OnPropertyChanged(nameof(ApplicationModeToolTip));
             OnPropertyChanged(nameof(HideInterfaceDescriptions));
             OnPropertyChanged(nameof(HidePreviewToolbar));
             OnPropertyChanged(nameof(HidePreviewStatusBar));
@@ -943,9 +947,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         !IsMediaCastSelected ? Visibility.Visible : Visibility.Collapsed;
     public Visibility WirelessActualVideoSettingsVisibility => IsWirelessSelected && !IsMediaCastSelected
         ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility WirelessTopSettingsVisibility => IsWirelessSelected && !IsMediaCastSelected
-        ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility WirelessBottomSettingsVisibility => IsWirelessSelected || IsMediaCastSelected
+    public Visibility ProjectionProtocolSettingsVisibility => IsMediaCastSelected
         ? Visibility.Collapsed : Visibility.Visible;
     public Visibility UsbProjectionSettingsVisibility =>
         SelectedDevice is { IsWireless: false, IsMediaCast: false, IsPairedNetwork: false }
@@ -1081,6 +1083,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         ? CurrentDeviceSession!.Handle?.RawHandle ?? 0
         : 0;
     public bool HasCaptureSession => CurrentDeviceSession?.HasSession == true;
+    public bool IsCaptureStopping => CurrentDeviceSession?.IsStopping == true;
     internal bool HasAnyCaptureSession => _sessions.AnySession;
     // Media casting is a virtual source, so it has no native capture session
     // handle. Keep the preview/output surface visible while that source is
@@ -1697,10 +1700,17 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         get => LocalizationService.RefreshText(_settingsStatus);
         private set
         {
-            if (Set(ref _settingsStatus, value)) OnPropertyChanged(nameof(VideoSettingsFeedbackVisibility));
+            Set(ref _settingsStatus, value);
+            OnPropertyChanged(nameof(VideoSettingsDescription));
+            OnPropertyChanged(nameof(VideoSettingsFeedbackVisibility));
         }
     }
-    public Visibility VideoSettingsFeedbackVisibility => string.IsNullOrWhiteSpace(SettingsStatus)
+    // Only passive confirmations are optional. Keep pending operations, failures and warnings visible.
+    private bool IsVideoSettingsDescription => _settingsStatusKey is "StatusDefaultSettings" or "AppliedRenderFormat"
+        or "VideoPipelineAppliedFormat" or "DecoderPreferenceAppliedFormat" or "ImageAdjustmentsApplied"
+        or "UsbProjectionModeSelectedFormat" or "UsbProjectionModeAppliedFormat" or "AudioPlaybackEnabled" or "AudioPlaybackMuted";
+    public string VideoSettingsDescription => IsVideoSettingsDescription ? SettingsStatus : string.Empty;
+    public Visibility VideoSettingsFeedbackVisibility => IsVideoSettingsDescription || string.IsNullOrWhiteSpace(SettingsStatus)
         ? Visibility.Collapsed : Visibility.Visible;
     public string DecoderStatus
     {
@@ -1960,6 +1970,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         _virtualCamera.StatusChanged += OnMediaOutputStatusChanged;
         _sessions.SessionHandleChanged += (udid, handle) =>
         {
+            CaptureEvents.SetStreaming(udid, false);
             ClearUsbOrientationNotice(udid);
             if (!_disposed) RefreshSourceCardMirroring(udid);
             // Receiver restarts retain the selected device card. Its setter
@@ -4905,7 +4916,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         var device = SelectedDevice;
         var state = CurrentDeviceSession;
         var handle = IsSessionPresentable(state) ? state!.Handle : null;
-        var panelAtPoll = state?.RenderedDuoPanelRevision ?? 0;
+        var panelAtPoll = state?.SourceGeometryRevision ?? 0;
         NativeCaptureStatus status;
         try
         {
@@ -5527,8 +5538,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(WiredVideoLimitSettingsVisibility));
         OnPropertyChanged(nameof(VideoSettingsVisibility));
         OnPropertyChanged(nameof(WirelessActualVideoSettingsVisibility));
-        OnPropertyChanged(nameof(WirelessTopSettingsVisibility));
-        OnPropertyChanged(nameof(WirelessBottomSettingsVisibility));
+        OnPropertyChanged(nameof(ProjectionProtocolSettingsVisibility));
         OnPropertyChanged(nameof(UsbProjectionSettingsVisibility));
         OnPropertyChanged(nameof(SelectedUsbProjectionMode));
         OnPropertyChanged(nameof(CanChangeUsbProjectionMode));
@@ -5557,6 +5567,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             _ = StopBluetoothControlAsync();
         OnPropertyChanged(nameof(CurrentSessionHandle));
         OnPropertyChanged(nameof(HasCaptureSession));
+        OnPropertyChanged(nameof(IsCaptureStopping));
         NotifyMirroringActionAvailability();
         OnPropertyChanged(nameof(PreviewAndObsVisibility));
         OnPropertyChanged(nameof(CanUseVisualPreviewTools));
@@ -5594,7 +5605,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             // between the HasSession check in the filter and this use.
             var h = state.Handle;
             if (h is null || h.IsInvalid) continue;
-            var panelAtPoll = state.RenderedDuoPanelRevision;
+            var panelAtPoll = state.SourceGeometryRevision;
             try { status = await Task.Run(() => _captureStatusReader(h)); }
             catch (Exception error)
             {
@@ -5607,6 +5618,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             }
             if (!IsCurrentSession(state, h)) continue;
             KeepNewerPanel(state, panelAtPoll, ref status);
+            ObserveCaptureSession(state, status);
             if (status.State == CaptureState.Stopped && DeviceViewModel.IsWirelessUdid(state.Udid))
             {
                 ObserveMirroringVideo(state, status);
@@ -5616,7 +5628,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             state.MirrorPaused = status.Message == "AirPlay video paused";
             state.PausedHandle = state.MirrorPaused ? state.Handle?.RawHandle : null;
             TryStartMirroringControl(state, status);
-            if (status.Width != 0 && status.Height != 0)
+            if (status.HasDisplayGeometry)
             {
                 state.SourceGeometry = (status.Width, status.Height);
                 _ = UpdateCoreDeviceControlPreviewAsync(state.Udid, status.Width, status.Height);
@@ -6219,13 +6231,38 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         await RestartUsbSessionAsync(requestedDevice, requestedState, "video_settings");
     }
 
+    private bool ConfirmAirPlayReceiverStop(DeviceCaptureState target, NativeSessionHandle handle)
+    {
+        if (!DeviceViewModel.IsWirelessUdid(target.Udid) || target.ExternalCapture is CoreDeviceCaptureFeed)
+            return true;
+
+        // The mirror host disconnects every sender on shutdown. Count the
+        // receiver sessions, including background ones hidden by source cards.
+        IEnumerable<NativeSessionHandle> ActiveSenders() => _sessions.Values
+            .Where(state => state.HasSession && DeviceViewModel.IsWirelessUdid(state.Udid) &&
+                state.ExternalCapture is not CoreDeviceCaptureFeed)
+            .Select(state => state.Handle!);
+        var senders = ActiveSenders().ToHashSet();
+        if (senders.Count < 2) return true;
+        var owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
+            ?? Application.Current.MainWindow;
+        if (owner is null || !AppPromptWindow.ConfirmDestructive(
+            LocalizationService.Get("AirPlayStopAllTitle"),
+            LocalizationService.Format("AirPlayStopAllWarningFormat", senders.Count),
+            LocalizationService.Get("AirPlayStopAllAction"), owner)) return false;
+
+        // Discovery and reconnects continue while the confirmation is open.
+        return IsCurrentSession(target, handle) && ReferenceEquals(CurrentDeviceSession, target) &&
+            CanStopCurrentCapture() && senders.IsSupersetOf(ActiveSenders());
+    }
+
     private async Task StopAsync()
     {
         if (_disposed || !HasCaptureSession) return;
         var requestedState = CurrentDeviceSession;
         var requestedHandle = requestedState?.Handle;
         if (requestedState is null || requestedHandle is null || requestedHandle.IsInvalid) return;
-        if (!CanStopCurrentCapture() ||
+        if (!CanStopCurrentCapture() || !ConfirmAirPlayReceiverStop(requestedState, requestedHandle) ||
             !TryBeginSessionLifecycleOperation(requestedState.Udid)) return;
         _usbAutoMirroring.Stop(requestedState.Udid);
         var operation = Stopwatch.StartNew();
@@ -7038,6 +7075,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     {
         if (CurrentDeviceSession is { } capture)
         {
+            if (live) ObserveCaptureSession(capture, status);
             capture.MirrorPaused = status.Message == "AirPlay video paused";
             capture.PausedHandle = capture.MirrorPaused ? capture.Handle?.RawHandle : null;
             TryStartMirroringControl(capture, status);
@@ -7098,7 +7136,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             _activeCaptureUdid = null;
         if (status.State is not CaptureState.Idle || SelectedDevice is null)
             CaptureStatus = GetCaptureStatusText(status, IsWirelessSelected) +
-                (ClickWake && status.Message == "AirPlay video paused" && CanWakeScreen(SelectedDevice?.Udid)
+                (status.Message == "AirPlay video paused" && CanWakeScreen(SelectedDevice?.Udid)
                     ? " · " + LocalizationService.Get("WakeNow") : "");
         if (CurrentDeviceSession is { ErrorShown: false, Handle: { } failedHandle } failedSession &&
             (status.State == CaptureState.Error ||
@@ -7125,18 +7163,10 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                     failedSession, failedHandle, status, errorTitle, failure.Message);
             }
         }
-        Resolution = captureActive && !audioOnlyAirPlay && status.Width > 0 && status.Height > 0
-            ? $"{status.Width}×{status.Height}" : NoStatistic;
-        if (status.Width > 0 && status.Height > 0 &&
-            (status.Width != _sourceVideoWidth || status.Height != _sourceVideoHeight))
-        {
-            _sourceVideoWidth = status.Width;
-            _sourceVideoHeight = status.Height;
-            OnPropertyChanged(nameof(SourceVideoWidth));
-            OnPropertyChanged(nameof(SourceVideoHeight));
-            OnPropertyChanged(nameof(BluetoothDeviceOrientationDisplay));
-        }
-        if (status.Width != 0 && status.Height != 0 && SelectedDevice is { } selected)
+        if (status.HasDisplayGeometry)
+            SetSourceDimensions(status.Width, status.Height, captureActive && !audioOnlyAirPlay);
+        else Resolution = NoStatistic;
+        if (status.HasDisplayGeometry && SelectedDevice is { } selected)
         {
             if (live)
             {
@@ -7153,6 +7183,18 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             : NoStatistic;
         ProtectedAudioDisplay = protection.AudioDisplay;
         EvaluateWirelessStall(status);
+    }
+
+    private void SetSourceDimensions(uint width, uint height, bool showResolution)
+    {
+        var changed = width != _sourceVideoWidth || height != _sourceVideoHeight;
+        _sourceVideoWidth = width;
+        _sourceVideoHeight = height;
+        Resolution = showResolution ? $"{width}×{height}" : NoStatistic;
+        if (!changed) return;
+        OnPropertyChanged(nameof(SourceVideoWidth));
+        OnPropertyChanged(nameof(SourceVideoHeight));
+        OnPropertyChanged(nameof(BluetoothDeviceOrientationDisplay));
     }
 
     private void EvaluateWirelessStall(NativeCaptureStatus status)
@@ -7915,6 +7957,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(AirPlaySelectionInstruction));
         OnPropertyChanged(nameof(SelectedControlCapabilities));
         OnPropertyChanged(nameof(ApplicationModeVisibilityHint));
+        OnPropertyChanged(nameof(ApplicationModeToolTip));
         OnPropertyChanged(nameof(MirroringAutoControlStatus));
         OnPropertyChanged(nameof(ApplicationSettingsStatus));
         OnPropertyChanged(nameof(MouseSettingsStatus));
@@ -8990,6 +9033,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                 startSettings.RenderWidth, startSettings.RenderHeight,
                 startSettings.FrameRate, startSettings.DecoderPreference,
                 startSettings.Brightness, startSettings.Contrast, startSettings.Saturation, startSettings.Gamma);
+            ObserveCaptureSession(state, status);
             ObserveMirroringVideo(state, status);
             if (DeviceViewModel.UdidEquals(SelectedDevice?.Udid, state.Udid))
             {

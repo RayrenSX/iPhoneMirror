@@ -296,7 +296,17 @@ internal static partial class Program
         InteractionAssert((bool)KeyboardCall(preview, "ApplyInitialLayout", preset with { X = -900000, Y = -900000 }, false)! &&
             UnfixGetWindowRect(preview.Handle, out var restored) && restored.Left > -900000 && restored.Top > -900000,
             "An unavailable display left the preview unreachable.");
-        InteractionAssert((bool)KeyboardCall(positioned, "ApplyInitialLayout", new IndependentWindowLayout(20, 40), false)!,
+        // Coordinates are physical pixels. A left or top taskbar may occupy (20,40).
+        WorkspaceNativeRect work = default;
+        WorkspaceMonitorCallback collect = (nint monitor, nint dc, ref WorkspaceNativeRect rect, nint data) =>
+        {
+            var info = new WorkspaceDisplayInfo { Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<WorkspaceDisplayInfo>() };
+            if (WorkspaceGetMonitorInfo(monitor, ref info) && (info.Flags & 1) != 0) work = info.WorkArea;
+            return true;
+        };
+        InteractionAssert(WorkspaceEnumMonitors(0, 0, collect, 0) && work.Right > work.Left, "Primary work area unavailable.");
+        var position = new IndependentWindowLayout(work.Left + 20, work.Top + 40);
+        InteractionAssert((bool)KeyboardCall(positioned, "ApplyInitialLayout", position, false)!,
             "The position-only preset did not apply.");
         InteractionAssert(UnfixGetWindowRect(positioned.Handle, out var before),
             "The positioned preview has no bounds.");
@@ -304,7 +314,7 @@ internal static partial class Program
         DrainDispatcher();
         InteractionAssert(UnfixGetWindowRect(positioned.Handle, out var after) &&
             after.Left == before.Left && after.Top == before.Top && after.Right - after.Left != before.Right - before.Left,
-            "Automatic resizing must honor the top-left anchor of the position-only preset.");
+            $"Automatic resizing must honor the top-left anchor of the position-only preset. Before {before.Left},{before.Top}..{before.Right},{before.Bottom}, after {after.Left},{after.Top}..{after.Right},{after.Bottom}.");
     }
 
     private static void TestSettingShortcutToggle(MainWindow main, App app, NativePreviewWindow first,

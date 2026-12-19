@@ -42,16 +42,11 @@ internal static partial class Program
             ComboBox Mode() => Find<ComboBox>("NetworkProxyModeComboBox");
             TextBox Address() => Find<TextBox>("NetworkProxyAddressTextBox");
             TextBlock Feedback() => Find<TextBlock>("NetworkProxyFeedback");
-            Button SaveButton() => FindVisualDescendants<Button>(Find<Border>("NetworkProxySettingsCard"))
-                .Single(button => AutomationProperties.GetAutomationId(button) == "SaveNetworkProxyButton");
             void CheckRunningPolicy() => InteractionAssert(AppProxyPolicy.CurrentMode == runningMode,
                 "Saving proxy preferences changed the running network policy before restart.");
-            void Save()
+            void WaitForSave()
             {
-                // The only non-preview operation is the synchronous write to our temporary store.
-                app.IsUiPreviewMode = false;
-                try { SaveButton().RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); }
-                finally { app.IsUiPreviewMode = true; }
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(760));
                 CheckRunningPolicy();
             }
             void CheckFeedback(string resource) => InteractionAssert(Feedback().Visibility == Visibility.Visible &&
@@ -87,6 +82,9 @@ internal static partial class Program
             Select("Application");
             InteractionAssert(Mode().Items.OfType<ComboBoxItem>().Select(item => (string)item.Tag)
                 .SequenceEqual(new[] { "Default", "Direct", "Manual" }), "Unexpected proxy mode choices.");
+            InteractionAssert(!FindVisualDescendants<Button>(card).Any(button =>
+                AutomationProperties.GetAutomationId(button) == "SaveNetworkProxyButton"), "Proxy preferences should save automatically.");
+            app.IsUiPreviewMode = false;
             foreach (var mode in new[] { "Default", "Direct", "Manual" })
             {
                 Mode().SelectedValue = mode;
@@ -95,19 +93,20 @@ internal static partial class Program
             }
             Console.WriteLine("PASS proxy settings remain directly in application settings; all three modes gate address editing.");
 
+            InteractionAssert(store.Load().NetworkProxy.Mode == AppProxyMode.Manual, "Selecting manual mode did not auto-save.");
             var beforeInvalid = File.ReadAllText(Path.Combine(output, "settings.json"));
             foreach (var invalid in new[] { "", "127.0.0.1:0", "http://user:secret@127.0.0.1:7897", "http://127.0.0.1:7897/path" })
             {
                 Address().Text = invalid;
-                Save();
+                WaitForSave();
                 CheckFeedback("NetworkProxyInvalidAddress");
-                InteractionAssert(app.UpdateSettings.NetworkProxy.Mode == AppProxyMode.Default &&
+                InteractionAssert(app.UpdateSettings.NetworkProxy.Mode == AppProxyMode.Manual &&
                     File.ReadAllText(Path.Combine(output, "settings.json")) == beforeInvalid,
                     "An invalid manual proxy changed saved preferences.");
             }
             Address().Text = " 127.0.0.1:18081 ";
             InteractionAssert(Feedback().Visibility == Visibility.Collapsed, "Editing a proxy draft did not clear the old error.");
-            Save();
+            WaitForSave();
             CheckFeedback("NetworkProxySaved");
             var saved = store.Load().NetworkProxy;
             InteractionAssert(saved.Mode == AppProxyMode.Manual && saved.Address == "http://127.0.0.1:18081" &&
@@ -122,13 +121,13 @@ internal static partial class Program
             foreach (var mode in new[] { AppProxyMode.Direct, AppProxyMode.Default })
             {
                 Mode().SelectedValue = mode.ToString();
-                Save();
+                CheckRunningPolicy();
                 CheckFeedback("NetworkProxySaved");
                 InteractionAssert(app.UpdateSettings.NetworkProxy.Mode == mode && store.Load().NetworkProxy.Mode == mode &&
                     !Address().IsEnabled, "Proxy mode did not survive save/load or left its address editable.");
             }
             Mode().SelectedValue = "Manual";
-            Save();
+            WaitForSave();
             var committed = app.UpdateSettings.NetworkProxy;
             var blockedParent = Path.Combine(output, "blocked-settings-parent");
             File.WriteAllText(blockedParent, "An ordinary file cannot contain settings.");
@@ -136,7 +135,7 @@ internal static partial class Program
             Address().Text = "127.0.0.1:18082";
             try
             {
-                Save();
+                WaitForSave();
                 CheckFeedback("NetworkProxySaveFailed");
                 InteractionAssert(ReferenceEquals(app.UpdateSettings.NetworkProxy, committed) &&
                     store.Load().NetworkProxy.Address == "http://127.0.0.1:18081" &&
@@ -144,12 +143,14 @@ internal static partial class Program
                     "A failed proxy save lost its draft, changed committed settings or failed to roll back.");
             }
             finally { SetKeyboardField(app, "_settingsStore", store); }
-            Save();
+            Address().Text = "http://127.0.0.1:18082";
+            WaitForSave();
             CheckFeedback("NetworkProxySaved");
             InteractionAssert(store.Load().NetworkProxy.Address == "http://127.0.0.1:18082",
                 "Retrying the failed proxy save did not commit the draft.");
             Console.WriteLine("PASS proxy validation, three-mode disk roundtrip, deep clone, failed-save rollback and retry; running policy unchanged.");
 
+            app.IsUiPreviewMode = true;
             CloseWorkspaceTestWindow(window);
             window = null;
             app.RestoreUpdateSettings(store.Load());
@@ -165,7 +166,8 @@ internal static partial class Program
                     .Invoke(null, [language, false, true]);
                 window.Width = width;
                 window.Height = 900;
-                Save();
+                Address().Text = "127.0.0.1:18082 ";
+                WaitForSave();
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
                 var scroll = Find<ScrollViewer>("ApplicationSettingsScrollViewer");
                 card = Find<Border>("NetworkProxySettingsCard");
@@ -175,7 +177,7 @@ internal static partial class Program
                 var bounds = card.TransformToAncestor(scroll).TransformBounds(new Rect(card.RenderSize));
                 InteractionAssert(scroll.ScrollableWidth < 1 && bounds.Left >= -1 && bounds.Right <= scroll.ActualWidth + 1 &&
                     bounds.Top >= -1 && bounds.Bottom <= scroll.ActualHeight + 1 &&
-                    Mode().ActualWidth > 200 && Address().ActualWidth > 200 && SaveButton().ActualWidth > 200,
+                    Mode().ActualWidth > 200 && Address().ActualWidth > 200,
                     $"Proxy settings overflowed or did not fit the viewport: {language}/{width}.");
                 CheckFeedback("NetworkProxySaved");
                 InteractionAssert(FindVisualDescendants<TextBlock>(card).Any(text =>

@@ -7,6 +7,11 @@ namespace IPhoneMirror.App.Services;
 
 internal sealed record SavedWorkflow(Guid Id, string Name, WorkflowPlan Plan, bool ConfirmTaps, string Hotkey, string[] Targets)
 {
+    internal bool SameRevision(SavedWorkflow? other) =>
+        other != null && Id == other.Id && Name == other.Name && Hotkey == other.Hotkey && ConfirmTaps == other.ConfirmTaps &&
+        Targets.SequenceEqual(other.Targets) && Plan.Steps.SequenceEqual(other.Plan.Steps) &&
+        Plan == (other.Plan with { Steps = Plan.Steps });
+
     internal bool Valid => Id != Guid.Empty && Name is { Length: >= 1 and <= 80 } && !string.IsNullOrWhiteSpace(Name) &&
         !Name.Any(char.IsControl) && Plan is { Valid: true } && Hotkey is { Length: <= 50 } &&
         (Hotkey.Length == 0 || WorkflowStep.ParseKeys(Hotkey, true) is not null) &&

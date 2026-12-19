@@ -46,5 +46,16 @@ int main() {
     PreviewRecording invalid(2,2);
     if (!invalid.arm(1000) || !invalid.reserve() || invalid.accept(999,true) ||
         invalid.read(data.data(),data.size(),time,expected,0)!=PreviewRecording::BadTimestamp) return 13;
+    // Stop samples its clock on the caller thread. Present can win the
+    // queue mutex before that cutoff arrives. Its accepted frame must drain.
+    PreviewRecording racing(2,2);
+    if (!racing.arm(1000) || !racing.reserve() || !racing.accept(1301,true)) return 18;
+    racing.stop(1300);
+    if (racing.reserve() || racing.read(data.data(),data.size(),time,expected,0)!=0 || expected!=1)
+        return 19;
+    racing.publish(padded.data(),4,1301,true);
+    if (racing.read(data.data(),data.size(),time,expected,0)!=PreviewRecording::Generated ||
+        time!=1301 || expected!=1 || racing.read(data.data(),data.size(),time,expected,0)!=PreviewRecording::Done ||
+        time<1301 || expected!=1) return 20;
     std::puts("Preview recording: per-Present events, row pitch, no-loss drain, cutoff, overflow and time ordering passed.");
 }

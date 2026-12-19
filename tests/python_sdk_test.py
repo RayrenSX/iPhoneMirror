@@ -256,12 +256,15 @@ class SdkTests(unittest.TestCase):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     tools = await session.list_tools()
-                    self.assertEqual(len(tools.tools), 37)
+                    self.assertEqual(len(tools.tools), 38)
                     self.assertTrue({'install_app', 'uninstall_app', 'set_phone_setting', 'set_simulated_location',
                         'export_crash_reports', 'poll_syslog', 'terminate_process', 'device_info', 'wait_for_text'} <= {t.name for t in tools.tools})
                     annotations = {t.name: t.annotations for t in tools.tools}
                     self.assertTrue(annotations['uninstall_app'].destructiveHint)
                     self.assertTrue(annotations['get_phone_settings'].readOnlyHint)
+                    self.assertTrue(annotations['standby_state'].readOnlyHint)
+                    result = await session.call_tool('standby_state', {'device_id': 'phone-a'})
+                    self.assertFalse(result.isError)
                     result = await session.call_tool('list_devices', {})
                     self.assertFalse(result.isError)
                     found = await session.call_tool('wait_for_text', {'device_id': 'phone-a', 'text': 'Verify', 'timeout': 0})
@@ -356,6 +359,8 @@ class SdkTests(unittest.TestCase):
     def test_management_mutations_uploads_and_downloads(self):
         device = self.client.device('phone-a')
         self.assertEqual(device.device_info()['action'], 'device_info')
+        self.assertEqual(device.standby_state(), {'action': 'standby_state', 'arguments': {}})
+        self.assertEqual(Handler.requests[-1], ('POST', '/api/v1/devices/phone-a/hub/standby_state', {}, None))
         with self.assertRaises(MirrorError): device.set_setting('appearance', 'dark')
         self.assertFalse(any(path.endswith('/hub/set_setting') for _, path, _, _ in Handler.requests))
         with device:

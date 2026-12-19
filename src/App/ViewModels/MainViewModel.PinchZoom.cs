@@ -5,7 +5,12 @@ namespace IPhoneMirror.App.ViewModels;
 internal sealed partial class MainViewModel
 {
     internal PinchZoomRoute? CapturePinchZoomRoute(string target, Func<bool> allowed, Func<double, double, (double X, double Y)> transform)
+        => CaptureMultiFingerRoute(target, allowed, transform, 2);
+
+    internal PinchZoomRoute? CaptureMultiFingerRoute(string target, Func<bool> allowed,
+        Func<double, double, (double X, double Y)> transform, int fingers)
     {
+        if (fingers is not (2 or 3)) throw new ArgumentOutOfRangeException(nameof(fingers));
         var humanGuard = AutomationHumanGuard(target);
         var control = FindControl(target);
         var bridge = GetReadyUsbControlBridge(target);
@@ -21,16 +26,17 @@ internal sealed partial class MainViewModel
         bool Current() => humanGuard() && !_disposed && SameSession() &&
             (ReferenceEquals(control.WiredBridge, bridge) || ReferenceEquals(control.WirelessBridge, bridge)) && allowed();
         if (!Current()) return null;
-        var second = Interlocked.Add(ref _nextTouchPointerId, 2);
-        var first = second - 1;
+        var first = Interlocked.Add(ref _nextTouchPointerId, fingers) - fingers + 1;
         return new(target, Current, async (action, x, y, radius, token) =>
         {
             if (!SameSession() || (action != "up" && !Current())) throw new OperationCanceledException();
-            var a = transform(x - radius, y);
-            var b = transform(x + radius, y);
-            await bridge.SendTouchBatchAsync([
-                new TouchPoint(first, action, a.X, a.Y),
-                new TouchPoint(second, action, b.X, b.Y)],
+            var points = new TouchPoint[fingers];
+            for (var i = 0; i < fingers; ++i)
+            {
+                var point = transform(x + radius * (2.0 * i / (fingers - 1) - 1), y);
+                points[i] = new TouchPoint(first + i, action, point.X, point.Y);
+            }
+            await bridge.SendTouchBatchAsync(points,
                 DateTimeOffset.UtcNow.ToUnixTimeNanoseconds(), Interlocked.Increment(ref _usbTouchSequence),
                 token, () => Current() && !token.IsCancellationRequested, bridgeGeneration,
                 requireAllContacts: action == "down");

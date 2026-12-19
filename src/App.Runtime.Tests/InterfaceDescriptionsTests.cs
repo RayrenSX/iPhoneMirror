@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using IPhoneMirror.App.Interop;
+using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Updater;
 using IPhoneMirror.App.ViewModels;
@@ -67,12 +68,29 @@ internal static partial class Program
             ((RadioButton)projection.FindName("ProjectionSettingsTab")).IsChecked = true;
             DrainDispatcher(); projection.UpdateLayout();
             ((TabItem)outputWindow.FindName("CameraTab")).IsSelected = true;
+            var gesturePickers = FindVisualDescendants<ComboBox>(shortcuts!).Where(box =>
+                box.DataContext is ShortcutBindingRow { IsTouch: true }).ToArray();
+            var two = gesturePickers.Single(box => ((ShortcutBindingRow)box.DataContext).Action == BluetoothShortcutAction.TwoFingerTouch);
+            var three = gesturePickers.Single(box => ((ShortcutBindingRow)box.DataContext).Action == BluetoothShortcutAction.ThreeFingerTouch);
+            InteractionAssert(two.SelectedIndex == 1 && three.SelectedIndex == 0 && two.Items.Count == 4,
+                "The default gesture must be Shift + left click, with three fingers unassigned.");
+            three.SetCurrentValue(ComboBox.SelectedIndexProperty, 1);
+            DrainDispatcher();
+            InteractionAssert(three.SelectedIndex == 0 && !string.IsNullOrEmpty(shortcuts.StatusText),
+                "A conflicting shortcut must show an error and restore the previous selection.");
+            three.SetCurrentValue(ComboBox.SelectedIndexProperty, 2);
+            DrainDispatcher();
+            InteractionAssert(((ShortcutBindingRow)three.DataContext).Shortcut == KeyboardShortcut.TouchShortcut(KeyboardShortcut.Control) &&
+                string.IsNullOrEmpty(shortcuts.StatusText), "Choosing Ctrl + left click did not update the three-finger shortcut.");
+            three.BringIntoView();
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(200));
+            SaveWindowRender(shortcuts, Path.Combine(output, "touch-shortcuts.png"));
             var proxyFeedback = (TextBlock)owner.FindName("NetworkProxyFeedback");
             proxyFeedback.Text = "Description visibility test error";
             proxyFeedback.Visibility = Visibility.Visible;
             var mainDescriptionKeys = new[] { "AppSubtitleConnectivity",
-                "ProjectionSettingsDescription", "UsbProjectionPerDeviceHint", "WirelessResolutionHelp", "WirelessRaopPortHelp", "MediaCastDescription",
-                "VideoPipelinePreferenceHelp", "MirroringAutoControlDescription", "MappingDescription", "SettingsScopeMouseDirection", "BluetoothMouseDirectionHelp", "KeepUnlocked",
+                "ProjectionSettingsDescription", "UsbProjectionPerDeviceHint", "WirelessResolutionHelp", "WirelessRaopPortHelp",
+                "VideoPipelinePreferenceHelp", "MirroringAutoControlDescription", "BackgroundPreviewInputDescription", "MappingDescription", "SettingsScopeMouseDirection", "BluetoothMouseDirectionHelp", "KeepUnlocked",
                 "NetworkProxyAddressHelp", "NetworkProxyRestartHelp", "DeviceControlSettingsScope", "NekoDropUsage",
                 "PreviewDeviceFrameColorHelp", "VideoSettingsAutomaticHelp", "IndependentWindowLayoutGlobalHelp",
                 "UsbAutoMirroringDescription", "UsbAutoPreviewDescription", "UsbAutoVirtualCameraDescription", "UsbHealthDescription" };
@@ -123,7 +141,7 @@ internal static partial class Program
                 AssertResourceDescriptions(editor, new[] { "WizardSwipeTiming" }, hidden);
                 InteractionAssert(editor.Wizard.Visit(MappingWizardStep.Key), "Could not return to key selection.");
                 // StepHelp now follows the selected action and editor focus.
-                AssertResourceDescriptions(workflow, new[] { "FlowHelp", "FlowRangeHint" }, hidden);
+                AssertResourceDescriptions(workflow, new[] { "FlowHelp", "FlowRangeHint", "FlowLibraryEmptyHelp" }, hidden);
                 AssertResourceDescriptions(transfer, new[] { "TransferHint" }, hidden);
                 AssertResourceDescriptions(transfer, new[] { "LanHelp" }, hidden: false);
                 AssertResourceDescriptions(profiles, new[] { "IpaProfilesIntro", "IpaBundleIdDefaultHint" }, hidden);
@@ -140,6 +158,11 @@ internal static partial class Program
                     "The drop behavior selector must remain available when its description is hidden.");
                 AssertResourceDescriptions(about!, new[] { "AboutSubtitle", "AboutDescription", "UpdateSettingsDescription", "DiagnosticsDescription", "AboutUpdateSaveHint", "DonationDescription" }, hidden);
                 AssertResourceDescriptions(shortcuts!, new[] { "ShortcutSettingsDescription", "SettingShortcutsDescription", "ShortcutSettingsCaptureHint" }, hidden);
+                InteractionAssert(two.Visibility == Visibility.Visible && three.Visibility == Visibility.Visible,
+                    "Gesture pickers disappeared with help hidden.");
+                var gestureHelp = DescriptionTexts(shortcuts!).Where(t => t.Text == (string)app.FindResource("TouchShortcutHint")).ToArray();
+                InteractionAssert(gestureHelp.Length > 0 && gestureHelp.Count(t => t.Visibility == Visibility.Visible) == (hidden ? 0 : 1),
+                    "Gesture help must appear only in the touch section when descriptions are enabled.");
                 AssertResourceDescriptions(developer!, new[] { "DeveloperToolsSubtitle", "AutomationHelp", "DeveloperToolsWorkspaceHint", "DeveloperToolsWindowsHint", "DeveloperToolsParametersHint" }, hidden);
                 developer!.UpdateLayout();
                 var developerDescriptions = DescriptionTexts(developer).Where(text =>
@@ -152,7 +175,7 @@ internal static partial class Program
                     "Developer workspace/window item descriptions did not follow the preference.");
                 AssertResourceDescriptions(windowStyle!, new[] { "IndependentWindowPhoneFrameHelp" }, hidden);
                 AssertResourceDescriptions(component!, new[] { "UxPlayDownloadDescription" }, hidden);
-                AssertResourceDescriptions(projection!, new[] { "UsbAutoMirroringDescription", "UsbAutoPreviewDescription",
+                AssertResourceDescriptions(projection!, new[] { "MirroringAutoControlDescription", "BackgroundPreviewInputDescription", "UsbAutoMirroringDescription", "UsbAutoPreviewDescription",
                     "UsbAutoVirtualCameraDescription", "UsbHealthDescription" }, hidden);
                 AssertResourceDescriptions(outputWindow!, new[] { "VirtualCameraUseHint" }, hidden);
                 var visibleCameraStatus = (TextBlock)outputWindow!.FindName("VirtualCameraState");
@@ -160,6 +183,10 @@ internal static partial class Program
                     "Hiding output descriptions must retain the virtual camera waiting status.");
                 foreach (var surface in new DependencyObject[] { owner, projection! })
                 {
+                    AssertResourceDescriptions(surface, new[] { "IndependentWindowLayoutPresetHelp" }, hidden);
+                    var pageRoot = (FrameworkElement)surface;
+                    InteractionAssert(((Button)pageRoot.FindName("IndependentLayoutSaveCurrentButton")).Visibility == Visibility.Visible,
+                        "Hiding descriptions hid the preset control.");
                     var settings = (FrameworkElement)((FrameworkElement)surface).FindName("InterpolationSettings");
                     var interpolationToggle = (CheckBox)settings.FindName("EnableInterpolation");
                     var options = (StackPanel)settings.FindName("InterpolationOptions");
@@ -189,9 +216,9 @@ internal static partial class Program
                         (!hidden || capabilities.DesiredSize.Height == 0),
                         "The keyboard capability description must follow the preference in both settings windows.");
                     AssertResourceDescriptions(surface, new[] { "ControlInputTitle", "ControlInputBind" }, hidden: false);
-                    AssertResourceDescriptions(surface, new[] { "FrameButtonsDescription", "WakeHelp", "WheelHelp", "BluetoothObsBluetoothRequirement",
+                    AssertResourceDescriptions(surface, new[] { "FrameButtonsDescription", "WheelHelp", "BluetoothObsBluetoothRequirement",
                         "BluetoothObsInputHelp", $"BluetoothMode{vm.PointerMode}Hint" }, hidden);
-                    AssertResourceDescriptions(surface, new[] { "FrameButtonsLabel", "ClickWake", "WheelZoom", "BluetoothObsTitle", "BluetoothPointerModeTitle" }, hidden: false);
+                    AssertResourceDescriptions(surface, new[] { "FrameButtonsLabel", "WheelZoom", "BluetoothObsTitle", "BluetoothPointerModeTitle" }, hidden: false);
                     foreach (var (category, id) in new[]
                     {
                         ("Application", "UsbHealthMonitorButton"), ("Projection", "UsbAutoMirroringButton"),
@@ -225,6 +252,14 @@ internal static partial class Program
             ((RadioButton)owner.FindName("ProjectionSettingsTab")).IsChecked = true;
             DrainDispatcher(); owner.UpdateLayout();
             ((RadioButton)owner.FindName("ApplicationSettingsTab")).IsChecked = true;
+            foreach (var surface in new Window[] { owner, projection })
+            {
+                var layout = (ComboBox)surface.FindName("IndependentLayoutModeSelector");
+                layout.SelectedValue = IndependentWindowLayoutMode.Custom;
+                InteractionAssert(((TextBlock)surface.FindName("IndependentLayoutModeHelp")).Text.Length == 0,
+                    "Custom layout retained an explanation for another mode.");
+                layout.SelectedValue = IndependentWindowLayoutMode.Preset;
+            }
             app.IsUiPreviewMode = false;
             owner.MinWidth = 600;
             check.IsChecked = false;

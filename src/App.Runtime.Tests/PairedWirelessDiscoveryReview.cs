@@ -103,6 +103,20 @@ internal static partial class Program
                 preflight.Result.Message == LocalizationService.Get("CoreDeviceMirrorUnsupported"),
                 "A network device on an older OS must explain CoreDevice support without entering USB preflight.");
             var requested = new List<DeviceViewModel>();
+            foreach (var (code, expectedStage, text) in new[]
+            {
+                ("COREDEVICE_MIRROR_PHONE_BUSY", CaptureFailureStage.VideoStream, "CoreDeviceMirrorPhoneBusy"),
+                ("COREDEVICE_MIRROR_NO_FRAME", CaptureFailureStage.VideoStream, "CoreDeviceMirrorNoFrame"),
+                ("DECODER_MISSING", CaptureFailureStage.Decoder, "CoreDeviceMirrorDecoder"),
+                ("SESSION_CHANGED", CaptureFailureStage.DeviceDiscovery, "CoreDeviceMirrorDisconnected"),
+            })
+            {
+                var failure = MainViewModel.CoreDeviceStartFailure(new Services.Automation.AutomationException(code, "test"));
+                InteractionAssert(failure.Stage == expectedStage && failure.Message == LocalizationService.Get(text) &&
+                    CaptureErrorGuidance.FailureStageText(failure.Stage) != LocalizationService.Get("CaptureStageUnknown"),
+                    $"CoreDevice {code} did not preserve the cause and setup stage.");
+            }
+            Console.WriteLine("PASS paired device startup failure stages and messages.");
             var pendingStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             vm.CoreDeviceMirrorStarter = (device, cancellation) =>
             {

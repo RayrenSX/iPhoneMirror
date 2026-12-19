@@ -6,6 +6,15 @@ namespace IPhoneMirror.App.ViewModels;
 
 internal sealed partial class MainViewModel
 {
+    internal Services.Automation.CaptureEvents CaptureEvents { get; } = new();
+
+    private void ObserveCaptureSession(DeviceCaptureState state, NativeCaptureStatus status)
+    {
+        if (state.IsStopping || !state.HasSession || DeviceViewModel.IsMediaCastUdid(state.Udid)) return;
+        // Match the API's capturing flag, independent of preview size and foreground selection.
+        CaptureEvents.SetStreaming(state.Udid, status.State == CaptureState.Streaming);
+    }
+
     public bool HasMirroringVideo => IsMirroringVideoAvailable(CurrentDeviceSession);
     public string ProjectionPictureActionText => LocalizationService.Get(
         HasMirroringVideo ? "IndependentWindowImageSettings" : "MirroringActionStartFirst");
@@ -40,8 +49,7 @@ internal sealed partial class MainViewModel
 
     private void ObserveMirroringVideo(DeviceCaptureState state, NativeCaptureStatus status)
     {
-        var isMirroring = status.State == CaptureState.Streaming &&
-            status.Width > 0 && status.Height > 0 && !status.IsVideoFramePending;
+        var isMirroring = status.State == CaptureState.Streaming && status.HasDisplayGeometry;
         if (state.IsMirroring != isMirroring)
         {
             state.IsMirroring = isMirroring;

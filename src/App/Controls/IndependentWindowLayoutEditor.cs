@@ -147,11 +147,11 @@ internal sealed class IndependentWindowLayoutEditor
         {
             IndependentWindowLayoutMode.Automatic => "IndependentWindowLayoutAutomaticHelp",
             IndependentWindowLayoutMode.Last => "IndependentWindowLayoutUseLastHelp",
+            IndependentWindowLayoutMode.Preset => "IndependentWindowLayoutPresetHelp",
             _ => null,
         };
-        if (help is not null) IndependentLayoutModeHelp.SetResourceReference(TextBlock.TextProperty, help);
-        if (help is null) IndependentLayoutModeHelp.Visibility = Visibility.Collapsed;
-        else IndependentLayoutModeHelp.SetResourceReference(UIElement.VisibilityProperty, "InterfaceDescriptionsVisibility");
+        if (help is null) IndependentLayoutModeHelp.ClearValue(TextBlock.TextProperty);
+        else IndependentLayoutModeHelp.SetResourceReference(TextBlock.TextProperty, help);
         var hint = udid is not null && layout is null ? mode switch
         {
             IndependentWindowLayoutMode.Preset => "IndependentWindowLayoutPresetEmpty",

@@ -57,7 +57,7 @@ internal sealed partial class MainViewModel
     {
         if (_disposed || string.IsNullOrWhiteSpace(udid) || !AutomationHumanAllowed(udid))
             return false;
-        if (!ClickWake || !IsWirelessScreenOff(udid)) return false;
+        if (!IsWirelessScreenOff(udid)) return false;
         var route = CaptureDirectKeyboardRoute(udid, includeTouchOnly: true);
         if (route?.SendButtonAsync is { } send)
         {

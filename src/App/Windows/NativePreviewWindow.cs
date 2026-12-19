@@ -557,8 +557,16 @@ internal sealed class NativePreviewWindow : IDisposable
     internal event EventHandler? Closed;
 
     internal void SetPreviewTools(Action selectScreenText,
-        Action<string[]>? dropFiles = null, Action<ScreenshotAction>? screenshot = null)
+        Action<string[]>? dropFiles = null, Action<ScreenshotAction>? screenshot = null, Action? workflow = null)
     {
+        if (workflow is not null)
+        {
+            var item = new MenuItem();
+            item.SetResourceReference(FrameworkElement.StyleProperty, "DeviceMenuItemStyle");
+            item.SetResourceReference(HeaderedItemsControl.HeaderProperty, "FlowTitle");
+            item.Click += (_, _) => workflow();
+            _contextMenu.Items.Insert(3, item);
+        }
         _filesDropped = dropFiles;
         if (dropFiles is not null) NativeFileDrop.DragAcceptFiles(_handle, true);
         _copyScreenTextItem = new MenuItem
@@ -579,6 +587,13 @@ internal sealed class NativePreviewWindow : IDisposable
     }
     internal IndependentWindowLayout? ClosedLayout { get; private set; }
     internal Func<nint, PreviewWindowsHotkeyPolicy?>? WindowsHotkeysFor { get; set; }
+    internal Func<bool>? BackgroundInputEnabled { get; set; }
+    internal Action<PreviewPointerEventArgs>? BackgroundPointerInput { get; set; }
+    internal bool AcceptsBackgroundPointer => !_disposed && _handle != 0 && _managedContent is null &&
+        !IsAltPointerMode && AllowsControlInput && IsUsbControlEnabledForWindow &&
+        _inputForegroundWindow() != _handle && IsWindowVisible(_handle) && !IsIconic(_handle) &&
+        BackgroundInputEnabled?.Invoke() == true;
+
     internal Func<nint, PreviewPointerEventArgs, bool>? TrySwipeBackRightClick { get; set; }
     internal event Action<bool>? ActivationChanged;
     internal ulong SessionHandle => _sessionHandle;
@@ -790,8 +805,11 @@ internal sealed class NativePreviewWindow : IDisposable
         return false;
     }
 
+    // Only an explicit preset captures the corner choice. Closing the window
+    // continues to record just its normal bounds and lock state.
     internal IndependentWindowLayout? GetCurrentLayout() =>
-        ObserveNormalBounds() ? GetNormalLayout() : null;
+        ObserveNormalBounds() && GetNormalLayout() is { } layout
+            ? layout with { RemoveCorners = !_cornersEnabled } : null;
 
     private IndependentWindowLayout? GetNormalLayout()
     {
@@ -804,6 +822,10 @@ internal sealed class NativePreviewWindow : IDisposable
     private bool ApplyInitialLayout(IndependentWindowLayout? layout, bool resizeRestoredLayout)
     {
         if (layout is not { IsValid: true }) layout = new();
+        // Restore the base outline before the first visible frame. A phone
+        // frame can temporarily mask it until the user hides the artwork.
+        if (layout.RemoveCorners && _managedContent is null && _sessionHandle != 0)
+            SetCornersEnabled(false);
         _usesAutomaticBounds = _managedContent is null && !layout.HasPosition && !layout.HasSize;
         _aspectController.PlaceAutomaticBounds = _usesAutomaticBounds ? PlaceAutomaticBounds : null;
         if (_managedContent is null && !layout.HasPosition) MoveHiddenWindowToStartupMonitor();
@@ -1193,14 +1215,33 @@ internal sealed class NativePreviewWindow : IDisposable
             handled = true;
             return 0;
         }
+        // Only messages addressed to this preview qualify. Never take mouse
+        // capture, activate the HWND or feed keyboard shortcuts on this path.
+        if (message is WmLeftButtonDown or WmLeftButtonDoubleClick or WmLeftButtonUp or WmMouseMove &&
+            (message != WmMouseMove || (wParam & 1) != 0) && AcceptsBackgroundPointer)
+        {
+            var kind = message switch
+            {
+                WmLeftButtonUp => PreviewPointerKind.ButtonUp,
+                WmMouseMove => PreviewPointerKind.Move,
+                _ => PreviewPointerKind.ButtonDown,
+            };
+            if (!NativeTouchInput.IsPromotedMouseMessage(message) &&
+                CreateMouseInput(kind, lParam, 1, 0) is { } mouse)
+                ForwardBackgroundPointer(mouse);
+            handled = true;
+            return 0;
+        }
         if (message == NativeTouchInput.WmTouch && _managedContent is null)
         {
+            var background = AcceptsBackgroundPointer;
             GetClientRect(hwnd, out var touchRect);
-            NativeTouchInput.Dispatch(hwnd, wParam, lParam, !IsAltPointerMode && IsPointerInputActive && IsUsbControlEnabledForWindow,
+            NativeTouchInput.Dispatch(hwnd, wParam, lParam, background ||
+                (!IsAltPointerMode && IsPointerInputActive && IsUsbControlEnabledForWindow),
                 Math.Max(1, touchRect.Right - touchRect.Left), Math.Max(1, touchRect.Bottom - touchRect.Top),
                 (_rotation & 1) == 0 ? _sourceWidth : _sourceHeight,
                 (_rotation & 1) == 0 ? _sourceHeight : _sourceWidth, _rotation,
-                ForwardPointerInput);
+                background ? ForwardBackgroundPointer : ForwardPointerInput);
             handled = true;
             return 0;
         }
@@ -1272,7 +1313,7 @@ internal sealed class NativePreviewWindow : IDisposable
         {
             case WmMouseMove when IsPointerInputActive:
                 if (UsesBluetoothWindowMouse) _windowMouse.TrackLeave(hwnd);
-                else lParam = DrainQueuedMouseMoves(hwnd, lParam);
+                else lParam = DrainQueuedMouseMoves(hwnd, wParam, lParam);
                 DispatchPointer(PreviewPointerKind.Move, lParam, 0, 0,
                     NativePreviewMouse.PressedButtons(wParam));
                 handled = true;
@@ -1281,7 +1322,7 @@ internal sealed class NativePreviewWindow : IDisposable
                 IsUsbControlEnabledForWindow && IsPointerInputActive:
             case WmLeftButtonDown when IsPointerInputActive:
                 BeginPointerButton(hwnd, 1);
-                DispatchPointer(PreviewPointerKind.ButtonDown, lParam, 1, 0);
+                DispatchPointer(PreviewPointerKind.ButtonDown, lParam, 1, 0, mouseKeys: wParam);
                 handled = true;
                 return 0;
             case WmLeftButtonUp when IsPointerInputActive:
@@ -1797,6 +1838,11 @@ internal sealed class NativePreviewWindow : IDisposable
         return true;
     }
 
+    private void ForwardBackgroundPointer(PreviewPointerEventArgs input)
+    {
+        if (MapFramePointer(input) is { } mapped) BackgroundPointerInput?.Invoke(mapped);
+    }
+
     private void ForwardPointerInput(PreviewPointerEventArgs input)
     {
         if (MapFramePointer(input) is { } mapped) _pointerInput?.Invoke(mapped);
@@ -2185,14 +2231,14 @@ internal sealed class NativePreviewWindow : IDisposable
     }
 
     private void DispatchPointer(PreviewPointerKind kind, nint lParam,
-        byte button, int wheel, byte? windowsButtons = null)
+        byte button, int wheel, byte? windowsButtons = null, nint mouseKeys = 0)
     {
-        if (CreateMouseInput(kind, lParam, button, wheel, windowsButtons) is { } input)
+        if (CreateMouseInput(kind, lParam, button, wheel, windowsButtons, mouseKeys) is { } input)
             ForwardPointerInput(input);
     }
 
     private PreviewPointerEventArgs? CreateMouseInput(PreviewPointerKind kind, nint lParam,
-        byte button, int wheel, byte? windowsButtons = null)
+        byte button, int wheel, byte? windowsButtons = null, nint mouseKeys = 0)
     {
         if (_pointerInput is null || !GetClientRect(_handle, out var rect)) return null;
         var packed = lParam.ToInt64();
@@ -2204,16 +2250,20 @@ internal sealed class NativePreviewWindow : IDisposable
             Math.Max(1, rect.Right - rect.Left), Math.Max(1, rect.Bottom - rect.Top),
             sourceWidth, sourceHeight, _rotation)
         {
-            WindowsButtons = windowsButtons,
+            WindowsButtons = windowsButtons, MouseKeys = mouseKeys,
         };
     }
 
-    private static nint DrainQueuedMouseMoves(nint hwnd, nint currentLParam)
+    private static nint DrainQueuedMouseMoves(nint hwnd, nint buttonState, nint currentLParam)
     {
         var latest = currentLParam;
         var queued = new NativeMessage();
         var drained = 0;
-        while (drained++ < 64 && PeekMessageW(ref queued, hwnd, WmMouseMove, WmMouseMove, PmRemove))
+        // A queued hover must not overwrite a directly delivered drag. Never
+        // coalesce across a button transition, even when Windows is busy.
+        while (drained++ < 64 && PeekMessageW(ref queued, hwnd, WmMouseMove, 0x020E, 0) &&
+            queued.Message == WmMouseMove && queued.WParam == buttonState &&
+            PeekMessageW(ref queued, hwnd, WmMouseMove, WmMouseMove, PmRemove))
             latest = queued.LParam;
         return latest;
     }
@@ -2224,7 +2274,11 @@ internal sealed class NativePreviewWindow : IDisposable
     private void ToggleCorners()
     {
         if (!CanToggleCorners) return;
-        var enabled = !_cornersEnabled;
+        SetCornersEnabled(!_cornersEnabled);
+    }
+
+    private void SetCornersEnabled(bool enabled)
+    {
         if (!_setCornerProfile(_sessionHandle, _handle, enabled ? _cornerRadius : 0, _cornerExponent)) return;
         _cornersEnabled = enabled;
         UpdateContextMenuLabels();

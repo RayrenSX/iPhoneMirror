@@ -15,6 +15,8 @@ internal static partial class Program
         {
             about.Show(); DrainDispatcher();
             var button = (Button)about.FindName("AboutVersionButton");
+            InteractionAssert(button.ToolTip is string build && build.Contains(Environment.ProcessPath!),
+                "About version must identify the running executable.");
             var previous = KeyboardField(owner, "_developerToolsWindow");
             for (var index = 0; index < 4; index++) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             InteractionAssert(ReferenceEquals(previous, KeyboardField(owner, "_developerToolsWindow")),

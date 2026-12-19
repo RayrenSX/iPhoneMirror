@@ -1,6 +1,7 @@
 <UserControl x:Class="IPhoneMirror.App.Controls.PayPalDonationCard"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:chrome="clr-namespace:IPhoneMirror.UI.Controls"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              UseLayoutRounding="True">
     <UserControl.Resources>
@@ -20,7 +21,7 @@
                     <Setter Property="Background" Value="#173D7B"/>
                     <Setter Property="BorderBrush" Value="#173D7B"/>
                 </Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True">
+                <Trigger Property="chrome:KeyboardFocusCue.Visible" Value="True">
                     <Setter Property="BorderBrush" Value="{DynamicResource FocusStrokeBrush}"/>
                 </Trigger>
             </Style.Triggers>

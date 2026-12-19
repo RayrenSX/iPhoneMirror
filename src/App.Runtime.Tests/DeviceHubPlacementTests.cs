@@ -37,9 +37,20 @@ internal static partial class Program
         DrainDispatcher(); window.UpdateLayout();
         var vm = (MainViewModel)KeyboardField(window, "_viewModel");
         var calls = new List<(string Device, string Action)>();
+        var screenMode = "locked";
+        var failInventory = false;
         Task<JsonElement> Request(DeviceViewModel device, string action, object? args, CancellationToken token)
         {
             token.ThrowIfCancellationRequested(); calls.Add((device.Udid, action));
+            if (action == "device_info" && failInventory) throw new TimeoutException();
+            if (action == "standby_state")
+            {
+                if (screenMode == "missing")
+                    throw new IPhoneMirror.App.Services.Automation.AutomationException("CAPABILITY_NOT_SUPPORTED", "fixture");
+                if (screenMode == "timeout") throw new TimeoutException();
+                return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    { standByVisible = screenMode == "standby", lockScreenVisible = screenMode == "locked" }));
+            }
             return Task.FromResult(action switch
             {
                 "apps" => HubFixtureApps(device.Udid),
@@ -68,6 +79,10 @@ internal static partial class Program
             WaitReviewTask((Task)KeyboardField(basic, "_operation"));
             if (advanced is not null) WaitReviewTask((Task)KeyboardField(advanced, "_operation"));
             FinishWorkspaceReveal(window); window.UpdateLayout(); developer?.UpdateLayout();
+            // Updating resource dictionaries can take longer than a dispatcher
+            // timer. Wait for pending Loaded-priority width updates as well.
+            DrainDispatcher();
+            FinishWorkspaceReveal(window);
         }
         try
         {
@@ -140,9 +155,50 @@ internal static partial class Program
             Verify(((Button)advanced.FindName("HeaderMore")).ContextMenu!.Items.OfType<MenuItem>().Any(item => item.Tag?.ToString() == "app-install"),
                 "Developer tools need the IPA installation header menu as well as the row menu.");
             KeyboardCall(advanced, "CloseMenus");
+            failInventory = true;
             Tabs(advanced)[0].IsChecked = true; Finish();
             Verify(calls.Any(call => call.Device == first.Udid && call.Action == "device_info"), "Device information must load inside developer tools.");
+            var screen = (TextBlock)advanced.FindName("ScreenState");
+            var help = (TextBlock)advanced.FindName("InfoHelp");
+            var infoRows = (StackPanel)advanced.FindName("InfoRows");
+            Verify(screen.Text == LocalizationService.Get("DeviceHubScreenLock") &&
+                infoRows.Children.OfType<TextBlock>().Any(t => t.Text == LocalizationService.Get("DeviceHubInfoReadFailed")),
+                "An inventory timeout must leave the screen state and a retry action visible.");
+            void TickScreen(string mode, string resource)
+            {
+                screenMode = mode;
+                SetKeyboardField(advanced, "_nextScreenRead", 0L);
+                KeyboardCall(advanced, "OnConnectionWatchTick", advanced, EventArgs.Empty);
+                Finish();
+                Verify(screen.Text == LocalizationService.Get(resource) && screen.IsVisible, "Unexpected screen status for " + mode + ": " + screen.Text);
+            }
+            var previousVisibility = app.Resources["InterfaceDescriptionsVisibility"];
+            try
+            {
+                TickScreen("standby", "DeviceHubScreenStandBy");
+                failInventory = false;
+                ((Button)advanced.FindName("HeaderRefresh")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Finish();
+                Verify(infoRows.Children.OfType<Grid>().Any() && screen.Text == LocalizationService.Get("DeviceHubScreenStandBy"),
+                    "Refreshing device information did not restore the inventory and current screen status.");
+                app.Resources["InterfaceDescriptionsVisibility"] = Visibility.Collapsed;
+                TickScreen("locked", "DeviceHubScreenLock");
+                Verify(help.Visibility == Visibility.Collapsed, "Device info help should hide independently of live status.");
+                app.Resources["InterfaceDescriptionsVisibility"] = Visibility.Visible;
+                TickScreen("standby", "DeviceHubScreenStandBy");
+                Verify(help.Visibility == Visibility.Visible, "Device info help did not return.");
+                TickScreen("neither", "DeviceHubScreenNeither");
+                TickScreen("timeout", "DeviceHubScreenRetry");
+                TickScreen("missing", "DeviceHubScreenUnsupported");
+                var reads = calls.Count(c => c.Action == "standby_state");
+                KeyboardCall(advanced, "OnConnectionWatchTick", advanced, EventArgs.Empty);
+                Verify(calls.Count(c => c.Action == "standby_state") == reads, "Unsupported status should not poll.");
+            }
+            finally { app.Resources["InterfaceDescriptionsVisibility"] = previousVisibility; }
             Tabs(advanced)[2].IsChecked = true; Finish();
+            var beforeTick = calls.Count(c => c.Action == "standby_state");
+            KeyboardCall(advanced, "OnConnectionWatchTick", advanced, EventArgs.Empty);
+            Verify(calls.Count(c => c.Action == "standby_state") == beforeTick, "Hidden page continued polling the device.");
             Verify(calls.Any(call => call.Device == first.Udid && call.Action == "list_profiles"), "Profiles must load inside developer tools.");
             Tabs(advanced)[4].IsChecked = true; Finish();
             Verify(((Button)advanced.FindName("LogStart")).IsVisible, "The logs page must remain usable inside developer tools.");
@@ -266,7 +322,9 @@ internal static partial class Program
                 var hubTitleOffset = hubTitle.TranslatePoint(default, hubSurface);
                 var hubCloseOffset = hubClose.TranslatePoint(default, hubSurface);
                 Verify(Math.Abs(left.ActualWidth - leftWidth) < 1 && Math.Abs(hubBounds.Width - rightWidth) < 1,
-                    $"Both sidebars must use their expected scaled widths at {scale:P0}.");
+                    $"Both sidebars must use their expected scaled widths at {scale:P0}. " +
+                    $"Left {left.ActualWidth}/{leftWidth}, right {hubBounds.Width}/{rightWidth}, window {window.ActualWidth}, " +
+                    $"work area {IPhoneMirror.SharedUI.Services.WindowWorkAreaController.GetAvailableSize(window)}.");
                 var largestShift = 0d;
                 EventHandler capture = (_, _) =>
                 {

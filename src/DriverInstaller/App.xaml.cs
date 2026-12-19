@@ -8,7 +8,12 @@ namespace IPhoneMirror.DriverInstaller;
 
 public partial class App : Application
 {
-    static App() => WpfLayoutCompatibility.Enable();
+    static App()
+    {
+        WpfLayoutCompatibility.Enable();
+        ToolTipPresentation.Register();
+        IPhoneMirror.UI.Controls.KeyboardFocusCue.Register();
+    }
 
     internal bool IsUiPreviewMode { get; set; }
     private readonly Exception? _elevationBoundaryError =

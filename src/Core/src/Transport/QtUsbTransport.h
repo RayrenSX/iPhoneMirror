@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -154,7 +155,7 @@ public:
     [[nodiscard]] static QtUsbConnection open_quicktime(QtUsbContext& context,
         const std::string& serial);
     [[nodiscard]] static bool enable_quicktime_configuration(QtUsbContext& context,
-        const AppleUsbIdentity& identity);
+        const AppleUsbIdentity& identity, std::stop_token stop = {});
     [[nodiscard]] static bool enable_quicktime_configuration(QtUsbContext& context,
         const std::string& serial);
     [[nodiscard]] static bool disable_quicktime_configuration(QtUsbContext& context,

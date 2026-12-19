@@ -135,6 +135,8 @@ internal static class CaptureErrorGuidance
             return LocalizationService.Get("CaptureActionNativeAirPlayDecoder");
         if (kind == CaptureFailureKind.VideoStream && errorCode == -2111)
             return LocalizationService.Get("CaptureActionNativeAirPlayDirection");
+        if (kind == CaptureFailureKind.NoVideoFrames && stage == CaptureFailureStage.VideoStream && errorCode == -2105)
+            return LocalizationService.Get("CaptureActionNoFirstFrame");
         if ((errorCode == LibUsb0WriteTimeoutErrorCode && kind == CaptureFailureKind.Driver) ||
             IsNoPingTimeout(diagnostic))
             return LocalizationService.Get("CaptureActionRestartDevice");

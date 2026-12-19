@@ -35,6 +35,19 @@ internal static partial class Program
         var test = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Bgra32, null, new byte[16], 8);
         var (uti, bytes) = ClipboardImageCodec.EncodeForDevice(test, out _);
         InteractionAssert(uti == "public.png" && ClipboardImageCodec.Decode(bytes).PixelWidth == 2, "Clipboard image");
+        var noisy = new byte[1000 * 725 * 4];
+        new Random(1219).NextBytes(noisy);
+        for (var i = 3; i < noisy.Length; i += 4) noisy[i] = 255;
+        var large = BitmapSource.Create(1000, 725, 96, 96, PixelFormats.Bgra32, null, noisy, 4000);
+        var originalPng = ClipboardImageCodec.EncodePng(large);
+        InteractionAssert(originalPng.Length > 1024 * 1024 && originalPng.Length < ClipboardImageCodec.MaxDeviceImageBytes &&
+            ClipboardImageCodec.Decode(originalPng).PixelHeight == 725, "Large incoming PNG was rejected.");
+        var outbound = ManualClipboardTransfer.EncodeImage(large);
+        var restored = ManualClipboardTransfer.DecodeImage(outbound);
+        InteractionAssert(outbound.StartsWith("public.jpeg:") &&
+            Convert.FromBase64String(outbound.Split(':')[1].Replace('-', '+').Replace('_', '/')).Length <= ClipboardImageCodec.MaxInlineImageBytes &&
+            restored.PixelWidth == 1000 && restored.PixelHeight == 725,
+            "Oversize images need a readable inline payload without unnecessary resizing.");
         CheckManualClipboardTransfer().GetAwaiter().GetResult();
         TestContinuousInput(output).GetAwaiter().GetResult();
         Console.WriteLine("PASS image codec, OCR ambiguity, regions, pinch, joystick and camera lock");

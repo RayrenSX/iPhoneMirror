@@ -133,10 +133,35 @@ internal static partial class Program
 
             AuditFixType("Windows.InstanceConflictWindow").GetMethod("ShowDeveloperPreview", InteractionMembers)!.Invoke(null, [main]);
             var conflict = app.Windows.Cast<Window>().Single(w => w.GetType().Name == "InstanceConflictWindow");
+            var launching = (TextBlock)conflict.FindName("LaunchingCopyText");
+            Check(launching.Text.Contains(Environment.ProcessPath!) &&
+                !string.IsNullOrWhiteSpace(((TextBlock)conflict.FindName("RunningCopiesText")).Text),
+                "Instance choice must distinguish the incoming path and the running copy.");
+            Check(((Button)conflict.FindName("CloseCurrentInstanceButton")).IsDefault,
+                "The default must preserve running capture.");
+            Check(SingleInstanceCoordinator.DescribeCopy(null, 42) == "PID 42", "Missing path needs a process fallback.");
+            using (var live = System.Diagnostics.Process.GetCurrentProcess())
+            {
+                var timedOut = SingleInstanceCoordinator.WaitForExitAsync([live], TimeSpan.Zero, default).GetAwaiter().GetResult();
+                Check(!timedOut.Succeeded && timedOut.RemainingInstanceCount == 1 && !live.HasExited,
+                    "A timeout must leave the original process alive.");
+                using var cancel = new CancellationTokenSource();
+                var waiting = SingleInstanceCoordinator.WaitForExitAsync([live], TimeSpan.FromMinutes(1), cancel.Token);
+                cancel.Cancel();
+                try { waiting.GetAwaiter().GetResult(); throw new InvalidOperationException("Wait ignored cancellation."); }
+                catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+                Check(!live.HasExited && SingleInstanceCoordinator.WaitForExitAsync([], TimeSpan.Zero, default).Result.Succeeded,
+                    "Cancelling must preserve the original process and a clean exit must succeed.");
+            }
+            conflict.UpdateLayout();
+            SaveWindowRender(conflict, Path.Combine(output, "instance-choice.png"));
             AuditFixCall(conflict, "ShowCloseFailure", 2);
             var error = (TextBlock)conflict.FindName("ErrorText");
             Check(error.Visibility == Visibility.Visible && error.Text.Contains('2'), "Instance failure was hidden.");
             Check(((Button)conflict.FindName("CloseOtherInstancesButton")).IsEnabled, "Retry must be enabled after failure.");
+            Check(Equals(((Button)conflict.FindName("CloseOtherInstancesButton")).Content, conflict.FindResource("ContinueWaitingForInstance")) &&
+                Equals(((Button)conflict.FindName("CloseCurrentInstanceButton")).Content, conflict.FindResource("CancelInstanceSwitch")) &&
+                !((Button)conflict.FindName("ForceCloseButton")).IsVisible, "Timeout must offer waiting and cancellation without forcing an unidentified process.");
             conflict.Close();
 
             foreach (var culture in IPhoneMirror.UI.Services.SupportedUiCultures.All)

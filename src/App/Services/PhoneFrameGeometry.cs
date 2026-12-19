@@ -85,7 +85,7 @@ internal static partial class PhoneFrameGeometry
             (int)Math.Floor((input.Y - bounds.Y) / bounds.Height * input.SourceHeight),
             input.Button, input.Wheel, (int)input.SourceWidth, (int)input.SourceHeight,
             input.SourceWidth, input.SourceHeight, input.Rotation, input.TouchId, input.SourceWindow)
-        { WindowsButtons = input.WindowsButtons };
+        { WindowsButtons = input.WindowsButtons, MouseKeys = input.MouseKeys };
     }
 
     // Same pixel bounds as find_center_sensor and the two-texel sampling

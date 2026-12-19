@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:chrome="clr-namespace:IPhoneMirror.UI.Controls"
                     xmlns:sys="clr-namespace:System;assembly=System.Runtime">
     <Style x:Key="SecondaryButton" TargetType="Button">
         <Setter Property="FontFamily" Value="{DynamicResource AppFontFamily}"/>
@@ -53,7 +54,7 @@
             <Trigger Property="IsPressed" Value="True">
                 <Setter Property="Background" Value="{DynamicResource ControlPressedBrush}"/>
             </Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True">
+            <Trigger Property="chrome:KeyboardFocusCue.Visible" Value="True">
                 <Setter Property="BorderBrush" Value="{DynamicResource FocusStrokeBrush}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
@@ -78,7 +79,7 @@
                 <Setter Property="Background" Value="{DynamicResource PrimaryActionPressedBrush}"/>
                 <Setter Property="BorderBrush" Value="{DynamicResource PrimaryActionPressedBorderBrush}"/>
             </Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True">
+            <Trigger Property="chrome:KeyboardFocusCue.Visible" Value="True">
                 <Setter Property="BorderBrush" Value="{DynamicResource PrimaryActionFocusBrush}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">

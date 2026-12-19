@@ -56,6 +56,17 @@ internal sealed partial class MainViewModel
             error is InvalidOperationException ? error.Message : LocalizationService.Get("CoreDeviceMirrorFailed");
     }
 
+    internal static CaptureFailureNotice CoreDeviceStartFailure(Exception error)
+    {
+        var stage = (error as AutomationException)?.Code switch
+        {
+            "DECODER_MISSING" => CaptureFailureStage.Decoder,
+            "COREDEVICE_MIRROR_DISCONNECTED" or "SESSION_CHANGED" => CaptureFailureStage.DeviceDiscovery,
+            _ => CaptureFailureStage.VideoStream,
+        };
+        return new(CoreDeviceMirrorFailureMessage(error), stage, (int)NativeResult.CaptureBackendUnavailable);
+    }
+
     private async Task StartPairedNetworkCaptureAsync(DeviceViewModel device)
     {
         try { await StartPairedNetworkSessionAsync(device, _shutdownCancellation.Token); }
@@ -65,12 +76,12 @@ internal sealed partial class MainViewModel
             DiagnosticLogger.Exception("capture", "coredevice_mirror_start_failed", error,
                 ("device", AppLog.Device(device.Udid)));
             if (_disposed) return;
-            var message = CoreDeviceMirrorFailureMessage(error);
-            AddUiLog(LocalizationService.Format("StartFailedFormat", message));
+            var failure = CoreDeviceStartFailure(error);
+            AddUiLog(LocalizationService.Format("StartFailedFormat", failure.Message));
             if (DeviceViewModel.UdidEquals(SelectedDevice?.Udid, device.Udid))
-                CaptureStatus = message;
+                CaptureStatus = failure.Message;
             ShowWiredCaptureFailure(LocalizationService.Format("DeviceCaptureErrorTitleFormat", device.DisplayName),
-                new CaptureFailureNotice(message, CaptureFailureStage.None, (int)NativeResult.CaptureBackendUnavailable), device.Udid);
+                failure, device.Udid);
         }
     }
 
@@ -338,26 +349,28 @@ internal sealed partial class MainViewModel
         return status.State == CaptureState.Streaming ? (status.Width, status.Height) : default;
     }
 
-    // The renderer knows about a fold before the periodic capture poll. Queue
-    // the panel update after releasing old contacts and before new pointer input.
+    // Rotation and folding reach the renderer before the next capture poll.
+    // Invalidate gestures tied to the preceding layout before accepting new input.
     internal void ObserveRenderedPanel(DeviceViewModel device, ulong handle, uint width, uint height)
     {
-        if (_disposed || handle == 0 || width == 0 || height == 0 || width == height ||
+        if (_disposed || handle == 0 || width == 0 || height == 0 ||
             _sessions.Get(device.Udid) is not { HasSession: true, IsStopping: false } state ||
-            state.Handle?.RawHandle != handle || !IsIPhoneDuo(device)) return;
+            state.Handle?.RawHandle != handle) return;
         state.SourceGeometry = (width, height);
-        if (state.LastDuoPanelGeometry != (width, height)) return;
-        ++state.RenderedDuoPanelRevision;
-        _ = UpdateCoreDeviceControlPreviewAsync(device.Udid, width, height);
+        if (CurrentSessionHandle == handle && ReferenceEquals(CurrentDeviceSession, state) &&
+            !IsMediaCastSelected && !IsAudioOnlyAirPlay)
+            SetSourceDimensions(width, height, showResolution: true);
+        if (state.LastDuoPanelGeometry == (width, height) && IsIPhoneDuo(device))
+            _ = UpdateCoreDeviceControlPreviewAsync(device.Udid, width, height);
     }
 
     // A renderer notification can arrive while a background status read is
     // in flight. Don't route the next touch back to the old panel on return.
-    internal static void KeepNewerPanel(DeviceCaptureState state, uint panelAtPoll,
+    internal static void KeepNewerPanel(DeviceCaptureState state, long panelAtPoll,
         ref NativeCaptureStatus status)
     {
-        if (status.State == CaptureState.Streaming && state.RenderedDuoPanelRevision != panelAtPoll &&
-            state.LastDuoPanelGeometry is { Width: > 0, Height: > 0 } latest)
+        if (status.State == CaptureState.Streaming && state.SourceGeometryRevision != panelAtPoll &&
+            state.SourceGeometry is { Width: > 0, Height: > 0 } latest)
             (status.Width, status.Height) = latest;
     }
 

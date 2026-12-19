@@ -226,7 +226,7 @@ internal static class UxPlayComponentTests
             token.ThrowIfCancellationRequested();
             var uri = request.RequestUri!;
             HttpResponseMessage response;
-            if (uri.Host is "api.github.com" or "raw.githubusercontent.com")
+            if (uri.Host is "api.github.com" or "raw.githubusercontent.com" or "gitee.com")
             {
                 listRequests++;
                 if (cancelFetch is not null)
@@ -341,7 +341,7 @@ internal static class UxPlayComponentTests
             try { await client.GetLatestUxPlayAsync(true, CancellationToken.None); throw new Exception("Missing latest ZIP silently used an older component"); }
             catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.NotFound) { }
         }
-        Check(rawRequests == 1, "An authoritative latest release with no matching ZIP must not use stale fallback data");
+        Check(rawRequests == 3, "Each mirrored check also queries GitHub Raw");
 
         latest = ForVersion(newArchive, newPayload, "4.0.0") with { Sha256 = new string('0', 64) };
         json = JsonSerializer.Serialize(new[] { Release(latest) });

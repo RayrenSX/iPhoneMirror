@@ -45,7 +45,7 @@ public partial class MainWindow
     {
         if (_automationHost is not null) return;
         _automationService = new(_viewModel, _viewModel.AutomationOwnership, _viewModel.DeviceInput);
-        _automationHost = new(_automationService, ManageAutomationAsync);
+        _automationHost = new(_automationService, ManageAutomationAsync, _viewModel.CaptureEvents);
         _automationHost.StateChanged += () =>
         {
             if (Dispatcher.CheckAccess()) UpdateAutomationState();

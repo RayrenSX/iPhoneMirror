@@ -2,6 +2,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using IPhoneMirror.App.Controls;
 using IPhoneMirror.App.Interop;
@@ -25,6 +27,8 @@ internal static partial class Program
         SetApplicationDisplayMode(app, ApplicationDisplayMode.Complete);
         app.UpdateSettings.MirroringAutoControlMode = ReverseControlMode.None;
         app.UpdateSettings.PhoneFrameEnabled = false;
+        app.UpdateSettings.MainPreviewRoundedCorners = true;
+        ThemeService.Apply(AppTheme.Dark);
         var main = CreateWorkspaceTestWindow(app);
         var vm = (MainViewModel)main.DataContext;
         var manager = (MultiDevicePreviewManager)KeyboardField(main, "_secondaryMirrors");
@@ -52,13 +56,40 @@ internal static partial class Program
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Settle();
         }
+        void CheckPreviewCorners(bool rounded)
+        {
+            var panel = (Border)main.FindName("PreviewPanel");
+            var width = (int)panel.ActualWidth;
+            var height = (int)panel.ActualHeight;
+            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(panel);
+            byte Alpha(int x, int y)
+            {
+                var pixel = new byte[4];
+                bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+                return pixel[3];
+            }
+            // The dark preview brush is translucent. Compare square corners
+            // to the actual interior rather than assuming an opaque fill.
+            var fill = Alpha(20, 20);
+            InteractionAssert(fill > 0 && Alpha(width - 20, height - 20) == fill,
+                "Preview fill did not reach the resized interior.");
+            foreach (var x in new[] { 2, width - 3 })
+            foreach (var y in new[] { 2, height - 3 })
+                InteractionAssert(Alpha(x, y) == (rounded ? 0 : fill),
+                    $"Preview background at ({x},{y}) did not follow rounded={rounded}.");
+        }
         void CheckLabel(string key)
         {
             var expected = LocalizationService.Get(key);
             foreach (var button in new[] { toolbar, sidebar })
-                InteractionAssert(AutomationProperties.GetName(button) == expected && Equals(button.ToolTip, expected) &&
-                    ((Panel)button.Content).Children.OfType<TextBlock>().Single().Text == expected,
-                    $"Stale preview action on {button.Name}, expected {expected}.");
+            {
+                var label = ((Panel)button.Content).Children.OfType<TextBlock>().Single().Text;
+                var name = AutomationProperties.GetName(button);
+                InteractionAssert(name == expected && Equals(button.ToolTip, expected) && label == expected,
+                    $"Stale preview action on {button.Name}, expected {expected}, VM={vm.PreviewWindowActionText}, " +
+                    $"name={name}, tip={button.ToolTip}, label={label}, detached={detached.IsVisible}.");
+            }
         }
         try
         {
@@ -72,6 +103,20 @@ internal static partial class Program
             var first = manager.FindWindow(manager.GetWindowHandle(phone.Udid)) ??
                 throw new InvalidOperationException("The toolbar did not detach the preview.");
             InteractionAssert(detached.IsVisible && !host.IsVisible, "Main preview stayed visible on detach.");
+            CheckPreviewCorners(true);
+            main.Width += 48;
+            main.Height += 24;
+            Settle();
+            CheckPreviewCorners(true);
+            vm.MainPreviewRoundedCorners = false;
+            Settle();
+            CheckPreviewCorners(false);
+            vm.MainPreviewRoundedCorners = true;
+            ThemeService.Apply(AppTheme.Light);
+            Settle();
+            CheckPreviewCorners(true);
+            ThemeService.Apply(AppTheme.Dark);
+            Settle();
             InteractionAssert(first.GetCurrentLayout() is { Fixed: false }, "A fresh independent window must be movable.");
             InteractionAssert(UnfixGetWindowRect(first.Handle, out var bounds), "Missing independent window bounds.");
             var center = (nint)((((bounds.Top + bounds.Bottom) / 2) << 16) |
@@ -139,6 +184,7 @@ internal static partial class Program
             CheckLabel("ReturnToMainPreview");
             InteractionAssert(detached.IsVisible && KeyboardField(main, "_mediaCastPreviewWindow") is not null,
                 "Media casting did not detach.");
+            CheckPreviewCorners(true);
             Click(sidebar);
             InteractionAssert(vm.IsMediaCasting && ((Grid)main.FindName("MediaCastSurface")).IsVisible &&
                 KeyboardField(main, "_mediaCastPreviewWindow") is null && manager.GetWindowHandle(phone.Udid) == background,

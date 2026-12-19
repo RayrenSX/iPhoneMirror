@@ -64,6 +64,13 @@ internal static class AutomationOpenApi
             if (paths[path] is null) paths[path] = new JsonObject();
             paths[path]![method] = operation;
         }
+        Add("/api/v1/events", "get", "Stream capture sessions (SSE)", "device.read", null, null);
+        paths["/api/v1/events"]!["get"]!["responses"]!["200"] = JsonNode.Parse("""
+            {
+              "description": "A capture.snapshot with timestamp and sessions [{deviceId, sessionId, startedAt}] precedes capture.started and capture.stopped with deviceId, sessionId and timestamp. UTC timestamps, opaque device IDs, UUID session IDs. Reconnect for a fresh snapshot. No history replay.",
+              "content": { "text/event-stream": { "schema": { "type": "string" } } }
+            }
+            """);
         Add("/api/v1/devices", "get", "List observed device sources", "device.read", null, "Devices");
         Add("/api/v1/devices/{id}", "get", "Get a device", "device.read", null, "Device");
         Add("/api/v1/devices/{id}/status", "get", "Inspect capabilities, geometry and control lease", "device.read", null, "Status");
@@ -143,7 +150,10 @@ internal static class AutomationOpenApi
         <title>Mirract Automation API</title><style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:0 24px;line-height:1.65;color:#172033}code,pre{background:#eef2f7;padding:3px 6px;border-radius:5px}pre{padding:18px;overflow:auto}li{margin:10px 0}</style>
         <h1>Mirract Automation API v1</h1><p>Use your preferred HTTP client from Python, C#, Node.js or PowerShell.</p>
         <p><a href="/api/v1/openapi.json">Download the OpenAPI 3.1 contract</a>. This page works offline and contains no credentials.</p>
-        <h2>Connect</h2><p>Click the main window’s bottom-right version label five times to open Developer tools, then enable Automation API and click Apply. Copy the address and API Key. Send <code>X-API-Key</code> on all device requests. Never put credentials in a URL. Device control must already be enabled in Mirract.</p>
+        <h2>Connect</h2><p>Click the version on the About page five times to open Developer tools, then enable Automation API and click Apply. Copy the address and API key. Send <code>X-API-Key</code> on all device requests. Never put credentials in a URL.</p>
+        <h2>Capture session events</h2>
+        <p>Subscribe to <code>GET /api/v1/events</code> with the API key and <code>device.read</code> permission. No reverse control or control lease is required. Each SSE connection begins with <code>capture.snapshot</code>. Replace your session list with its <code>sessions</code> array. Match <code>capture.started</code> and <code>capture.stopped</code> by <code>deviceId</code> and <code>sessionId</code>. Reconnect for a fresh snapshot. Missed events are not replayed.</p>
+        <h2>Control a device</h2><p>Enable reverse control in Mirract before sending input.</p>
         <ol><li><code>GET /api/v1/devices</code>: use an opaque returned ID.</li><li><code>GET /api/v1/devices/{id}/status</code>: inspect capabilities and geometry.</li><li><code>POST /api/v1/devices/{id}/control/acquire</code> with <code>{"durationSeconds":30}</code>.</li><li>Send the returned token in <code>X-Control-Session</code> for input and clipboard writes.</li><li>Always <code>POST /api/v1/devices/{id}/control/release</code> in a finally block. Renew using acquire with the same session header.</li></ol>
         <h2>Input</h2><p>POST under <code>/api/v1/devices/{id}/input/</code>:</p>
         <pre>tap         {"x":500,"y":800}

@@ -1,6 +1,11 @@
 {
   "version": 1,
   "actions": {
+    "standby_state": {
+      "readOnly": true,
+      "public": true,
+      "timeout": 6
+    },
     "mirror_start": {
       "readOnly": false,
       "public": false,

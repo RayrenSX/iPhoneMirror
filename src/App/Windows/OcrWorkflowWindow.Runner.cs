@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Documents;
 using IPhoneMirror.App.Interop;
@@ -9,17 +10,28 @@ namespace IPhoneMirror.App.Windows;
 
 internal partial class OcrWorkflowWindow
 {
+    private int RepeatCount => Forever.IsChecked == true ? 0 :
+        int.TryParse(Rounds.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count is >= 1 and <= 9999 ? count : -1;
+    private double RepeatGap => RepeatCount == 1 ? 0 :
+        double.TryParse(Gap.Text.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds) &&
+        seconds is >= 0 and <= 300 ? seconds : -1;
+    private bool ValidRepeat => RepeatCount >= 0 && RepeatGap >= 0;
+
     private readonly SemaphoreSlim _confirmGate = new(1);
     private bool _closed;
     private bool _running;
     private readonly Queue<SavedWorkflow> _queued = new();
+    private int _stopGeneration;
 
     internal Task RunAsync(int? test) => ExecuteWorkflowAsync(test, null);
 
     internal async Task RunSavedAsync(SavedWorkflow saved)
     {
+        // Hotkeys may arrive while the initial preview is loading. Stop also
+        // cancels these pending requests, even if a refresh swallows cancellation.
+        var generation = _stopGeneration;
         await _refresh;
-        if (_closed) return;
+        if (_closed || generation != _stopGeneration || _cancel?.IsCancellationRequested == true) return;
         if (_running)
         {
             if (_queued.Count < 30 && !_queued.Any(item => item.Id == saved.Id)) _queued.Enqueue(saved);
@@ -39,23 +51,34 @@ internal partial class OcrWorkflowWindow
         ActiveWorkflow.Text = saved?.Name ?? "";
         ActiveWorkflow.Visibility = saved is null ? Visibility.Collapsed : Visibility.Visible;
         var editorPreview = Preview.Source;
-        var editorGeometry = (_width, _height);
+        var editorGeometry = (_width, _height, _orientation);
         var editorDevice = DeviceLabel.Text;
         var restoreEditorPreview = false;
         try
         {
             LoadLibrary();
+            if (saved != null && _library != null && !saved.SameRevision(_saved.FirstOrDefault(s => s.Id == saved.Id)))
+                throw new InvalidOperationException(L("FlowLibraryChanged"));
             var plan = saved?.Plan ?? Read(test);
             var work = WorkflowLibrary.Expand(plan, test == null && saved?.ConfirmTaps == true,
                 saved?.Id ?? _profile, _saved);
-            var targetIds = test != null ? [] : saved?.Targets ?? _targets.ToArray();
+            // Loop preferences belong to a manual run in this window. Hotkeys,
+            // OCR tests and nested calls never inherit an unattended loop.
+            var repeat = test == null && saved == null ? RepeatCount : 1;
+            var gap = repeat == 1 ? 0 : RepeatGap;
+            if (repeat < 0 || gap < 0) throw new InvalidOperationException(L("FlowRepeatError"));
+            if (repeat != 1 && work.Any(item => item.Step.EndsConnection))
+                throw new InvalidOperationException(L("FlowRepeatPower"));
+            var targetIds = test != null || _fixedDevice != null ? [] : saved?.Targets ?? _targets.ToArray();
             var selected = targetIds.Length != 0 ? null : saved is null ? _source : _resolve();
             var devices = _devices();
             var targets = targetIds.Length == 0
                 ? [(selected?.Name ?? L("FlowCurrentDevice"), selected)]
                 : targetIds.Select(id => (devices.FirstOrDefault(device => string.Equals(device.Id, id, StringComparison.OrdinalIgnoreCase))?.Name ?? id,
                     _resolveDevice(id))).ToArray();
-            restoreEditorPreview = saved is not null || targetIds.Length > 0;
+            // A shortcut or a second device's confirmation can temporarily take
+            // over the draft's preview. Never leave that device available for picking.
+            restoreEditorPreview = !_inLibrary && (saved is not null || targetIds.Length > 1);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             targets = targets.Where(target => target.Item2?.PhysicalId is not { } id || seen.Add(id)).ToArray();
             if (targets.Length == 0) throw new InvalidOperationException(L("FlowNoDevice"));
@@ -77,7 +100,7 @@ internal partial class OcrWorkflowWindow
                 Status.ToolTip = Status.Text;
             }
             using var gestures = new KeyboardMappingExecutor();
-            var tasks = targets.Select((target, i) => RunDeviceAsync(target.Item2, work, test, i == 0, saved is null, gestures,
+            var tasks = targets.Select((target, i) => RunDeviceAsync(target.Item2, work, test, i == 0, saved is null, gestures, repeat, gap,
                 (message, error) => Progress(i, message, error), token)).ToArray();
             await Task.WhenAll(tasks);
             if (cts.IsCancellationRequested) _queued.Clear();
@@ -93,7 +116,7 @@ internal partial class OcrWorkflowWindow
                 if (restoreEditorPreview)
                 {
                     Preview.Source = editorPreview;
-                    (_width, _height) = editorGeometry;
+                    (_width, _height, _orientation) = editorGeometry;
                     Surface.Width = Preview.Width = _width;
                     Surface.Height = Preview.Height = _height;
                     Placeholder.Visibility = editorPreview is null ? Visibility.Visible : Visibility.Collapsed;
@@ -101,7 +124,21 @@ internal partial class OcrWorkflowWindow
                     Hit.Width = 0;
                     DrawRange();
                 }
-                if (_source is { } source && !source.HasFrameSource() && _width != 0) ClearPreview();
+                if (_inLibrary)
+                {
+                    ClearPreview();
+                    ShowRunPreview(false);
+                    PopulateLibrary();
+                }
+                else if (_source is { } source)
+                {
+                    if (!source.HasFrameSource() && _width != 0) ClearPreview();
+                    else if (test == null && _width != 0 && _queued.Count == 0)
+                    {
+                        Hit.Width = 0;
+                        _ = FollowPlaybackAsync(source, settling: true);
+                    }
+                }
                 UpdateActions();
             }
         }
@@ -110,12 +147,16 @@ internal partial class OcrWorkflowWindow
     }
 
     private async Task RunDeviceAsync(WorkflowSource? source, List<WorkflowRunStep> work, int? test,
-        bool showPreview, bool markEditor, KeyboardMappingExecutor gestures, Action<string, bool> report, CancellationToken token)
+        bool showPreview, bool markEditor, KeyboardMappingExecutor gestures, int repeat, double gap,
+        Action<string, bool> report, CancellationToken token)
     {
         var prefix = "";
+        var acquired = false;
         try
         {
-            if (source is null) throw new InvalidOperationException(L("FlowNoDevice"));
+            if (source is null) throw new InvalidOperationException(L(_inLibrary ? "MappingNoDevice" : "FlowNoDevice"));
+            acquired = _sessions.Acquire(source.PhysicalId);
+            if (!acquired) throw new InvalidOperationException(L("FlowDeviceBusy"));
             void Verify()
             {
                 token.ThrowIfCancellationRequested();
@@ -125,7 +166,7 @@ internal partial class OcrWorkflowWindow
             {
                 Verify();
                 if (!source.HasFrameSource()) throw new InvalidOperationException(L("ScreenshotNoFrame"));
-                var frame = await Task.Run(source.Capture, token);
+                var frame = await Task.Run(source.Capture, token).WaitAsync(token);
                 Verify();
                 return frame is { } picture && source.HasFrameSource() ? picture :
                     throw new InvalidOperationException(L("ScreenshotNoFrame"));
@@ -155,8 +196,40 @@ internal partial class OcrWorkflowWindow
             if (work.Any(step => step.Step.Pinch) && pinch is null)
                 throw new InvalidOperationException(L("FlowPinchUnavailable"));
             if (showPreview && firstFrame is { } initial && _confirmation == null) Present(initial, source.Name);
+            if (showPreview && test == null && source.HasFrameSource() &&
+                (firstFrame != null || markEditor) && work.Any(entry => !entry.Step.IsRecognition))
+                _ = FollowPlaybackAsync(source);
 
-            for (int i = 0; i < work.Count; ++i)
+            string roundLabel = "";
+            for (long round = 1; ; round++)
+            {
+                roundLabel = repeat == 1 ? "" : LocalizationService.Format("FlowRound", round, repeat == 0 ? "∞" : repeat.ToString()) + "  ·  ";
+                for (int i = 0; i < work.Count; ++i)
+                    await ExecuteStep(i);
+                token.ThrowIfCancellationRequested();
+                if (test != null) return;
+                if (round == repeat) break;
+                report(roundLabel + L("FlowGap") + $" · {gap:0.###}", false);
+                await WaitFor(TimeSpan.FromSeconds(gap));
+                // Yield even for a zero-gap workflow of synchronous commands.
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            }
+            report(roundLabel + $"{work.Count}/{work.Count}  ·  " + L("FlowDone"), false);
+
+            async Task WaitFor(TimeSpan delay)
+            {
+                var waiting = Stopwatch.StartNew();
+                while (waiting.Elapsed < delay)
+                {
+                    var remaining = Math.Max(1, (delay - waiting.Elapsed).TotalMilliseconds);
+                    await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(250, remaining)), token);
+                    Verify();
+                    if (touch?.IsCurrent() == false || pinch?.IsCurrent() == false)
+                        throw new InvalidOperationException(L("FlowChanged"));
+                }
+            }
+
+            async Task ExecuteStep(int i)
             {
                 Verify();
                 var entry = work[i];
@@ -166,7 +239,7 @@ internal partial class OcrWorkflowWindow
                 var label = step.IsRecognition ? step.Value : StepLabel(step);
                 if (label.Length > 40) label = label[..40] + "…";
                 var index = test is int single ? $"{single + 1}/{Steps.Items.Count}" : $"{i + 1}/{work.Count}";
-                prefix = $"{index}  ·  {label}  ·  ";
+                prefix = roundLabel + $"{index}  ·  {label}  ·  ";
                 if (showPreview && _confirmation == null) Hit.Width = 0;
                 if (step.IsRecognition)
                 {
@@ -216,14 +289,7 @@ internal partial class OcrWorkflowWindow
                 else if (step.Action == WorkflowAction.Wait)
                 {
                     report(prefix + L("FlowExecuting"), false);
-                    var waiting = Stopwatch.StartNew();
-                    var delay = step.WaitDuration;
-                    while (waiting.Elapsed < delay)
-                    {
-                        var remaining = Math.Max(1, (delay - waiting.Elapsed).TotalMilliseconds);
-                        await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(250, remaining)), token);
-                        Verify();
-                    }
+                    await WaitFor(step.WaitDuration);
                 }
                 else if (step.Touch || step.Pinch)
                 {
@@ -257,13 +323,14 @@ internal partial class OcrWorkflowWindow
                     else await Send();
                 }
             }
-            report($"{work.Count}/{work.Count}  ·  " + L("FlowDone"), false);
+
         }
         catch (OperationCanceledException)
         {
             report(prefix + L(token.IsCancellationRequested ? "FlowCancelled" : "FlowChanged"), !token.IsCancellationRequested);
         }
         catch (Exception error) { report(prefix + error.Message, true); }
+        finally { if (acquired) _sessions.Release(source?.PhysicalId); }
     }
 
     private static bool SameGeometry(VideoFrame a, VideoFrame b) =>

@@ -136,7 +136,8 @@ internal static partial class Program
     {
         var path = Path.Combine(Path.GetFullPath(output), "last-layout-migration.json");
         File.WriteAllText(path, """
-            {"IndependentWindowStartupMode":0,"IndependentWindowLayoutHistoryByDevice":{
+            {"IndependentWindowStartupMode":0,"IndependentWindowLayouts":{"phone":{"Width":420,"Height":620}},
+            "IndependentWindowLayoutHistoryByDevice":{
               "phone":{"LastLayout":{"X":100,"Y":120,"Width":420,"Height":620,"Fixed":false},"AutoFix":true},
               "tablet":{"LastLayout":{"X":200,"Y":220,"Width":600,"Height":400,"Fixed":true},"AutoFix":false}
             }}
@@ -146,6 +147,7 @@ internal static partial class Program
         InteractionAssert(new UpdateSettings().IndependentWindowStartupMode == IndependentWindowLayoutMode.Last &&
             loaded.IndependentWindowStartupMode == IndependentWindowLayoutMode.Last &&
             loaded.IndependentWindowLayoutSchema == 1 &&
+            loaded.IndependentWindowLayouts["phone"] is { RemoveCorners: false, Width: 420, Height: 620 } &&
             loaded.IndependentWindowLayoutHistoryByDevice["phone"] is { AutoFix: null, LastLayout.Fixed: false } &&
             loaded.IndependentWindowLayoutHistoryByDevice["tablet"] is { AutoFix: null, LastLayout.Fixed: true },
             "Upgrade must default to Last and retain real per-device lock history without old startup overrides.");
@@ -241,8 +243,9 @@ internal static partial class Program
         CapturePanel("92-restore-last-layout.png");
         mode.SelectedValue = IndependentWindowLayoutMode.Preset;
         InteractionAssert(fields.Visibility == Visibility.Collapsed && saveCurrent.Visibility == Visibility.Visible &&
-            help.Visibility == Visibility.Collapsed,
-            "Preset mode must show its capture button and hide manual fields.");
+            help.Text == LocalizationService.Get("IndependentWindowLayoutPresetHelp") &&
+            help.Visibility == (Visibility)app.FindResource("InterfaceDescriptionsVisibility"),
+            "Preset mode must show the capture button and respect the description preference.");
         CapturePanel("92-preset-layout.png");
         mode.SelectedValue = IndependentWindowLayoutMode.Automatic;
         CapturePanel("92-automatic-layout.png");

@@ -4,6 +4,37 @@
                     xmlns:animations="clr-namespace:IPhoneMirror.UI.Animations"
                     xmlns:ui="clr-namespace:IPhoneMirror.UI.Controls"
                     xmlns:wpfui="http://schemas.lepo.co/wpfui/2022/xaml">
+    <Style TargetType="{x:Type ToolTip}">
+        <Setter Property="FontFamily" Value="{DynamicResource AppFontFamily}"/>
+        <Setter Property="FontSize" Value="{DynamicResource CaptionFontSize}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource DialogSurfaceBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="MaxWidth" Value="380"/>
+        <Setter Property="Padding" Value="10,6"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ToolTip}">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8"
+                            Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                        <ContentPresenter ContentSource="Content" TextElement.Foreground="{TemplateBinding Foreground}">
+                            <ContentPresenter.Resources>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="TextWrapping" Value="Wrap"/>
+                                    <Setter Property="FontFamily" Value="{Binding FontFamily, RelativeSource={RelativeSource AncestorType=ToolTip}}"/>
+                                    <Setter Property="FontSize" Value="{Binding FontSize, RelativeSource={RelativeSource AncestorType=ToolTip}}"/>
+                                    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToolTip}}"/>
+                                </Style>
+                            </ContentPresenter.Resources>
+                        </ContentPresenter>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- SymbolIcon does not reliably inherit Button.Foreground. Button icons
          opt into this style; navigation icons keep their item foreground. -->
     <Style x:Key="ButtonSymbolIcon" TargetType="{x:Type wpfui:SymbolIcon}">
@@ -30,7 +61,7 @@
         <Setter Property="Background" Value="{DynamicResource ControlFillBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
@@ -48,7 +79,7 @@
                             <Setter TargetName="ItemRoot" Property="Background" Value="{DynamicResource ComboItemSelectedBrush}"/>
                             <Setter TargetName="ItemRoot" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                        <Trigger Property="ui:KeyboardFocusCue.Visible" Value="True">
                             <Setter TargetName="ItemRoot" Property="BorderBrush" Value="{DynamicResource FocusStrokeBrush}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -414,7 +445,7 @@
                             <Setter TargetName="IconRoot" Property="Background"
                                     Value="{DynamicResource IconButtonPressedBrush}"/>
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="ui:KeyboardFocusCue.Visible" Value="True">
                             <Setter TargetName="IconRoot" Property="BorderBrush"
                                     Value="{DynamicResource AccentBrush}"/>
                         </Trigger>
@@ -472,7 +503,7 @@
                             <Setter TargetName="CloseRoot" Property="Background"
                                     Value="{DynamicResource DangerPressedBrush}"/>
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="ui:KeyboardFocusCue.Visible" Value="True">
                             <Setter TargetName="CloseRoot" Property="BorderBrush"
                                     Value="{DynamicResource FocusStrokeBrush}"/>
                         </Trigger>
@@ -631,7 +662,7 @@
                                     Value="{DynamicResource SelectionBrush}"/>
                             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="ui:KeyboardFocusCue.Visible" Value="True">
                             <Setter TargetName="TabRoot" Property="BorderBrush"
                                     Value="{DynamicResource AccentBrush}"/>
                         </Trigger>
@@ -713,7 +744,7 @@
                             <Setter TargetName="Indicator" Property="Visibility" Value="Visible"/>
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="ui:KeyboardFocusCue.Visible" Value="True">
                             <Setter TargetName="Root" Property="BorderBrush"
                                     Value="{DynamicResource AccentBrush}"/>
                         </Trigger>

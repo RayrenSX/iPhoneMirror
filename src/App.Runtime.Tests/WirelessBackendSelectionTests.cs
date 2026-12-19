@@ -44,7 +44,11 @@ internal static partial class Program
                 .Where(combo => ReferenceEquals(combo.DataContext, vm) &&
                     BindingOperations.GetBinding(combo, ComboBox.SelectedItemProperty)?.Path.Path == path)
                 .ToArray();
-            var backends = Selectors(nameof(vm.SelectedWirelessReceiverBackend));
+            var backends = new DependencyObject[] { window, floating }
+                .SelectMany(FindVisualDescendants<ListBox>)
+                .Where(list => BindingOperations.GetBinding(list, ListBox.SelectedItemProperty)?.Path.Path ==
+                    nameof(vm.SelectedWirelessReceiverBackend))
+                .ToArray();
             var profiles = Selectors(nameof(vm.SelectedWirelessDisplayProfile));
             var rates = Selectors(nameof(vm.SelectedWirelessFrameRate));
             var controller = (WirelessReceiverController)KeyboardField(vm, "_wireless");
@@ -74,7 +78,7 @@ internal static partial class Program
                         backendSelector.SelectedItem = backend;
                         AdvanceDispatcher(TimeSpan.FromMilliseconds(10));
                         InteractionAssert(ReferenceEquals(vm.SelectedWirelessReceiverBackend, backend) &&
-                            backends.All(combo => ReferenceEquals(combo.SelectedItem, backend)) &&
+                            backends.All(list => ReferenceEquals(list.SelectedItem, backend)) &&
                             ReferenceEquals(vm.SelectedWirelessDisplayProfile, profile) &&
                             profiles.All(combo => ReferenceEquals(combo.SelectedItem, profile)) &&
                             rates.All(combo => Equals(combo.SelectedItem, fps)) &&
@@ -110,7 +114,7 @@ internal static partial class Program
                     ReferenceEquals(restored.SelectedWirelessDisplayProfile, profile) && restored.SelectedWirelessFrameRate == fps,
                     "Restarting with the saved backend changed resolution.");
             }
-            Console.WriteLine($"PASS wireless backend selection: {changes} real dropdown changes, four resolutions, two independent rates, main/floating settings, six languages, two themes and save/restart roundtrips.");
+            Console.WriteLine($"PASS wireless backend selection: {changes} backend selection checks, four resolutions, two independent rates, main/floating settings, six languages, two themes and save/restart roundtrips.");
             return 0;
         }
         finally

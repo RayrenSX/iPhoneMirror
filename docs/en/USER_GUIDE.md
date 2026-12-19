@@ -41,6 +41,8 @@ Open **Drivers** in the sidebar and select the connected phone in Driver Manager
 2. Open **Sources**, select the device, and click **Start mirroring**. Refresh the list if needed.
 3. Click **Stop mirroring** before unplugging. This also stops wired control for that device.
 
+While the button says **Stopping mirroring…**, wait for the connection to recover and **Start mirroring** to become available. For error `-2105` at **Video stream setup**, unlock the device, keep its screen on and retry. Reconnect the cable if the picture is still missing.
+
 **Settings → Projection** offers two USB modes, saved per device. Stop capture before switching.
 
 | Mode | When to use it |
@@ -49,6 +51,8 @@ Open **Drivers** in the sidebar and select the connected phone in Driver Manager
 | **Demo mode (compatibility)** | Try when the recommended mode fails. The status bar shows Apple demo values. Video-app external playback is unavailable. |
 
 A previously saved fixed-size C mode migrates to AirPlay mode. This setting still uses the USB cable. The encoded resolution depends on the device and may differ from the requested size.
+
+Click the version on **About** five times to enable advanced mode. With a USB device in AirPlay mode selected, open **Settings → Projection → Advanced settings** to adjust the requested size. Device refreshes preserve your current settings page and scroll position.
 
 ### USB automatic actions and device status
 
@@ -83,6 +87,18 @@ A device can appear as **Paired · Wireless online** before mirroring starts. Se
 Select the original wireless receiver from the music app’s AirPlay audio picker on the iPhone. The music card shows the title, artist and artwork supplied by the sender. When the sender offers remote control, use Previous, Play/Pause or Next on the card to control playback on the phone.
 
 ## Reverse control
+
+Under **Settings → Control → Automatically enable reverse control when mirroring**, select **Match mirroring (USB or Wi-Fi)**. Each USB source, including wired AirPlay, uses USB control. LAN AirPlay and paired network devices use Wi-Fi control. Check the connection status if setup fails. Mirract keeps the selected transport and never falls back to Bluetooth. The default is manual. Changing the setting attempts control once for existing streams without active control. Choosing Off leaves active connections alone.
+
+### Multi-finger mouse gestures
+
+With a multi-touch USB or Wi-Fi connection, hold **Shift** and left-click or drag in the main or independent preview. Release the mouse button to lift both fingers. Under **Settings → Control → Keyboard and shortcuts → Configure shortcuts → Multi-finger mouse gestures**, choose Shift, Ctrl or Ctrl + Shift with left click for two or three fingers. Three fingers start unassigned. To swap bindings, clear the first one before assigning the other, then save. Single-touch and Bluetooth connections do not support these gestures.
+
+### Background clicks in independent windows
+
+Start USB or Wi-Fi control and confirm you can tap the independent preview. In **Settings → Control → Mouse and wheel**, enable **Allow background clicks and touch in independent windows** and confirm the warning. The setting is off by default and applies to all independent windows.
+
+Target the window directly with left-button down, move and up messages or native touch. Tools that simulate global clicks may still move the system cursor or change focus. Keyboard shortcuts retain their normal focus rules. Hiding, minimizing or enabling click-through pauses background input. Turning off the setting releases background contacts. Contacts also expire after 10 seconds without a new message. The main preview and Bluetooth control stay foreground-only.
 
 | Method | Requirements |
 | --- | --- |
@@ -132,22 +148,39 @@ Select a device and start mirroring. These options are off by default or start o
 
 | Settings | How to use |
 |---|---|
-| Projection → Wireless AirPlay → Click to wake | Connect reverse control. When the phone sleeps and AirPlay explicitly pauses, click once to send a side-button press. A lit phone may lock. Ordinary video stalls do not trigger wake. |
+| Wireless AirPlay · Click to wake | Always enabled when reverse control is available. When the phone sleeps and AirPlay explicitly pauses, click once to send a side-button press. A lit phone may lock. Ordinary video stalls do not trigger wake. |
 | Control → Mouse and wheel → Ctrl + wheel | Point at a photo, map or page that supports zoom and hold Ctrl while scrolling. Requires Universal HID, including direct wireless HID. |
-| Control → Clipboard | Check the device and connection above the buttons, copy text on the source and choose a direction. The buttons update the destination clipboard without pasting, even with automatic sync off. When image transfer is enabled, PNG and JPEG take priority. In shortcut settings, bind separate shortcuts for automatic text sync and two-way image copying. Each toggles a preference for all devices. Universal HID also supports Ctrl+C and Ctrl+V. Large images may be compressed. |
+| Control → Clipboard | Check the device and connection above the buttons, copy text on the source and choose a direction. The buttons update the destination clipboard without pasting, even with automatic sync off. When image transfer is enabled, PNG and JPEG take priority. In shortcut settings, bind separate shortcuts for automatic text sync and two-way image copying. Each toggles a preference for all devices. Universal HID also supports Ctrl+C and Ctrl+V. When sending to the device, Mirract converts PNG images over 1,020 KiB to JPEG with a white background and scales them down if needed. Use file transfer to keep the original. |
 | Control → Keyboard mapping | Turning off key mapping pauses all bindings and keeps your configuration. Review which keys will resume before enabling it again. Choose Leave WASD off to resume ordinary keys while retaining joystick and camera settings. Enable WASD and mouse look. Pick both centers directly in the preview. Adjust radius, sensitivity and vertical inversion. Focus the preview, use WASD to move, F2 to toggle mouse look and Esc to release. Moving and looking together requires multitouch. |
 | Control → Bluetooth mouse mode | Choose Hide PC cursor, Visual positioning or Absolute positioning. Stop Bluetooth control before switching to or from absolute mode. You may need to pair again. When binding for the first time, select the device explicitly. Refresh if it is missing. Devices bound to other profiles are unavailable. For visual positioning, keep the AssistiveTouch pointer visible in the video. The pointer moves briefly during initial calibration. If the mouse and video axes differ by 90° in landscape, two consecutive movements let the app correct the direction without changing the device profile. Wait for it to settle before clicking. If the pointer cannot reach the target or tracking is lost, the pending tap is cancelled. Follow the preview prompt and move the mouse to retry. If the pointer moves sideways, adjust and apply the landscape direction. Some iPads need Up. This feature is experimental. |
 | Control → Simple automation | Create workflows from screen text, gestures, delays, and saved workflows. You can edit, import, and export JSON offline. |
+
+### Manage workflows
+
+**Simple automation** opens the workflow library. Press `Ctrl+F` to search by name, device or shortcut. **Run** plays the saved version once. **Edit** opens the preview and step editor. Use the **…** menu to save a copy, rename, export JSON or delete a workflow. A copy leaves the shortcut with the original.
+
+Select **Workflow library** or press `Alt+Left` to return. You can resume unsaved edits even after closing and reopening the window during the same app session. Each window keeps one draft. Choose **Save** or press `Ctrl+S` before quitting the app. Imported JSON opens in the editor for review. Save it to add it to the library.
 
 ### Create your first workflow
 
 Start with a step that waits for a label to appear. You can test recognition before sending any input to the phone.
 
-1. Mirror the device and open a screen with a distinctive label. Go to **Settings → Control → Simple automation → Open workflows**. Select the device and refresh the preview.
+1. Mirror the device and open a screen with a distinctive label. Go to **Settings → Control → Simple automation → Open workflows**. Choose **New workflow**, select the device and refresh the preview.
 2. Choose **Add action → Wait for text**. Type a word visible on the screen, such as “Next”. Use the magnifier to test the step. Exactly one label must contain the keyword.
 3. If more than one label matches, drag a smaller area in the preview or enter a longer phrase. Double-click to clear the area. If nothing matches, check the Windows OCR language and refresh the preview.
 4. Select **Run workflow**. The wait step completes without tapping. Select **Stop** to interrupt a run. To tap a button, connect control, add **Find text and tap**, enter the entire label, and confirm the highlighted match.
 5. Select **Save**, give the workflow a name, and choose the current device or specific devices. A shortcut runs the saved version, so save again after editing.
+
+### Record and loop gestures
+
+1. Connect USB or wireless touch control, open **Simple automation**, create or edit a workflow and select one device. To run independently, right-click a mirror window and choose **Simple automation**. Playback stays on that device even if a saved workflow lists other targets.
+2. Choose **Record gestures**. Use the mouse or one finger on the live preview or its mirror window. Actions reach the phone immediately. Taps, double taps, long presses, swipes and waits appear on the right. Each drag becomes one swipe. Pauses shorter than 0.18 seconds are skipped.
+3. Stop recording to keep the steps or discard to restore the previous list. You can edit waits, reorder or delete steps and pick new positions. A workflow holds up to 30 steps. Each gesture can last up to 10 seconds.
+4. Return to the starting screen and try one run. Then set **Runs** or **Until stopped**, adjust the gap and run again. Choose **Stop** or press `Esc` in the workflow window. Independent windows can run and stop separately. Closing a mirror window stops its workflow.
+
+The editor updates the preview during gesture playback and briefly after the run finishes or you stop it. The highlighted image stays still while you confirm a text tap. If the phone finishes loading a page later, choose **Refresh frame** to check it without running the workflow again.
+
+Saved steps retain gesture paths and waits. When a mirror opens a workflow for another device or several devices, save it as a new workflow for this device to keep the original and its shortcut intact. Loop controls apply to manual playback in the current window. Reloading a workflow or using a shortcut defaults to one run.
 
 ### Swipes and multiple devices
 
@@ -235,6 +268,8 @@ When control is ready, you can still choose to install dropped IPA files with Ne
 
 ## Independent windows and full screen
 
+Maximizing the main window uses the current monitor’s work area and keeps the Windows taskbar visible. Full-screen preview fills the entire display. Exiting full screen restores the previous window state.
+
 Choose **Preview window** to move the selected device's picture into a separate window. The same button changes to **Back to main window**. Click it again or use the button in the main preview area to bring the picture back while mirroring continues. `Ctrl+Shift+P` also switches between the two windows.
 
 With reverse control off and the window unlocked, drag the picture to move the window or drag an edge to resize it. With reverse control on, hold `Alt` and drag the picture. This also moves a locked window without resizing or unlocking it. Wired and wireless control still send gestures at the top of the picture to the phone.
@@ -242,6 +277,8 @@ With reverse control off and the window unlocked, drag the picture to move the w
 The context menu includes rotation, mute, topmost, position locking, borders, opacity, and reverse control. `F11` or `Alt+Enter` toggles full screen. `Esc` exits.
 
 **Settings → Projection → Independent window startup layout** lets you restore the last per-device layout, place windows automatically, save the current layout as a preset, or enter a custom position and size. The selection applies when the window next opens.
+
+To save square corners, right-click the independent preview and choose **Image → Remove rounded corners**. If the command is unavailable, leave full screen, restore the window to normal size and hide the device frame. Select **Use saved preset**, then click **Save current window as preset**. This saves the window position, size and corner choice for that device. Older presets keep rounded corners until you save them again. Temporary changes leave the saved preset intact.
 
 At opacity below 80%, click-through is available under **Window → Style**. Restore interaction with `Ctrl+Alt+Shift+P` or the tray menu. Use **Reverse control → Shortcut settings** to configure window actions and choose which Windows hotkeys to pass through or block.
 
@@ -263,15 +300,17 @@ In **Settings → Control → Configure shortcuts → System navigation**, assig
 
 With wired or wireless control active, right-click inside the focused main or independent preview. When Mirract recognizes a Back chevron near the top left, it taps the button. This also checks the detail pane in iPad split views. When the button cannot be identified, Mirract swipes right from the screen’s left edge. Apps that support swipe-back can use this gesture to return to the previous page.
 
+In the main preview, unassigned right and middle mouse buttons no longer send taps to a device under wired or wireless touch control. Use the left button to tap.
+
 ## Recording, streaming, and OBS
 
 If USB video keeps updating but audio packets stop for about four seconds, Projection settings show a warning until audio resumes. When a game uses the phone microphone, try the experimental Bluetooth audio input for OBS. The app leaves the audio route unchanged unless you switch it.
 
 To check the fix for [USB video freezing when the microphone switches on](https://github.com/RayrenSX/iPhoneMirror/issues/108), keep **Mirroring audio output** set to **Windows**. Toggle the microphone in the phone app and check both motion in the preview and the audio meter in OBS. If only the sound drops out, you can send it over Bluetooth while keeping video on USB.
 
-1. Pair the iPhone with the PC in Windows Bluetooth settings and start USB mirroring.
+1. Pair the iPhone with the PC in Windows Bluetooth settings. Connect it over USB, select it and set **Mirroring audio output** to **Phone only**. Mirroring does not need to be running.
 2. Open **Settings → Projection → Bluetooth audio to OBS (experimental)**. Enable it, approve the Windows prompt and choose the PC as the audio output in iPhone Control Center.
-3. Copy the address shown in Mirract. In OBS, add a **Media Source**, clear **Local File**, paste the address and set **Input Format** to `nut`. Use **Window Capture** for video. Turn off Bluetooth audio forwarding or stop mirroring to end the feed.
+3. Copy the address shown in Mirract. In OBS, add a **Media Source**, clear **Local File**, paste the address and set **Input Format** to `nut`. Use **Window Capture** for video. Turn off Bluetooth audio forwarding or select another device to end the feed.
 
 - **MP4 recording.** Stop recording to finalize and save the file. If you cancel the save dialog, the app retains the completed recording for later. When saving to another drive, a player may keep the temporary copy open. If Mirract shows both paths, check the saved video, close the player and remove the temporary copy when you no longer need it.
 - **Streaming.** Choose RTMP, SRT, or WebRTC/WHIP and enter the destination. Streaming defaults to original decoded frames at a selectable 10–60 FPS (30 FPS by default). To opt in, select **90 FPS streaming with DLSS frames** before starting. Suitable frames from the same device’s active DLSS preview fill the 90 FPS timeline; missing frames use time-matched originals, or hold the previous frame until newer content is available. Reopening settings while live shows the active streaming mode. Resolution and bitrate remain adjustable. Turning the option off restores your chosen original-frame rate. A 90 FPS timeline does not guarantee 90 distinct frames or that a service accepts this rate. Recording and virtual camera keep their own settings. An optional microphone can be mixed into eligible device audio on the streaming tab.
@@ -293,7 +332,15 @@ Use the file's **…** menu to save a copy to your PC. You can follow progress o
 
 For system logs, profile management, and other advanced actions, click the version on **About** five times and choose **Developer tools → Device tools**.
 
+Open the **Info** tab to see whether StandBy or the Lock Screen is visible. The tab refreshes screen status while visible and connected. A failed device information request leaves screen status available. Use **Refresh** to retry loading device details. Temporary screen status failures are retried automatically. Support depends on the device and its developer disk image. Lock Screen visibility does not establish authentication.
+
+If you have multiple copies of Mirract, hover over the version in **About** to see the executable path and modification time. When launching a second copy, compare the two paths. Choose **Keep running copy** to preserve active mirroring. Save your recording before switching.
+
+Check the running copy for any save prompts. A timeout leaves that copy running. Choose **Keep waiting** or **Cancel switch**. Cancelling closes the new window and cannot recall an exit request already sent. Use **Force close** only if the original copy is unresponsive and you can discard unsaved changes. This requires a second confirmation.
+
 ## Local automation API
+
+Subscribe to [capture session events](../api/README.md#capture-session-events) to receive start and stop notifications with read-only access.
 
 Enable **Developer tools → Automation API**, apply the selected port, and copy the key. The API is off by default and listens on IPv4 loopback. Select a device by its returned ID. Automation input requires an exclusive control lease. Release it on completion or use **Reclaim device control** in the app. [HTTP API](../api/README.md) · [Python SDK and MCP](../../sdk/python/README.md)
 
@@ -302,6 +349,8 @@ Enable **Developer tools → Automation API**, apply the selected port, and copy
 | Symptom | Checks |
 | --- | --- |
 | USB device is listed but video stays black | Unlock and trust the phone, check Driver Manager and the cable, and try the other USB mode after stopping capture. Protected video may remain black while the Home Screen works. |
+| QuickTime USB activation fails with `-2101` | Turn off reverse control, close other apps using the phone, unlock it and connect it directly to a PC USB port. Retry mirroring alone. If it still fails, share the redacted `capture.log` lines from `usb_backend_attempt` through `capture_run exception`. The `device#…` label masks the device identifier. |
+| Landscape video appears sideways after restarting USB mirroring | Reset manual window rotation. Stop and restart mirroring while holding the device in landscape, then turn it upright. Report the model, OS, USB mode, window type and whether the window shape or the picture itself is wrong. Include redacted `usb_geometry` lines from both sessions. |
 | AirPlay receiver is missing | Look for the configured name, which defaults to `Mirract AirPlay`. Use the same local network, avoid isolated guest Wi-Fi, apply receiver changes, and check the firewall. |
 | AirPlay connects and then stalls | Check the firewall for negotiated media ports, lower the receiver resolution to 720p or 540p, or try UxPlay. |
 | Wireless component reports Bad Image or 0xc0e90002 | Verify hashes. For ZIP, unblock the archive and extract it fully. On managed PCs, check execution policy with the administrator. |

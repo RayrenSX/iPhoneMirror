@@ -4,9 +4,11 @@
 #include <Windows.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <climits>
 #include <format>
 #include <memory>
+#include <thread>
 #include <utility>
 
 namespace iPhoneMirror::transport {
@@ -130,15 +132,19 @@ void populate_descriptor_summary(libusb_device* device,
     }
 }
 
-std::string serial_for(libusb_device* device, const libusb_device_descriptor& descriptor, bool& can_open) {
+using UsbHandle = std::unique_ptr<libusb_device_handle, decltype(&libusb_close)>;
+
+std::string serial_for(libusb_device* device, const libusb_device_descriptor& descriptor,
+    bool& can_open, UsbHandle* keep_open = nullptr) {
     if (descriptor.iSerialNumber == 0) return {};
     libusb_device_handle* handle{};
     const int open_result = libusb_open(device, &handle);
     if (open_result != LIBUSB_SUCCESS || !handle) return {};
     can_open = true;
-    std::unique_ptr<libusb_device_handle, decltype(&libusb_close)> guard(handle, &libusb_close);
+    UsbHandle guard(handle, &libusb_close);
     unsigned char buffer[256]{};
     const int length = libusb_get_string_descriptor_ascii(handle, descriptor.iSerialNumber, buffer, sizeof(buffer));
+    if (keep_open && length > 0) *keep_open = std::move(guard);
     return length > 0 ? std::string(reinterpret_cast<char*>(buffer), static_cast<std::size_t>(length)) : std::string{};
 }
 
@@ -157,7 +163,7 @@ void populate_active_configuration(libusb_device* device,
 
 libusb_device* find_device(const QtUsbContext& context,
     const AppleUsbIdentity& identity, AppleUsbDevice& info,
-    bool require_quicktime = false) {
+    bool require_quicktime = false, UsbHandle* activation_handle = nullptr) {
     libusb_device** raw_devices{};
     const auto count = libusb_get_device_list(context.native(), &raw_devices);
     if (count < 0) throw UsbError("libusb_get_device_list", static_cast<int>(count));
@@ -192,7 +198,11 @@ libusb_device* find_device(const QtUsbContext& context,
     // target is not cached, probe one candidate at a time and stop at the
     // first exact serial match. This avoids reopening unrelated phones and
     // preserves a fallback for devices whose PID changed after re-enumeration.
-    auto selection = select_apple_usb_device(candidates, identity, false);
+    // Before changing configuration, prove the serial on the very handle
+    // used for activation. A port match alone cannot identify a replacement.
+    const bool verify_activation = activation_handle && !identity.serial.empty();
+    auto selection = verify_activation ? AppleUsbSelection{} :
+        select_apple_usb_device(candidates, identity, false);
     if (!selection.index) {
         std::vector<std::size_t> probe_order(candidates.size());
         for (std::size_t index{}; index < candidates.size(); ++index)
@@ -206,13 +216,19 @@ libusb_device* find_device(const QtUsbContext& context,
                 return left_pid && !right_pid;
             });
         for (const auto index : probe_order) {
-            if (!candidates[index].serial.empty()) continue;
+            if (!candidates[index].serial.empty() && (!verify_activation ||
+                !apple_usb_serial_equal(candidates[index].serial, identity.serial))) continue;
             bool can_open{};
+            UsbHandle probe(nullptr, &libusb_close);
             candidates[index].serial = serial_for(candidate_devices[index],
-                candidate_descriptors[index], can_open);
+                candidate_descriptors[index], can_open, verify_activation ? &probe : nullptr);
             candidates[index].can_open = can_open;
             if (apple_usb_serial_equal(candidates[index].serial,
                     identity.serial)) {
+                if (verify_activation) {
+                    *activation_handle = std::move(probe);
+                    return libusb_ref_device(candidate_devices[index]);
+                }
                 selection.index = index;
                 selection.match_kind = AppleUsbMatchKind::Serial;
                 break;
@@ -355,17 +371,35 @@ bool QtUsbConnection::enable_quicktime_configuration(QtUsbContext& context, cons
 }
 
 bool QtUsbConnection::enable_quicktime_configuration(QtUsbContext& context,
-    const AppleUsbIdentity& identity) {
-    AppleUsbDevice info;
-    libusb_device* device = find_device(context, identity, info);
-    if (!device)
-        throw std::runtime_error("Apple USB device not found by serial or physical port");
-    std::unique_ptr<libusb_device, decltype(&libusb_unref_device)> device_guard(device, &libusb_unref_device);
-    libusb_device_handle* handle{};
-    const int open_result = libusb_open(device, &handle);
-    if (open_result != LIBUSB_SUCCESS) throw UsbError("libusb_open", open_result);
-    std::unique_ptr<libusb_device_handle, decltype(&libusb_close)> handle_guard(handle, &libusb_close);
-    const int result = libusb_control_transfer(handle,
+    const AppleUsbIdentity& identity, std::stop_token stop) {
+    // The preflight context has already closed. UsbDk can briefly return
+    // an empty list while releasing the phone. Retry only the lookup/open,
+    // never the vendor request (even a lost reply can mean it succeeded).
+    UsbHandle handle(nullptr, &libusb_close);
+    constexpr int max_attempts = 5;
+    for (int attempt = 1; attempt <= max_attempts; ++attempt) {
+        if (stop.stop_requested()) throw std::runtime_error("USB activation cancelled");
+        AppleUsbDevice info;
+        std::unique_ptr<libusb_device, decltype(&libusb_unref_device)> device(
+            find_device(context, identity, info, false, &handle), &libusb_unref_device);
+        if (handle) break;
+        if (device) {
+            libusb_device_handle* opened{};
+            const auto result = libusb_open(device.get(), &opened);
+            if (result == LIBUSB_SUCCESS) {
+                handle.reset(opened);
+                break;
+            }
+            if (attempt == max_attempts || (result != LIBUSB_ERROR_NO_DEVICE && result != LIBUSB_ERROR_BUSY))
+                throw UsbError("libusb_open", result);
+        } else if (attempt == max_attempts) {
+            throw std::runtime_error("Apple USB device not found before QuickTime activation after 5 attempts");
+        }
+        for (int tick = 0; tick < 5 && !stop.stop_requested(); ++tick)
+            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    }
+    if (stop.stop_requested()) throw std::runtime_error("USB activation cancelled");
+    const int result = libusb_control_transfer(handle.get(),
         static_cast<std::uint8_t>(LIBUSB_ENDPOINT_OUT) |
             static_cast<std::uint8_t>(LIBUSB_REQUEST_TYPE_VENDOR) |
             static_cast<std::uint8_t>(LIBUSB_RECIPIENT_DEVICE),

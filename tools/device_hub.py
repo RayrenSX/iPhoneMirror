@@ -10,8 +10,10 @@ import re
 import time
 import uuid
 
-from pymobiledevice3.exceptions import AppInstallError, CoreDeviceError, InvalidServiceError
+from pymobiledevice3.exceptions import (AppInstallError, CoreDeviceError,
+                                       DeviceFeatureNotSupportedError, InvalidServiceError)
 from pymobiledevice3.remote.core_device.display_service import DisplayService
+from pymobiledevice3.remote.core_device.device_info import DeviceInfoService
 from pymobiledevice3.services.springboard import SpringBoardServicesService
 
 from coredevice_media import Feedback, MediaPipeline, parse_rtp
@@ -44,21 +46,28 @@ async def _display_channel(rsd, service_factory):
             await asyncio.wait_for(channel.close(), .5)
 
 
-async def _media_session_ended(rsd, session_id):
+async def _media_session_state(rsd, session_id):
+    """Only a transport failure counts as a missed probe. A live session
+    can legitimately stop sending both video and sender reports."""
     try:
         async with asyncio.timeout(3):
             async with _display_channel(rsd, DisplayService) as query:
                 status = await query.get_media_stream_server_status()
         sessions = status.get('sessions')
         if not isinstance(sessions, list):
-            return False
+            return 'unknown'
         if not sessions:
-            return status.get('running') is False
+            return 'ended' if status.get('running') is False else 'unknown'
         ids = {_media_session_id(item) for item in sessions}
-        return None not in ids and session_id not in ids
+        if session_id in ids:
+            return 'active'
+        return 'unknown' if None in ids else 'ended'
+    except (TimeoutError, ConnectionError, EOFError) as error:
+        log.debug('CoreDevice media probe failed: %s', type(error).__name__)
+        return 'unreachable'
     except Exception as error:
         log.debug('CoreDevice media status unavailable: %s', type(error).__name__)
-        return False
+        return 'unknown'
 
 
 async def stop_display_media(rsd, session_id, *, service_factory=None):
@@ -111,6 +120,69 @@ async def wait_for_media_cleanup(task):
     return task.result()
 
 
+class StandbyMonitor:
+    """One lazy DDI subscription per bridge. Never carry state across tunnels."""
+
+    def __init__(self):
+        self.task = None
+        self.updated = asyncio.Event()
+        self.value = None
+        self.valid_until = 0
+        self.rsd = None
+        self.error = 'DEVICE_HUB_UNAVAILABLE'
+
+    async def read(self, rsd):
+        if self.rsd is not rsd or self.task is None or self.task.done():
+            await self.close()
+            self.rsd = rsd
+            self.error = 'DEVICE_HUB_UNAVAILABLE'
+            self.updated.clear()
+            self.task = asyncio.create_task(self._listen(rsd))
+        self.valid_until = time.monotonic() + 15
+        try:
+            await asyncio.wait_for(self.updated.wait(), 4)
+        except TimeoutError:
+            await self.close()
+            raise HubError('DEVICE_HUB_UNAVAILABLE') from None
+        if self.value is None or self.rsd is not rsd:
+            raise HubError(self.error)
+        return self.value.copy()
+
+    async def _listen(self, rsd):
+        try:
+            async with _display_channel(rsd, DeviceInfoService) as channel:
+                stream = channel.stream_invoke('com.apple.coredevice.feature.streamstandbystate', {})
+                async with contextlib.aclosing(stream):
+                    pending = asyncio.create_task(anext(stream))
+                    try:
+                        while (remaining := self.valid_until - time.monotonic()) > 0:
+                            if not (await asyncio.wait([pending], timeout=remaining))[0]:
+                                continue
+                            item = pending.result()
+                            keys = ('standByVisible', 'lockScreenVisible')
+                            if not isinstance(item, dict) or not all(type(item.get(k)) is bool for k in keys):
+                                return
+                            self.value = {k: item[k] for k in keys}
+                            self.updated.set()
+                            pending = asyncio.create_task(anext(stream))
+                    finally:
+                        pending.cancel()
+                        await asyncio.gather(pending, return_exceptions=True)
+        except (DeviceFeatureNotSupportedError, InvalidServiceError):
+            self.error = 'CAPABILITY_NOT_SUPPORTED'
+        except Exception as error:
+            log.debug('StandBy read interrupted: %s', type(error).__name__)
+        finally:
+            self.value = None
+            self.updated.set()
+
+    async def close(self):
+        if self.task is not None:
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+        self.task = self.rsd = self.value = None
+
+
 class DeviceHub:
     def __init__(self, owner, media_receiver_factory=None):
         self.owner = owner
@@ -120,6 +192,7 @@ class DeviceHub:
         self.feedback = None
         self.feedback_task = None
         self.management = DeviceManagement(owner)
+        self.standby = StandbyMonitor()
         self.mirror = None
         self.mirror_watch = None
 
@@ -214,6 +287,10 @@ class DeviceHub:
             raise ValueError('Invalid arguments')
         if not isinstance(action, str) or action not in ACTIONS:
             raise ValueError('Unknown operation')
+        if action == 'standby_state':
+            if args:
+                raise ValueError('Unexpected standby arguments')
+            return await self.standby.read(self.owner.rsd)
         if action == 'mirror_start':
             if self.mirror is not None:
                 raise HubError('COREDEVICE_MIRROR_BUSY')
@@ -257,6 +334,10 @@ class DeviceHub:
     async def _watch_mirror(self, mirror):
         previous_at = time.monotonic()
         last_probe = previous_at
+        last_report = 0
+        reports = 0
+        failed_probes = 0
+        last_activity = 0
         previous = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
         while self.mirror is mirror:
             await asyncio.sleep(1)
@@ -277,22 +358,42 @@ class DeviceHub:
                          gaps, restarts, tiers, missing, ordered, escaped, pli, pipeline.source_frame_gap * 1000)
                 pipeline.source_frame_gap = 0.0
                 previous_at, previous = now, current
+            # Only trust sender reports for this video SSRC. Some devices
+            # never send them, so keep the confirmed-loss fallback there.
+            feedback = pipeline.feedback[0]
+            report = feedback.last_sr_at if feedback else 0
+            if report > last_report:
+                reports = min(3, reports + 1) if reports >= 3 or report - last_report <= 3 else 1
+                last_report = report
+            activity = max(pipeline.last_video, report)
+            if activity > last_activity:
+                last_activity = activity
+                failed_probes = 0
+            interval = 6 if reports >= 3 else 30
             reason = None
             if mirror.reader is not None and mirror.reader.done():
                 reason = 'reader_ended'
             elif pipeline.pipe_failed:
                 reason = 'pipe_failed'
-            elif mirror.session_id is not None and now - max(last_probe, pipeline.last_video) >= 30:
+            elif mirror.session_id is not None and now - max(last_probe, activity) >= interval:
                 # An independent UDP reader receives no EOF. A static screen
                 # is also silent, so confirm that our remote session is gone.
                 last_probe = now
-                last_video = pipeline.last_video
-                if await _media_session_ended(mirror.rsd, mirror.session_id):
+                state = await _media_session_state(mirror.rsd, mirror.session_id)
+                if state == 'ended':
                     reason = 'session_ended'
+                elif state == 'unreachable' and reports >= 3:
+                    failed_probes += 1
+                    if failed_probes >= 3:
+                        reason = 'transport_unreachable'
+                else:
+                    failed_probes = 0
             if reason:
                 async with self.lock:
                     if self.mirror is mirror:
-                        if reason == 'session_ended' and pipeline.last_video != last_video:
+                        if reason in ('session_ended', 'transport_unreachable') and (
+                                pipeline.last_video > activity or (feedback and feedback.last_sr_at > activity)):
+                            failed_probes = 0
                             continue
                         log.warning('CoreDevice media ended reason=%s', reason)
                         await self._stop_mirror()
@@ -320,6 +421,7 @@ class DeviceHub:
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
+        await self.standby.close()
         await self._stop_mirror()
         await self.management.close()
         self.feedback = None

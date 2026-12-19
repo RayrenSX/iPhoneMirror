@@ -4,7 +4,7 @@
         xmlns:animations="clr-namespace:IPhoneMirror.UI.Animations"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         Title="{DynamicResource InstanceConflictTitle}"
-        Width="582" SizeToContent="Height" MinHeight="342" MaxHeight="502"
+        Width="626" SizeToContent="Height" MinHeight="342" MaxHeight="620"
         ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
         Foreground="{DynamicResource TextBrush}"
         ShowInTaskbar="True"
@@ -59,17 +59,23 @@
                         <TextBlock Text="{DynamicResource InstanceConflictBody}"
                                    FontSize="{DynamicResource BodyFontSize}"
                                    TextWrapping="Wrap"/>
-                        <TextBlock Text="{DynamicResource InstanceConflictHint}"
-                                   Foreground="{DynamicResource MutedTextBrush}"
-                                   FontSize="{DynamicResource CaptionFontSize}"
-                                   TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        <TextBlock Text="{DynamicResource InstanceRunningCopy}" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" Margin="0,14,0,3"/>
+                        <TextBlock x:Name="RunningCopiesText" TextWrapping="Wrap"
+                                   FontSize="{DynamicResource SecondaryFontSize}"/>
+                        <TextBlock Text="{DynamicResource InstanceLaunchingCopy}" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" Margin="0,12,0,3"/>
+                        <TextBlock x:Name="LaunchingCopyText" TextWrapping="Wrap"
+                                   FontSize="{DynamicResource SecondaryFontSize}"/>
+                        <TextBlock Text="{DynamicResource InstanceSwitchWarning}"
+                                   TextWrapping="Wrap" Margin="0,14,0,0"/>
                     </StackPanel>
                 </Grid>
             </Border>
 
             </ScrollViewer>
             <Grid Grid.Row="4" MinHeight="20">
-                <StackPanel x:Name="BusyPanel" Orientation="Horizontal"
+                <DockPanel x:Name="BusyPanel"
                             Visibility="Collapsed">
                     <ui:SymbolIcon Width="18" Height="18"
                                    Symbol="ArrowClockwise20" FontSize="14"
@@ -81,10 +87,11 @@
                         </ui:SymbolIcon.RenderTransform>
                     </ui:SymbolIcon>
                     <TextBlock Text="{DynamicResource ClosingOtherInstances}"
+                               TextWrapping="Wrap"
                                Foreground="{DynamicResource MutedTextBrush}"
                                FontSize="{DynamicResource SecondaryFontSize}" VerticalAlignment="Center"
                                Margin="7,0,0,0"/>
-                </StackPanel>
+                </DockPanel>
                 <TextBlock x:Name="ErrorText" Visibility="Collapsed"
                            Foreground="{DynamicResource ErrorBrush}"
                            FontSize="{DynamicResource SecondaryFontSize}" TextWrapping="Wrap"/>
@@ -92,6 +99,9 @@
 
             <WrapPanel Grid.Row="6" Orientation="Horizontal"
                         HorizontalAlignment="Right">
+                <Button x:Name="ForceCloseButton" Visibility="Collapsed"
+                        Content="{DynamicResource ForceCloseInstance}" Style="{StaticResource DangerButton}"
+                        Margin="0,0,8,0" Click="OnForceCloseClick"/>
                 <Button x:Name="CloseOtherInstancesButton"
                         Content="{DynamicResource CloseOtherInstances}"
                         MinWidth="150" Margin="0,0,8,0"

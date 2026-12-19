@@ -14,7 +14,7 @@ internal partial class OcrWorkflowWindow
         internal string Label => $"{Arrow}  {L("MappingActionSwipe" + Direction)}";
         private readonly TouchGesture _path = new WorkflowStep(WorkflowAction.Swipe, Coordinates).Gesture()!;
         internal bool Matches(TouchGesture g) =>
-            (g.X, g.Y, g.EndX, g.EndY) == (_path.X, _path.Y, _path.EndX, _path.EndY);
+            g.Path == null && (g.X, g.Y, g.EndX, g.EndY) == (_path.X, _path.Y, _path.EndX, _path.EndY);
     }
 
     private static readonly SwipePreset[] SwipePresets =
@@ -34,7 +34,8 @@ internal partial class OcrWorkflowWindow
         {
             var angle = Math.Atan2(gesture.EndY - gesture.Y, gesture.EndX - gesture.X);
             var arrow = "→↘↓↙←↖↑↗"[(8 + (int)Math.Round(angle * 4 / Math.PI)) % 8];
-            label = $"{arrow}  {L("IndependentWindowLayoutCustom")}";
+            label = (gesture.X, gesture.Y) == (gesture.EndX, gesture.EndY) ?
+                L("IndependentWindowLayoutCustom") : $"{arrow}  {L("IndependentWindowLayoutCustom")}";
         }
         return $"{label}  ·  {gesture.DurationMs} ms  ▾";
     }
@@ -46,7 +47,8 @@ internal partial class OcrWorkflowWindow
         if (_cancel != null || _picking != null) return;
         Hit.Width = 0;
         if (_width > 0 && step.Value.Gesture() is { } g)
-            SwipeLine.Draw(new(g.X * _width, g.Y * _height), new(g.EndX * _width, g.EndY * _height));
+            SwipeLine.Draw(new(g.X * _width, g.Y * _height), new(g.EndX * _width, g.EndY * _height),
+                g.Path?.Select(p => new Point(p.X * _width, p.Y * _height)).ToArray());
     }
 
     private void SwipeFocused(object sender, KeyboardFocusChangedEventArgs e)
@@ -74,11 +76,11 @@ internal partial class OcrWorkflowWindow
         var index = step.Number - 1;
         var gesture = step.Value.Gesture();
         var menu = MakeMenu(button);
-        void Apply(string value)
+        void Apply(string value, string? trace = null)
         {
             if (_closed || _cancel != null || !Steps.Items.Contains(step)) return;
             var items = Entries;
-            items[index] = new(WorkflowAction.Swipe, value);
+            items[index] = new(WorkflowAction.Swipe, value, trace);
             SetSteps(items, index);
         }
         foreach (var preset in SwipePresets)
@@ -96,7 +98,7 @@ internal partial class OcrWorkflowWindow
         menu.Items.Add(MenuEntry(L("FlowEditSwipe"), () =>
         {
             var dialog = new WorkflowSwipeWindow(step.Value, Preview.Source) { Owner = this };
-            if (dialog.ShowDialog() == true) Apply(dialog.Value);
+            if (dialog.ShowDialog() == true) Apply(dialog.Value, dialog.Trace);
         }));
         return menu;
     }
@@ -106,19 +108,36 @@ internal partial class OcrWorkflowWindow
 internal sealed class SwipePath : FrameworkElement
 {
     private Point _start, _end;
+    private Point[]? _points;
 
     public SwipePath() { }
 
     internal void Clear() => Draw(default, default);
 
-    internal void Draw(Point start, Point end)
+    internal void Draw(Point start, Point end, Point[]? points = null)
     {
+        _points = points;
         (_start, _end) = (start, end);
         InvalidateVisual();
     }
 
     protected override void OnRender(DrawingContext dc)
     {
+        var color = TryFindResource("AccentBrush") as Brush ?? Brushes.DodgerBlue;
+        if (_points is { Length: > 2 } points)
+        {
+            var line = new StreamGeometry();
+            using (var path = line.Open())
+            {
+                path.BeginFigure(_start, false, false);
+                path.PolyLineTo(points, true, true);
+            }
+            var size = Math.Max(2, Math.Max(ActualWidth, ActualHeight) / 105);
+            dc.DrawGeometry(null, new Pen(Brushes.White, size * 1.6), line);
+            dc.DrawGeometry(null, new Pen(color, size), line);
+            dc.DrawEllipse(color, new Pen(Brushes.White, size * 0.4), _start, size * 1.5, size * 1.5);
+            return;
+        }
         var direction = _end - _start;
         var length = direction.Length;
         if (length < 1) return;
@@ -133,7 +152,6 @@ internal sealed class SwipePath : FrameworkElement
             ctx.LineTo(head + side, true, false);
             ctx.LineTo(head - side, true, false);
         }
-        var color = TryFindResource("AccentBrush") as Brush ?? Brushes.DodgerBlue;
         var outline = new Pen(Brushes.White, unit * 0.55) { LineJoin = PenLineJoin.Round };
         dc.DrawLine(new Pen(Brushes.White, unit * 1.95), _start, head);
         dc.DrawGeometry(color, outline, arrow);

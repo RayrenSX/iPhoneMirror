@@ -69,8 +69,10 @@ internal sealed class UpdateSettings
     public Dictionary<string, int> ControlPrerequisiteShows { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool ShowNativeKeyboard { get; set; } = true;
     public bool FrameButtonsEnabled { get; set; } = true;
+    public bool BackgroundPreviewInput { get; set; }
+    public uint TwoFingerModifiers { get; set; } = KeyboardShortcut.Shift;
+    public uint ThreeFingerModifiers { get; set; }
     public bool WheelZoom { get; set; }
-    public bool ClickWake { get; set; }
     public bool ImageClipboard { get; set; }
     public BluetoothPointerMode PointerMode { get; set; }
     public bool AutoSyncDeviceClipboard { get; set; } = true;
@@ -200,8 +202,10 @@ internal sealed class UpdateSettings
         ControlPrerequisiteShows = CopyDeviceSettings(ControlPrerequisiteShows),
         ShowNativeKeyboard = ShowNativeKeyboard,
         FrameButtonsEnabled = FrameButtonsEnabled,
+        BackgroundPreviewInput = BackgroundPreviewInput,
+        TwoFingerModifiers = TwoFingerModifiers,
+        ThreeFingerModifiers = ThreeFingerModifiers,
         WheelZoom = WheelZoom,
-        ClickWake = ClickWake,
         ImageClipboard = ImageClipboard,
         PointerMode = PointerMode,
         AutoSyncDeviceClipboard = AutoSyncDeviceClipboard,

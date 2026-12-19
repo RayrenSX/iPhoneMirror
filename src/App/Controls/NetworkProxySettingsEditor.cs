@@ -1,11 +1,15 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
 using IPhoneMirror.App.Services;
 
 namespace IPhoneMirror.App.Controls;
 
 internal sealed class NetworkProxySettingsEditor
 {
+    private readonly DispatcherTimer _delay = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    private bool _dirty;
     private readonly ComboBox NetworkProxyModeComboBox;
     private readonly TextBox NetworkProxyAddressTextBox;
     private readonly TextBlock NetworkProxyFeedback;
@@ -15,6 +19,16 @@ internal sealed class NetworkProxySettingsEditor
         NetworkProxyModeComboBox = (ComboBox)window.FindName("NetworkProxyModeComboBox");
         NetworkProxyAddressTextBox = (TextBox)window.FindName("NetworkProxyAddressTextBox");
         NetworkProxyFeedback = (TextBlock)window.FindName("NetworkProxyFeedback");
+        _delay.Tick += (_, _) => Save();
+        NetworkProxyAddressTextBox.LostKeyboardFocus += (_, _) => Save();
+        NetworkProxyAddressTextBox.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            Save();
+        };
+        window.Deactivated += (_, _) => { if (_delay.IsEnabled) Save(); };
+        window.Closing += (_, _) => Save();
     }
 
     private bool _proxySettingsReady;
@@ -38,6 +52,8 @@ internal sealed class NetworkProxySettingsEditor
 
     private void LoadProxySettingsDraft(AppProxySettings settings)
     {
+        _delay.Stop();
+        _dirty = false;
         _savedSettings = (settings.Mode, settings.Address);
         _proxySettingsReady = false;
         try
@@ -54,26 +70,31 @@ internal sealed class NetworkProxySettingsEditor
     internal void ChangeMode()
     {
         if (!_proxySettingsReady) return;
-        NetworkProxyAddressTextBox.IsEnabled =
-            NetworkProxyModeComboBox.SelectedValue is "Manual";
-        NetworkProxyFeedback.Visibility = Visibility.Collapsed;
+        NetworkProxyAddressTextBox.IsEnabled = NetworkProxyModeComboBox.SelectedValue is "Manual";
+        _dirty = true;
+        Save();
     }
 
     internal void ChangeDraft()
     {
-        if (_proxySettingsReady) NetworkProxyFeedback.Visibility = Visibility.Collapsed;
+        if (!_proxySettingsReady || !NetworkProxyAddressTextBox.IsEnabled) return;
+        NetworkProxyFeedback.Visibility = Visibility.Collapsed;
+        _dirty = true;
+        _delay.Stop();
+        _delay.Start();
     }
 
-    internal void Save()
+    private void Save()
     {
-        if (!_proxySettingsReady || Application.Current is not App app) return;
+        _delay.Stop();
+        if (!_proxySettingsReady || !_dirty || Application.Current is not App app) return;
         if (NetworkProxyModeComboBox.SelectedValue is not string modeValue ||
             !Enum.TryParse<AppProxyMode>(modeValue, out var mode) ||
             !Enum.IsDefined(mode) ||
             !AppProxyPolicy.TryNormalize(new AppProxySettings
             {
                 Mode = mode,
-                Address = NetworkProxyAddressTextBox.Text,
+                Address = mode == AppProxyMode.Manual ? NetworkProxyAddressTextBox.Text : _savedSettings.Address,
             }, out var normalized))
         {
             SetProxySettingsFeedback("NetworkProxyInvalidAddress", error: true);
@@ -89,7 +110,13 @@ internal sealed class NetworkProxySettingsEditor
             return;
         }
 
-        LoadProxySettingsDraft(normalized);
+        // Never rewrite the text or move the caret during a typing pause.
+        if (NetworkProxyAddressTextBox.IsKeyboardFocused)
+        {
+            _savedSettings = (normalized.Mode, normalized.Address);
+            _dirty = false;
+        }
+        else LoadProxySettingsDraft(normalized);
         SetProxySettingsFeedback("NetworkProxySaved", error: false);
     }
 

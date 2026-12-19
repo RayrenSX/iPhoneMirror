@@ -10,7 +10,7 @@ public partial class MainWindow
 {
     private bool TryHandleScreenOffPointer(PreviewPointerEventArgs e, string? udid)
     {
-        if (!_viewModel.ClickWake || udid is null || !_viewModel.CanWakeScreen(udid) || !_viewModel.IsWirelessScreenOff(udid)) return false;
+        if (udid is null || !_viewModel.CanWakeScreen(udid) || !_viewModel.IsWirelessScreenOff(udid)) return false;
         switch (e.Kind)
         {
             case PreviewPointerKind.ButtonDown when e.Button == 1:

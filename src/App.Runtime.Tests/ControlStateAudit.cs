@@ -53,7 +53,9 @@ internal static partial class Program
                     if (input.SelectedText != input.Text || input.Opacity != 1 ||
                         ((Border)input.Template.FindName("InputRoot", input)).Opacity != 1)
                         throw new InvalidOperationException("Read-only diagnostics must remain selectable and fully readable.");
-                    if (check.ActualHeight < 32 || check.FocusVisualStyle is null || !check.Focus())
+                    if (check.ActualHeight < 32 || !check.Focus() ||
+                        check.Template.FindName("SwitchFocus", check) is not Border { IsVisible: true } cue ||
+                        cue.ActualWidth >= check.ActualWidth || check.FocusVisualStyle != null)
                         throw new InvalidOperationException("Checkbox click area or keyboard focus is unavailable.");
                     var toggle = (IToggleProvider)new CheckBoxAutomationPeer(check).GetPattern(PatternInterface.Toggle)!;
                     check.IsChecked = false;
@@ -61,8 +63,11 @@ internal static partial class Program
                     {
                         toggle.Toggle(); window.UpdateLayout();
                         if (check.IsChecked != expected) throw new InvalidOperationException("Checkbox tri-state sequence regressed.");
-                        var mark = (System.Windows.Shapes.Path)check.Template.FindName(expected is null ? "IndeterminateMark" : "CheckMark", check);
-                        if (mark.IsVisible != (expected is not false)) throw new InvalidOperationException("Checkbox state is not visually identifiable.");
+                        var thumb = (FrameworkElement)check.Template.FindName("Thumb", check);
+                        var position = expected switch { true => HorizontalAlignment.Right, false => HorizontalAlignment.Left,
+                            null => HorizontalAlignment.Center };
+                        if (!thumb.IsVisible || thumb.HorizontalAlignment != position)
+                            throw new InvalidOperationException("Switch position does not match its toggle state.");
                     }
                     var cancelBounds = cancel.TransformToAncestor(actions).TransformBounds(new Rect(cancel.RenderSize));
                     var confirmBounds = confirm.TransformToAncestor(actions).TransformBounds(new Rect(confirm.RenderSize));

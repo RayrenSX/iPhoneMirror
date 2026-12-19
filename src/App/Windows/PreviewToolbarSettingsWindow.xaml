@@ -10,6 +10,7 @@
        Height="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Window}}">
   <Grid.Resources>
    <Style x:Key="LibraryToggleStyle" TargetType="ToggleButton">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/><Setter Property="Background" Value="{DynamicResource ControlFillBrush}"/>
     <Setter Property="Padding" Value="16,8"/><Setter Property="MinHeight" Value="40"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
@@ -19,7 +20,7 @@
      <ControlTemplate.Triggers>
       <Trigger Property="IsChecked" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
-      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
+      <Trigger Property="chrome:KeyboardFocusCue.Visible" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
    </Style>

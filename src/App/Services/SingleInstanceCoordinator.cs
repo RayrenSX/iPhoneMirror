@@ -36,6 +36,49 @@ internal sealed class SingleInstanceCoordinator : IDisposable
 
     internal bool OwnsPrimaryInstance => _ownsPrimaryInstance;
 
+    private (int Id, DateTime Started, string Path)? _displayedCopy;
+
+    internal bool CanForceClose => _displayedCopy is not null;
+
+    internal string RunningCopies()
+    {
+        var processes = FindOtherInstances();
+        try
+        {
+            // Never offer to force-close an unidentified copy or a group.
+            _displayedCopy = null;
+            if (processes.Count == 1 && TryGetExecutablePath(processes[0]) is { } path &&
+                TryGetStartTimeUtc(processes[0]) is { } started && started < _currentStartedAtUtc)
+                _displayedCopy = (processes[0].Id, started, path);
+            return string.Join(Environment.NewLine, processes.Select(process =>
+                DescribeCopy(TryGetExecutablePath(process), process.Id)));
+        }
+        finally
+        {
+            foreach (var process in processes) process.Dispose();
+        }
+    }
+
+    internal static string DescribeCopy(string? path, int processId)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return $"PID {processId}";
+        try
+        {
+            var version = FileVersionInfo.GetVersionInfo(path).ProductVersion;
+            var stamp = File.GetLastWriteTime(path);
+            if (!string.IsNullOrWhiteSpace(version))
+            {
+                var separator = version.IndexOf('+');
+                if (separator > 0 && version.Length > separator + 9)
+                    version = version[..(separator + 9)];
+                return $"{version}  ·  {stamp:yyyy-MM-dd HH:mm}{Environment.NewLine}{path}";
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or
+            System.ComponentModel.Win32Exception or ArgumentException) { }
+        return path;
+    }
+
     internal bool HasPreExistingInstance()
     {
         var processes = FindOtherInstances();
@@ -69,89 +112,69 @@ internal sealed class SingleInstanceCoordinator : IDisposable
             executeOnlyOnce: false);
     }
 
-    internal Task<SingleInstanceCloseResult> CloseOtherInstancesAsync(
-        TimeSpan timeout) => Task.Run(() => CloseOtherInstances(timeout));
-
     internal bool TryAcquirePrimaryInstance(TimeSpan timeout) =>
         TryAcquireMutex(timeout);
 
-    private SingleInstanceCloseResult CloseOtherInstances(TimeSpan timeout)
+    internal async Task<SingleInstanceCloseResult> CloseOtherInstancesAsync(
+        TimeSpan timeout, bool requestShutdown, CancellationToken cancellation)
     {
         ThrowIfDisposed();
-        if (timeout <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(timeout));
-
-        var elapsed = Stopwatch.StartNew();
-        var gracefulTimeout = TimeSpan.FromMilliseconds(Math.Min(
-            12_000, timeout.TotalMilliseconds * 0.65));
+        cancellation.ThrowIfCancellationRequested();
         var processes = FindOtherInstances();
-        var closeRequested = new HashSet<int>();
-
         try
         {
-            // A secondary updated instance can request shutdown even while the
-            // primary window is loading. A primary closing a legacy instance
-            // must not signal its own listener.
-            if (!_ownsPrimaryInstance) _shutdownEvent.Set();
-
-            while (elapsed.Elapsed < gracefulTimeout)
+            if (requestShutdown)
             {
-                var remaining = 0;
-                foreach (var process in processes)
-                {
-                    var counted = false;
-                    try
+                // Send a single graceful request. Repeated WM_CLOSE messages
+                // can interrupt an open save/discard prompt in the old copy.
+                if (!_ownsPrimaryInstance) _shutdownEvent.Set();
+                else
+                    foreach (var process in processes)
                     {
-                        process.Refresh();
-                        if (process.HasExited) continue;
-                        ++remaining;
-                        counted = true;
-                        if (process.MainWindowHandle != 0 &&
-                            !closeRequested.Contains(process.Id) &&
-                            process.CloseMainWindow())
-                            closeRequested.Add(process.Id);
+                        try { if (!process.HasExited) process.CloseMainWindow(); }
+                        catch (InvalidOperationException) { }
+                        catch (System.ComponentModel.Win32Exception) { }
                     }
-                    catch (InvalidOperationException)
-                    {
-                        // The process exited between Refresh and inspection.
-                    }
-                    catch (System.ComponentModel.Win32Exception)
-                    {
-                        if (!counted) ++remaining;
-                    }
-                }
-
-                if (remaining == 0)
-                    return new SingleInstanceCloseResult(true, 0);
-
-                Thread.Sleep(120);
             }
+            return await WaitForExitAsync(processes, timeout, cancellation);
+        }
+        finally
+        {
+            foreach (var process in processes) process.Dispose();
+        }
+    }
 
-            // Legacy builds do not listen for the named shutdown event and may
-            // have no discoverable main window. The explicit user action grants
-            // a bounded forced-close fallback after the graceful period.
-            foreach (var process in processes)
-            {
-                try
-                {
-                    process.Refresh();
-                    if (!process.HasExited) process.Kill(entireProcessTree: true);
-                }
-                catch (InvalidOperationException) { }
-                catch (System.ComponentModel.Win32Exception) { }
-                catch (NotSupportedException) { }
-            }
+    internal static async Task<SingleInstanceCloseResult> WaitForExitAsync(
+        IReadOnlyList<Process> processes, TimeSpan timeout, CancellationToken cancellation)
+    {
+        var elapsed = Stopwatch.StartNew();
+        while (true)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var remaining = CountRemainingInstances(processes);
+            if (remaining == 0 || elapsed.Elapsed >= timeout)
+                return new SingleInstanceCloseResult(remaining == 0, remaining);
+            await Task.Delay(120, cancellation).ConfigureAwait(false);
+        }
+    }
 
-            while (elapsed.Elapsed < timeout)
-            {
-                if (CountRemainingInstances(processes) == 0)
-                    return new SingleInstanceCloseResult(true, 0);
-                Thread.Sleep(100);
-            }
-
-            var remainingCount = CountRemainingInstances(processes);
-            return new SingleInstanceCloseResult(
-                false, Math.Max(remainingCount, 1));
+    // Only the separate destructive confirmation can reach this path.
+    internal void ForceCloseDisplayedCopy()
+    {
+        ThrowIfDisposed();
+        if (_displayedCopy is not { } expected) return;
+        var processes = FindOtherInstances();
+        try
+        {
+            if (processes.Count != 1 || processes[0].Id != expected.Id) return;
+            var process = processes[0];
+            // Hold the handle until termination, guarding against PID reuse.
+            _ = process.SafeHandle;
+            if (process.HasExited || TryGetStartTimeUtc(process) != expected.Started ||
+                !IsSameExecutable(expected.Path, TryGetExecutablePath(process))) return;
+            var info = FileVersionInfo.GetVersionInfo(expected.Path);
+            if (info.ProductName == "Mirract" && info.OriginalFilename == "iPhoneMirror.dll")
+                process.Kill();
         }
         finally
         {

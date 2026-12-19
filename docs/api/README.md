@@ -1,6 +1,6 @@
 # Local Automation API
 
-This reference describes the API shipped with the local v1.8.5 build. Check the OpenAPI document on your running app for the endpoints it exposes. [1.8.5 release notes](../en/RELEASE_NOTES.md)
+This reference includes changes in the current development build. Check the OpenAPI document on your running app for the endpoints it exposes. [1.8.5 release notes](../en/RELEASE_NOTES.md)
 [English documentation](../en/README.md) · [简体中文 API 说明](../zh-CN/AUTOMATION.md)
 
 Click the version label on the About page **five times** to open **Developer tools**. In its **Automation API** section, enable the local API, choose a port (default 17890), click **Apply**, and copy the key. Closing Developer tools keeps the API running; exiting Mirract stops it. The API is disabled by default and listens only on `127.0.0.1`. The controls are no longer in the ordinary mirroring settings panel.
@@ -20,6 +20,10 @@ return ownership to manual control. Exiting the app stops the API; closing to tr
 This repository includes a [Python SDK and stdio MCP server](../../sdk/python/README.md).
 Both call this authenticated HTTP API; they do not connect directly to the phone or start another HTTP listener.
 
+## StandBy and lock screen visibility
+
+Send `POST /api/v1/devices/{id}/hub/standby_state` with `{}` and `device.read` permission on a prepared CoreDevice connection. The fields `standByVisible` and `lockScreenVisible` describe visible screens. Neither indicates authentication. The subscription expires after 15 seconds without a read.
+
 ## Authentication and permissions
 
 Send `X-API-Key` on every device request. Keys are protected with Windows DPAPI for the current user; regenerating a key stops the host, revokes control and restarts with the new credential. Never put a key in a URL. Device data and errors are not cached by HTTP clients. CORS is not enabled and foreign Origin/Host values are rejected.
@@ -37,6 +41,26 @@ Ordinary settings are saved in the existing `%LOCALAPPDATA%/iPhoneMirror/setting
 USB/wireless direct control requires iOS/iPadOS 17.4 or later, Developer Mode, a matching DDI and successful service validation. It can provide absolute touch, keys and clipboard/text when those services are ready. BLE provides the existing keyboard route through this API; the experimental absolute Bluetooth mouse in the preview UI does not extend the API touch capability. BLE does **not** promise absolute coordinate taps or arbitrary Unicode text/clipboard. A capture without reverse control can still provide screenshots. Missing metadata stays unknown. Aggregate video-app playback is not represented as a controllable phone.
 
 Clipboard RPC requires a bridge advertising `iphoneMirror.clipboard.rpc.v1`. Older bridges remain compatible with their existing commands but report this API capability as unavailable. Ship the app and rebuilt bridge together.
+
+## Capture session events
+
+Send `GET /api/v1/events` with the `X-API-Key` header and `device.read` permission. No control lease is required. If your running OpenAPI document lacks this endpoint, use the device status endpoint instead.
+
+With the key in the local `MIRRACT_API_KEY` environment variable, try this in PowerShell.
+
+```powershell
+curl.exe -N -H "X-API-Key: $env:MIRRACT_API_KEY" http://127.0.0.1:17890/api/v1/events
+```
+
+The response is a persistent `text/event-stream` (SSE). Each event has an integer ID, a name and a JSON data line. Timestamps are UTC.
+
+| Event | Data |
+|---|---|
+| `capture.snapshot` | Sent first on every connection. Replace local state with `sessions`, an array of `deviceId`, `sessionId` and `startedAt` records. An empty array means no streams are active. The snapshot includes `timestamp`. |
+| `capture.started` | `deviceId`, a new UUID `sessionId` and `timestamp` when the capture enters streaming. Check screenshot capability separately if the first frame is pending. |
+| `capture.stopped` | The same IDs and a new `timestamp` when streaming ends, fails or the session is replaced. |
+
+Match `deviceId` to the opaque ID from `GET /api/v1/devices`. Use `sessionId` to distinguish reconnects. Idle connections receive a comment every 15 seconds. At most eight subscriptions can run at once. Slow readers may be disconnected after 64 queued messages. Reconnect and reconcile the new snapshot by session ID. Past events are not replayed.
 
 ## Coordinates and gesture timing
 
@@ -86,6 +110,7 @@ Manual held input/in-flight writes prevent acquisition. During an API lease, con
 
 | Method | Path | Body / result |
 |---|---|---|
+| GET | `/events` | SSE snapshot and capture session transitions |
 | GET | `/app/status` | Application management status |
 | GET | `/devices` | `{devices:[...]}` |
 | GET | `/devices/{id}` | Device details |

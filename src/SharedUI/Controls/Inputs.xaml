@@ -14,7 +14,7 @@
             <Setter Property="FontFamily" Value="{DynamicResource AppFontFamily}"/>
             <Setter Property="FontSize" Value="{DynamicResource BodyFontSize}"/>
             <Setter Property="Padding" Value="{StaticResource InputPadding}"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="MinHeight" Value="{StaticResource ControlMinHeight}"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="Template">
@@ -88,6 +88,10 @@
             </Setter>
         </Style>
 
+        <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
+        </Style>
+
         <Style TargetType="{x:Type ComboBox}"
                BasedOn="{StaticResource DefaultComboBoxStyle}">
             <Style.Resources>
@@ -104,6 +108,7 @@
             <Setter Property="FontSize" Value="{DynamicResource BodyFontSize}"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
             <Setter Property="MaxDropDownHeight" Value="260"/>
             <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
@@ -114,7 +119,7 @@
             <Setter Property="FontFamily" Value="{DynamicResource AppFontFamily}"/>
             <Setter Property="MinHeight" Value="{StaticResource CompactControlMinHeight}"/>
             <Setter Property="Padding" Value="0,4"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
             <Setter Property="FontSize" Value="{DynamicResource BodyFontSize}"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -142,6 +147,10 @@
                                         </DataTemplate>
                                     </ContentPresenter.Resources>
                                 </ContentPresenter>
+                                <!-- Keep the cue around the switch, never the full row or its label. -->
+                                <Border x:Name="SwitchFocus" Grid.Column="1" Width="48" Height="29" Margin="-3"
+                                        CornerRadius="14.5" BorderThickness="1.5" BorderBrush="{DynamicResource FocusStrokeBrush}"
+                                        IsHitTestVisible="False" Visibility="Hidden" VerticalAlignment="Center"/>
                                 <Border x:Name="Track" Grid.Column="1" Width="42" Height="23" CornerRadius="11.5"
                                         VerticalAlignment="Center" BorderThickness="1"
                                         BorderBrush="{DynamicResource ComboBorderHoverBrush}"
@@ -152,6 +161,9 @@
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="ui:KeyboardFocusCue.Visible" Value="True">
+                                <Setter TargetName="SwitchFocus" Property="Visibility" Value="Visible"/>
+                            </Trigger>
                             <Trigger Property="HasContent" Value="False">
                                 <Setter TargetName="SwitchLabel" Property="Visibility" Value="Collapsed"/>
                             </Trigger>
@@ -220,6 +232,7 @@
             </Setter>
         </Style>
         <Style TargetType="{x:Type Slider}">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
             <Setter Property="Height" Value="20"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">

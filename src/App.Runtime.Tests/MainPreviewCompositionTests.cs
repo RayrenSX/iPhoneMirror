@@ -353,13 +353,15 @@ internal static partial class Program
             const int surfaceWidth = 400, surfaceHeight = 800;
             var screen = PhoneFrameGeometry.ScreenBounds(frame, FrameRotation(), surfaceWidth, surfaceHeight);
             PreviewPointerEventArgs InputAt(int x, int y) =>
-                new(PreviewPointerKind.ButtonDown, x, y, 1, 0, surfaceWidth, surfaceHeight, 0, 0, 0, 0, host.WindowHandle);
+                new(PreviewPointerKind.ButtonDown, x, y, 1, 0, surfaceWidth, surfaceHeight, 0, 0, 0, 0, host.WindowHandle)
+                { WindowsButtons = 1, MouseKeys = 1 | 4 | 8 };
             var centerInput = KeyboardCall(main, "MapMainPreviewFramePointer",
                 InputAt((int)Math.Round(screen.X + screen.Width / 2), (int)Math.Round(screen.Y + screen.Height / 2)));
             InteractionAssert(centerInput is PreviewPointerEventArgs centerPoint &&
+                centerPoint.WindowsButtons == 1 && centerPoint.MouseKeys == (1 | 4 | 8) &&
                 Math.Abs(centerPoint.X - width / 2d) <= 3 && Math.Abs(centerPoint.Y - height / 2d) <= 3 &&
                 KeyboardCall(main, "MapMainPreviewFramePointer", InputAt(0, surfaceHeight / 2)) is null,
-                "The frame did not map the live screen center or reject a bezel press.");
+                "The phone frame lost Shift/Ctrl, mapped the screen center incorrectly or accepted a bezel press.");
 
             SetKeyboardField(vm, "_selectedDevice", DeviceViewModel.FromNative(new NativeDeviceInfo
                 { Udid = udid, Name = device.Name, ProductType = "iPhone99,1", State = ConnectionState.Ready },
@@ -446,6 +448,10 @@ internal static partial class Program
                 InteractionAssert(host.FrameDimensions == (nextWidth, nextHeight) &&
                     (rotatedSize.Width > rotatedSize.Height) == (nextOrientation == 1),
                     $"{mode}: the rotated picture used the old bounds {oldSize}, new bounds {rotatedSize}.");
+                InteractionAssert((vm.SourceVideoWidth, vm.SourceVideoHeight) == (nextWidth, nextHeight) &&
+                    vm.Resolution == $"{nextWidth}×{nextHeight}" &&
+                    vm.GetIndependentSourceGeometry(udid, session!.RawHandle) == (nextWidth, nextHeight),
+                    $"{mode}: input and resolution lagged behind the presented frame.");
 
                 var currentStatus = core.GetDeviceSessionStatus(session!);
                 KeyboardCall(vm, "ApplyCaptureStatus", currentStatus);
@@ -621,11 +627,16 @@ internal static partial class Program
                 NativeCore.SelectPreviewSession(session);
                 KeyboardCall(vm, "ApplyCaptureStatus", new NativeCaptureStatus { State = CaptureState.Handshaking });
                 VerifyWaitingForPicture();
+                var pendingSession = sessions.Get(udid)!;
+                var initialRevision = pendingSession.SourceGeometryRevision;
                 KeyboardCall(vm, "ApplyCaptureStatus", new NativeCaptureStatus
                 {
                     State = CaptureState.Streaming, Width = 1170, Height = 2532,
                     Fps = 57.4, VideoFrames = 30, Message = "VIDEO_FRAME_PENDING",
                 });
+                InteractionAssert(pendingSession.SourceGeometryRevision == initialRevision &&
+                    vm.GetIndependentSourceGeometry(udid, session!.RawHandle) == default,
+                    "The encoded portrait canvas must not size a reopened preview before the first frame.");
                 VerifyWaitingForPicture();
                 vm.SelectedApplicationDisplayMode = ApplicationDisplayMode.Lightweight;
                 VerifyWaitingForPicture();

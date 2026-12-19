@@ -48,6 +48,7 @@ public partial class AboutWindow : IPhoneMirror.UI.Controls.RoundedWindow, INoti
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public string VersionText => VersionManager.DisplayVersion;
+    public string BuildDetails { get; } = SingleInstanceCoordinator.DescribeCopy(Environment.ProcessPath, Environment.ProcessId);
     public string DiagnosticPath => DiagnosticLogger.DirectoryPath;
     public string DonationOfficialAddress => ProjectUrl;
     public object MainViewModel => _mainViewModel;

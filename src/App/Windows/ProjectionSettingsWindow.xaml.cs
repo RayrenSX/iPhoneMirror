@@ -136,8 +136,12 @@ public partial class ProjectionSettingsWindow : IPhoneMirror.UI.Controls.Rounded
             });
     }
 
-    private void RefreshThemeSelection(object? sender, EventArgs e) =>
-        ThemeComboBox.SelectedValue = ThemeService.Preference.ToString();
+    private void RefreshThemeSelection(object? sender, EventArgs e)
+    {
+        ThemeComboBox.SelectionChanged -= OnThemeSelectionChanged;
+        try { ThemeComboBox.SelectedValue = ThemeService.Preference.ToString(); }
+        finally { ThemeComboBox.SelectionChanged += OnThemeSelectionChanged; }
+    }
 
     private void OnSelectedDeviceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
@@ -149,7 +153,6 @@ public partial class ProjectionSettingsWindow : IPhoneMirror.UI.Controls.Rounded
     private void OnSaveCurrentIndependentWindowLayout(object sender, RoutedEventArgs e) => _layoutEditor?.SaveCurrent();
     private void OnNetworkProxyModeChanged(object sender, SelectionChangedEventArgs e) => _networkProxyEditor?.ChangeMode();
     private void OnNetworkProxyDraftChanged(object sender, TextChangedEventArgs e) => _networkProxyEditor?.ChangeDraft();
-    private void OnSaveNetworkProxyClick(object sender, RoutedEventArgs e) => _networkProxyEditor.Save();
 
     private void OnThemeSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -157,11 +160,11 @@ public partial class ProjectionSettingsWindow : IPhoneMirror.UI.Controls.Rounded
             main.OnThemeSelectionChanged(sender, e);
     }
 
-    private void OnUsbProjectionModeInfoClick(object sender, RoutedEventArgs e)
+    private void OnProtocolInfoClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: UsbProjectionModeOption option }) return;
+        if (sender is not FrameworkElement { DataContext: MainViewModel vm }) return;
         e.Handled = true;
-        new UsbProjectionModeInfoWindow(option) { Owner = this }.ShowDialog();
+        new IPhoneMirror.App.Windows.ProjectionProtocolInfoWindow(vm) { Owner = this }.ShowDialog();
     }
 
     private async void OnClipboardTransfer(object sender, RoutedEventArgs e)

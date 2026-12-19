@@ -668,7 +668,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         }
     }
 
-    private bool TryReadOutputSettings(TextBox widthBox, TextBox heightBox,
+    internal bool TryReadOutputSettings(TextBox widthBox, TextBox heightBox,
         TextBox fpsBox, TextBox bitrateBox, out uint width, out uint height,
         out int fps, out int bitrate, bool followPreview = false, bool interpolateStream = false)
     {

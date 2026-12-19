@@ -98,19 +98,35 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-                <Border Style="{StaticResource SettingsOpeningSection}" Visibility="{Binding UsbProjectionSettingsVisibility}">
-                    <StackPanel>
-                        <TextBlock Text="{DynamicResource UsbProjectionModeTitle}" Style="{StaticResource ControlSectionTitle}"/>
-                        <Border Background="{DynamicResource ControlFillBrush}"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="12"
-                            Padding="2"
-                            Margin="0,9,0,0">
-                            <ListBox x:Name="UsbProjectionModeList" ItemsSource="{Binding UsbProjectionModes}"
+                <StackPanel Visibility="{Binding ProjectionProtocolSettingsVisibility}">
+                    <Grid HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{DynamicResource ProjectionProtocolTitle}" Style="{StaticResource ControlSectionTitle}"
+                                   VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Style="{StaticResource ProjectionInfoButton}" Click="OnProtocolInfoClick"
+                                AutomationProperties.AutomationId="ProjectionProtocolInfo"
+                                AutomationProperties.Name="{DynamicResource ProtocolCompareTitle}" ToolTip="{DynamicResource ProtocolCompareTitle}"/>
+                    </Grid>
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Border Style="{StaticResource ProtocolWiredIcon}" Visibility="{Binding UsbProjectionSettingsVisibility}"/>
+                        <Border Grid.Column="1" Style="{StaticResource ProjectionProtocolBar}"
+                                Visibility="{Binding UsbProjectionSettingsVisibility}">
+                            <ListBox x:Name="UsbProjectionModeList"
+                                AutomationProperties.Name="{DynamicResource UsbProjectionModeTitle}" ItemsSource="{Binding UsbProjectionModes}"
                                 SelectedItem="{Binding SelectedUsbProjectionMode, Mode=TwoWay}"
                                 IsEnabled="{Binding CanChangeUsbProjectionMode}"
-                                ItemContainerStyle="{StaticResource UsbModeTabItem}"
+                                ItemContainerStyle="{StaticResource ProjectionProtocolItem}" ItemTemplate="{StaticResource ProtocolOptionLabel}"
                                 Background="Transparent"
                                 BorderThickness="0"
                                 Padding="0"
@@ -120,50 +136,18 @@
                                         <UniformGrid Rows="1" Columns="2"/>
                                     </ItemsPanelTemplate>
                                 </ListBox.ItemsPanel>
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid>
-                                            <TextBlock Text="{Binding Label}"
-                                                FontSize="{DynamicResource CaptionFontSize}"
-                                                FontWeight="SemiBold"
-                                                TextWrapping="Wrap"
-                                                TextAlignment="Center"
-                                                VerticalAlignment="Center"
-                                                Margin="0,0,20,0"
-                                                Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
-                                            <Button Style="{StaticResource UsbModeInfoButton}"
-                                                HorizontalAlignment="Right"
-                                                VerticalAlignment="Center"
-                                                Click="OnUsbProjectionModeInfoClick"/>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
                             </ListBox>
                         </Border>
-                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource UsbProjectionPerDeviceHint}"
-                            Foreground="{DynamicResource MutedTextBrush}"
-                            FontSize="{DynamicResource CaptionFontSize}"
-                            TextWrapping="Wrap"
-                            Margin="0,6,0,0"/>
+                        <Border Grid.Row="1" Style="{StaticResource ProtocolWirelessIcon}"/>
+                        <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource ProjectionProtocolBar}">
+                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource WirelessProtocolPicker}"/>
+                        </Border>
+                    </Grid>
+                    <StackPanel Visibility="{Binding UsbProjectionSettingsVisibility}">
+                        <TextBlock Text="{DynamicResource UsbProjectionPerDeviceHint}" Style="{StaticResource SettingsDescription}"/>
                     </StackPanel>
-                </Border>
-                <Border Style="{StaticResource SettingsOpeningSection}" Visibility="{Binding WirelessTopSettingsVisibility}">
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource WirelessSettingsForm}"/>
-                </Border>
-                <Border Visibility="{Binding WirelessBottomSettingsVisibility}">
-                    <Border.Style>
-                        <Style TargetType="Border" BasedOn="{StaticResource ControlSectionCard}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding UsbProjectionSettingsVisibility}" Value="Collapsed">
-                                    <Setter Property="BorderThickness" Value="0"/>
-                                    <Setter Property="Padding" Value="0"/>
-                                    <Setter Property="Margin" Value="0"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource WirelessSettingsForm}"/>
-                </Border>
+                </StackPanel>
                 <Border>
                     <Border.Style>
                         <Style TargetType="Border" BasedOn="{StaticResource ControlSectionCard}">
@@ -173,46 +157,6 @@
                                     <Setter Property="Padding" Value="0"/>
                                     <Setter Property="Margin" Value="0"/>
                                 </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                    <StackPanel>
-                        <StackPanel>
-                            <TextBlock Text="{DynamicResource MediaCastTitle}" Style="{StaticResource ControlSectionTitle}"/>
-                            <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Margin="0,4,0,0"
-                                TextWrapping="Wrap"
-                                Text="{DynamicResource WirelessServiceAlwaysOn}"
-                                HorizontalAlignment="Left"
-                                VerticalAlignment="Center"
-                                Foreground="{DynamicResource MutedTextBrush}"
-                                FontSize="{DynamicResource CaptionFontSize}"/>
-                        </StackPanel>
-                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource MediaCastDescription}"
-                            Foreground="{DynamicResource MutedTextBrush}"
-                            FontSize="{DynamicResource CaptionFontSize}"
-                            TextWrapping="Wrap"
-                            Margin="0,8,0,0"/>
-                        <TextBlock Text="{Binding MediaCastReceiverName}"
-                            FontSize="{DynamicResource BodyFontSize}"
-                            FontWeight="SemiBold"
-                            Margin="0,10,0,0"/>
-                        <DockPanel Margin="1,7,0,0">
-                            <Ellipse Width="6"
-                                Height="6"
-                                chrome:StatusAppearance.Tone="{Binding MediaCastStatusTone}"
-                                VerticalAlignment="Center"
-                                Margin="0,0,7,0"/>
-                            <TextBlock Text="{Binding MediaCastStatus}"
-                                chrome:StatusAppearance.Tone="{Binding MediaCastStatusTone}"
-                                FontSize="{DynamicResource CaptionFontSize}"
-                                TextWrapping="Wrap"/>
-                        </DockPanel>
-                    </StackPanel>
-                </Border>
-                <Border>
-                    <Border.Style>
-                        <Style TargetType="Border" BasedOn="{StaticResource ControlSectionCard}">
-                            <Style.Triggers>
                                 <DataTrigger Binding="{Binding SelectedDevice}" Value="{x:Null}">
                                     <Setter Property="Visibility" Value="Collapsed"/>
                                 </DataTrigger>
@@ -258,11 +202,10 @@
                                       SelectedItem="{Binding SelectedDecoderPreference, Mode=TwoWay}"/>
                             <TextBlock Text="{DynamicResource VideoPipelinePreferenceHelp}" Style="{StaticResource SettingsDescription}"/>
                             <controls:FrameInterpolationSettings x:Name="InterpolationSettings" Margin="0,16,0,0"/>
+                            <TextBlock Text="{Binding VideoSettingsDescription}" Style="{StaticResource SettingsDescription}"/>
                             <TextBlock Text="{Binding SettingsStatus}" Visibility="{Binding VideoSettingsFeedbackVisibility}"
-                                Foreground="{DynamicResource MutedTextBrush}"
-                                FontSize="{DynamicResource CaptionFontSize}"
-                                TextWrapping="Wrap"
-                                Margin="0,6,0,0"/>
+                                Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"
+                                TextWrapping="Wrap" Margin="0,6,0,0"/>
                         </StackPanel>
                         </StackPanel>
                                 </Border>
@@ -301,8 +244,8 @@
                                 <ComboBoxItem Tag="{x:Static models:IndependentWindowLayoutMode.Custom}"
                                               Content="{DynamicResource IndependentWindowLayoutCustom}"/>
                             </ComboBox>
-                            <TextBlock x:Name="IndependentLayoutModeHelp" Style="{StaticResource DetailLabel}"
-                                       Visibility="Collapsed" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <TextBlock x:Name="IndependentLayoutModeHelp" Style="{StaticResource SettingsDescription}"
+                                       TextWrapping="Wrap" Margin="0,8,0,0"/>
                             <TextBlock x:Name="IndependentLayoutDevice" TextTrimming="CharacterEllipsis" Margin="0,12,0,0">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource DetailLabel}">
@@ -374,16 +317,18 @@
                     <StackPanel>
                         <TextBlock Text="{DynamicResource PreviewAndObs}"
                                    Style="{StaticResource ControlSectionTitle}"/>
-                        <UniformGrid Columns="2" Margin="0,10,0,0">
+                        <Grid Margin="0,10,0,0" UseLayoutRounding="True">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <Button Content="{DynamicResource RefreshFrame}" Click="OnRefreshClick"
                                     Style="{StaticResource SettingsActionButton}" Margin="0,0,4,4"/>
-                            <Button Content="{DynamicResource FullScreenPreview}" Click="OnFullScreenClick"
+                            <Button Grid.Column="1" Content="{DynamicResource FullScreenPreview}" Click="OnFullScreenClick"
                                     Style="{StaticResource SettingsActionButton}" Margin="4,0,0,4"/>
-                            <Button Content="{Binding PreviewWindowActionText}" Click="OnSeparateWindowClick"
+                            <Button Grid.Row="1" Content="{Binding PreviewWindowActionText}" Click="OnSeparateWindowClick"
                                     Style="{StaticResource SettingsActionButton}" Margin="0,4,4,0"/>
-                            <Button Content="{DynamicResource Screenshot}" Click="OnScreenshotClick"
+                            <Button Grid.Row="1" Grid.Column="1" Content="{DynamicResource Screenshot}" Click="OnScreenshotClick"
                                     Style="{StaticResource SettingsActionButton}" Margin="4,4,0,0"/>
-                        </UniformGrid>
+                        </Grid>
                         <Button Content="{DynamicResource MediaOutputButton}"
                                 Click="OnMediaOutputClick"
                                 Style="{StaticResource SettingsActionButton}"
@@ -398,7 +343,8 @@
                       Style="{StaticResource SettingsScrollViewer}" Margin="0,12,-14,0"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
             <StackPanel Margin="0,0,0,8">
-                <Border Style="{StaticResource SettingsOpeningSection}">
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ControlInputSettings}"/>
+                <Border Style="{StaticResource ControlSectionCard}">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource MirroringAutoControlTitle}" Style="{StaticResource ControlSectionTitle}"/>
                         <ComboBox AutomationProperties.Name="{DynamicResource MirroringAutoControlTitle}"
@@ -407,12 +353,26 @@
                             DisplayMemberPath="Label"
                             SelectedItem="{Binding SelectedMirroringAutoControlMode, Mode=TwoWay}"
                             Margin="0,8,0,0"/>
-                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource MirroringAutoControlDescription}" Style="{StaticResource DetailLabel}" TextWrapping="Wrap"/>
+                        <TextBlock Text="{DynamicResource MirroringAutoControlDescription}" Style="{StaticResource SettingsDescription}"/>
                         <TextBlock Text="{Binding MirroringAutoControlStatus}" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource ErrorBrush}"
                                    FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
-                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ControlInputSettings}"/>
+                <Border Style="{StaticResource ControlSectionCard}">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource FlowTitle}" Style="{StaticResource ControlSectionTitle}"/>
+                        <TextBlock Text="{DynamicResource FlowHelp}" Style="{StaticResource SettingsDescription}"/>
+                        <Button Margin="0,8,0,0" Style="{StaticResource SettingsActionButton}" Click="OnFlowClick" AutomationProperties.AutomationId="FlowOpenButton">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Play20" Style="{StaticResource ButtonSymbolIcon}" Margin="0,0,8,0"/>
+                                <TextBlock Text="{DynamicResource FlowOpen}"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource ControlSectionCard}">
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource PreviewInputSettings}"/>
+                </Border>
                 <Border Style="{StaticResource ControlSectionCard}">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource SettingsKeyboard}" Style="{StaticResource ControlSectionTitle}"/>
@@ -433,16 +393,47 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
-                        <Button x:Name="NativeKeyboardVisibilityButton" Content="{Binding NativeKeyboardButtonText}"
-                            Command="{Binding ToggleNativeKeyboardCommand}"
-                            Style="{StaticResource SettingsActionButton}" Margin="0,10,0,0"
-                            ToolTip="{DynamicResource NativeKeyboardDescription}"
-                            AutomationProperties.HelpText="{Binding NativeKeyboardStatus}"
-                            AutomationProperties.AutomationId="NativeKeyboardVisibilityButton"/>
-                        <Button x:Name="OpenShortcutSettingsButton" Content="{DynamicResource OpenShortcutSettings}"
-                            Click="OnShortcutSettingsClick" Style="{StaticResource SettingsActionButton}"
-                            Margin="0,10,0,0" HorizontalAlignment="Stretch"
-                            AutomationProperties.AutomationId="OpenShortcutSettingsButton"/>
+                        <Grid Margin="0,10,0,0" UseLayoutRounding="True">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Button x:Name="NativeKeyboardVisibilityButton" Content="{Binding NativeKeyboardButtonText}"
+                                Command="{Binding ToggleNativeKeyboardCommand}"
+                                Style="{StaticResource SettingsActionButton}" Margin="0,0,4,0" Padding="4,6"
+                                ToolTip="{DynamicResource NativeKeyboardDescription}"
+                                AutomationProperties.HelpText="{Binding NativeKeyboardStatus}"
+                                AutomationProperties.AutomationId="NativeKeyboardVisibilityButton"/>
+                            <Button Grid.Column="1" x:Name="OpenShortcutSettingsButton" Content="{DynamicResource OpenShortcutSettings}"
+                                Click="OnShortcutSettingsClick" Style="{StaticResource SettingsActionButton}"
+                                Margin="4,0,0,0" Padding="4,6" HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="OpenShortcutSettingsButton"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+                <Border Margin="0,12,0,0">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource MappingTitle}" Style="{StaticResource ControlSectionTitle}"/>
+                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource MappingDescription}"
+                            TextWrapping="Wrap"
+                            Margin="0,6,0,0"
+                            Foreground="{DynamicResource MutedTextBrush}"
+                            FontSize="{DynamicResource CaptionFontSize}"/>
+                        <Button Command="{Binding ManageKeyboardMappingCommand}"
+                            Style="{StaticResource SettingsActionButton}"
+                            Margin="0,10,0,0"
+                            AutomationProperties.AutomationId="OpenKeyboardMappingButton">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <ui:SymbolIcon Symbol="Keyboard20" Style="{StaticResource ButtonSymbolIcon}" Margin="0,0,8,0"/>
+                                <TextBlock Grid.Column="1" Text="{DynamicResource MappingManage}" TextWrapping="Wrap"/>
+                            </Grid>
+                        </Button>
+                        <TextBlock Text="{Binding KeyboardMappingStatus}" Style="{StaticResource OptionalSettingsMessage}"
+                            TextWrapping="Wrap"
+                            Margin="0,6,0,0"
+                            Foreground="{DynamicResource MutedTextBrush}"
+                            FontSize="{DynamicResource CaptionFontSize}"/>
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource ControlSectionCard}">
@@ -478,46 +469,6 @@
                             </Button>
                         </Grid>
                         <TextBlock x:Name="ImageTransferStatus" Text="{Binding ClipboardMessage, Mode=OneWay}" Style="{StaticResource OptionalSettingsMessage}"/>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource ControlSectionCard}">
-                    <StackPanel>
-                        <TextBlock Text="{DynamicResource FlowTitle}" Style="{StaticResource ControlSectionTitle}"/>
-                        <TextBlock Text="{DynamicResource FlowHelp}" Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap" Margin="0,6,0,4"/>
-                        <Button Margin="0,8,0,0" Style="{StaticResource SettingsActionButton}" Click="OnFlowClick" AutomationProperties.AutomationId="FlowOpenButton">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="Search20" Style="{StaticResource ButtonSymbolIcon}" Margin="0,0,8,0"/>
-                                <TextBlock Text="{DynamicResource FlowOpen}"/>
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource ControlSectionCard}">
-                    <StackPanel>
-                        <TextBlock Text="{DynamicResource MappingTitle}" Style="{StaticResource ControlSectionTitle}"/>
-                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource MappingDescription}"
-                            TextWrapping="Wrap"
-                            Margin="0,6,0,0"
-                            Foreground="{DynamicResource MutedTextBrush}"
-                            FontSize="{DynamicResource CaptionFontSize}"/>
-                        <Button Command="{Binding ManageKeyboardMappingCommand}"
-                            Style="{StaticResource SettingsActionButton}"
-                            Margin="0,10,0,0"
-                            AutomationProperties.AutomationId="OpenKeyboardMappingButton">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <ui:SymbolIcon Symbol="Keyboard20" Style="{StaticResource ButtonSymbolIcon}" Margin="0,0,8,0"/>
-                                <TextBlock Grid.Column="1" Text="{DynamicResource MappingManage}" TextWrapping="Wrap"/>
-                            </Grid>
-                        </Button>
-                        <TextBlock Text="{Binding KeyboardMappingStatus}" Style="{StaticResource OptionalSettingsMessage}"
-                            TextWrapping="Wrap"
-                            Margin="0,6,0,0"
-                            Foreground="{DynamicResource MutedTextBrush}"
-                            FontSize="{DynamicResource CaptionFontSize}"/>
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource ControlSectionCard}">
@@ -713,62 +664,74 @@
                 <Border x:Name="ApplicationPreferencesCard" Style="{StaticResource SettingsOpeningSection}">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource AppPreferencesTitle}" Style="{StaticResource ControlSectionTitle}"/>
-                        <TextBlock Text="{DynamicResource LanguageToolTip}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
-                        <ComboBox AutomationProperties.Name="{DynamicResource LanguageToolTip}"
-                            x:Name="LanguageComboBox"
-                            MinHeight="40"
-                            AutomationProperties.AutomationId="LanguageComboBox"
-                            SelectedValue="{Binding SelectedLanguage, Mode=TwoWay}"
-                            SelectedValuePath="Tag"
-                            ToolTip="{DynamicResource LanguageToolTip}">
-                            <ComboBoxItem Tag="system" Content="{DynamicResource LanguageSystem}"/>
-                            <ComboBoxItem Tag="zh-CN" Content="{DynamicResource LanguageChinese}"/>
-                            <ComboBoxItem Tag="zh-HK" Content="{DynamicResource LanguageTraditionalChineseHongKong}"/>
-                            <ComboBoxItem Tag="zh-TW" Content="{DynamicResource LanguageTraditionalChineseTaiwan}"/>
-                            <ComboBoxItem Tag="en-US" Content="{DynamicResource LanguageEnglish}"/>
-                            <ComboBoxItem Tag="es-ES" Content="{DynamicResource LanguageSpanish}"/>
-                            <ComboBoxItem Tag="ja-JP" Content="{DynamicResource LanguageJapanese}"/>
-                        </ComboBox>
-                        <TextBlock Text="{DynamicResource ThemeTitle}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
-                        <ComboBox AutomationProperties.Name="{DynamicResource ThemeTitle}"
-                            x:Name="ThemeComboBox" SelectionChanged="OnThemeSelectionChanged"
-                            MinHeight="40"
-                            AutomationProperties.AutomationId="ThemeComboBox"
-                            SelectedValuePath="Tag">
-                            <ComboBoxItem Tag="System" Content="{DynamicResource ThemeSystem}"/>
-                            <ComboBoxItem Tag="Dark" Content="{DynamicResource ThemeDark}"/>
-                            <ComboBoxItem Tag="Light" Content="{DynamicResource ThemeLight}"/>
-                        </ComboBox>
-                        <TextBlock Text="{DynamicResource ApplicationModeLabel}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
-                        <ComboBox AutomationProperties.Name="{DynamicResource ApplicationModeLabel}"
-                            x:Name="ApplicationDisplayModeComboBox"
-                            SelectedValue="{Binding SelectedApplicationDisplayMode, Mode=TwoWay}"
-                            SelectedValuePath="Tag"
-                            AutomationProperties.AutomationId="ApplicationDisplayModeComboBox">
-                            <ComboBoxItem Tag="{x:Static updater:ApplicationDisplayMode.Lightweight}"
-                                Content="{DynamicResource ApplicationModeLightweight}"/>
-                            <ComboBoxItem Tag="{x:Static updater:ApplicationDisplayMode.Complete}" Content="{DynamicResource ApplicationModeComplete}"/>
-                            <ComboBoxItem Tag="{x:Static updater:ApplicationDisplayMode.Tray}" Content="{DynamicResource ApplicationModeTray}"/>
-                        </ComboBox>
-                        <Border Margin="0,12,0,0" Background="{DynamicResource WorkspaceItemBrush}"
-                                IsEnabled="{Binding CanCustomizeInterfaceVisibility}"
-                                ToolTip="{Binding ApplicationModeVisibilityHint}" ToolTipService.ShowOnDisabled="True"
-                                BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1" CornerRadius="12">
+                        <Border Style="{StaticResource SettingsOptionsCard}">
                             <StackPanel>
-                                <CheckBox x:Name="HideInterfaceDescriptionsCheckBox" Padding="12,8" MinHeight="40"
-                                          Content="{DynamicResource HideInterfaceDescriptionsLabel}"
-                                          IsChecked="{Binding HideInterfaceDescriptions, Mode=TwoWay}"
-                                          AutomationProperties.AutomationId="HideInterfaceDescriptionsCheckBox"/>
+                                <controls:PreferenceComboBox Style="{StaticResource PreferenceRow}" AutomationProperties.Name="{DynamicResource LanguageToolTip}"
+                                    x:Name="LanguageComboBox"
+                                    AutomationProperties.AutomationId="LanguageComboBox"
+                                    SelectedValue="{Binding SelectedLanguage, Mode=TwoWay}"
+                                    SelectedValuePath="Tag"
+                                    ToolTip="{DynamicResource LanguageToolTip}">
+                                    <ComboBoxItem Tag="system" Content="{DynamicResource LanguageSystem}"/>
+                                    <ComboBoxItem Tag="zh-CN" Content="{DynamicResource LanguageChinese}"/>
+                                    <ComboBoxItem Tag="zh-HK" Content="{DynamicResource LanguageTraditionalChineseHongKong}"/>
+                                    <ComboBoxItem Tag="zh-TW" Content="{DynamicResource LanguageTraditionalChineseTaiwan}"/>
+                                    <ComboBoxItem Tag="en-US" Content="{DynamicResource LanguageEnglish}"/>
+                                    <ComboBoxItem Tag="es-ES" Content="{DynamicResource LanguageSpanish}"/>
+                                    <ComboBoxItem Tag="ja-JP" Content="{DynamicResource LanguageJapanese}"/>
+                                </controls:PreferenceComboBox>
                                 <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
-                                <CheckBox x:Name="HidePreviewToolbarCheckBox" Padding="12,8" MinHeight="40"
-                                          Content="{DynamicResource HidePreviewToolbarLabel}"
-                                          IsChecked="{Binding HidePreviewToolbar, Mode=TwoWay}"
-                                          AutomationProperties.AutomationId="HidePreviewToolbarCheckBox"/>
+                                <controls:PreferenceComboBox Style="{StaticResource PreferenceRow}" AutomationProperties.Name="{DynamicResource ThemeTitle}"
+                                    x:Name="ThemeComboBox" SelectionChanged="OnThemeSelectionChanged"
+                                    AutomationProperties.AutomationId="ThemeComboBox"
+                                    SelectedValuePath="Tag">
+                                    <ComboBoxItem Tag="System" Content="{DynamicResource ThemeSystem}"/>
+                                    <ComboBoxItem Tag="Dark" Content="{DynamicResource ThemeDark}"/>
+                                    <ComboBoxItem Tag="Light" Content="{DynamicResource ThemeLight}"/>
+                                </controls:PreferenceComboBox>
                                 <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
-                                <CheckBox x:Name="HidePreviewStatusBarCheckBox" Padding="12,8" MinHeight="40"
-                                          Content="{DynamicResource HidePreviewStatusBarLabel}"
-                                          IsChecked="{Binding HidePreviewStatusBar, Mode=TwoWay}"
-                                          AutomationProperties.AutomationId="HidePreviewStatusBarCheckBox"/>
+                                <controls:PreferenceComboBox Style="{StaticResource PreferenceRow}" AutomationProperties.Name="{DynamicResource ApplicationModeLabel}"
+                                    x:Name="ApplicationDisplayModeComboBox"
+                                    SelectedValue="{Binding SelectedApplicationDisplayMode, Mode=TwoWay}"
+                                    SelectedValuePath="Tag"
+                                    AutomationProperties.AutomationId="ApplicationDisplayModeComboBox">
+                                    <ComboBoxItem Tag="{x:Static updater:ApplicationDisplayMode.Lightweight}"
+                                        Content="{DynamicResource ApplicationModeLightweight}"/>
+                                    <ComboBoxItem Tag="{x:Static updater:ApplicationDisplayMode.Complete}" Content="{DynamicResource ApplicationModeComplete}"/>
+                                    <ComboBoxItem Tag="{x:Static updater:ApplicationDisplayMode.Tray}" Content="{DynamicResource ApplicationModeTray}"/>
+                                </controls:PreferenceComboBox>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingsOptionsCard}">
+                            <StackPanel>
+                                <StackPanel IsEnabled="{Binding CanCustomizeInterfaceVisibility}"
+                                            ToolTip="{Binding ApplicationModeToolTip}" ToolTipService.ShowOnDisabled="True">
+                                    <CheckBox x:Name="HideInterfaceDescriptionsCheckBox" Style="{StaticResource SettingsSwitchRow}"
+                                              Content="{DynamicResource HideInterfaceDescriptionsLabel}"
+                                              IsChecked="{Binding HideInterfaceDescriptions, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="HideInterfaceDescriptionsCheckBox"/>
+                                    <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
+                                    <CheckBox x:Name="HidePreviewToolbarCheckBox" Style="{StaticResource SettingsSwitchRow}"
+                                              Content="{DynamicResource HidePreviewToolbarLabel}"
+                                              IsChecked="{Binding HidePreviewToolbar, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="HidePreviewToolbarCheckBox"/>
+                                    <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
+                                    <CheckBox x:Name="HidePreviewStatusBarCheckBox" Style="{StaticResource SettingsSwitchRow}"
+                                              Content="{DynamicResource HidePreviewStatusBarLabel}"
+                                              IsChecked="{Binding HidePreviewStatusBar, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="HidePreviewStatusBarCheckBox"/>
+                                </StackPanel>
+                                <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
+                                <Grid Margin="4,2" UseLayoutRounding="True">
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Button Content="{DynamicResource ToolbarCustomize}" Click="OnCustomizePreviewToolbar"
+                                            Style="{StaticResource PreferenceAction}" Margin="0,0,4,0"
+                                            AutomationProperties.AutomationId="CustomizePreviewToolbarButton"/>
+                                    <Button Grid.Column="1" Content="{DynamicResource StatusBarCustomize}" Click="OnCustomizePreviewStatusBar"
+                                            Style="{StaticResource PreferenceAction}" Margin="4,0,0,0"
+                                            AutomationProperties.AutomationId="CustomizePreviewStatusBarButton"/>
+                                    <Border Grid.ColumnSpan="2" Width="1" Margin="0,8" HorizontalAlignment="Center" Background="{DynamicResource BorderSoftBrush}" IsHitTestVisible="False"/>
+                                </Grid>
                             </StackPanel>
                         </Border>
                         <TextBlock x:Name="ApplicationModeVisibilityHint" Text="{Binding ApplicationModeVisibilityHint}"
@@ -785,14 +748,6 @@
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
-                        <UniformGrid Columns="2" Margin="0,10,0,4">
-                            <Button Content="{DynamicResource ToolbarCustomize}" Click="OnCustomizePreviewToolbar"
-                                    Style="{StaticResource SettingsActionButton}" Margin="0,0,4,0" Padding="5,6"
-                                    AutomationProperties.AutomationId="CustomizePreviewToolbarButton"/>
-                            <Button Content="{DynamicResource StatusBarCustomize}" Click="OnCustomizePreviewStatusBar"
-                                    Style="{StaticResource SettingsActionButton}" Margin="4,0,0,0" Padding="5,6"
-                                    AutomationProperties.AutomationId="CustomizePreviewStatusBarButton"/>
-                        </UniformGrid>
                         <Button Content="{DynamicResource CreateCompactShortcut}"
                                 Click="OnCreateCompactShortcutClick"
                                 Style="{StaticResource SettingsActionButton}" Margin="0,8,0,0"/>
@@ -823,7 +778,6 @@
                         </TextBlock>
                     </StackPanel>
                 </Border>
-                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource UsbHealthSettings}"/>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource MainPreviewAppearanceSettings}"/>
                 <Border Style="{StaticResource ControlSectionCard}">
                     <StackPanel>
@@ -853,6 +807,7 @@
                                    AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
                 </Border>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource UsbHealthSettings}"/>
                 <Border x:Name="NetworkProxySettingsCard" Style="{StaticResource ControlSectionCard}">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource NetworkProxyTitle}" Style="{StaticResource ControlSectionTitle}"/>
@@ -872,13 +827,8 @@
                             TextChanged="OnNetworkProxyDraftChanged"
                             AutomationProperties.Name="{DynamicResource NetworkProxyAddressLabel}"
                             AutomationProperties.AutomationId="NetworkProxyAddressTextBox"/>
-                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource NetworkProxyAddressHelp}" TextWrapping="Wrap"
-                            Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}" Margin="0,5,0,0"/>
-                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource NetworkProxyRestartHelp}" TextWrapping="Wrap"
-                            Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}" Margin="0,8,0,0"/>
-                        <Button Content="{DynamicResource NetworkProxySave}" Click="OnSaveNetworkProxyClick"
-                            Style="{StaticResource SettingsActionButton}" Margin="0,10,0,0"
-                            AutomationProperties.AutomationId="SaveNetworkProxyButton"/>
+                        <TextBlock Text="{DynamicResource NetworkProxyAddressHelp}" Style="{StaticResource SettingsDescription}"/>
+                        <TextBlock Text="{DynamicResource NetworkProxyRestartHelp}" Style="{StaticResource SettingsDescription}"/>
                         <TextBlock x:Name="NetworkProxyFeedback" Visibility="Collapsed" TextWrapping="Wrap"
                             Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"
                             Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
@@ -901,10 +851,15 @@
             <WrapPanel Style="{StaticResource DialogActions}" Margin="0">
                 <Button Content="{DynamicResource StopMirroring}" Command="{Binding StopCommand}"
                         MinWidth="96" Margin="0,0,8,0"/>
-                <Button Content="{DynamicResource StartMirroring}" Click="OnStartClick" MinWidth="96">
+                <Button x:Name="StartMirroringButton" Click="OnStartClick" MinWidth="96">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+                            <Setter Property="Content" Value="{DynamicResource StartMirroring}"/>
                             <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCaptureStopping}" Value="True">
+                                    <Setter Property="Content" Value="{DynamicResource CaptureStopping}"/>
+                                    <Setter Property="IsEnabled" Value="False"/>
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding SelectedDevice}" Value="{x:Null}">
                                     <Setter Property="IsEnabled" Value="False"/>
                                 </DataTrigger>

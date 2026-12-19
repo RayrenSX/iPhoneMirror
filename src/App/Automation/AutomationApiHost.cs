@@ -15,8 +15,10 @@ using IPhoneMirror.App.Services.Automation;
 namespace IPhoneMirror.App.Automation;
 
 internal sealed partial class AutomationApiHost(AutomationService service,
-    Func<string, string?, bool, CancellationToken, Task<object>>? management = null) : IAsyncDisposable
+    Func<string, string?, bool, CancellationToken, Task<object>>? management = null,
+    CaptureEvents? captureEvents = null) : IAsyncDisposable
 {
+    private readonly CaptureEvents _captureEvents = captureEvents ?? new();
     private const string OcrRoute = "/api/v1/devices/{id}/ocr";
     private readonly SemaphoreSlim _ocrWorkers = new(2, 2);
     private const string ScreenshotRoute = "/api/v1/devices/{id}/screenshot";
@@ -139,6 +141,11 @@ internal sealed partial class AutomationApiHost(AutomationService service,
             MapDeviceHub(app, principal, Permission);
             app.MapGet("/api/docs", () => Results.Content(AutomationOpenApi.Docs, "text/html; charset=utf-8"));
             app.MapGet("/api/v1/openapi.json", () => Results.Json(AutomationOpenApi.Document()));
+            app.MapGet("/api/v1/events", async (HttpContext c) =>
+            {
+                Permission("device.read");
+                await StreamCaptureEventsAsync(c, app.Lifetime.ApplicationStopping);
+            });
             app.MapGet("/api/v1/app/status", async (HttpContext c) =>
             {
                 Permission("device.read");
@@ -241,6 +248,36 @@ internal sealed partial class AutomationApiHost(AutomationService service,
         catch { SetState("Failed"); throw; }
         finally { _lifecycle.Release(); }
     }
+    private async Task StreamCaptureEventsAsync(HttpContext context, CancellationToken stopping)
+    {
+        using var subscription = _captureEvents.Subscribe();
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stopping, context.RequestAborted);
+        var token = lifetime.Token;
+        var response = context.Response;
+        response.ContentType = "text/event-stream";
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                using var heartbeat = CancellationTokenSource.CreateLinkedTokenSource(token);
+                heartbeat.CancelAfter(TimeSpan.FromSeconds(15));
+                try
+                {
+                    if (!await subscription.Reader.WaitToReadAsync(heartbeat.Token)) break;
+                    if (!subscription.Reader.TryRead(out var entry)) continue;
+                    var data = JsonSerializer.Serialize(entry.Data, Json);
+                    await response.WriteAsync($"id: {entry.Id}\nevent: {entry.Name}\ndata: {data}\n\n", token);
+                }
+                catch (OperationCanceledException) when (heartbeat.IsCancellationRequested && !token.IsCancellationRequested)
+                {
+                    await response.WriteAsync(": keep-alive\n\n", token);
+                }
+                await response.Body.FlushAsync(token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
     internal async Task StopAsync()
     {
         await _lifecycle.WaitAsync();

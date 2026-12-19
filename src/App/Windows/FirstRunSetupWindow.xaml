@@ -7,6 +7,7 @@
  Foreground="{DynamicResource TextBrush}">
  <chrome:RoundedWindow.Resources>
   <Style x:Key="SetupToolCard" TargetType="Button">
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="animations:SurfaceMotion.Lift" Value="True"/>
    <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
    <Setter Property="Margin" Value="0"/>
@@ -21,7 +22,7 @@
       </Border>
       <ControlTemplate.Triggers>
        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource ControlHoverBrush}"/><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
-       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
+       <Trigger Property="chrome:KeyboardFocusCue.Visible" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource ComboItemSelectedBrush}"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="0.55"/></Trigger>
       </ControlTemplate.Triggers>
@@ -30,6 +31,7 @@
    </Setter>
   </Style>
   <Style x:Key="SetupChoiceCard" TargetType="RadioButton">
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
    <Setter Property="VerticalContentAlignment" Value="Stretch"/>
    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -50,7 +52,7 @@
       </Border>
       <ControlTemplate.Triggers>
        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
-       <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
+       <Trigger Property="chrome:KeyboardFocusCue.Visible" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
        <Trigger Property="IsChecked" Value="True">
         <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
         <Setter TargetName="SelectionMark" Property="Text" Value="✓"/>

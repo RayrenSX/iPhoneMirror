@@ -406,6 +406,7 @@ class Device:
                                        timeout=max(self.client.timeout, policy["timeout"] + 10))
 
     def device_info(self): return self.hub("device_info")
+    def standby_state(self): return self.hub("standby_state")
     def capabilities(self): return self.hub("capabilities")
     def tunnel_info(self): return self.hub("tunnel_info")
     def list_apps(self, include_hidden=False, include_internal=False, include_clips=False):

@@ -25,6 +25,8 @@ internal static partial class Program
             TestRepairPreferences(app);
             TestRepairPreferencesWithBindings(app);
             TestRepairCompactGuidance(app);
+            TestAirPlayProfileGuidance(app);
+            TestSharedAirPlayStop(app);
             TestRepairStallWarning();
             TestUsbOrientationRetryNotice();
             TestUsbOrientationNoticeSwitchesSource(app);
@@ -443,6 +445,103 @@ internal static partial class Program
         }
     }
 
+    private static void TestAirPlayProfileGuidance(App app)
+    {
+        var main = CreateWorkspaceTestWindow(app);
+        var vm = (MainViewModel)main.DataContext;
+        using var fixture = new CaptureReviewFixture();
+        var first = (DeviceViewModel)fixture.Device("airplay://profile-first");
+        var second = (DeviceViewModel)fixture.Device("airplay://profile-second");
+        AppPromptWindow[] Prompts() => main.OwnedWindows.OfType<AppPromptWindow>().ToArray();
+        // Fail cleanly if an older build starts a nested modal loop on discovery.
+        var rescue = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        var blocked = false;
+        rescue.Tick += (_, _) =>
+        {
+            if (main.IsEnabled) return;
+            blocked = true;
+            foreach (var prompt in app.Windows.OfType<AppPromptWindow>().ToArray()) prompt.Close();
+        };
+        rescue.Start();
+        try
+        {
+            vm.Devices.Add(first);
+            vm.Devices.Add(second);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(220));
+            InteractionAssert(!blocked && main.IsEnabled && vm.Devices.Contains(first) && vm.Devices.Contains(second) &&
+                Prompts() is [{ IsVisible: true, ShowActivated: false }],
+                "A binding invitation blocked AirPlay discovery or appeared for each sender.");
+            var prompt = Prompts().Single();
+            KeyboardCall(prompt, "OnCancelClick", prompt, new RoutedEventArgs());
+            InteractionAssert(Prompts().Length == 0 && !main.OwnedWindows.OfType<DeviceBindingWindow>().Any(),
+                "Dismissing AirPlay guidance opened the binding window.");
+            vm.Devices.Add((DeviceViewModel)fixture.Device("airplay://profile-third"));
+            var next = Prompts().Single();
+            KeyboardCall(next, "OnConfirmClick", next, new RoutedEventArgs());
+            InteractionAssert(Prompts().Length == 0 && main.OwnedWindows.OfType<DeviceBindingWindow>().Any(w => w.IsVisible),
+                "Accepting AirPlay guidance must still open device binding.");
+            Console.WriteLine("PASS AirPlay sources arrive together without blocking, one invitation, cancel and accept.");
+        }
+        finally
+        {
+            rescue.Stop();
+            CloseWorkspaceTestWindow(main);
+            WaitReviewTask(vm.ShutdownAsync());
+        }
+    }
+
+    private static void TestSharedAirPlayStop(App app)
+    {
+        var main = CreateWorkspaceTestWindow(app);
+        var vm = (MainViewModel)main.DataContext;
+        var core = (Interop.NativeCore)KeyboardField(vm, "_core");
+        var sessions = (DeviceSessionManager)KeyboardField(vm, "_sessions");
+        using var fixture = new CaptureReviewFixture();
+        var a = (DeviceViewModel)fixture.Device("airplay://stop-a");
+        var b = (DeviceViewModel)fixture.Device("airplay://stop-b");
+        using var first = core.CreateExternalSession("stop-fixture-a", false, 0).Handle!;
+        using var second = core.CreateExternalSession("stop-fixture-b", false, 0).Handle!;
+        var target = new DeviceCaptureState { Udid = a.Udid, Handle = first };
+        var peer = new DeviceCaptureState { Udid = b.Udid, Handle = second };
+        var answer = false;
+        var prompts = 0;
+        var correctDefault = true;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        timer.Tick += (_, _) =>
+        {
+            var prompt = app.Windows.OfType<AppPromptWindow>().FirstOrDefault(w => w.IsVisible);
+            if (prompt is null) return;
+            ++prompts;
+            correctDefault &= prompt.CancelIsDefault && prompt.PromptBody.Contains("2");
+            KeyboardCall(prompt, answer ? "OnConfirmClick" : "OnCancelClick", prompt, new RoutedEventArgs());
+        };
+        bool Confirm() => (bool)KeyboardCall(vm, "ConfirmAirPlayReceiverStop", target, first)!;
+        timer.Start();
+        try
+        {
+            sessions.Set(target);
+            SetKeyboardField(vm, "_selectedDevice", a);
+            InteractionAssert(Confirm() && prompts == 0, "A single AirPlay sender must still stop directly.");
+            sessions.Set(peer);
+            var cancel = (Task)KeyboardCall(vm, "StopAsync")!;
+            WaitReviewTask(cancel);
+            InteractionAssert(prompts == 1 && correctDefault && target.HasSession && peer.HasSession &&
+                !target.IsStopping && !peer.IsStopping, "Cancel on shared AirPlay stop disrupted a session.");
+            answer = true;
+            InteractionAssert(Confirm() && prompts == 2, "Explicit confirmation could not stop a shared receiver.");
+            Console.WriteLine("PASS shared AirPlay stop warns before teardown, defaults to cancel and preserves both sessions.");
+        }
+        finally
+        {
+            timer.Stop();
+            SetKeyboardField(vm, "_selectedDevice", null);
+            sessions.Remove(a.Udid);
+            sessions.Remove(b.Udid);
+            CloseWorkspaceTestWindow(main);
+            WaitReviewTask(vm.ShutdownAsync());
+        }
+    }
+
     private static void TestRepairOutputValidation()
     {
         using var fixture = new CaptureReviewFixture();
@@ -453,11 +552,14 @@ internal static partial class Program
                 (160, 160, true), (3840, 2160, true), (159, 160, false),
                 (161, 160, false), (3842, 2160, false), (160, 2162, false) })
             {
-                object[] args = [new TextBox { Text = width.ToString() }, new TextBox { Text = height.ToString() },
-                    new TextBox { Text = "30" }, new TextBox { Text = "6000" }, 0u, 0u, 0, 0];
-                var accepted = (bool)window.GetType().GetMethod("TryReadOutputSettings", KeyboardTestMembers)!
-                    .Invoke(window, args)!;
-                InteractionAssert(accepted == valid, $"Output size {width}x{height} validation failed.");
+                foreach (var (follow, interpolate) in new[] { (false, false), (true, false), (false, true) })
+                {
+                    var accepted = window.TryReadOutputSettings(new TextBox { Text = width.ToString() },
+                        new TextBox { Text = height.ToString() }, new TextBox { Text = follow || interpolate ? "" : "30" },
+                        new TextBox { Text = "6000" }, out _, out _, out var fps, out _, follow, interpolate);
+                    InteractionAssert(accepted == valid && (!accepted || fps == (interpolate ? 90 : follow ? 0 : 30)),
+                        $"Output size {width}x{height} validation failed (follow={follow}, interpolate={interpolate}).");
+                }
             }
             var auth = MediaOutputService.DescribeOutputError("[whip] HTTP error 401 Unauthorized");
             var refused = MediaOutputService.DescribeOutputError("Connection to tcp://test failed: Connection refused");

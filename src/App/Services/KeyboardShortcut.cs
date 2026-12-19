@@ -20,16 +20,22 @@ internal readonly record struct KeyboardShortcut(uint Modifiers, uint VirtualKey
     internal const uint MouseMiddle = 0x101;
     internal const uint MouseXButton1 = 0x102;
     internal const uint MouseXButton2 = 0x103;
+    internal const uint MouseLeft = 0x104;
     internal static KeyboardShortcut Default { get; } = new(0, 0x78); // F9
     internal static KeyboardShortcut AppSwitcherDefault { get; } = new(0, MouseMiddle);
     internal static KeyboardShortcut HomeDefault { get; } = new(0, MouseRight);
     internal static KeyboardShortcut BossKeyDefault { get; } = new(Control | Alt, 0x42); // Ctrl+Alt+B
     internal static KeyboardShortcut Unbound { get; } = new(0, 0);
     internal bool IsBound => VirtualKey != 0;
-    internal bool IsMouse => VirtualKey is MouseRight or MouseMiddle or MouseXButton1 or MouseXButton2;
+    internal bool IsMouse => VirtualKey is MouseLeft or MouseRight or MouseMiddle or MouseXButton1 or MouseXButton2;
+
+    internal static KeyboardShortcut TouchShortcut(uint modifiers) =>
+        modifiers != 0 && (modifiers & ~(Shift | Control)) == 0 ? new(modifiers, MouseLeft) : Unbound;
 
     internal bool IsValidFor(BluetoothShortcutAction action) =>
-        IsValid((int)Modifiers, (int)VirtualKey) &&
+        action is BluetoothShortcutAction.TwoFingerTouch or BluetoothShortcutAction.ThreeFingerTouch
+            ? this == TouchShortcut(Modifiers)
+            : IsValid((int)Modifiers, (int)VirtualKey) &&
         (action != BluetoothShortcutAction.BossKey || !IsMouse);
 
     internal uint RegistrationModifiers => Modifiers | NoRepeat;
@@ -65,6 +71,9 @@ internal readonly record struct KeyboardShortcut(uint Modifiers, uint VirtualKey
                 settings.BluetoothHomeShortcutModifiers,
                 settings.BluetoothHomeShortcutVirtualKey,
                 HomeDefault),
+            BluetoothShortcutAction.TwoFingerTouch => TouchShortcut(settings.TwoFingerModifiers),
+            BluetoothShortcutAction.ThreeFingerTouch => settings.ThreeFingerModifiers == settings.TwoFingerModifiers
+                ? Unbound : TouchShortcut(settings.ThreeFingerModifiers),
             BluetoothShortcutAction.SwipeBack => FromStoredSettings(
                 settings.BluetoothSwipeBackShortcutModifiers,
                 settings.BluetoothSwipeBackShortcutVirtualKey, Unbound),
@@ -174,6 +183,7 @@ internal readonly record struct KeyboardShortcut(uint Modifiers, uint VirtualKey
         BluetoothShortcutAction.BluetoothControl => Default,
         BluetoothShortcutAction.AppSwitcher => AppSwitcherDefault,
         BluetoothShortcutAction.Home => HomeDefault,
+        BluetoothShortcutAction.TwoFingerTouch => TouchShortcut(Shift),
         BluetoothShortcutAction.BossKey => BossKeyDefault,
         _ => Unbound,
     };
@@ -187,6 +197,7 @@ internal readonly record struct KeyboardShortcut(uint Modifiers, uint VirtualKey
 
     private string FormatKey()
     {
+        if (VirtualKey == MouseLeft) return LocalizationService.Get("ShortcutMouseLeft");
         if (VirtualKey == MouseRight) return LocalizationService.Get("ShortcutMouseRight");
         if (VirtualKey == MouseMiddle) return LocalizationService.Get("ShortcutMouseMiddle");
         if (VirtualKey == MouseXButton1) return LocalizationService.Get("ShortcutMouseXButton1");
@@ -246,4 +257,6 @@ internal enum BluetoothShortcutAction
     VolumeDown,
     LockScreen,
     SwipeBack,
+    TwoFingerTouch,
+    ThreeFingerTouch,
 }

@@ -15,7 +15,4 @@ public partial class MainWindow
 
     private void OnNetworkProxyDraftChanged(object sender, TextChangedEventArgs e) =>
         _networkProxyEditor?.ChangeDraft();
-
-    private void OnSaveNetworkProxyClick(object sender, RoutedEventArgs e) =>
-        _networkProxyEditor?.Save();
 }

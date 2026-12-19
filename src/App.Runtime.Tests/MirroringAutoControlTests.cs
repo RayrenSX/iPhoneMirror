@@ -24,9 +24,10 @@ internal static partial class Program
         SetKeyboardField(app, "_settingsStore", store);
         store.Save(app.UpdateSettings);
         var vm = new MainViewModel();
+        TestSessionNotifications(vm);
         var sessions = new DeviceSessionManager(_ => { }, _ => { });
         SetKeyboardField(vm, "_sessions", sessions);
-        var bindings = new DeviceBindingManager(Path.Combine(Path.GetFullPath(output), "bindings.json"));
+        var bindings = new DeviceBindingManager(Path.Combine(Path.GetFullPath(output), $"bindings-{Guid.NewGuid():N}.json"));
         SetKeyboardField(vm, "_reverseBindings", bindings);
         SetKeyboardField(vm, "_identityResolver", new DeviceIdentityResolver(bindings));
         using var handle = new NativeSessionHandle(801, ownsHandle: false);
@@ -40,6 +41,50 @@ internal static partial class Program
         void Observe(NativeCaptureStatus status) => KeyboardCall(vm, "TryStartMirroringControl", state, status);
         try
         {
+            var tablet = DeviceViewModel.FromNative(new NativeDeviceInfo
+                { Udid = state.Udid, ProductType = "iPad13,16", State = ConnectionState.Ready });
+            var defaults = DeviceControlPreferences.FromLegacy(new UpdateSettings());
+            var testCore = (NativeCore)KeyboardField(vm, "_core");
+            using var orientationSession = testCore.CreateExternalSession("orientation-metadata", false, 0).Handle!;
+            var video = new byte[120 * 160 * 3 / 2];
+            foreach (var (kind, turn) in new[] { (5u, 0), (8u, 1), (6u, 2), (7u, 3) })
+            {
+                testCore.PushExternalFrame(orientationSession, kind, 120, 160, video);
+                var orientation = NativeCore.GetFrameOrientation(orientationSession.RawHandle);
+                InteractionAssert(orientation == turn, "Native iPad frame orientation was lost.");
+                var axes = defaults.ForTabletFrame(orientation);
+                var (width, height) = turn % 2 == 0 ? (1640u, 2360u) : (2360u, 1640u);
+                var actual = BluetoothMouseOrientationMapper.MapNormalized(.27, .68, width, height, 0,
+                    (BluetoothMouseDirection)axes.PortraitDirection, (BluetoothMouseDirection)axes.LandscapeDirection,
+                    axes.ReverseHorizontal, axes.ReverseVertical);
+                InteractionAssert(actual == BluetoothMouseOrientationMapper.ApplyAbsoluteQuarterTurn(.27, .68, turn),
+                    $"Incorrect tablet contact for rotation {turn}.");
+            }
+            testCore.PushExternalFrame(orientationSession, 1, 120, 160, video);
+            InteractionAssert(NativeCore.GetFrameOrientation(orientationSession.RawHandle) is null,
+                "A frame without orientation reused an earlier tablet direction.");
+            var calibrated = defaults with { PortraitDirection = 1, LandscapeDirection = 2, ReverseVertical = true };
+            InteractionAssert(defaults.ForTabletFrame(null) == defaults && calibrated.ForTabletFrame(1) == calibrated &&
+                calibrated.ForTabletFrame(2) == calibrated, "Tablet orientation overwrote manual calibration.");
+            SetKeyboardField(vm, "_selectedDevice", tablet);
+            state.SourceGeometry = (2360, 1640);
+            var oldOrientation = new NativeCaptureStatus { State = CaptureState.Streaming, Width = 2360, Height = 1640 };
+            var gesture = vm.CaptureNavigationGuard(state.Udid);
+            vm.ObserveRenderedPanel(tablet, replacement.RawHandle, 1640, 2360);
+            InteractionAssert(gesture() && state.SourceGeometry == (2360u, 1640u),
+                "An old session's frame changed the selected iPad.");
+            vm.ObserveRenderedPanel(tablet, handle.RawHandle, 1640, 2360);
+            InteractionAssert(!gesture() && vm.SourceVideoWidth == 1640 && vm.SourceVideoHeight == 2360 &&
+                vm.Resolution == "1640×2360" && state.SourceGeometry == (1640u, 2360u),
+                "Rotation did not update preview statistics and retire the old gesture before polling.");
+            MainViewModel.KeepNewerPanel(state, 0, ref oldOrientation);
+            InteractionAssert((oldOrientation.Width, oldOrientation.Height) == state.SourceGeometry,
+                "A stale poll undid the rendered iPad orientation.");
+            SetKeyboardField(vm, "_selectedDevice", null);
+            vm.ObserveRenderedPanel(tablet, handle.RawHandle, 2360, 1640);
+            InteractionAssert(vm.SourceVideoWidth == 1640 && state.SourceGeometry == (2360u, 1640u) && !gesture(),
+                "Background iPad rotation changed the main selection or resumed an invalid gesture.");
+            Console.WriteLine("PASS iPad rotation updates geometry, resolution and input guards before the next poll.");
             var duo = DeviceViewModel.FromNative(new NativeDeviceInfo
                 { Udid = state.Udid, ProductType = "iPhone19,4", State = ConnectionState.Ready });
             (uint, uint) PreviewSize() => ((uint, uint))KeyboardCall(vm, "CoreDeviceControlPreviewSize", duo)!;
@@ -112,7 +157,39 @@ internal static partial class Program
             AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
             InteractionAssert(controls.Count == 0, "Disabled auto control started a route.");
 
-            foreach (var mode in new[] { ReverseControlMode.Usb, ReverseControlMode.Wireless })
+            ReverseControlMode Resolve(string id) => (ReverseControlMode)KeyboardCall(vm,
+                "ResolveMirroringControlMode", ReverseControlMode.Automatic, id)!;
+            var air = DeviceViewModel.FromNative(new NativeDeviceInfo { Udid = "airplay://phone", Name = "Air" });
+            var network = DeviceViewModel.FromNative(new NativeDeviceInfo { Udid = "paired", Name = "Network phone", ConnectionType = "Network" });
+            vm.Devices.Add(air);
+            vm.Devices.Add(network);
+            InteractionAssert(Resolve(state.Udid) == ReverseControlMode.Usb &&
+                Resolve(air.Udid) == ReverseControlMode.Wireless && Resolve(network.Udid) == ReverseControlMode.Wireless &&
+                Resolve("removed") == ReverseControlMode.None, "Match mirroring resolved the wrong source.");
+            vm.Devices.Remove(air);
+            vm.Devices.Remove(network);
+
+            app.UpdateSettings.MirroringAutoControlMode = ReverseControlMode.Automatic;
+            var source = vm.Devices.Single(d => d.Udid == state.Udid);
+            Observe(streaming);
+            vm.Devices.Remove(source);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(40));
+            InteractionAssert(!state.AutoControlAttempted && controls.Count == 0,
+                "A disappearing source consumed automatic startup or started a stale route.");
+            vm.Devices.Add(source);
+            Observe(streaming);
+            Observe(new NativeCaptureStatus { State = CaptureState.Handshaking });
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(40));
+            InteractionAssert(!state.AutoControlAttempted && controls.Count == 0,
+                "A transition back to handshaking consumed automatic startup.");
+            Observe(streaming);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(60));
+            InteractionAssert(controls.TryGetValue(state.Udid, out var resumed) &&
+                resumed.ControlStatus.Current?.Mode == ControlStatusMode.Usb,
+                "Automatic control did not resume after the source returned.");
+            controls.Clear();
+
+            foreach (var mode in new[] { ReverseControlMode.Usb, ReverseControlMode.Automatic, ReverseControlMode.Wireless })
             {
                 state.ResetRuntimeObservations();
                 app.UpdateSettings.MirroringAutoControlMode = mode;
@@ -127,7 +204,7 @@ internal static partial class Program
                 InteractionAssert(control.ControlStatus.QuietAutomaticStartup,
                     "Automatic USB/wireless startup did not mark its status surface as quiet.");
                 InteractionAssert(control.ControlStatus.Current is { Stage: ControlStage.Failed, Prompt: null } &&
-                    control.ControlStatus.Current.Mode == (mode == ReverseControlMode.Usb ? ControlStatusMode.Usb : ControlStatusMode.Wireless) &&
+                    control.ControlStatus.Current.Mode == (mode == ReverseControlMode.Wireless ? ControlStatusMode.Wireless : ControlStatusMode.Usb) &&
                     control.WiredBridge is null && control.WirelessBridge is null && controls.Count == 1,
                     "Auto start skipped binding validation or targeted the newly selected phone.");
                 var snapshot = control.ControlStatus.Current;
@@ -163,6 +240,25 @@ internal static partial class Program
                 () => Task.CompletedTask, () => Task.CompletedTask, () => { }, previewOnly: true);
             window.Show();
             AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+            ((RadioButton)window.FindName("ControlSettingsTab")).IsChecked = true;
+            window.UpdateLayout();
+            var backgroundBox = FindVisualDescendants<CheckBox>(window).Single(box =>
+                AutomationProperties.GetAutomationId(box) == "BackgroundPreviewInputCheckBox");
+            InteractionAssert(!vm.BackgroundPreviewInput, "Background input must start disabled.");
+            app.IsUiPreviewMode = false;
+            vm.ConfirmBackgroundPreviewInput = () => false;
+            backgroundBox.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+            DrainDispatcher();
+            InteractionAssert(!vm.BackgroundPreviewInput && backgroundBox.IsChecked == false, "Denied background input was enabled.");
+            vm.ConfirmBackgroundPreviewInput = () => true;
+            backgroundBox.SetCurrentValue(CheckBox.IsCheckedProperty, true);
+            DrainDispatcher();
+            InteractionAssert(vm.BackgroundPreviewInput && store.Load().BackgroundPreviewInput &&
+                app.UpdateSettings.Clone().BackgroundPreviewInput, "Background input did not persist.");
+            backgroundBox.SetCurrentValue(CheckBox.IsCheckedProperty, false);
+            DrainDispatcher();
+            InteractionAssert(!vm.BackgroundPreviewInput && !store.Load().BackgroundPreviewInput, "Background input stayed on.");
+            app.IsUiPreviewMode = true;
             TestAutoControlLiveSelection(vm, app, state, sessions, controls, streaming, store, window, output);
             SaveWindowRender(window, Path.Combine(output, "mirroring-auto-control.png"));
             TestInputModeSelection(vm, app, store, bindings, controls, window, output);
@@ -176,6 +272,40 @@ internal static partial class Program
             WaitReviewTask(vm.ShutdownAsync());
             app.Shutdown();
         }
+    }
+
+    private static void TestSessionNotifications(MainViewModel vm)
+    {
+        var sessions = (DeviceSessionManager)KeyboardField(vm, "_sessions");
+        var state = new DeviceCaptureState { Udid = "notification-phone" };
+        using var first = new NativeSessionHandle(812, ownsHandle: false);
+        using var next = new NativeSessionHandle(813, ownsHandle: false);
+        sessions.Set(state);
+        using var feed = vm.CaptureEvents.Subscribe();
+        void Observe(CaptureState value) => KeyboardCall(vm, "ObserveCaptureSession", state,
+            new NativeCaptureStatus { State = value });
+        void Expect(string name) => InteractionAssert(feed.Reader.TryRead(out var observed) && observed.Name == name,
+            $"Expected {name} on capture transition.");
+        try
+        {
+            Expect("capture.snapshot");
+            sessions.SetHandle(state, first);
+            Observe(CaptureState.Handshaking);
+            Observe(CaptureState.Error);
+            InteractionAssert(!feed.Reader.TryRead(out _), "A failed startup generated capture events.");
+            Observe(CaptureState.Streaming);
+            Observe(CaptureState.Streaming);
+            Expect("capture.started");
+            sessions.SetHandle(state, next);
+            Expect("capture.stopped");
+            Observe(CaptureState.Streaming);
+            Expect("capture.started");
+            Observe(CaptureState.Error);
+            sessions.SetHandle(state, null);
+            Expect("capture.stopped");
+            InteractionAssert(!feed.Reader.TryRead(out _), "Duplicate stop on teardown.");
+        }
+        finally { sessions.Remove(state.Udid); }
     }
 
     private static void TestInputModeSelection(MainViewModel vm, App app, UpdateSettingsStore store,

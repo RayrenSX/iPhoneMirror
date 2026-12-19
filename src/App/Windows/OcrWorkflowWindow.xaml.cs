@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using IPhoneMirror.App.Interop;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Services;
@@ -21,7 +23,7 @@ internal sealed record WorkflowSource(string Name, Func<VideoFrame?> Capture, Fu
 internal sealed record WorkflowCommand(Func<bool> Current, Func<CancellationToken, Task<bool>> Send);
 internal sealed record WorkflowDevice(string Id, string Name);
 internal sealed record WorkflowInstalledApp(string Id, string Name);
-internal sealed record WorkflowDraft(WorkflowStep[] Steps, string Seconds, Rect Area, Guid? Profile = null,
+internal sealed record WorkflowDraft(WorkflowStep[] Steps, string Seconds, Rect Area, SavedWorkflow? Profile = null,
     string Hotkey = "", string[]? Targets = null);
 
 internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindow
@@ -30,7 +32,7 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
     {
         public int Number => number;
         public WorkflowAction Action => value.Action;
-        public WorkflowStep Value => new(Action, Text);
+        public WorkflowStep Value => new(Action, Text, value.Trace);
         public string Text { get; set; } = value.Value;
         public bool IsText => value.IsRecognition;
         public bool IsTouch => value.Touch || value.Pinch;
@@ -84,6 +86,8 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
         private set => SetValue(CanTestProperty, value);
     }
 
+    private readonly string? _fixedDevice;
+    private readonly WorkflowSessions _sessions;
     private readonly Func<WorkflowSource?> _resolve;
     private WorkflowSource? _source;
     private readonly System.Windows.Threading.DispatcherTimer _sourceWatch = new()
@@ -94,15 +98,20 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
     private static readonly Rect Full = new(0, 0, 1, 1);
     private Rect _area = Full;
     private uint _width, _height;
+    private int? _orientation;
     private WorkflowStep[] Entries => Steps.Items.Cast<Step>().Select(step => step.Value).ToArray();
-    internal WorkflowDraft Draft => new(Entries, Seconds.Text, _area, _profile, Hotkey.Text, [.. _targets]);
+    internal WorkflowDraft Draft => new(_discardRecording && _recording != null ? _beforeRecording : Entries,
+        Seconds.Text, _area, _original, Hotkey.Text, [.. _targets]);
     private static string L(string name) => LocalizationService.Get(name);
 
     internal OcrWorkflowWindow(Func<WorkflowSource?> resolve, WorkflowDraft? draft = null,
         WorkflowLibrary? library = null, Func<WorkflowDevice[]>? devices = null,
         Func<string?, WorkflowSource?>? resolveDevice = null, Action<SavedWorkflow>? save = null, Action<Guid>? delete = null,
-        Func<string?, CancellationToken, Task<WorkflowInstalledApp[]>>? listApps = null)
+        Func<string?, CancellationToken, Task<WorkflowInstalledApp[]>>? listApps = null,
+        string? fixedDevice = null, WorkflowSessions? sessions = null)
     {
+        _fixedDevice = fixedDevice;
+        _sessions = sessions ?? new();
         _resolve = resolve;
         _library = library;
         _devices = devices ?? (() => []);
@@ -111,41 +120,45 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
         _delete = delete;
         _listApps = listApps;
         InitializeComponent();
+        TargetsButton.IsEnabled = fixedDevice == null;
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         if (draft != null)
         {
             Seconds.Text = draft.Seconds;
             _area = draft.Area;
-            _profile = draft.Profile;
+            _original = draft.Profile;
             Hotkey.Text = draft.Hotkey;
             _targets.AddRange(draft.Targets ?? []);
         }
+        SetPage(library != null);
         LoadLibrary();
         SetSteps(draft?.Steps ?? []);
         UpdateLibraryUi();
         DrawRange();
-        Loaded += RefreshFrame;
+        Loaded += (_, e) => { if (!_inLibrary) RefreshFrame(this, e); };
         _sourceWatch.Tick += (_, _) => CheckSource();
-        Closed += (_, _) => { _closed = true; _sourceWatch.Stop(); _cancel?.Cancel(); };
+        Closed += (_, _) => { _closed = true; _sourceWatch.Stop(); StopCurrent(); };
         LocalizationService.RefreshWhenLanguageChanges(this, () =>
         {
             UpdateLibraryUi();
-            if (_cancel == null) SetSteps(Entries);
+            if (!_inLibrary && _cancel == null) SetSteps(Entries);
         });
     }
 
     private void CheckSource()
     {
         if (_running || _source == null || _source.HasFrameSource() || _width == 0 && _source.Current()) return;
+        if (_recording != null) _recordError = "FlowChanged";
+        StopCurrent();
         ClearPreview();
-        if (!_running) _cancel?.Cancel();
-        if (!_running) Report(L("FlowChanged"), true);
+        Report(L("FlowChanged"), true);
         UpdateActions();
     }
 
     private void ClearPreview()
     {
+        _previewGeneration++;
         _sourceWatch.Stop();
         SwipeLine.Clear();
         _source = null;
@@ -215,23 +228,28 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
         var items = Entries;
         var invalid = Array.FindIndex(items, step => !step.Valid);
         var idle = _cancel == null;
-        Options.Visibility = items.Any(s => s.IsRecognition) || !ValidSeconds ? Visibility.Visible : Visibility.Collapsed;
+        Rounds.IsEnabled = Forever.IsChecked != true;
+        GapPanel.Visibility = RepeatCount == 1 ? Visibility.Collapsed : Visibility.Visible;
+        RecordButton.IsEnabled = idle && items.Length < 30;
+        TimeoutPanel.Visibility = items.Any(s => s.IsRecognition) || !ValidSeconds ? Visibility.Visible : Visibility.Collapsed;
         CanTest = idle && _source?.HasFrameSource() == true && _width > 0;
         ExportButton.IsEnabled = idle && items.Length != 0 && invalid < 0 && ValidSeconds;
-        var hotkey = Hotkey.Text.Trim();
+        var hotkey = NeedsDeviceCopy ? "" : Hotkey.Text.Trim();
         var parsed = WorkflowStep.ParseKeys(hotkey, true);
         var validHotkey = hotkey.Length == 0 || parsed != null;
         var conflict = parsed != null && _saved.Any(item => item.Id != _profile &&
             item.Hotkey.Length > 0 && WorkflowStep.ParseKeys(item.Hotkey, true) == parsed);
+        SaveAsButton.IsEnabled = ExportButton.IsEnabled && _save != null;
         SaveButton.IsEnabled = ExportButton.IsEnabled && validHotkey && !conflict && _save != null;
         var needsPreview = items.Any(s => s.IsRecognition || s.Touch || s.Pinch);
-        Run.IsEnabled = ExportButton.IsEnabled && (_targets.Count > 1 ||
+        Run.IsEnabled = ExportButton.IsEnabled && ValidRepeat && (_fixedDevice == null && _targets.Count > 1 ||
             (_source?.Current() == true && (!needsPreview || CanTest)));
         UpdateProfileLabel();
-        if (!explain) return;
+        if (!explain || _inLibrary) return;
         if (conflict) Report(LocalizationService.Format("FlowHotkeyUnavailable", hotkey), true);
         else if (!validHotkey && Hotkey.IsKeyboardFocusWithin) Report(L("FlowHotkeyHint"));
         else if (Hotkey.IsKeyboardFocusWithin && parsed != null) Report(L("FlowHotkeyCaptured"));
+        else if (!ValidRepeat) Report(L("FlowRepeatError"), true);
         else if (items.Length == 0) Report("");
         else if (invalid >= 0)
         {
@@ -362,7 +380,7 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
         ClearButton.IsEnabled = !full && _cancel == null;
         RangeLabel.Text = full ? L("FlowFull") :
             $"{L("FlowArea")}  ·  {_area.Width:P0} × {_area.Height:P0}";
-        if (full) Region.Width = 0;
+        if (full || _inLibrary) Region.Width = 0;
         else ShowRect(Region, new(_area.X * _width, _area.Y * _height, _area.Width * _width, _area.Height * _height));
     }
 
@@ -373,7 +391,11 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
         ClearResult();
     }
 
-    private void LostRegion(object sender, MouseEventArgs e) => _anchor = null;
+    private void LostRegion(object sender, MouseEventArgs e)
+    {
+        _anchor = null;
+        if (_editorPressed) EndEditorContact();
+    }
 
     private static void ShowRect(FrameworkElement mark, Rect rect)
     {
@@ -385,6 +407,11 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
 
     private void BeginRegion(object sender, MouseButtonEventArgs e)
     {
+        if (_recording != null)
+        {
+            if (_cancel?.IsCancellationRequested == false && Surface.CaptureMouse()) EditorInput("down", e);
+            return;
+        }
         if (_cancel != null) return;
         Hit.Width = 0;
         if (_picking == null && e.ClickCount == 2) { ClearRegion(sender, e); return; }
@@ -395,6 +422,7 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
 
     private void MoveRegion(object sender, MouseEventArgs e)
     {
+        if (_editorPressed) { EditorInput("move", e); return; }
         if (_anchor is not Point start) return;
         if (_picking is int index)
         {
@@ -410,6 +438,12 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
 
     private void EndRegion(object sender, MouseButtonEventArgs e)
     {
+        if (_editorPressed)
+        {
+            EditorInput("up", e);
+            Surface.ReleaseMouseCapture();
+            return;
+        }
         if (_picking is { } index && _anchor is { } origin)
             ApplyGesturePick(index, origin, e.GetPosition(Surface));
         else
@@ -467,10 +501,16 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
 
     private void Export(object sender, RoutedEventArgs e)
     {
+        try { ExportPlan(Read(), _original?.Name); }
+        catch (Exception ex) { Report(ex.Message, true); }
+    }
+
+    private void ExportPlan(WorkflowPlan flow, string? name)
+    {
         try
         {
-            var flow = Read();
-            var picker = new SaveFileDialog { Filter = "JSON|*.json", FileName = "workflow.json" };
+            var fileName = string.Join("_", (name ?? "workflow").Split(Path.GetInvalidFileNameChars()));
+            var picker = new SaveFileDialog { Filter = "JSON|*.json", FileName = fileName + ".json" };
             if (picker.ShowDialog(this) != true) return;
             File.WriteAllText(picker.FileName, JsonSerializer.Serialize(flow, WorkflowLibrary.JsonOptions));
             Report(L("FlowSaved"));
@@ -480,12 +520,13 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
 
     private void SetBusy(CancellationTokenSource? cts)
     {
+        _previewGeneration++;
         _cancel = cts;
         _picking = null;
         var idle = cts == null;
-        Files.IsEnabled = LibraryTools.IsEnabled = Options.IsEnabled = RefreshButton.IsEnabled = Steps.IsEnabled = Surface.IsHitTestVisible = idle;
+        LibraryPage.IsEnabled = Files.IsEnabled = LibraryTools.IsEnabled = Options.IsEnabled = RefreshButton.IsEnabled = Steps.IsEnabled = Surface.IsHitTestVisible = idle;
         AddActionButton.IsEnabled = idle && Steps.Items.Count < 30;
-        Run.Visibility = idle ? Visibility.Visible : Visibility.Collapsed;
+        Run.Visibility = idle && !_inLibrary ? Visibility.Visible : Visibility.Collapsed;
         Stop.Visibility = idle ? Visibility.Collapsed : Visibility.Visible;
         Confirm.Visibility = Visibility.Collapsed;
         ResetStepHelp();
@@ -493,18 +534,70 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
         DrawRange();
     }
 
-    private void Present(VideoFrame frame, string? deviceName = null)
+    private void WriteLiveFrame(VideoFrame frame)
     {
-        if (IsLoaded && !_sourceWatch.IsEnabled) _sourceWatch.Start();
+        ScreenshotService.ValidateFrame(frame);
+        var bitmap = Preview.Source as WriteableBitmap;
+        if (bitmap == null || bitmap.PixelWidth != frame.Width || bitmap.PixelHeight != frame.Height)
+            bitmap = new WriteableBitmap((int)frame.Width, (int)frame.Height, 96, 96, PixelFormats.Bgra32, null);
+        bitmap.WritePixels(new Int32Rect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight), frame.Pixels, (int)frame.Stride, 0);
+        if (Preview.Source != bitmap) Preview.Source = bitmap;
+    }
+
+    private void Present(VideoFrame frame, string? deviceName = null, bool live = false)
+    {
+        if (live) WriteLiveFrame(frame);
+        else Preview.Source = ScreenshotService.CreateBitmap(frame);
+        if (_inLibrary) ShowRunPreview(true);
+        else if (IsLoaded && !_sourceWatch.IsEnabled) _sourceWatch.Start();
+        _orientation = frame.DeviceOrientationTurns;
         Surface.Width = Preview.Width = _width = frame.Width;
         Surface.Height = Preview.Height = _height = frame.Height;
         Region.StrokeThickness = Hit.StrokeThickness = Math.Max(2, Math.Max(_width, _height) / 210d);
-        Preview.Source = ScreenshotService.CreateBitmap(frame);
         SwipeLine.Width = _width;
         SwipeLine.Height = _height;
         Placeholder.Visibility = Visibility.Collapsed;
         DeviceLabel.Text = $"{deviceName ?? _source?.Name}  ·  {_width} × {_height}";
         DrawRange();
+    }
+
+    // A gesture can finish before the device has rendered its result. Sample
+    // briefly after release without blocking Stop, manual refresh or a shortcut.
+    private int _previewGeneration;
+    private async Task FollowPlaybackAsync(WorkflowSource source, bool settling = false)
+    {
+        var generation = ++_previewGeneration;
+        bool Active() => !_closed && generation == _previewGeneration && _cancel?.IsCancellationRequested != true &&
+            _picking == null && _anchor == null;
+        const int finalSamples = 3;
+        for (var sample = 0; !settling || sample < finalSamples; sample++)
+        {
+            await Task.Delay(settling ? 120 + sample * 150 : IsActive ? 200 : 400);
+            if (!Active() || !source.HasFrameSource()) return;
+            // OCR owns the exact frame it highlights until the user responds.
+            if (_confirmation != null || Hit.Width > 0) continue;
+            try
+            {
+                var frame = await Task.Run(source.Capture);
+                if (!Active() || !source.HasFrameSource()) return;
+                if (_confirmation != null || Hit.Width > 0) continue;
+                if (frame != null)
+                {
+                    Present(frame, source.Name, live: true);
+                    continue;
+                }
+            }
+            catch (Exception error)
+            {
+                if (!Active()) return;
+                DiagnosticLogger.ExceptionOnce("workflow-preview", "workflow", "playback_preview_failed", error);
+            }
+            if (settling && sample == finalSamples - 1)
+            {
+                ClearPreview();
+                UpdateActions();
+            }
+        }
     }
 
     private Task _refresh = Task.CompletedTask;
@@ -522,10 +615,11 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
         try
         {
             ClearPreview();
-            var source = _targets.Count == 0 ? _resolve() : _resolveDevice(_targets[0]);
+            var source = _fixedDevice != null || _targets.Count == 0 ? _resolve() : _resolveDevice(_targets[0]);
             if (source == null)
             {
-                if (_targets.Count == 0) refreshed = true;
+                if (_fixedDevice != null) Report(L("FlowNoDevice"), true);
+                else if (_targets.Count == 0) refreshed = true;
                 else Report(LocalizationService.Format("FlowDisconnectedTarget", _targets[0]), true);
                 return;
             }
@@ -533,7 +627,7 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
             DeviceLabel.Text = source.Name;
             _sourceWatch.Start();
             if (!source.HasFrameSource()) { refreshed = true; return; }
-            var frame = await Task.Run(source.Capture, cts.Token);
+            var frame = await Task.Run(source.Capture, cts.Token).WaitAsync(cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             if (!source.HasFrameSource()) throw new InvalidOperationException(L("FlowChanged"));
             if (frame == null) { Report(L("ScreenshotNoFrame")); return; }
@@ -552,8 +646,15 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
 
     private void Cancel(object sender, RoutedEventArgs e)
     {
+        StopCurrent();
+    }
+
+    internal void StopCurrent()
+    {
+        _stopGeneration++;
         _queued.Clear();
         _cancel?.Cancel();
+        EndEditorContact();
     }
     private void ConfirmClick(object sender, RoutedEventArgs e) => _confirmation?.TrySetResult();
     private async void Execute(object sender, RoutedEventArgs e) => await RunAsync(null);

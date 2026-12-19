@@ -103,9 +103,11 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Control">
                     <Border BorderBrush="{DynamicResource FocusStrokeBrush}" BorderThickness="2"
-                            CornerRadius="4" Margin="-2" IsHitTestVisible="False"/>
+                            CornerRadius="7" Margin="2" IsHitTestVisible="False"/>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
+    <Style x:Key="{x:Static SystemParameters.FocusVisualStyleKey}" TargetType="Control"
+           BasedOn="{StaticResource KeyboardFocusVisual}"/>
 </ResourceDictionary>

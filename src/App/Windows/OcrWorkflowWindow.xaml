@@ -35,8 +35,18 @@
         <Grid Style="{StaticResource SubWindowHeader}" animations:WindowDragBehavior.IsEnabled="True">
             <DockPanel Margin="0,0,52,16">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" x:Name="Files">
-                    <Button Content="{DynamicResource FlowImport}" Click="Import" Margin="12,0,8,0"/>
-                    <Button x:Name="ExportButton" Content="{DynamicResource FlowExport}" Click="Export"/>
+                    <Button x:Name="ImportButton" Content="{DynamicResource FlowImport}" Click="Import" Margin="12,0,8,0"/>
+                    <Button x:Name="NewButton" Click="NewWorkflow" Style="{StaticResource PrimaryButton}"
+                            AutomationProperties.Name="{DynamicResource FlowNew}">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Add20" FontSize="17" Margin="0,0,6,0"/>
+                            <TextBlock Text="{DynamicResource FlowNew}"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="ExportButton" Content="{DynamicResource FlowExport}" Click="Export" Margin="8,0,0,0"/>
+                    <Button x:Name="SaveAsButton" Content="{DynamicResource FlowSaveAs}" Click="SaveCopy" Margin="8,0,0,0"/>
+                    <Button x:Name="SaveButton" Content="{DynamicResource FlowSave}" Click="SaveCurrent" Margin="8,0,0,0"
+                            Style="{StaticResource PrimaryButton}"/>
                 </StackPanel>
                 <StackPanel>
                     <TextBlock Text="{DynamicResource FlowTitle}" Style="{StaticResource SubWindowTitle}"/>
@@ -48,11 +58,104 @@
                 <ui:SymbolIcon Symbol="Dismiss20" Style="{StaticResource ButtonSymbolIcon}"/>
             </Button>
         </Grid>
+        <DockPanel x:Name="LibraryPage" Grid.Row="1" Grid.RowSpan="2">
+            <Border x:Name="DraftBar" DockPanel.Dock="Top" CornerRadius="10" Background="{DynamicResource InfoSurfaceBrush}"
+                    Padding="14,10" Margin="0,0,0,12" Visibility="Collapsed">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="ResumeButton" Click="ResumeDraft" Content="{DynamicResource WizardContinueEditing}"/>
+                    <Button DockPanel.Dock="Right" x:Name="DiscardDraftButton" Style="{StaticResource GhostButton}" Margin="0,0,8,0"
+                            Click="DiscardDraft" Content="{DynamicResource FlowDiscardDraft}"/>
+                    <TextBlock x:Name="DraftTitle" Margin="0,0,12,0" VerticalAlignment="Center" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                </DockPanel>
+            </Border>
+            <Border Style="{StaticResource CardBorder}" Padding="18,14,18,10">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                        <Button DockPanel.Dock="Right" x:Name="ReloadButton" Style="{StaticResource IconButton}" Margin="6,0,0,0"
+                                ToolTip="{DynamicResource DeviceHubRefresh}" AutomationProperties.Name="{DynamicResource DeviceHubRefresh}"
+                                Click="ReloadLibrary">
+                            <ui:SymbolIcon Symbol="ArrowClockwise20" FontSize="18"/>
+                        </Button>
+                        <Grid DockPanel.Dock="Right" Width="280">
+                            <TextBox x:Name="LibrarySearch" TextChanged="FilterLibrary" Padding="32,5,32,5"
+                                     VerticalContentAlignment="Center" AutomationProperties.Name="{DynamicResource FlowSearch}"/>
+                            <ui:SymbolIcon Symbol="Search20" FontSize="16" HorizontalAlignment="Left" Margin="10,0,0,0"
+                                           Foreground="{DynamicResource MutedTextBrush}" IsHitTestVisible="False"/>
+                            <TextBlock x:Name="SearchPlaceholder" Style="{StaticResource Hint}" VerticalAlignment="Center"
+                                       Margin="34,0,6,0" Text="{DynamicResource FlowSearch}" TextWrapping="NoWrap"
+                                       TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
+                            <Button x:Name="ClearSearchButton" Style="{StaticResource RowAction}" HorizontalAlignment="Right"
+                                    Margin="0,0,4,0" ToolTip="{DynamicResource FlowClearSearch}" Click="ClearSearch">
+                                <ui:SymbolIcon Symbol="Dismiss20" FontSize="14"/>
+                            </Button>
+                        </Grid>
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Section}" Text="{DynamicResource FlowLibrary}"/>
+                        <TextBlock x:Name="LibraryCount" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,8,0"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <Grid>
+                        <ScrollViewer x:Name="LibraryScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl x:Name="LibraryItems">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderSoftBrush}" Padding="2,13">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button x:Name="EditSavedButton" Content="{DynamicResource MappingEdit}" Click="EditSaved"
+                                                            AutomationProperties.HelpText="{Binding Profile.Name}" MinWidth="68"/>
+                                                    <Button x:Name="RunSavedButton" Click="RunSaved" Margin="8,0,4,0" MinWidth="78"
+                                                            AutomationProperties.Name="{DynamicResource FlowRunOnce}" AutomationProperties.HelpText="{Binding Profile.Name}">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <ui:SymbolIcon Symbol="Play20" FontSize="15" Foreground="{DynamicResource AccentBrush}" Margin="0,0,5,0"/>
+                                                            <TextBlock Text="{DynamicResource FlowRunOnce}"/>
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <Button x:Name="MoreButton" Click="ShowSavedMenu" Style="{StaticResource IconButton}"
+                                                            ToolTip="{DynamicResource DeviceHubPanelMore}" AutomationProperties.Name="{DynamicResource DeviceHubPanelMore}"
+                                                            AutomationProperties.HelpText="{Binding Profile.Name}">
+                                                        <ui:SymbolIcon Symbol="MoreHorizontal20" FontSize="18"/>
+                                                    </Button>
+                                                </StackPanel>
+                                                <Border DockPanel.Dock="Left" Background="{DynamicResource InfoSurfaceBrush}" CornerRadius="10"
+                                                        Width="40" Height="40" Margin="0,0,12,0" VerticalAlignment="Center">
+                                                    <ui:SymbolIcon Symbol="Branch20" FontSize="21" Foreground="{DynamicResource AccentBrush}"/>
+                                                </Border>
+                                                <Border DockPanel.Dock="Right" Visibility="{Binding ShortcutVisibility}" CornerRadius="6"
+                                                        BorderThickness="1" BorderBrush="{DynamicResource BorderSoftBrush}"
+                                                        VerticalAlignment="Center" Padding="8,4" Margin="8,0,16,0">
+                                                    <TextBlock Text="{Binding Profile.Hotkey}" Style="{StaticResource Hint}" MaxWidth="150"
+                                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Profile.Hotkey}"/>
+                                                </Border>
+                                                <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                                    <TextBlock Text="{Binding Profile.Name}" ToolTip="{Binding Profile.Name}" FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding Details}" ToolTip="{Binding Details}" Style="{StaticResource Hint}"
+                                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                        <StackPanel x:Name="LibraryEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440">
+                            <ui:SymbolIcon Symbol="FolderOpen20" FontSize="36" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,12"/>
+                            <TextBlock x:Name="EmptyTitle" Style="{StaticResource Section}" HorizontalAlignment="Center"/>
+                            <Grid x:Name="EmptyHelpPanel">
+                                <TextBlock x:Name="EmptyHelp" Text="{DynamicResource FlowLibraryEmptyHelp}" Style="{StaticResource Hint}"
+                                           Visibility="{DynamicResource InterfaceDescriptionsVisibility}" TextAlignment="Center" Margin="0,6,0,0"/>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </DockPanel>
         <DockPanel Grid.Row="1" x:Name="LibraryTools" Margin="0,0,0,12">
             <Button DockPanel.Dock="Right" x:Name="TargetsButton" Click="ShowTargets" Margin="8,0,0,0" MaxWidth="182">
                 <TextBlock x:Name="TargetLabel" TextTrimming="CharacterEllipsis"/>
             </Button>
-            <Grid DockPanel.Dock="Right" Width="145">
+            <Grid x:Name="HotkeyPanel" DockPanel.Dock="Right" Width="145">
                 <TextBox x:Name="Hotkey" MaxLength="50" TextChanged="OptionsChanged" PreviewKeyDown="CaptureHotkey"
                     GotKeyboardFocus="HotkeyFocusChanged" LostKeyboardFocus="HotkeyFocusChanged"
                     InputMethod.IsInputMethodEnabled="False"
@@ -73,17 +176,22 @@
                     </TextBlock.Style>
                 </TextBlock>
             </Grid>
-            <TextBlock DockPanel.Dock="Right" Text="{DynamicResource FlowHotkey}" VerticalAlignment="Center" Margin="8,0,8,0"/>
-            <Button DockPanel.Dock="Left" x:Name="LibraryButton" Content="{DynamicResource FlowLibrary}" Click="ShowLibrary"/>
-            <Button DockPanel.Dock="Left" x:Name="SaveButton" Content="{DynamicResource FlowSave}" Click="SaveCurrent" Margin="8,0,8,0"/>
+            <TextBlock x:Name="HotkeyLabel" DockPanel.Dock="Right" Text="{DynamicResource FlowHotkey}" VerticalAlignment="Center" Margin="8,0,8,0"/>
+            <Button DockPanel.Dock="Left" x:Name="LibraryButton" Click="ShowLibrary" Margin="0,0,12,0"
+                    AutomationProperties.Name="{DynamicResource FlowLibrary}">
+                <StackPanel Orientation="Horizontal">
+                    <ui:SymbolIcon Symbol="ArrowLeft20" FontSize="16" Margin="0,0,6,0"/>
+                    <TextBlock Text="{DynamicResource FlowLibrary}"/>
+                </StackPanel>
+            </Button>
             <TextBlock x:Name="ProfileLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
-        <Grid Grid.Row="2">
+        <Grid x:Name="EditorPage" Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1*"/><ColumnDefinition Width="14"/>
                 <ColumnDefinition Width="1.15*" MinWidth="410"/>
             </Grid.ColumnDefinitions>
-            <Border Style="{StaticResource CardBorder}" Padding="16">
+            <Border x:Name="PreviewCard" Style="{StaticResource CardBorder}" Padding="16">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
                         <Button DockPanel.Dock="Right" x:Name="RefreshButton" Content="{DynamicResource RefreshFrame}" Click="RefreshFrame"/>
@@ -92,7 +200,7 @@
                             <TextBlock x:Name="DeviceLabel" Style="{StaticResource Hint}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </DockPanel>
-                    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                    <DockPanel x:Name="RangeTools" DockPanel.Dock="Bottom" Margin="0,12,0,0">
                         <Button DockPanel.Dock="Right" x:Name="ClearButton" Click="ClearRegion" Margin="8,0,0,0"
                                 Content="{DynamicResource FlowClear}"/>
                         <StackPanel VerticalAlignment="Center">
@@ -118,21 +226,40 @@
                     </Border>
                 </DockPanel>
             </Border>
-            <Grid Grid.Column="2">
+            <Grid x:Name="StepPanel" Grid.Column="2">
                 <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <Border Style="{StaticResource CardBorder}" Padding="12">
                     <DockPanel>
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                            <StackPanel x:Name="RecordingBadge" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed" Height="40">
+                                <Ellipse Width="10" Height="10" Fill="{DynamicResource ErrorBrush}" Margin="0,0,6,0"/>
+                                <TextBlock Text="{DynamicResource MediaOutputRecording}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <StackPanel x:Name="StepTools" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                <Button x:Name="RecordButton" Click="StartRecording" AutomationProperties.Name="{DynamicResource FlowRecord}"
+                                        Margin="0,0,6,0" ToolTip="{DynamicResource FlowRecordHint}" ToolTipService.ShowOnDisabled="True">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="9" Height="9" Fill="{DynamicResource ErrorBrush}" Margin="0,0,6,0"/>
+                                        <TextBlock Text="{DynamicResource FlowRecord}"/>
+                                    </StackPanel>
+                                </Button>
                                 <Button Content="{DynamicResource FlowAddAction}" x:Name="AddActionButton" Click="ShowActions"/>
                             </StackPanel>
-                            <TextBlock Style="{StaticResource Section}" Text="{DynamicResource FlowSteps}"/>
-                            <TextBlock x:Name="CountLabel" Margin="8,0,0,0" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource Section}" Text="{DynamicResource FlowSteps}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="CountLabel" Margin="8,0,0,0" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </DockPanel>
-                        <TextBlock x:Name="StepHelp" DockPanel.Dock="Bottom" Text="{DynamicResource FlowStepHint}"
-                            Style="{StaticResource Hint}" Margin="0,8,0,0"/>
-                        <TextBlock x:Name="EmptySteps" DockPanel.Dock="Top" Text="{DynamicResource FlowEmptyEditor}"
-                            Style="{StaticResource Hint}" Margin="0,4,0,0" Visibility="Collapsed"/>
+                        <Grid DockPanel.Dock="Bottom" Visibility="{DynamicResource InterfaceDescriptionsVisibility}">
+                            <TextBlock x:Name="StepHelp" Text="{DynamicResource FlowStepHint}"
+                                Style="{StaticResource Hint}" Margin="0,4,0,0"/>
+                        </Grid>
+                        <TextBlock x:Name="RecordingHint" DockPanel.Dock="Top" Text="{DynamicResource FlowRecordHint}" Style="{StaticResource Hint}"
+                            Visibility="Collapsed" Margin="0,4,0,6"/>
+                        <Grid DockPanel.Dock="Top" Visibility="{DynamicResource InterfaceDescriptionsVisibility}">
+                            <TextBlock x:Name="EmptySteps" Text="{DynamicResource FlowEmptyEditor}"
+                                Style="{StaticResource Hint}" Margin="0,4,0,0" Visibility="Collapsed"/>
+                        </Grid>
                         <ScrollViewer x:Name="StepScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <ItemsControl x:Name="Steps">
                                 <ItemsControl.ItemTemplate>
@@ -238,9 +365,21 @@
                         </ScrollViewer>
                     </DockPanel>
                 </Border>
-                <Border Grid.Row="1" Style="{StaticResource CardBorder}" Padding="12,8" Margin="0,10,0,0" x:Name="Options">
+                <Border Grid.Row="1" Style="{StaticResource CardBorder}" Padding="12,6" Margin="0,8,0,0" x:Name="Options">
                     <StackPanel>
-                        <DockPanel>
+                        <WrapPanel x:Name="RepeatPanel" VerticalAlignment="Center">
+                            <TextBlock Text="{DynamicResource FlowRounds}" VerticalAlignment="Center"/>
+                            <TextBox x:Name="Rounds" Text="1" Width="56" MaxLength="4" TextAlignment="Center" Margin="8,0"
+                                     TextChanged="OptionsChanged" AutomationProperties.Name="{DynamicResource FlowRounds}"/>
+                            <CheckBox x:Name="Forever" Content="{DynamicResource FlowForever}" VerticalAlignment="Center"
+                                      Checked="OptionsChanged" Unchecked="OptionsChanged"/>
+                            <StackPanel x:Name="GapPanel" Orientation="Horizontal" Margin="12,0,0,0">
+                                <TextBlock Text="{DynamicResource FlowGap}" VerticalAlignment="Center"/>
+                                <TextBox x:Name="Gap" Text="1" Width="58" MaxLength="6" Margin="8,0,0,0" TextAlignment="Center"
+                                         TextChanged="OptionsChanged" AutomationProperties.Name="{DynamicResource FlowGap}"/>
+                            </StackPanel>
+                        </WrapPanel>
+                        <DockPanel x:Name="TimeoutPanel" Margin="0,4,0,0">
                             <TextBox DockPanel.Dock="Right" x:Name="Seconds" TextChanged="OptionsChanged" Width="72" MaxLength="3" Text="15" TextAlignment="Center"
                                 AutomationProperties.Name="{DynamicResource FlowTimeout}"/>
                             <TextBlock Text="{DynamicResource FlowTimeout}" VerticalAlignment="Center" TextWrapping="Wrap"/>
@@ -250,12 +389,27 @@
             </Grid>
         </Grid>
         <StackPanel Grid.Row="3" Margin="0,14,0,0">
+            <StackPanel.Style>
+                <Style TargetType="StackPanel">
+                    <Style.Triggers>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding Visibility, ElementName=LibraryPage}" Value="Visible"/>
+                                <Condition Binding="{Binding IsEnabled, ElementName=LibraryPage}" Value="True"/>
+                                <Condition Binding="{Binding Text, ElementName=Status}" Value=""/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </MultiDataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </StackPanel.Style>
             <TextBlock x:Name="ActiveWorkflow" Visibility="Collapsed" TextTrimming="CharacterEllipsis"
                 Margin="0,0,0,4" FontWeight="SemiBold"/>
             <TextBlock x:Name="ConfirmMessage" Visibility="Collapsed" TextWrapping="Wrap" FontWeight="SemiBold"
                 Margin="0,0,0,8" AutomationProperties.LiveSetting="Assertive"/>
             <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0">
+                <Button x:Name="Discard" Content="{DynamicResource DiscardRecording}" Click="DiscardRecording" Visibility="Collapsed" Margin="0,0,8,0"/>
                 <Button x:Name="Stop" Content="{DynamicResource FlowStop}" Click="Cancel" Visibility="Collapsed" MinWidth="88"/>
                 <Button x:Name="Confirm" Content="{DynamicResource FlowAccept}" Style="{StaticResource PrimaryButton}"
                         Click="ConfirmClick" Visibility="Collapsed" Margin="8,0,0,0"/>

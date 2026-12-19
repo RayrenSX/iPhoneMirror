@@ -5,7 +5,10 @@ using System.Text.Json;
 using System.Windows;
 using IPhoneMirror.App.Controls;
 using IPhoneMirror.App.Interop;
+using IPhoneMirror.App.Localization;
+using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
+using IPhoneMirror.App.Updater;
 using IPhoneMirror.App.Windows;
 
 namespace IPhoneMirror.App.Runtime.Tests;
@@ -52,13 +55,60 @@ internal static partial class Program
                 calls.Add(new { radius, exponent, success });
                 return success;
             });
-        using var preview = (NativePreviewWindow)constructor.Invoke(values);
+        var store = new UpdateSettingsStore(Path.Combine(Path.GetFullPath(output), "corner-settings.json"));
+        const string device = "corner-fixture";
+        NativePreviewWindow CreateAttachedPreview()
+        {
+            var window = (NativePreviewWindow)constructor.Invoke(values);
+            InteractionAssert(NativeCore.AttachDevicePreview(handle.RawHandle, window.Handle),
+                "Cannot attach the synthetic independent corner renderer.");
+            SetKeyboardField(window, "_attached", true);
+            return window;
+        }
+        using (var original = CreateAttachedPreview())
+        {
+            original.UpdateDeviceAppearance("iPhone18,3", DeviceAppearance.Unknown);
+            KeyboardCall(original, "ShowInitially");
+            KeyboardCall(original, "ToggleCorners");
+            var preset = original.GetCurrentLayout() ?? throw new InvalidOperationException("Missing preset.");
+            InteractionAssert(preset.RemoveCorners && applied.Radius == 0, "Preset lost the square outline.");
+            var settings = app.UpdateSettings;
+            settings.IndependentWindowStartupMode = IndependentWindowLayoutMode.Preset;
+            settings.IndependentWindowLayouts[device] = preset;
+            store.Save(settings);
+            KeyboardCall(original, "ToggleCorners");
+            InteractionAssert(original.GetCurrentLayout() is { RemoveCorners: false } && applied.Radius > 0,
+                "Re-enabling rounded corners did not update the current layout.");
+        }
+        app.RestoreUpdateSettings(store.Load());
+        var startup = MultiDevicePreviewManager.GetStartupLayout(device);
+        InteractionAssert(startup is { RemoveCorners: true } &&
+            MultiDevicePreviewManager.GetStartupLayout("other-device") is null,
+            "Reloading a preset lost the corner choice or applied it to another device.");
+        using (var restored = CreateAttachedPreview())
+        {
+            restored.UpdateDeviceAppearance("iPhone18,3", DeviceAppearance.Unknown);
+            InteractionAssert(restored.SetPhoneFrame(true), "Cannot prepare a framed preset window.");
+            KeyboardCall(restored, "ShowWithInitialLayout", startup, false);
+            var item = (System.Windows.Controls.MenuItem)KeyboardField(restored, "_cornerItem");
+            InteractionAssert(restored.PhoneFrameEnabled && !item.IsEnabled &&
+                restored.SetPhoneFrame(false) && item.IsEnabled && applied.Radius == 0 &&
+                restored.GetCurrentLayout() is { RemoveCorners: true } &&
+                Equals(item.Header, LocalizationService.Get("IndependentWindowKeepCorners")),
+                "Hiding the device frame did not reveal the preset outline and menu choice.");
+            KeyboardCall(restored, "ToggleCorners");
+            InteractionAssert(applied.Radius > 0 && restored.GetCurrentLayout() is { RemoveCorners: false },
+                "Could not restore rounded corners after opening the preset.");
+            app.UpdateSettings.IndependentWindowLayouts[device] = restored.GetCurrentLayout()!;
+            store.Save(app.UpdateSettings);
+            InteractionAssert(!store.Load().IndependentWindowLayouts[device].RemoveCorners,
+                "Saving again did not replace the previous square corner choice.");
+        }
+        Console.WriteLine("PASS saved per-device corner choice, disk reload, phone frame, native profile and menu.");
+
+        using var preview = CreateAttachedPreview();
         try
         {
-            InteractionAssert(NativeCore.AttachDevicePreview(handle.RawHandle, preview.Handle),
-                "Cannot attach the synthetic independent corner renderer.");
-            SetKeyboardField(preview, "_attached", true);
-
             void Expect(string? product, uint width, uint height, string reason, bool enabled = true)
             {
                 var expected = DeviceCornerProfileResolver.Resolve(product, width, height);

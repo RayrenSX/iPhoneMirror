@@ -12,7 +12,8 @@ public partial class AppPromptWindow : IPhoneMirror.UI.Controls.RoundedWindow, I
 {
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    private readonly bool _previewOnly;
+    private readonly bool _modeless;
+    private Action? OnAccepted { get; init; }
 
     private readonly string _promptTitle;
     public string PromptTitle => LocalizationService.RefreshText(_promptTitle);
@@ -35,10 +36,10 @@ public partial class AppPromptWindow : IPhoneMirror.UI.Controls.RoundedWindow, I
     public Style ConfirmStyle => (Style)FindResource(ConfirmIsDefault ? "PrimaryButton" : "DangerButton");
 
     private AppPromptWindow(string title, string body, bool showCancel,
-        bool previewOnly = false, string? confirmText = null, bool destructive = false,
+        bool modeless = false, string? confirmText = null, bool destructive = false,
         StatusTone tone = StatusTone.Info)
     {
-        _previewOnly = previewOnly;
+        _modeless = modeless;
         _promptTitle = title;
         _promptBody = body;
         _confirmText = confirmText ?? LocalizationService.Get(showCancel ? "Continue" : "Close");
@@ -55,6 +56,9 @@ public partial class AppPromptWindow : IPhoneMirror.UI.Controls.RoundedWindow, I
     internal static bool Confirm(string title, string body, Window? owner = null) =>
         new AppPromptWindow(title, body, true) { Owner = owner ?? Application.Current.MainWindow }
             .ShowDialog() == true;
+
+    internal static AppPromptWindow CreateSuggestion(Window owner, string title, string body, Action onAccepted) =>
+        new(title, body, true, modeless: true) { Owner = owner, ShowActivated = false, OnAccepted = onAccepted };
 
     internal static void Inform(string title, string body, Window? owner = null) =>
         new AppPromptWindow(title, body, false) { Owner = owner ?? Application.Current.MainWindow }
@@ -122,7 +126,7 @@ public partial class AppPromptWindow : IPhoneMirror.UI.Controls.RoundedWindow, I
         string body, bool showCancel)
     {
         var prompt = new AppPromptWindow(title, body, showCancel,
-            previewOnly: true) { Owner = owner };
+            modeless: true) { Owner = owner };
         prompt.Show();
     }
 
@@ -131,9 +135,10 @@ public partial class AppPromptWindow : IPhoneMirror.UI.Controls.RoundedWindow, I
 
     private void Complete(bool result)
     {
-        if (_previewOnly)
+        if (_modeless)
         {
             Close();
+            if (result) OnAccepted?.Invoke();
             return;
         }
         DialogResult = result;

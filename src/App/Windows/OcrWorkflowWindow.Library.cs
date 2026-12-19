@@ -18,7 +18,22 @@ internal partial class OcrWorkflowWindow
     private readonly Func<string?, CancellationToken, Task<WorkflowInstalledApp[]>>? _listApps;
     private readonly List<string> _targets = [];
     private SavedWorkflow[] _saved = [];
-    private Guid? _profile;
+    // Keep the revision we opened even when the menu or runner reloads
+    // the shared library. Another editor may have saved or deleted it.
+    private SavedWorkflow? _original;
+    private Guid? _profile => _original?.Id;
+    private bool NeedsDeviceCopy => _original != null && RequiresCopy(_original);
+    private bool RequiresCopy(SavedWorkflow saved) => _fixedDevice != null &&
+        (saved.Targets.Length != 1 || !string.Equals(saved.Targets[0], _fixedDevice, StringComparison.OrdinalIgnoreCase));
+
+    private bool CanUpdate(SavedWorkflow original)
+    {
+        if (_library == null || original.SameRevision(_library.Load().FirstOrDefault(s => s.Id == original.Id))) return true;
+        LoadLibrary();
+        UpdateLibraryUi();
+        Report(L("FlowLibraryChanged"), true);
+        return false;
+    }
     private int? _picking;
     internal bool HasHotkeyFocus => Hotkey.IsKeyboardFocusWithin && IsActive;
     internal bool IsEditingHotkey => HasHotkeyFocus || !IsEnabled;
@@ -33,9 +48,11 @@ internal partial class OcrWorkflowWindow
 
     private void LoadLibrary()
     {
-        try { _saved = _library?.Load() ?? []; }
+        try { _saved = _library?.Load() ?? []; _loadFailed = false; }
         catch (Exception error)
         {
+            _saved = [];
+            _loadFailed = true;
             DiagnosticLogger.Exception("workflow", "library_load_failed", error);
             Report(L("FlowLibraryError"), true);
         }
@@ -44,13 +61,29 @@ internal partial class OcrWorkflowWindow
     private void UpdateLibraryUi()
     {
         UpdateProfileLabel();
+        SaveAsButton.Visibility = !_inLibrary && !NeedsDeviceCopy && _original != null ? Visibility.Visible : Visibility.Collapsed;
+        if (_inLibrary)
+        {
+            PopulateLibrary();
+            return;
+        }
+        HotkeyPanel.Visibility = HotkeyLabel.Visibility = NeedsDeviceCopy ? Visibility.Collapsed : Visibility.Visible;
+        SaveButton.SetResourceReference(ContentProperty, NeedsDeviceCopy ? "FlowSaveAs" : "FlowSave");
         var devices = _devices();
+        if (_fixedDevice != null)
+        {
+            var name = devices.FirstOrDefault(d => d.Id == _fixedDevice)?.Name ?? _fixedDevice;
+            TargetLabel.Text = name;
+            TargetsButton.ToolTip = name;
+            Title = $"{L("FlowTitle")} · {name}";
+            return;
+        }
         var names = _targets.Select(id => devices.FirstOrDefault(d =>
             string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase))?.Name ??
             LocalizationService.Format("FlowDisconnectedTarget", id)).ToArray();
         TargetLabel.Text = names.Length switch
         {
-            0 => L("FlowCurrentDevice"),
+            0 => L("FlowCurrentDevice") + " ▾",
             1 => names[0] + " ▾",
             _ => LocalizationService.Format("FlowSelectedDevices", names.Length),
         };
@@ -59,8 +92,7 @@ internal partial class OcrWorkflowWindow
 
     private void UpdateProfileLabel()
     {
-        var profile = _saved.FirstOrDefault(item => item.Id == _profile);
-        var title = profile?.Name ?? L("FlowUntitled");
+        var title = _original?.Name ?? L("FlowUntitled");
         var changed = HasChanges();
         ProfileLabel.Text = changed ? $"{L("FlowUnsaved")} · {title}" : title;
         ProfileLabel.ToolTip = ProfileLabel.Text;
@@ -115,45 +147,9 @@ internal partial class OcrWorkflowWindow
         return WorkflowStep.ParseKeys(shortcut, true) is null ? null : shortcut;
     }
 
-    private void ShowLibrary(object sender, RoutedEventArgs e)
-    {
-        LoadLibrary();
-        var menu = MakeMenu(LibraryButton);
-        menu.Items.Add(MenuEntry(L("FlowNew"), () => { if (ReplaceDraft()) UseDraft(null, null); }));
-        var saveAs = MenuEntry(L("FlowSaveAs"), () => SaveProfile(true));
-        saveAs.IsEnabled = ExportButton.IsEnabled && _save != null;
-        menu.Items.Add(saveAs);
-        if (_saved.Length > 0)
-        {
-            var sorted = _saved.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
-            var run = MenuEntry(L("FlowActionCall"));
-            foreach (var saved in sorted)
-            {
-                var item = MenuEntry(saved.Name, () => _ = RunSavedAsync(saved));
-                item.InputGestureText = saved.Hotkey;
-                run.Items.Add(item);
-            }
-            menu.Items.Add(run);
-            menu.Items.Add(new Separator());
-            foreach (var saved in sorted)
-            {
-                var item = MenuEntry(saved.Name, () => { if (ReplaceDraft()) UseDraft(saved.Plan, saved); });
-                item.InputGestureText = saved.Hotkey;
-                menu.Items.Add(item);
-            }
-        }
-        if (_profile is Guid id && _saved.FirstOrDefault(item => item.Id == id) is { } profile)
-        {
-            menu.Items.Add(new Separator());
-            menu.Items.Add(MenuEntry(L("FlowRenameSaved"), () => RenameSaved(profile)));
-            menu.Items.Add(MenuEntry(L("FlowDeleteSaved"), () => DeleteSaved(profile)));
-        }
-        menu.IsOpen = true;
-    }
-
     private bool HasChanges()
     {
-        var current = _saved.FirstOrDefault(item => item.Id == _profile);
+        var current = _original;
         if (current is null) return Steps.Items.Count > 0 || _area != Full || Seconds.Text != "15" ||
             !string.IsNullOrWhiteSpace(Hotkey.Text) || _targets.Count > 0;
         return !Entries.Select(Normalize).SequenceEqual(EditableSteps(current.Plan, current.ConfirmTaps).Select(Normalize)) ||
@@ -167,8 +163,13 @@ internal partial class OcrWorkflowWindow
 
     private void UseDraft(WorkflowPlan? plan, SavedWorkflow? saved)
     {
+        var opening = _inLibrary;
+        SetPage(false);
+        StepScroll.ScrollToTop();
         var previousTarget = _targets.FirstOrDefault();
-        _profile = saved?.Id;
+        _original = saved;
+        Forever.IsChecked = false;
+        Rounds.Text = Gap.Text = "1";
         _targets.Clear();
         _targets.AddRange(saved?.Targets ?? []);
         Hotkey.Text = saved?.Hotkey ?? "";
@@ -177,12 +178,13 @@ internal partial class OcrWorkflowWindow
         DrawRange();
         SetSteps(plan is null ? [] : EditableSteps(plan, saved?.ConfirmTaps == true));
         UpdateLibraryUi();
-        RefreshTarget(previousTarget);
+        if (opening && IsLoaded) _refresh = RefreshAsync();
+        else RefreshTarget(previousTarget);
     }
 
     private void RefreshTarget(string? previous)
     {
-        if (IsLoaded && !_closed && _cancel == null && (previous != _targets.FirstOrDefault() || _source == null && _targets.Count > 0))
+        if (_fixedDevice == null && IsLoaded && !_closed && _cancel == null && (previous != _targets.FirstOrDefault() || _source == null && _targets.Count > 0))
             _refresh = RefreshAsync();
     }
 
@@ -190,7 +192,9 @@ internal partial class OcrWorkflowWindow
         legacyConfirmTaps ? plan.Steps.Select(step => step.Action == WorkflowAction.Text ?
             step with { Action = WorkflowAction.TextTap } : step).ToArray() : plan.Steps;
 
-    private void SaveCurrent(object sender, RoutedEventArgs e) => SaveProfile(false);
+    private void SaveCurrent(object sender, RoutedEventArgs e) => SaveProfile(NeedsDeviceCopy);
+
+    private void SaveCopy(object sender, RoutedEventArgs e) => SaveProfile(true);
 
     private void SaveProfile(bool copy)
     {
@@ -198,17 +202,24 @@ internal partial class OcrWorkflowWindow
         try
         {
             var plan = Read();
-            var current = _saved.FirstOrDefault(item => item.Id == _profile);
-            var name = !copy && current is not null ? current.Name : TextInputWindow.Show(this, "FlowSave", "FlowName", "");
+            var current = _original;
+            if (!copy && current != null && !CanUpdate(current)) return;
+            var name = !copy && current is not null ? current.Name : TextInputWindow.Show(this, copy ? "FlowSaveAs" : "FlowSave", "FlowName", "");
             if (name is null) return;
             var hotkey = copy ? "" : Hotkey.Text.Trim();
             if (hotkey.Length != 0 && WorkflowStep.ParseKeys(hotkey, true) is null)
                 throw new InvalidOperationException(L("FlowHotkeyHint"));
+            // A new shortcut saved from a mirror belongs to that device. Editing
+            // an existing library entry preserves its global target selection.
+            string[] targets = _fixedDevice != null && (copy || current == null) ? [_fixedDevice] : [.. _targets];
             var profile = new SavedWorkflow(!copy && current is not null ? current.Id : Guid.NewGuid(), name,
-                plan, false, hotkey, [.. _targets]);
+                plan, false, hotkey, targets);
             if (!profile.Valid) throw new InvalidOperationException(L("FlowName"));
             _save(profile);
-            _profile = profile.Id;
+            _original = profile;
+            _revealSaved = profile.Id;
+            _targets.Clear();
+            _targets.AddRange(targets);
             Hotkey.Text = hotkey;
             LoadLibrary();
             UpdateLibraryUi();
@@ -226,9 +237,12 @@ internal partial class OcrWorkflowWindow
         {
             var renamed = profile with { Name = name };
             if (!renamed.Valid) throw new InvalidOperationException(L("FlowName"));
+            if (!CanUpdate(profile)) return;
             _save(renamed);
+            if (profile.SameRevision(_original)) _original = renamed;
             LoadLibrary();
             UpdateLibraryUi();
+            RevealSaved(renamed.Id);
             Report(LocalizationService.Format("FlowLibrarySaved", name));
         }
         catch (Exception error) { Report(LocalizationService.ErrorMessage(error, "FlowLibraryError"), true); }
@@ -240,12 +254,16 @@ internal partial class OcrWorkflowWindow
             LocalizationService.Format("FlowDeletePrompt", profile.Name), L("MappingDelete"), this)) return;
         try
         {
+            if (!CanUpdate(profile)) return;
             _delete(profile.Id);
-            _profile = null;
-            Hotkey.Clear();
+            if (_profile == profile.Id)
+            {
+                if (!HasChanges()) ResetDraft();
+                else _original = null;
+            }
             LoadLibrary();
             UpdateLibraryUi();
-            SetSteps(Entries);
+            Report(LocalizationService.Format("FlowDeleted", profile.Name));
         }
         catch (Exception error) { Report(LocalizationService.ErrorMessage(error, "FlowLibraryError"), true); }
     }
@@ -340,7 +358,7 @@ internal partial class OcrWorkflowWindow
         menu.IsOpen = true;
         try
         {
-            var apps = await _listApps(_targets.FirstOrDefault(), cancellation.Token);
+            var apps = await _listApps(_fixedDevice ?? _targets.FirstOrDefault(), cancellation.Token);
             if (!menu.IsOpen) return;
             menu.Items.Clear();
             foreach (var app in apps)
@@ -391,9 +409,33 @@ internal partial class OcrWorkflowWindow
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && (_running || _recording != null))
+        {
+            Cancel(this, e);
+            e.Handled = true;
+            return;
+        }
         if (_picking != null && e.Key == Key.Escape)
         {
             CancelPick();
+            e.Handled = true;
+            return;
+        }
+        if (_cancel == null && !HasHotkeyFocus)
+        {
+            if (e.Key == Key.Escape && _inLibrary && LibrarySearch.Text.Length > 0)
+                ClearSearch(this, e);
+            else if ((e.Key == Key.Left || e.SystemKey == Key.Left) && Keyboard.Modifiers == ModifierKeys.Alt &&
+                     !_inLibrary && _library != null)
+                ShowLibrary(this, e);
+            else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && _inLibrary)
+            {
+                LibrarySearch.Focus();
+                LibrarySearch.SelectAll();
+            }
+            else if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control && !_inLibrary && SaveButton.IsEnabled)
+                SaveCurrent(this, e);
+            else { base.OnPreviewKeyDown(e); return; }
             e.Handled = true;
             return;
         }
@@ -418,7 +460,7 @@ internal partial class OcrWorkflowWindow
         if ((swipe || gesture.Action == WorkflowAction.LongPress || gesture.Pinch) &&
             gesture.Value.Count(c => c is ',' or '，') == (swipe ? 4 : 2) && gesture.Gesture() is { } previous)
             coordinates += $", {previous.DurationMs}";
-        items[index] = gesture with { Value = coordinates };
+        items[index] = gesture with { Value = coordinates, Trace = null };
         SetSteps(items, index);
     }
 }

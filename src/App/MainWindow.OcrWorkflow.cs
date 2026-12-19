@@ -10,6 +10,17 @@ public partial class MainWindow
 {
     private OcrWorkflowWindow? _workflow;
     private WorkflowDraft? _workflowDraft;
+    private readonly Dictionary<string, OcrWorkflowWindow> _deviceWorkflows = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, WorkflowDraft> _deviceDrafts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly WorkflowSessions _workflowSessions = new();
+    private bool EditingWorkflowKey => _workflow?.IsEditingHotkey == true || _deviceWorkflows.Values.Any(w => w.IsEditingHotkey);
+
+    private void RecordWorkflowInput(string device, string action, double x, double y, int rotation)
+    {
+        if (!_workflowSessions.Recording(device)) return;
+        var p = BluetoothMouseOrientationMapper.ApplyAbsoluteQuarterTurn(x, y, (rotation % 4 + 4) % 4);
+        _workflowSessions.Input(device, action, p.X, p.Y);
+    }
     private readonly WorkflowLibrary _workflowLibrary = new();
     private readonly Dictionary<int, (SavedWorkflow Flow, KeyboardShortcut Key)> _workflowHotkeys = [];
     private int _nextWorkflowHotkey = 0x5200;
@@ -19,29 +30,40 @@ public partial class MainWindow
 
     internal void OpenWorkflow(Window owner) => ShowWorkflow(owner);
 
-    private OcrWorkflowWindow ShowWorkflow(Window owner)
+    private OcrWorkflowWindow ShowWorkflow(Window owner, string? device = null)
     {
-        if (_workflow != null)
+        var existing = device == null ? _workflow : _deviceWorkflows.GetValueOrDefault(device);
+        if (existing != null)
         {
-            if (_workflow.WindowState == WindowState.Minimized) _workflow.WindowState = WindowState.Normal;
-            _workflow.Activate();
-            return _workflow;
+            if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+            existing.Activate();
+            return existing;
         }
-        var window = new OcrWorkflowWindow(() => WorkflowSource(null), _workflowDraft, _workflowLibrary,
+        var draft = device == null ? _workflowDraft : _deviceDrafts.GetValueOrDefault(device);
+        var window = new OcrWorkflowWindow(() => WorkflowSource(device), draft, _workflowLibrary,
             () => _viewModel.Devices.Where(d => !d.IsMediaCast || d.IsWireless)
                 .Select(d => new WorkflowDevice(d.Udid, d.DisplayName)).ToArray(), WorkflowSource,
-            SaveWorkflow, DeleteWorkflow, GetWorkflowAppsAsync);
-        if (owner.IsVisible && owner.WindowState != WindowState.Minimized) window.Owner = owner;
+            SaveWorkflow, DeleteWorkflow, GetWorkflowAppsAsync, device, _workflowSessions);
+        if (device == null && owner.IsVisible && owner.WindowState != WindowState.Minimized) window.Owner = owner;
         window.ShortcutEntryFocusChanged += SetWorkflowHotkeyCapture;
         window.Activated += (_, _) => SetWorkflowHotkeyCapture(window.HasHotkeyFocus);
         window.Deactivated += (_, _) => SetWorkflowHotkeyCapture(false);
         window.Closed += (_, _) =>
         {
             SetWorkflowHotkeyCapture(false);
-            _workflowDraft = window.Draft;
-            _workflow = null;
+            if (device == null)
+            {
+                _workflowDraft = window.Draft;
+                _workflow = null;
+            }
+            else
+            {
+                _deviceDrafts[device] = window.Draft;
+                _deviceWorkflows.Remove(device);
+            }
         };
-        _workflow = window;
+        if (device == null) _workflow = window;
+        else _deviceWorkflows[device] = window;
         window.Show();
         return window;
     }
@@ -279,10 +301,10 @@ public partial class MainWindow
     {
         if (!_workflowHotkeys.TryGetValue((int)id, out var item)) return false;
         if (!_workflowHotkeysSuspended && !_bossKeyHidden && !_shutdownStarted && _shortcutSettingsWindow is null && !_mappingCapture.Waiting &&
-            _workflow?.IsEditingHotkey != true)
+            !EditingWorkflowKey)
             Dispatcher.BeginInvoke(() =>
             {
-                if (!_shutdownStarted && !_bossKeyHidden && _workflow?.IsEditingHotkey != true &&
+                if (!_shutdownStarted && !_bossKeyHidden && !EditingWorkflowKey &&
                     _workflowHotkeys.TryGetValue((int)id, out var current) && current.Flow.Id == item.Flow.Id)
                 {
                     var window = _workflow is { IsVisible: true } existing && existing.WindowState != WindowState.Minimized

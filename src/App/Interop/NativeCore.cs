@@ -232,6 +232,9 @@ internal struct NativeCaptureStatus
         State == CaptureState.Streaming && Message == "USB_ORIENTATION_RETRIES_EXHAUSTED";
 
     internal readonly bool IsVideoFramePending => Message == "VIDEO_FRAME_PENDING";
+    // A pending stream may report the encoder canvas before the first
+    // display-oriented frame is available. Never size a preview from it.
+    internal readonly bool HasDisplayGeometry => !IsVideoFramePending && Width != 0 && Height != 0;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -1467,6 +1470,22 @@ internal sealed partial class NativeCore : IDisposable
         }
         if (result != 0 || _frameBuffer is null) return null;
         return new VideoFrame(info.Width, info.Height, info.Stride, info.Timestamp100Ns, _frameBuffer);
+    }
+
+    internal static int? GetFrameOrientation(ulong handle)
+    {
+        if (handle == 0) return null;
+        // The size query returns the frame metadata before pixel conversion.
+        var info = new NativeVideoFrameInfo { StructSize = (uint)Marshal.SizeOf<NativeVideoFrameInfo>() };
+        uint size = 0;
+        try
+        {
+            var result = im_session_copy_latest_video_frame_with_orientation(handle, ref info,
+                null, ref size, 0, 0, out var turns);
+            return result == (int)NativeResult.BufferTooSmall && turns is >= 0 and <= 3 &&
+                info.Width != info.Height && ((turns & 1) != 0) == (info.Width > info.Height) ? turns : null;
+        }
+        catch (EntryPointNotFoundException) { return null; }
     }
 
     internal VideoFrame? GetDeviceOutputFrame(NativeSessionHandle? handle, uint width, uint height,

@@ -16,9 +16,13 @@ internal sealed class WirelessReceiverBackendOption(
 {
     internal WirelessReceiverBackend Backend { get; } = backend;
     public string Label => LocalizationService.Get(resourceKey);
+    public string CompactLabel => Backend == WirelessReceiverBackend.UxPlay ? "UxPlay" : Label;
     public override string ToString() => Label;
-    internal void NotifyLanguageChanged() => PropertyChanged?.Invoke(this,
-        new PropertyChangedEventArgs(nameof(Label)));
+    internal void NotifyLanguageChanged()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Label)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CompactLabel)));
+    }
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 

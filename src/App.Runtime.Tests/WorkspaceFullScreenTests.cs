@@ -45,7 +45,7 @@ internal static partial class Program
                 try
                 {
                     // Move a normal window first, allowing WPF's monitor/DPI events
-                    // to finish before the user requests edge-to-edge maximize.
+                    // to finish before the user requests maximize.
                     var area = display.WorkArea;
                     _ = WorkspaceSetWindowPos(handle, 0, area.Left + 50, area.Top + 50,
                         Math.Min(1200, area.Right - area.Left - 100),
@@ -109,27 +109,62 @@ internal static partial class Program
                         FinishWorkspaceReveal(window);
                         CheckBounds("device management after pending monitor fit");
                     }
+                    var normalRestore = (Rect)KeyboardField(window, "_windowMaximizeRestoreBounds");
+                    if (video)
+                    {
+                        // A remote desktop sends injected key pairs. The settings panel
+                        // is hidden in full screen but still owns the normal editor guard.
+                        KeyboardCall(window, "SetSettingsPanelVisible", true);
+                        FinishWorkspaceReveal(window);
+                        SetKeyboardField(window, "_keyboardForegroundWindow", (Func<nint>)(() => handle));
+                        SetKeyboardField(window, "_keyboardFocusedWindow", (Func<nint>)(() => handle));
+                    }
                     KeyboardCall(window, "ToggleFullScreen");
                     AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
                     InteractionAssert((bool)KeyboardField(window, "_isFullScreen") &&
                         WorkspaceGetWindowRect(handle, out var fullScreenBounds) && fullScreenBounds == display.Monitor,
                         "Preview fullscreen changed the destination monitor bounds.");
-                    KeyboardCall(window, "ToggleFullScreen");
+                    if (video)
+                    {
+                        InteractionAssert((bool)KeyboardField(window, "_isSettingsPanelVisible") &&
+                            (bool)KeyboardCall(window, "IsMainKeyboardEditorFocused")!,
+                            "The fullscreen fixture lost the open settings panel.");
+                        var data = Activator.CreateInstance(typeof(MainWindow).GetNestedType(
+                            "LowLevelKeyboardData", System.Reflection.BindingFlags.NonPublic)!)!;
+                        SetKeyboardField(data, "VirtualKey", mode == ApplicationDisplayMode.Complete ? 0x1Bu : 0x7Au);
+                        SetKeyboardField(data, "Flags", 0x10u);
+                        var handled = (bool)KeyboardCall(window, "ProcessKeyboardHook", data, (nint)0x100)!;
+                        KeyboardCall(window, "ProcessKeyboardHook", data, (nint)0x101);
+                        AdvanceDispatcher(TimeSpan.FromMilliseconds(200));
+                        InteractionAssert(handled && !(bool)KeyboardField(window, "_isFullScreen"),
+                            $"{mode}: remote Esc/F11 could not exit the focused full-screen preview.");
+                    }
+                    else KeyboardCall(window, "ToggleFullScreen");
                     FinishWorkspaceReveal(window);
                     CheckBounds("preview fullscreen roundtrip");
+                    window.WindowState = WindowState.Minimized;
+                    KeyboardCall(window, "RefreshMaximizedBounds");
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+                    InteractionAssert(window.WindowState == WindowState.Minimized,
+                        "Refreshing the work area restored a minimized window.");
+                    window.WindowState = WindowState.Normal;
+                    FinishWorkspaceReveal(window);
+                    CheckBounds("restore from minimized");
+                    InteractionAssert((Rect)KeyboardField(window, "_windowMaximizeRestoreBounds") == normalRestore,
+                        "Fullscreen or minimize changed the original restore bounds.");
                     KeyboardCall(window, "RestoreWindowFromMaximized");
                     AdvanceDispatcher(TimeSpan.FromMilliseconds(200));
                     InteractionAssert(!(bool)KeyboardField(window, "_isWindowMaximized") &&
                         window.WindowState == WindowState.Normal &&
-                        WorkspaceGetWindowRect(handle, out var normalBounds) && normalBounds != display.Monitor,
+                        WorkspaceGetWindowRect(handle, out var normalBounds) && normalBounds != area,
                         "Leaving maximized mode did not restore an ordinary window.");
-                    Console.WriteLine($"PASS {mode}, video={video}: navigation keeps fullscreen bounds on display {display.Monitor}, DPI={WorkspaceGetDpi(handle)}.");
+                    Console.WriteLine($"PASS {mode}, video={video}: maximize to work area, fullscreen, minimize and restore. Monitor={display.Monitor}, work area={area}, DPI={WorkspaceGetDpi(handle)}.");
 
                     void CheckBounds(string step)
                     {
                         InteractionAssert(WorkspaceGetWindowRect(handle, out var actual), "Cannot read the workspace HWND bounds.");
-                        InteractionAssert(actual == display.Monitor && (bool)KeyboardField(window, "_isWindowMaximized"),
-                            $"{mode}/video={video}/{step}: fullscreen bounds changed: expected={display.Monitor}, actual={actual}, " +
+                        InteractionAssert(actual == area && (bool)KeyboardField(window, "_isWindowMaximized"),
+                            $"{mode}/video={video}/{step}: maximized bounds changed: expected={area}, actual={actual}, " +
                             $"maximized={KeyboardField(window, "_isWindowMaximized")}, WPF={window.Left},{window.Top},{window.Width},{window.Height}.");
                     }
                 }

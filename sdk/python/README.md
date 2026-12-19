@@ -68,13 +68,18 @@ prepare the device in the desktop UI before starting automated MCP sessions.
 
 Neither SDK nor MCP starts a network listener or connects directly to the phone.
 
-The MCP server registers 37 tools across device selection, capture, input, and device management. Device Hub methods in the SDK include
-device_info, capabilities, tunnel_info, list_apps (with include flags), app_icon,
+The MCP server registers 38 tools across device selection, capture, input, and device management. Device Hub methods in the SDK include
+device_info, standby_state, capabilities, tunnel_info, list_apps (with include flags), app_icon,
 processes, terminate, install_app, uninstall_app, profiles, install_profile,
 remove_profile, settings, get_setting, set_setting, set_location, clear_location,
 press_button, device_action, list_dir, read_file, download, export_crashes,
 start_logs, poll_logs and stop_logs.
 Use prepare(enable_control=True) and open_window() for explicit setup.
+
+On a prepared CoreDevice connection, `phone.standby_state()` returns
+`standByVisible` and `lockScreenVisible` when supported. Read again to get the
+latest state. The bridge unsubscribes after 15 seconds without a read.
+Neither visibility flag establishes that the user has authenticated.
 
 Mutations require an explicitly acquired lease, for example:
 

@@ -87,6 +87,11 @@ def create_server(client=None):
         return selected(device_id).device_info()
 
     @server.tool(annotations={"readOnlyHint": True})
+    def standby_state(device_id: str) -> dict:
+        """Read StandBy and lock screen visibility on a supported CoreDevice connection. Visibility does not prove authentication."""
+        return selected(device_id).standby_state()
+
+    @server.tool(annotations={"readOnlyHint": True})
     def hub_capabilities(device_id: str) -> dict:
         """Inspect supported actions, advertised services, settings and file limits."""
         return selected(device_id).capabilities()

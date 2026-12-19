@@ -175,19 +175,58 @@
                             <StackPanel>
                             <TextBlock Text="{Binding Title}" FontSize="{DynamicResource BodyFontSize}" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextBrush}" Margin="0,0,0,6"/>
+                            <TextBlock Text="{DynamicResource TouchShortcutHint}" TextWrapping="Wrap" Margin="0,0,0,8">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsDescription}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsTouch}" Value="False">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <chrome:ResponsiveFieldRow Margin="0,0,0,5" Style="{StaticResource ShortcutFilterRow}">
                                             <TextBlock Text="{Binding Label}" VerticalAlignment="Center"
                                                        TextWrapping="Wrap"/>
-                                            <TextBox Grid.Column="1" Text="{Binding ShortcutText, Mode=OneWay}"
-                                                      Style="{StaticResource ShortcutCaptureBox}" Width="156" TextWrapping="Wrap"
-                                                      HorizontalAlignment="Right" AutomationProperties.Name="{Binding Label}"
-                                                      PreviewKeyDown="OnShortcutPreviewKeyDown"
-                                                      PreviewMouseDown="OnShortcutPreviewMouseDown"
-                                                      ToolTip="{DynamicResource ShortcutSettingsCaptureHint}"
-                                                     shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                                            <Grid Grid.Column="1" HorizontalAlignment="Right">
+                                                <TextBox Text="{Binding ShortcutText, Mode=OneWay}"
+                                                         Width="156" TextWrapping="Wrap"
+                                                         AutomationProperties.Name="{Binding Label}"
+                                                         PreviewKeyDown="OnShortcutPreviewKeyDown"
+                                                         PreviewMouseDown="OnShortcutPreviewMouseDown"
+                                                         ToolTip="{DynamicResource ShortcutSettingsCaptureHint}"
+                                                         shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                                                    <TextBox.Style>
+                                                        <Style TargetType="TextBox" BasedOn="{StaticResource ShortcutCaptureBox}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsTouch}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBox.Style>
+                                                </TextBox>
+                                                <ComboBox Width="220" AutomationProperties.Name="{Binding Label}"
+                                                          ItemsSource="{Binding TouchChoices}"
+                                                          SelectedIndex="{Binding TouchChoice, Mode=TwoWay}"
+                                                          PreviewKeyDown="OnShortcutPreviewKeyDown"
+                                                          PreviewMouseDown="OnShortcutPreviewMouseDown"
+                                                          ToolTip="{DynamicResource TouchShortcutHint}">
+                                                    <ComboBox.Style>
+                                                        <Style TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsTouch}" Value="False">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </ComboBox.Style>
+                                                </ComboBox>
+                                            </Grid>
                                             <Button Grid.Column="2" Click="OnResetRowClick"
                                                     Style="{StaticResource ShortcutClearButton}">
                                                 <ui:SymbolIcon Symbol="ArrowCounterclockwise20" FontSize="18"

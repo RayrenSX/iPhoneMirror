@@ -27,6 +27,7 @@ internal sealed partial class DeviceHubPanel : UserControl, IDisposable
     private readonly bool _developerMode;
     private readonly string _iconCacheDirectory;
     private readonly DispatcherTimer _connectionWatch = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private long _nextScreenRead;
     private CancellationTokenSource _context = new();
     private CancellationTokenSource? _icons;
     private Task _operation = Task.CompletedTask;
@@ -116,9 +117,49 @@ internal sealed partial class DeviceHubPanel : UserControl, IDisposable
 
     private void OnConnectionWatchTick(object? sender, EventArgs e)
     {
-        // Read existing in-process bridge state only. No discovery, connection,
-        // capture start, or device action is initiated by this observer.
         if (_active && IsReady(_device) != _ready) SetDevice(_device, true);
+        // Only observe an already prepared connection on the visible info page.
+        if (_developerMode && _active && _ready && !_busy && _page == 0 &&
+            InfoPage.IsVisible && Environment.TickCount64 >= _nextScreenRead)
+            _ = RunAsync(ReadScreenStateAsync, quiet: true);
+    }
+
+    private async Task ReadScreenStateAsync(Operation op)
+    {
+        var delay = 10000;
+        string status;
+        try
+        {
+            var result = await op.Call("standby_state");
+            if (result.ValueKind != JsonValueKind.Object ||
+                !result.TryGetProperty("standByVisible", out var standby) ||
+                !result.TryGetProperty("lockScreenVisible", out var locked) ||
+                standby.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+                locked.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new InvalidDataException();
+            status = (standby.GetBoolean(), locked.GetBoolean()) switch
+            {
+                (true, true) => "DeviceHubScreenBoth",
+                (true, false) => "DeviceHubScreenStandBy",
+                (false, true) => "DeviceHubScreenLock",
+                _ => "DeviceHubScreenNeither"
+            };
+            delay = 2000;
+        }
+        catch (AutomationException error) when (error.Code == "CAPABILITY_NOT_SUPPORTED")
+        {
+            status = "DeviceHubScreenUnsupported";
+            delay = -1;
+        }
+        catch (Exception error) when (error is AutomationException or IOException or TimeoutException or
+            OperationCanceledException or InvalidDataException or InvalidOperationException)
+        {
+            status = error is AutomationException { Code: "CONTROL_NOT_AVAILABLE" or "SESSION_CHANGED" }
+                ? "DeviceHubPanelConnectionLost" : "DeviceHubScreenRetry";
+        }
+        op.Check();
+        _nextScreenRead = delay < 0 ? long.MaxValue : Environment.TickCount64 + delay;
+        ScreenState.SetResourceReference(TextBlock.TextProperty, status);
     }
 
     private static bool CanConnect(DeviceViewModel? device) =>
@@ -181,6 +222,8 @@ internal sealed partial class DeviceHubPanel : UserControl, IDisposable
 
     private void RenewContext()
     {
+        _nextScreenRead = 0;
+        ScreenState.SetResourceReference(TextBlock.TextProperty, "DeviceHubWorking");
         _connecting = false;
         CancelDownload.Visibility = Visibility.Collapsed;
         CloseMenus();
@@ -230,6 +273,8 @@ internal sealed partial class DeviceHubPanel : UserControl, IDisposable
         PrepareButton.Visibility = usable && !_ready && !_connecting ? Visibility.Visible : Visibility.Collapsed;
         PrepareButton.IsEnabled = !_busy;
         var showContent = _ready || _hasConnected;
+        if (!_ready && _hasConnected)
+            ScreenState.SetResourceReference(TextBlock.TextProperty, "DeviceHubPanelConnectionLost");
         HubSurface.VerticalAlignment = _developerMode && !showContent ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         DeviceSummary.Visibility = _device is not null && (_developerMode || ConnectionText.Visibility == Visibility.Visible)
             ? Visibility.Visible : Visibility.Collapsed;
@@ -388,7 +433,9 @@ internal sealed partial class DeviceHubPanel : UserControl, IDisposable
     {
         switch (_page)
         {
-            case 0: await LoadInfoAsync(op); break;
+            case 0:
+                if (!await LoadInfoAsync(op)) { _loadedPages.Remove(0); return; }
+                break;
             case 1: await LoadAppsAsync(op); break;
             case 2: await LoadProfilesAsync(op); break;
             case 3: await RefreshFilesAsync(op); break;

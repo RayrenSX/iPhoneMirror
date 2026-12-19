@@ -217,7 +217,12 @@
                 <Grid x:Name="Pages" Grid.Row="2" Visibility="Collapsed">
                     <ScrollViewer x:Name="InfoPage" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
                         <StackPanel>
+                            <TextBlock Text="{DynamicResource DeviceHubScreenState}" Style="{StaticResource HubHeading}"/>
+                            <TextBlock x:Name="ScreenState" TextWrapping="Wrap" Margin="0,0,0,8"
+                                       AutomationProperties.LiveSetting="Polite"/>
                             <StackPanel x:Name="InfoRows"/>
+                            <TextBlock x:Name="InfoHelp" Text="{DynamicResource DeviceHubPanelInfoHint}"
+                                       Style="{StaticResource SettingsDescription}" TextWrapping="Wrap"/>
                             <TextBlock Style="{StaticResource HubHeading}" Text="{DynamicResource DeviceHubPanelDiagnostics}"/>
                             <WrapPanel>
                                 <Button Content="{DynamicResource DeviceHubCapabilities}" Tag="capabilities" Click="OnActionClick" Style="{StaticResource HubAction}"/>

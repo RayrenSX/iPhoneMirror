@@ -175,6 +175,9 @@ internal static partial class Program
             }
             if (args is ["--settings-public-frames", var publicSettingsOutput])
                 return RunSettingsCategoryTests(publicSettingsOutput, publicFrames: true);
+            if (args is ["--tooltip-hover", var tipOutput]) return RunToolTipHoverTests(tipOutput);
+            if (args is ["--preference-clicks", var clickOutput])
+                return RunSettingsCategoryTests(clickOutput, preferenceClicks: true);
             if (args is ["--settings-categories", var settingsOutput])
                 return RunSettingsCategoryTests(settingsOutput);
             if (args is ["--proxy-settings", var proxySettingsOutput]) return RunProxySettingsTests(proxySettingsOutput);

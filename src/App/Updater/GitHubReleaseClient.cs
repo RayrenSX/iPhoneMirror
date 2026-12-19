@@ -140,12 +140,15 @@ internal sealed class GitHubReleaseClient : IDisposable
         TimeSpan.FromSeconds(12);
     private static readonly TimeSpan DownloadStallTimeout = TimeSpan.FromSeconds(30);
     private const int MaximumRankedRoutes = 4;
+    private static readonly Uri GiteeManifest = new(
+        "https://gitee.com/RayrenSX/Mirract/raw/main/updates/releases.json");
     private static readonly (string Name, Uri Uri)[] ReleaseEndpoints =
     [
         ("github-api", new Uri(
             "https://api.github.com/repos/RayrenSX/iPhoneMirror/releases?per_page=20")),
         ("github-raw", new Uri(
             "https://raw.githubusercontent.com/RayrenSX/iPhoneMirror/main/updates/releases.json")),
+        ("gitee-raw", GiteeManifest),
     ];
     // MoreTools snapshot from 2026-08-15, excluding private nodes at their
     // operators' request. The trusted GitHub URL is appended separately.
@@ -352,40 +355,45 @@ internal sealed class GitHubReleaseClient : IDisposable
             ("stable", settings.NotifyStableReleases),
             ("prerelease", settings.NotifyPrereleaseReleases),
             ("mirror_fallback", settings.AllowMirrorFallback));
-        Exception? lastError = null;
-        var endpointCount = settings.AllowMirrorFallback
-            ? ReleaseEndpoints.Length
-            : 1;
-        for (var index = 0; index < endpointCount; ++index)
-        {
-            var endpoint = ReleaseEndpoints[index];
-            try
-            {
-                var json = await ReadReleaseListAsync(endpoint.Uri, cancellationToken);
-                var release = ReleaseParser.ParseLatest(json,
-                    settings.NotifyStableReleases,
-                    settings.NotifyPrereleaseReleases, requiredAsset);
-                DiagnosticLogger.Info("updater", "release_check_complete",
-                    ("release", release?.TagName ?? "none"),
-                    ("endpoint", endpoint.Name));
-                return release;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception error) when (error is HttpRequestException or
-                                           OperationCanceledException or
-                                           InvalidDataException or JsonException)
-            {
-                lastError = error;
-                DiagnosticLogger.Exception("updater", "release_endpoint_failed",
-                    error, ("endpoint", endpoint.Name));
-            }
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        var endpoints = ReleaseEndpoints.Take(settings.AllowMirrorFallback ? ReleaseEndpoints.Length : 1);
+        var results = await Task.WhenAll(endpoints.Select(endpoint =>
+            CheckEndpointAsync(endpoint, settings, requiredAsset, cancellationToken)));
+        cancellationToken.ThrowIfCancellationRequested();
 
-        throw new HttpRequestException(
-            LocalizationService.Get("UpdateEndpointsUnavailable"), lastError);
+        // Manifests can lag during publication. Preserve endpoint priority on equal versions.
+        var best = results.Where(result => result.Error is null)
+            .OrderByDescending(result => result.Release?.Version).FirstOrDefault();
+        if (best.Name is null)
+            throw new HttpRequestException(
+                LocalizationService.Get("UpdateEndpointsUnavailable"), results[0].Error);
+        DiagnosticLogger.Info("updater", "release_check_complete",
+            ("release", best.Release?.TagName ?? "none"), ("endpoint", best.Name));
+        return best.Release;
+    }
+
+    private async Task<(string Name, ReleaseInfo? Release, Exception? Error)> CheckEndpointAsync(
+        (string Name, Uri Uri) endpoint, UpdateSettings settings,
+        ReleaseAssetRequirement requiredAsset, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var json = await ReadReleaseListAsync(endpoint.Uri, cancellationToken);
+            var release = ReleaseParser.ParseLatest(json, settings.NotifyStableReleases,
+                settings.NotifyPrereleaseReleases, requiredAsset);
+            return (endpoint.Name, release, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or
+                                       OperationCanceledException or InvalidDataException or JsonException)
+        {
+            DiagnosticLogger.Exception("updater", "release_endpoint_failed",
+                error, ("endpoint", endpoint.Name));
+            return (endpoint.Name, null, error);
+        }
     }
 
     private async Task<string> ReadReleaseListAsync(Uri endpoint,
@@ -397,7 +405,9 @@ internal sealed class GitHubReleaseClient : IDisposable
             HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         var finalUri = response.RequestMessage?.RequestUri;
         if (finalUri is null || finalUri.Scheme != Uri.UriSchemeHttps ||
-            !finalUri.Host.Equals(endpoint.Host, StringComparison.OrdinalIgnoreCase))
+            !finalUri.IsDefaultPort || finalUri.AbsolutePath != endpoint.AbsolutePath ||
+            (finalUri.Host != endpoint.Host &&
+             !(endpoint == GiteeManifest && finalUri.Host == "raw.giteeusercontent.com")))
             throw new InvalidDataException(LocalizationService.Get("UpdateUntrustedRedirect"));
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength is > MaximumReleaseListCharacters)

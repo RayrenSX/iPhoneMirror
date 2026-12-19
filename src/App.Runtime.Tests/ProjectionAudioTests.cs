@@ -46,6 +46,7 @@ internal static partial class Program
             void Select(DeviceViewModel? device)
             {
                 SetKeyboardField(vm, "_selectedDevice", device);
+                KeyboardCall(vm, "OnPropertyChanged", nameof(vm.SelectedDevice));
                 KeyboardCall(vm, "NotifyProjectionAudio");
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
             }
@@ -72,8 +73,8 @@ internal static partial class Program
                     "Both settings entrances must show OBS even before USB capture starts.");
                 T Control<T>(ProjectionAudioSettings panel, string name) where T : FrameworkElement =>
                     (T)panel.FindName(name);
-                var route = Control<ComboBox>(mainControls, "RoutePicker");
-                var floatingRoute = Control<ComboBox>(floatingControls, "RoutePicker");
+                var route = Control<ListBox>(mainControls, "RoutePicker");
+                var floatingRoute = Control<ListBox>(floatingControls, "RoutePicker");
                 var buffer = Control<ComboBox>(mainControls, "BufferPicker");
                 var sync = Control<CheckBox>(floatingControls, "LipSyncCheckBox");
                 var volume = Control<Slider>(floatingControls, "VolumeSlider");
@@ -104,8 +105,21 @@ internal static partial class Program
                     Control<CheckBox>(mainControls, "LipSyncCheckBox").IsChecked == true,
                     "Timing controls must persist and synchronize between settings entrances.");
 
+                void CheckObs(bool enabled, string status)
+                {
+                    foreach (var panel in new[] { obsPanel, floatingObsPanel })
+                        InteractionAssert(FindVisualDescendants<CheckBox>(panel).Single().IsEnabled == enabled &&
+                            FindVisualDescendants<TextBlock>(panel).Any(t => t.IsVisible && t.Text == LocalizationService.Get(status)),
+                            $"OBS switch or status mismatch for {status}.");
+                }
+                CheckObs(false, "BluetoothObsOff");
+                app.RefreshInterfaceDescriptionVisibility(hidden: true);
                 route.SelectedIndex = 1;
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+                InteractionAssert(!vm.HasCaptureSession, "Expected a device without a running capture.");
+                CheckObs(true, "BluetoothObsAvailable");
+                KeyboardCall(vm, "NotifyProjectionAudio");
+                CheckObs(true, "BluetoothObsAvailable");
                 InteractionAssert(floatingRoute.SelectedIndex == 1 && floatingRoute.IsEnabled &&
                     mainWindowsAudio.Visibility == Visibility.Collapsed &&
                     floatingWindowsAudio.Visibility == Visibility.Collapsed &&
@@ -117,6 +131,23 @@ internal static partial class Program
 
                 route.SelectedIndex = 0;
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+                CheckObs(false, "BluetoothObsOff");
+                AssertRouteHint("ProjectionAudioWindowsHint", Visibility.Collapsed);
+                InteractionAssert(vm.SettingsStatus != LocalizationService.Get("ProjectionAudioWindowsRequested"),
+                    "Changing output must not put a playback confirmation below GPU settings.");
+                foreach (Window surface in new Window[] { main, floating })
+                {
+                    var description = FindVisualDescendants<TextBlock>(surface).Single(t =>
+                        System.Windows.Data.BindingOperations.GetBinding(t, TextBlock.TextProperty)?.Path.Path == "VideoSettingsDescription");
+                    KeyboardCall(vm, "SetSettingsStatus", "StatusDefaultSettings", Array.Empty<object>());
+                    InteractionAssert(description.Visibility == Visibility.Collapsed, "Video description ignored hidden setting.");
+                    app.RefreshInterfaceDescriptionVisibility(hidden: false);
+                    InteractionAssert(description.Visibility == Visibility.Visible, "Video description did not return.");
+                    app.RefreshInterfaceDescriptionVisibility(hidden: true);
+                    KeyboardCall(vm, "SetSettingsStatus", "SetupSaveFailed", Array.Empty<object>());
+                    InteractionAssert(vm.VideoSettingsFeedbackVisibility == Visibility.Visible, "Video errors must stay visible.");
+                    KeyboardCall(vm, "SetRawSettingsStatus", string.Empty);
+                }
                 InteractionAssert(floatingRoute.SelectedIndex == 0 &&
                     mainWindowsAudio.Visibility == Visibility.Visible &&
                     floatingWindowsAudio.Visibility == Visibility.Visible &&
@@ -126,6 +157,31 @@ internal static partial class Program
                 floatingControls.BringIntoView();
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(350));
                 SaveWindowRender(floating, Path.Combine(output, "projection-audio.png"));
+                foreach (var theme in new[] { AppTheme.Light, AppTheme.Dark })
+                {
+                    ThemeService.Apply(theme);
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(220));
+                    foreach (var panel in new[] { mainControls, floatingControls })
+                    {
+                        panel.BringIntoView();
+                        AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+                        panel.UpdateLayout();
+                        var picker = Control<ComboBox>(panel, "BufferPicker");
+                        var toggle = Control<CheckBox>(panel, "LipSyncCheckBox");
+                        var label = FindVisualDescendants<TextBlock>(picker).First(t =>
+                            t.Text == LocalizationService.Get("ProjectionAudioBuffer"));
+                        var syncLabel = (TextBlock)toggle.Content;
+                        InteractionAssert(Math.Abs(label.TranslatePoint(default, panel).X -
+                            syncLabel.TranslatePoint(default, panel).X) < 2, "Buffer and sync rows do not align.");
+                        var window = Window.GetWindow(panel);
+                        var file = Path.Combine(output, $"audio-{theme}-{(panel == mainControls ? "main" : "floating")}.png");
+                        SaveWindowRender(window, file);
+                        var start = panel.TranslatePoint(default, window);
+                        File.WriteAllText(Path.ChangeExtension(file, ".bounds"),
+                            $"{(int)start.X} {(int)start.Y} {(int)panel.ActualWidth} {(int)panel.ActualHeight}");
+                    }
+                }
+
 
                 app.RefreshInterfaceDescriptionVisibility(hidden: true);
                 AssertRouteHint("ProjectionAudioWindowsHint", Visibility.Collapsed);

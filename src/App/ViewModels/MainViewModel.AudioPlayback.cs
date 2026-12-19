@@ -67,7 +67,6 @@ internal sealed partial class MainViewModel
             if (!ApplyProjectionAudio(state, (uint)state.AudioBuffer, state.SyncAudioPreview, value)) return;
             state.AudioOnDevice = value;
             NotifyProjectionAudio();
-            SetSettingsStatus(value ? "ProjectionAudioDeviceRequested" : "ProjectionAudioWindowsRequested");
         }
     }
 

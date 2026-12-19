@@ -7,8 +7,11 @@ namespace IPhoneMirror.App.Services;
 /// <summary>Image conversion for the Windows ⇄ iPhone clipboard sync.</summary>
 internal static class ClipboardImageCodec
 {
-    // Matches the bridge's MAX_HOST_CLIPBOARD_IMAGE_BYTES (4 MiB frame, base64).
+    // Keep the full bridge limit for incoming images.
     internal const int MaxDeviceImageBytes = 2_800_000;
+    // iOS 18 can acknowledge a SET over 1 MiB but return only the image type
+    // on PULL, even with allResolved. Leave space for the pasteboard envelope.
+    internal const int MaxInlineImageBytes = 1024 * 1024 - 4096;
     private const int MinEdgePixels = 256;
 
     internal static BitmapSource Decode(byte[] data)
@@ -35,11 +38,11 @@ internal static class ClipboardImageCodec
     }
 
     /// <summary>
-    /// PNG when it fits the bridge frame; otherwise JPEG, scaled down until it
+    /// PNG when it fits the inline pasteboard budget; otherwise JPEG, scaled down until it
     /// fits. <paramref name="note"/> describes any reduction for the log.
     /// </summary>
     internal static (string Uti, byte[] Data) EncodeForDevice(BitmapSource image,
-        out string? note, int maxBytes = MaxDeviceImageBytes)
+        out string? note, int maxBytes = MaxInlineImageBytes)
     {
         note = null;
         var png = EncodePng(image);

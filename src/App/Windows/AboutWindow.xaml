@@ -42,7 +42,7 @@
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
                 </Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True">
+                <Trigger Property="chrome:KeyboardFocusCue.Visible" Value="True">
                     <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
                 </Trigger>
             </Style.Triggers>
@@ -113,6 +113,7 @@
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <TextBlock Text="{DynamicResource AppDisplayName}" Style="{StaticResource SubWindowTitle}"/>
                                     <Button x:Name="AboutVersionButton" Content="{Binding VersionText}"
+                                            ToolTip="{Binding BuildDetails}"
                                             Click="OnVersionClick" Background="Transparent" BorderThickness="0" Padding="0"
                                             HorizontalAlignment="Left" MinHeight="24" Cursor="Hand"
                                             AutomationProperties.AutomationId="AboutVersionButton"

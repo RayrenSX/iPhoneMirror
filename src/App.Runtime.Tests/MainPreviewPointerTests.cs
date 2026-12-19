@@ -80,6 +80,9 @@ internal static partial class Program
 
             packets.SetLength(0);
             Send(0x0201, x, y);
+            // Capture can leave a queued hover from another button state.
+            // It must not replace a drag sample sent directly to the preview.
+            InteractionAssert(UnfixPostMessage(hwnd, 0x0200, 0, 0), "Could not queue the hover fixture.");
             Send(0x0200, x, y + 30);
             AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
             Send(0x0202, x, y + 30);
@@ -87,7 +90,7 @@ internal static partial class Program
             touches = ReadPreviewTouchPackets(packets);
             InteractionAssert(touches.Select(p => p.Action).SequenceEqual(new[] { "down", "move", "up" }) &&
                 touches[1].Y > touches[0].Y,
-                $"{context}: a main-preview drag must preserve the contact and movement.");
+                $"{context}: a main-preview drag must preserve the contact and movement. Packets {string.Join(", ", touches)}");
 
             packets.SetLength(0);
             Send(0x0201, x, y);
@@ -308,8 +311,13 @@ internal static partial class Program
         var preview = (Controls.NativePreviewHost)window.FindName("MainPreviewHost");
         var foreground = KeyboardField(window, "_keyboardForegroundWindow");
         var focus = KeyboardField(window, "_keyboardFocusedWindow");
+        var vm = KeyboardField(window, "_viewModel");
+        var previousWidth = KeyboardField(vm, "_sourceVideoWidth");
+        var previousHeight = KeyboardField(vm, "_sourceVideoHeight");
         try
         {
+            SetKeyboardField(vm, "_sourceVideoWidth", 390u);
+            SetKeyboardField(vm, "_sourceVideoHeight", 844u);
             SetKeyboardField(window, "_keyboardForegroundWindow",
                 (Func<nint>)(() => new WindowInteropHelper(window).Handle));
             SetKeyboardField(window, "_keyboardFocusedWindow", (Func<nint>)(() => preview.WindowHandle));
@@ -334,6 +342,8 @@ internal static partial class Program
             preview.ClearValue(FrameworkElement.HeightProperty);
             SetKeyboardField(window, "_keyboardForegroundWindow", foreground);
             SetKeyboardField(window, "_keyboardFocusedWindow", focus);
+            SetKeyboardField(vm, "_sourceVideoWidth", previousWidth);
+            SetKeyboardField(vm, "_sourceVideoHeight", previousHeight);
         }
     }
 
@@ -373,6 +383,7 @@ internal static partial class Program
         try
         {
             TestNativeMouseShortcuts(window, packets, handle, centerX, centerY, context + "/independent");
+            TestBackgroundInput(window, preview, device, packets, centerX, centerY, context);
             // Exercise Bluetooth's native right-button forwarding with the same
             // in-memory action transport; no real Bluetooth device is needed.
             touchEnabled = false;
@@ -453,6 +464,22 @@ internal static partial class Program
             {
                 KeyboardCall(window, "FocusControlDevice", KeyboardField(window, "ActiveInputDeviceUdid"),
                     context.EndsWith("/independent") ? hwnd : (nint)0);
+                TestFingerShortcuts(window, bindings, packets, hwnd, x, y, context);
+                if (!context.EndsWith("/independent"))
+                {
+                    KeyboardCall(window, "ConfigureKeyboardShortcuts", bindings);
+                    AwaitMapping((Task)KeyboardField(window, "_keyboardHandoff"));
+                    packets.SetLength(0);
+                    var point = (nint)((y << 16) | (x & 0xffff));
+                    foreach (var (down, up) in new[] { (0x0204, 0x0205), (0x0207, 0x0208) })
+                    {
+                        PreviewStyleSendMessage(hwnd, down, 0, point);
+                        PreviewStyleSendMessage(hwnd, up, 0, point);
+                    }
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
+                    InteractionAssert(ReadPreviewTouchPackets(packets).Length == 0,
+                        $"{context}: unbound right/middle clicks tapped the device.");
+                }
                 bindings[Services.BluetoothShortcutAction.SwipeBack] = Services.KeyboardShortcut.HomeDefault;
                 KeyboardCall(window, "ConfigureKeyboardShortcuts", bindings);
                 AwaitMapping((Task)KeyboardField(window, "_keyboardHandoff"));

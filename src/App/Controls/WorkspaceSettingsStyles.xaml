@@ -74,7 +74,7 @@
                 <ControlTemplate TargetType="ScrollViewer">
                     <Grid Background="Transparent" ClipToBounds="True">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="4"/><ColumnDefinition Width="10"/></Grid.ColumnDefinitions>
-                        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="0,0,1,0"
                             Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
                             CanContentScroll="{TemplateBinding CanContentScroll}"/>
                         <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="2" Style="{StaticResource SettingsScrollBar}"
@@ -154,8 +154,160 @@
         <Setter Property="CornerRadius" Value="12"/>
     </Style>
 
+    <Style x:Key="PreferenceChoice" TargetType="ComboBoxItem">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBoxItem">
+                    <Border x:Name="Option" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                            CornerRadius="7" Padding="10,6" MinHeight="36">
+                        <DockPanel>
+                            <Path x:Name="Mark" DockPanel.Dock="Right" Data="M 0,5 L 4,9 L 12,0"
+                                  Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8"
+                                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  VerticalAlignment="Center" Margin="10,0,1,0" Visibility="Hidden"/>
+                            <TextBlock Text="{TemplateBinding Content}" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Option" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Option" Property="Background" Value="{DynamicResource WorkspaceItemSelectedBrush}"/>
+                            <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="chrome:KeyboardFocusCue.Visible" Value="True">
+                            <Setter TargetName="Option" Property="BorderBrush" Value="{DynamicResource FocusStrokeBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- These selectors use plain localized strings and share the full row as a hit target. -->
+    <Style x:Key="PreferenceRow" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <Setter Property="MinHeight" Value="44"/>
+        <Setter Property="MaxDropDownHeight" Value="360"/>
+        <Setter Property="ItemContainerStyle" Value="{StaticResource PreferenceChoice}"/>
+        <Setter Property="FocusVisualStyle">
+            <Setter.Value>
+                <Style TargetType="Control">
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="Control">
+                                <Border CornerRadius="7" Margin="4,3" BorderThickness="2"
+                                        BorderBrush="{DynamicResource FocusStrokeBrush}" IsHitTestVisible="False"/>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBox">
+                    <Grid Background="Transparent" Cursor="Hand">
+                        <Border x:Name="Row" Background="Transparent" CornerRadius="7" Margin="4,3" Padding="8,6">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2*"/>
+                                    <ColumnDefinition Width="3*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Path=(AutomationProperties.Name), RelativeSource={RelativeSource TemplatedParent}}"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
+                                <TextBlock Grid.Column="1" Text="{Binding SelectedItem.Content, RelativeSource={RelativeSource TemplatedParent}}"
+                                           Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center"
+                                           TextAlignment="Right" TextWrapping="Wrap"/>
+                                <Path Grid.Column="2" x:Name="Chevron" Margin="12,0,3,0" VerticalAlignment="Center"
+                                      Data="M 0,0 L 4,4 L 8,0" Stroke="{DynamicResource MutedTextBrush}"
+                                      StrokeThickness="1.3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            </Grid>
+                        </Border>
+                        <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True"
+                               PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
+                               IsOpen="{TemplateBinding IsDropDownOpen}">
+                            <Border Background="{DynamicResource PanelRaisedBrush}" CornerRadius="10" Padding="4"
+                                    BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Margin="0,3"
+                                    Width="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" Focusable="False"
+                                              HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                                              CanContentScroll="False" Background="Transparent" BorderThickness="0">
+                                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsDropDownOpen" Value="True">
+                            <Setter TargetName="Chevron" Property="Data" Value="M 0,4 L 4,0 L 8,4"/>
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource WorkspaceItemSelectedBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Row" Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="PreferenceAction" TargetType="Button" BasedOn="{StaticResource SettingsActionButton}">
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="Padding" Value="4,6"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Surface" Background="Transparent" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                        <TextBlock Text="{TemplateBinding Content}" TextAlignment="Center" TextWrapping="Wrap"
+                                   VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource WorkspaceItemSelectedBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource ControlPressedBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Surface" Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <DataTemplate x:Key="PreviewInputSettings">
+        <StackPanel>
+            <TextBlock Text="{DynamicResource PreviewInputTitle}" Style="{StaticResource ControlSectionTitle}"/>
+            <Border Style="{StaticResource SettingsOptionsCard}">
+                <StackPanel>
+                    <CheckBox Style="{StaticResource SettingsSwitchRow}" IsChecked="{Binding FrameButtonsEnabled, Mode=TwoWay}"
+                              AutomationProperties.AutomationId="FrameButtonsCheckBox" AutomationProperties.Name="{DynamicResource FrameButtonsLabel}">
+                        <TextBlock Text="{DynamicResource FrameButtonsLabel}" TextWrapping="Wrap"/>
+                    </CheckBox>
+                    <TextBlock Text="{DynamicResource FrameButtonsDescription}" Style="{StaticResource SettingsDescription}" Margin="12,0,12,10"/>
+                    <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
+                    <CheckBox Style="{StaticResource SettingsSwitchRow}" IsChecked="{Binding BackgroundPreviewInput, Mode=TwoWay}"
+                              AutomationProperties.AutomationId="BackgroundPreviewInputCheckBox">
+                        <TextBlock Text="{DynamicResource BackgroundPreviewInput}" TextWrapping="Wrap"/>
+                    </CheckBox>
+                    <TextBlock Text="{DynamicResource BackgroundPreviewInputDescription}" Style="{StaticResource SettingsDescription}" Margin="12,0,12,10"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </DataTemplate>
+
     <DataTemplate x:Key="ControlInputSettings">
-        <Border Style="{StaticResource ControlSectionCard}">
+        <Border Style="{StaticResource SettingsOpeningSection}">
             <StackPanel>
                 <controls:ControlInputModePicker/>
                 <TextBlock Text="{Binding ControlInputHint}" Style="{StaticResource SettingsDescription}"
@@ -192,15 +344,6 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <Border Style="{StaticResource SettingsOptionsCard}">
-                    <CheckBox Style="{StaticResource SettingsSwitchRow}"
-                              IsChecked="{Binding FrameButtonsEnabled, Mode=TwoWay}"
-                              AutomationProperties.AutomationId="FrameButtonsCheckBox"
-                              AutomationProperties.Name="{DynamicResource FrameButtonsLabel}">
-                        <TextBlock Text="{DynamicResource FrameButtonsLabel}" TextWrapping="Wrap"/>
-                    </CheckBox>
-                </Border>
-                <TextBlock Text="{DynamicResource FrameButtonsDescription}" Style="{StaticResource SettingsDescription}"/>
             </StackPanel>
         </Border>
     </DataTemplate>
@@ -346,6 +489,7 @@
     </DataTemplate>
 
     <Style x:Key="SettingsCategoryTab" TargetType="RadioButton">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
         <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="FontSize" Value="{DynamicResource CaptionFontSize}"/>
@@ -367,6 +511,7 @@
     </Style>
 
     <Style x:Key="UsbModeTabItem" TargetType="ListBoxItem">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         <Setter Property="VerticalContentAlignment" Value="Stretch"/>
         <Setter Property="Margin" Value="2"/>
@@ -465,24 +610,113 @@
         </Setter>
     </Style>
 
+    <Style x:Key="ProjectionProtocolItem" TargetType="ListBoxItem" BasedOn="{StaticResource UsbModeTabItem}">
+        <Setter Property="Padding" Value="4,7"/>
+        <Setter Property="AutomationProperties.Name" Value="{Binding Label}"/>
+    </Style>
+
+    <Style x:Key="ProjectionInfoButton" TargetType="Button" BasedOn="{StaticResource UsbModeInfoButton}">
+        <Setter Property="Width" Value="30"/>
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="Margin" Value="2,-4,0,-4"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid Background="Transparent">
+                        <controls:ThemedSymbolIcon Symbol="Info24" FontSize="15"
+                            Foreground="{TemplateBinding Foreground}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Opacity" Value="0.75"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="ProtocolIcon" TargetType="Border">
+        <Setter Property="Width" Value="32"/>
+        <Setter Property="Margin" Value="0,0,6,0"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="VerticalAlignment" Value="Stretch"/>
+    </Style>
+
+    <Style x:Key="ProtocolWiredIcon" TargetType="Border" BasedOn="{StaticResource ProtocolIcon}">
+        <Setter Property="ToolTip" Value="{DynamicResource ProtocolWiredLabel}"/>
+        <Setter Property="AutomationProperties.Name" Value="{DynamicResource ProtocolWiredLabel}"/>
+        <Setter Property="Background">
+            <Setter.Value>
+                <DrawingBrush Stretch="None">
+                    <DrawingBrush.Drawing>
+                        <GeometryDrawing Geometry="M -3,-10 V -5 M 3,-10 V -5 M -6,-5 H 6 V 1 Q 6,5 2,5 H -2 Q -6,5 -6,1 Z M 0,5 V 10">
+                            <GeometryDrawing.Pen>
+                                <Pen Brush="{DynamicResource MutedTextBrush}" Thickness="1.6" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/>
+                            </GeometryDrawing.Pen>
+                        </GeometryDrawing>
+                    </DrawingBrush.Drawing>
+                </DrawingBrush>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="ProtocolWirelessIcon" TargetType="Border" BasedOn="{StaticResource ProtocolIcon}">
+        <Setter Property="ToolTip" Value="{DynamicResource ProtocolWirelessLabel}"/>
+        <Setter Property="AutomationProperties.Name" Value="{DynamicResource ProtocolWirelessLabel}"/>
+        <Setter Property="Background">
+            <Setter.Value>
+                <DrawingBrush Stretch="None">
+                    <DrawingBrush.Drawing>
+                        <GeometryDrawing Geometry="M -10,-3 Q 0,-12 10,-3 M -7,0 Q 0,-6 7,0 M -4,3 Q 0,0 4,3 M -0.5,6 L 0.5,6">
+                            <GeometryDrawing.Pen>
+                                <Pen Brush="{DynamicResource MutedTextBrush}" Thickness="1.8" StartLineCap="Round" EndLineCap="Round"/>
+                            </GeometryDrawing.Pen>
+                        </GeometryDrawing>
+                    </DrawingBrush.Drawing>
+                </DrawingBrush>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <DataTemplate x:Key="ProtocolOptionLabel">
+        <TextBlock Text="{Binding CompactLabel}" TextAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"
+                   FontSize="{DynamicResource FontSize13}"
+                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+    </DataTemplate>
+
+    <Style x:Key="ProjectionProtocolBar" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource ControlFillBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="12"/>
+        <Setter Property="Margin" Value="0,3"/>
+        <Setter Property="Padding" Value="2"/>
+    </Style>
+
+    <DataTemplate x:Key="WirelessProtocolPicker">
+        <ListBox AutomationProperties.Name="{DynamicResource WirelessBackendLabel}"
+                 AutomationProperties.AutomationId="WirelessBackendList"
+                 ItemsSource="{Binding WirelessReceiverBackends}"
+                 SelectedItem="{Binding SelectedWirelessReceiverBackend, Mode=TwoWay}"
+                 ItemContainerStyle="{StaticResource ProjectionProtocolItem}" ItemTemplate="{StaticResource ProtocolOptionLabel}"
+                 Background="Transparent" BorderThickness="0" Padding="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <UniformGrid Rows="1" Columns="2"/>
+                </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+        </ListBox>
+    </DataTemplate>
+
     <DataTemplate x:Key="WirelessSettingsForm">
         <StackPanel>
-            <StackPanel>
+            <Border Style="{StaticResource ControlSectionCard}">
                 <TextBlock Text="{DynamicResource WirelessReceiverTitle}" Style="{StaticResource ControlSectionTitle}"/>
-                <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Margin="0,4,0,0"
-                    TextWrapping="Wrap"
-                    Text="{DynamicResource WirelessServiceAlwaysOn}"
-                    HorizontalAlignment="Left"
-                    VerticalAlignment="Center"
-                    Foreground="{DynamicResource MutedTextBrush}"
-                    FontSize="{DynamicResource CaptionFontSize}"/>
-            </StackPanel>
-            <TextBlock Text="{DynamicResource WirelessReceiverNameLabel}" Style="{StaticResource DetailLabel}" Margin="0,10,0,5"/>
-            <TextBox AutomationProperties.Name="{DynamicResource WirelessReceiverNameLabel}"
-                AutomationProperties.AutomationId="WirelessReceiverNameTextBox"
-                Text="{Binding WirelessReceiverName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                Style="{StaticResource ReceiverTextBox}"
-                MaxLength="63"/>
+            </Border>
+            <TextBlock Text="{DynamicResource WirelessServiceAlwaysOn}" Style="{StaticResource SettingsDescription}" Margin="0,4,0,0"/>
             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource WirelessQualityFields}"/>
             <TextBlock Text="{DynamicResource WirelessResolutionHelp}" Style="{StaticResource SettingsDescription}"/>
             <UniformGrid Rows="1" Margin="0,10,0,0" Grid.IsSharedSizeScope="True">
@@ -500,11 +734,11 @@
                         <RowDefinition Height="Auto" SharedSizeGroup="ReceiverLabel"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Text="{DynamicResource WirelessBackendLabel}" Style="{StaticResource PairedSettingsLabel}"/>
-                    <ComboBox Grid.Row="1" AutomationProperties.Name="{DynamicResource WirelessBackendLabel}"
-                        AutomationProperties.AutomationId="WirelessBackendComboBox"
-                        ItemsSource="{Binding WirelessReceiverBackends}" DisplayMemberPath="Label"
-                        SelectedItem="{Binding SelectedWirelessReceiverBackend, Mode=TwoWay}"/>
+                    <TextBlock Text="{DynamicResource WirelessReceiverNameLabel}" Style="{StaticResource PairedSettingsLabel}"/>
+                    <TextBox Grid.Row="1" AutomationProperties.Name="{DynamicResource WirelessReceiverNameLabel}"
+                        AutomationProperties.AutomationId="WirelessReceiverNameTextBox"
+                        Text="{Binding WirelessReceiverName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        Style="{StaticResource ReceiverTextBox}" MaxLength="63"/>
                 </Grid>
                 <Grid Visibility="{Binding WirelessRaopPortVisibility}" Margin="4,0,0,0">
                     <Grid.RowDefinitions>
@@ -521,8 +755,7 @@
             <StackPanel Visibility="{Binding WirelessRaopPortVisibility}">
                 <TextBlock Text="{Binding WirelessRaopPortValidation}" Visibility="{Binding WirelessRaopPortValidationVisibility}"
                            TextWrapping="Wrap" Foreground="{DynamicResource ErrorBrush}" FontSize="{DynamicResource CaptionFontSize}" Margin="0,5,0,0"/>
-                <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource WirelessRaopPortHelp}" TextWrapping="Wrap"
-                           Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}" Margin="0,5,0,0"/>
+                <TextBlock Text="{DynamicResource WirelessRaopPortHelp}" Style="{StaticResource SettingsDescription}" Margin="0,5,0,0"/>
             </StackPanel>
             <Button Margin="0,10,0,0"
                 Content="{DynamicResource ApplyWirelessSettings}"
@@ -545,12 +778,6 @@
                 FontSize="{DynamicResource CaptionFontSize}"
                 TextWrapping="Wrap"
                 Margin="1,4,0,0"/>
-            <CheckBox Margin="0,12,0,0" IsChecked="{Binding ClickWake, Mode=TwoWay}"
-                      AutomationProperties.AutomationId="ClickWakeCheckBox">
-                <TextBlock Text="{DynamicResource ClickWake}" TextWrapping="Wrap"/>
-            </CheckBox>
-            <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource WakeHelp}" TextWrapping="Wrap" Margin="0,5,0,0"
-                       Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
         </StackPanel>
     </DataTemplate>
 </ResourceDictionary>

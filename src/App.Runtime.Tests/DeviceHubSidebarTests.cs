@@ -32,6 +32,7 @@ internal static partial class Program
         var theme = ThemeService.Preference;
         var window = CreateWorkspaceTestWindow(app, includeNativePreview: false);
         // Keep the placement assertions on-screen when the startup monitor is narrower than the fixture.
+        window.Width = Math.Min(window.Width, SystemParameters.WorkArea.Width);
         window.Left = SystemParameters.WorkArea.Left;
         window.Top = SystemParameters.WorkArea.Top;
         var vm = (MainViewModel)KeyboardField(window, "_viewModel");

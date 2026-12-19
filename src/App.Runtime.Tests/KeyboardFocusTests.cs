@@ -295,6 +295,9 @@ internal static partial class Program
         Require(keys.Contains(5), "Focused Raw Input was dropped.");
         Key("Reset");
         Key("Up", 0x42);
+        // A reset queues a release on the old route. Drain it before measuring
+        // the raw/fallback pair, or the release can look like a duplicate key.
+        AwaitMapping((Task)KeyboardField(window, "_keyboardHandoff"));
         // Keyboard Raw Input retains WPF legacy messages as a fallback. The
         // fallback paired with the raw packet must be consumed rather than
         // generating a second HID keyboard report.
@@ -309,6 +312,7 @@ internal static partial class Program
             "A WPF fallback duplicated a keyboard Raw Input report.");
         Key("Reset");
         Key("Up", 0x42);
+        AwaitMapping((Task)KeyboardField(window, "_keyboardHandoff"));
         // Raw Input emits VK_CONTROL while WPF identifies the same physical
         // key as VK_LCONTROL/VK_RCONTROL. Those forms must share the fallback
         // token as well, otherwise Ctrl+V sends duplicate modifier reports.
@@ -322,7 +326,7 @@ internal static partial class Program
             System.Windows.Input.Key.LeftCtrl, Enum.Parse(kindType, "Down"))!;
         AdvanceDispatcher(TimeSpan.FromMilliseconds(80));
         Require(rawFallbackHandled && packets.Length == rawPacketLength,
-            "A WPF control fallback duplicated a keyboard Raw Input report.");
+            $"A WPF control fallback duplicated a keyboard Raw Input report. Handled={rawFallbackHandled}, bytes={rawPacketLength}->{packets.Length}.");
         Key("Reset");
         Key("Up", 0x11);
         SetKeyboardField(raw, "VirtualKey", (ushort)0x42);

@@ -436,10 +436,30 @@ internal sealed partial class DeviceHubPanel
         await LoadProfilesAsync(op);
     }
 
-    private async Task LoadInfoAsync(Operation op)
+    private async Task<bool> LoadInfoAsync(Operation op)
     {
-        var result = await op.Call("device_info");
+        // The bridge admits one request at a time. Read the small status first
+        // so a slow or failed inventory cannot leave a permanent busy label.
+        await ReadScreenStateAsync(op);
+        JsonElement result;
+        try
+        {
+            result = await op.Call("device_info");
+            if (result.ValueKind != JsonValueKind.Object) throw new InvalidDataException();
+        }
+        catch (Exception error) when (error is AutomationException or IOException or TimeoutException or
+            OperationCanceledException or InvalidDataException or InvalidOperationException or JsonException)
+        {
+            op.Check();
+            InfoRows.Children.Clear();
+            InfoRows.Children.Add(Label("InfoReadFailed"));
+            InfoHelp.Text = "";
+            StatusText.Text = "";
+            _viewModel.AddDiagnosticLog("Device information: " + error.GetType().Name);
+            return false;
+        }
         InfoRows.Children.Clear();
+        InfoHelp.SetResourceReference(TextBlock.TextProperty, "DeviceHubPanelInfoHint");
         foreach (var (domain, title, fields) in new[]
         {
             ("device", "PanelDeviceDetails", new[] { "DeviceName", "ProductType", "ProductVersion", "BuildVersion", "SerialNumber", "UniqueDeviceID" }),
@@ -459,7 +479,8 @@ internal sealed partial class DeviceHubPanel
                 AddDetail(InfoRows, "PanelField_" + key, display, localized: true);
             }
         }
-        StatusText.Text = L("PanelInfoHint");
+        StatusText.Text = "";
+        return true;
     }
     private static string FormatBytes(long size) => size >= 1024L * 1024 * 1024 ? (size / (1024d * 1024 * 1024)).ToString("0.0", CultureInfo.CurrentCulture) + " GB" :
         size >= 1024 * 1024 ? (size / (1024d * 1024)).ToString("0.0", CultureInfo.CurrentCulture) + " MB" :

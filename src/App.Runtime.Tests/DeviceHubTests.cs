@@ -352,7 +352,8 @@ internal static partial class Program
         Verify((await http.GetAsync("/api/v1/devices/a/coredevice/status")).StatusCode == HttpStatusCode.NotFound, "Removed native-media endpoints must not be advertised or accepted.");
         var catalog = await (await http.GetAsync("/api/v1/hub/actions")).Content.ReadFromJsonAsync<JsonElement>();
         var actions = catalog.GetProperty("actions");
-        Verify(actions.EnumerateObject().Count() == 25 && !actions.TryGetProperty("install_app", out _) && !actions.TryGetProperty("upload_file", out _) && !actions.TryGetProperty("delete_file", out _) &&
+        Verify(actions.EnumerateObject().Count() == 26 && !actions.TryGetProperty("install_app", out _) && !actions.TryGetProperty("upload_file", out _) && !actions.TryGetProperty("delete_file", out _) &&
+            actions.GetProperty("standby_state").GetProperty("readOnly").GetBoolean() &&
             actions.GetProperty("get_settings").GetProperty("readOnly").GetBoolean() &&
             !actions.GetProperty("restart_with_metal_hud").GetProperty("readOnly").GetBoolean(), "Public action catalog exposes private host paths or wrong policy.");
         foreach (var action in DeviceHubContract.Actions.Where(p => p.Value.Public && p.Key != "launch"))

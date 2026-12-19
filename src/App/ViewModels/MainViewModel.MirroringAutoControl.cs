@@ -15,6 +15,7 @@ internal sealed class MirroringControlModeOption(ReverseControlMode mode, string
 {
     public ReverseControlMode Mode { get; } = mode;
     public string Label => LocalizationService.Get(resourceKey);
+    public override string ToString() => Label;
     public event PropertyChangedEventHandler? PropertyChanged;
     internal void NotifyLanguageChanged() =>
         PropertyChanged?.Invoke(this, new(nameof(Label)));
@@ -34,6 +35,7 @@ internal sealed partial class MainViewModel
     public IReadOnlyList<MirroringControlModeOption> MirroringAutoControlModes { get; } =
     [
         new(ReverseControlMode.None, "MirroringAutoControlOff"),
+        new(ReverseControlMode.Automatic, "MirroringAutoControlAutomatic"),
         new(ReverseControlMode.Bluetooth, "BluetoothControlLabel"),
         new(ReverseControlMode.Usb, "WiredControlLabel"),
         new(ReverseControlMode.Wireless, "WirelessControlLabel"),
@@ -80,7 +82,8 @@ internal sealed partial class MainViewModel
         state.AutoControlStreaming = status.State == CaptureState.Streaming && !status.IsVideoFramePending;
         if (_disposed || state.AutoControlAttempted || state.IsStopping || !state.HasSession ||
             !state.AutoControlStreaming) return;
-        var mode = SelectedMirroringAutoControlMode.Mode;
+        var selectedMode = SelectedMirroringAutoControlMode.Mode;
+        var mode = ResolveMirroringControlMode(selectedMode, state.Udid);
         if (mode == ReverseControlMode.None || SetupActive || !AutomationHumanAllowed(state.Udid)) return;
         if (HasActiveMirroringControl(state.Udid))
         {
@@ -98,8 +101,11 @@ internal sealed partial class MainViewModel
         Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
         {
             if (!IsCurrentSession(state, handle) || preferenceGeneration != _mirroringControlPreferenceGeneration ||
-                SelectedMirroringAutoControlMode.Mode != mode || !state.AutoControlStreaming) return;
-            if (SetupActive || !AutomationHumanAllowed(state.Udid) || IsDeviceControlBusy(state.Udid) ||
+                SelectedMirroringAutoControlMode.Mode != selectedMode) return;
+            // A discovery refresh or a pending frame may temporarily invalidate
+            // the chosen route. No startup was attempted, so allow a later poll.
+            if (!state.AutoControlStreaming || ResolveMirroringControlMode(selectedMode, state.Udid) != mode ||
+                SetupActive || !AutomationHumanAllowed(state.Udid) || IsDeviceControlBusy(state.Udid) ||
                 _bluetoothControlEnabled || _bluetoothControlStarting || _bluetoothControlStopping ||
                 _mirroringControlStartup.Contains(state.Udid))
             {
@@ -108,6 +114,15 @@ internal sealed partial class MainViewModel
             }
             _ = StartMirroringControlAsync(state.Udid, mode);
         }));
+    }
+
+    private ReverseControlMode ResolveMirroringControlMode(ReverseControlMode preference, string udid)
+    {
+        if (preference != ReverseControlMode.Automatic) return preference;
+        // USB AirPlay uses the wired source. The selected card can belong to a different stream.
+        var device = Devices.FirstOrDefault(d => DeviceViewModel.UdidEquals(d.Udid, udid));
+        if (device is null || device.IsMediaCast) return ReverseControlMode.None;
+        return IsUsbMirroringDevice(device) ? ReverseControlMode.Usb : ReverseControlMode.Wireless;
     }
 
     private bool HasActiveMirroringControl(string udid) => FindControl(udid)?.Enabled == true ||

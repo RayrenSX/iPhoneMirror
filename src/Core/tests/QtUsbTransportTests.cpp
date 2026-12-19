@@ -23,8 +23,14 @@ struct Transfer { int result; std::vector<std::uint8_t> bytes; };
 std::deque<Transfer> transfers;
 int bulk_calls{};
 int open_handles{};
+int open_calls{};
 int claims{};
 int unexpected_calls{};
+int missing_lists{};
+int list_calls{};
+int activation_requests{};
+int activation_result{};
+bool allow_activation{};
 
 void require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
@@ -60,6 +66,12 @@ int LIBUSB_CALL libusb_init(libusb_context** result) { *result = &context; retur
 void LIBUSB_CALL libusb_exit(libusb_context*) {}
 int LIBUSB_CALLV libusb_set_option(libusb_context*, libusb_option, ...) { return 0; }
 ssize_t LIBUSB_CALL libusb_get_device_list(libusb_context*, libusb_device*** result) {
+    ++list_calls;
+    if (missing_lists > 0) {
+        --missing_lists;
+        *result = devices + 1;
+        return 0;
+    }
     *result = devices; return 1;
 }
 void LIBUSB_CALL libusb_free_device_list(libusb_device**, int) {}
@@ -83,7 +95,7 @@ int LIBUSB_CALL libusb_get_config_descriptor(libusb_device*, std::uint8_t,
     libusb_config_descriptor** result) { *result = descriptor(); return 0; }
 void LIBUSB_CALL libusb_free_config_descriptor(libusb_config_descriptor*) {}
 int LIBUSB_CALL libusb_open(libusb_device*, libusb_device_handle** result) {
-    *result = &handle; ++open_handles; return 0;
+    *result = &handle; ++open_handles; ++open_calls; return 0;
 }
 void LIBUSB_CALL libusb_close(libusb_device_handle*) { --open_handles; }
 int LIBUSB_CALL libusb_get_configuration(libusb_device_handle*, int* value) { *value = 5; return 0; }
@@ -108,8 +120,12 @@ int LIBUSB_CALL libusb_set_interface_alt_setting(libusb_device_handle*, int, int
 int LIBUSB_CALL libusb_clear_halt(libusb_device_handle*, unsigned char) {
     ++unexpected_calls; return LIBUSB_ERROR_NOT_SUPPORTED;
 }
-int LIBUSB_CALL libusb_control_transfer(libusb_device_handle*, std::uint8_t, std::uint8_t,
-    std::uint16_t, std::uint16_t, unsigned char*, std::uint16_t, unsigned int) {
+int LIBUSB_CALL libusb_control_transfer(libusb_device_handle*, std::uint8_t, std::uint8_t request,
+    std::uint16_t value, std::uint16_t index, unsigned char*, std::uint16_t, unsigned int) {
+    if (allow_activation && request == 0x52 && !value && index == 2) {
+        ++activation_requests;
+        return activation_result;
+    }
     ++unexpected_calls; return LIBUSB_ERROR_NOT_SUPPORTED;
 }
 const char* LIBUSB_CALL libusb_error_name(int) { return "test USB result"; }
@@ -145,8 +161,10 @@ AppleUsbIdentity make_apple_usb_identity(const AppleUsbDevice& value) noexcept {
     return {.serial = value.serial, .topology_id = value.topology_id};
 }
 AppleUsbSelection select_apple_usb_device(std::span<const AppleUsbDevice> values,
-    const AppleUsbIdentity&, bool) noexcept {
-    return values.size() == 1 ? AppleUsbSelection{.index = 0} : AppleUsbSelection{};
+    const AppleUsbIdentity& identity, bool) noexcept {
+    return values.size() == 1 && !identity.topology_id.empty() &&
+        identity.topology_id == values.front().topology_id
+        ? AppleUsbSelection{.index = 0, .match_kind = AppleUsbMatchKind::Topology} : AppleUsbSelection{};
 }
 bool apple_usb_candidate_in_scope(std::string_view topology,
     const AppleUsbIdentity&) noexcept { return topology == "1:1"; }
@@ -159,6 +177,34 @@ UsbEndpointSet conventional_quicktime_endpoints(const AppleUsbIdentity&) noexcep
 } // namespace iPhoneMirror::transport
 
 namespace {
+void test_activation_after_preflight() {
+    using namespace iPhoneMirror::transport;
+    QtUsbContext usb(true);
+    AppleUsbIdentity id{.serial = "fixture", .topology_id = "1:1"};
+    allow_activation = true;
+    missing_lists = 2;
+    require(QtUsbConnection::enable_quicktime_configuration(usb, id) &&
+        list_calls == 3 && activation_requests == 1 && open_calls == 1 && open_handles == 0,
+        "a brief UsbDk enumeration gap must recover with one activation");
+    activation_result = LIBUSB_ERROR_NO_DEVICE;
+    require(!QtUsbConnection::enable_quicktime_configuration(usb, id) &&
+        list_calls == 4 && activation_requests == 2 && open_handles == 0,
+        "disconnect during activation must not repeat the control transfer");
+    std::stop_source cancelled;
+    cancelled.request_stop();
+    bool stopped{};
+    try { (void)QtUsbConnection::enable_quicktime_configuration(usb, id, cancelled.get_token()); }
+    catch (const std::runtime_error&) { stopped = true; }
+    require(stopped && list_calls == 4 && activation_requests == 2, "cancel before enumeration");
+    id.serial = "other";
+    bool missing{};
+    try { (void)QtUsbConnection::enable_quicktime_configuration(usb, id); }
+    catch (const std::runtime_error&) { missing = true; }
+    require(missing && list_calls == 9 && activation_requests == 2 && open_handles == 0,
+        "bounded retries must never activate a replacement device on the same port");
+    allow_activation = false;
+}
+
 void test_partial_timeout_preserves_packet_framing() {
     using namespace iPhoneMirror;
     transport::QtUsbContext usb(false);
@@ -210,6 +256,7 @@ void test_partial_timeout_preserves_packet_framing() {
 
 int main() {
     try {
+        test_activation_after_preflight();
         test_partial_timeout_preserves_packet_framing();
         std::puts("QuickTime USB transport tests passed.");
         return 0;

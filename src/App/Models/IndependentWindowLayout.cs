@@ -1,7 +1,7 @@
 namespace IPhoneMirror.App.Models;
 
 internal sealed record IndependentWindowLayout(int? X = null, int? Y = null,
-    int? Width = null, int? Height = null, bool Fixed = false)
+    int? Width = null, int? Height = null, bool Fixed = false, bool RemoveCorners = false)
 {
     internal bool HasPosition => X.HasValue && Y.HasValue;
     internal bool HasSize => Width.HasValue && Height.HasValue;

@@ -123,6 +123,12 @@ internal static partial class Program
         using var preview = (IDisposable)constructor.Invoke(values);
         var handle = (nint)type.GetProperty("Handle", InteractionMembers)!.GetValue(preview)!;
         var menu = (ContextMenu)InteractionField(preview, "_contextMenu")!;
+        var workflowRequests = 0;
+        ((Windows.NativePreviewWindow)preview).SetPreviewTools(() => { }, workflow: () => workflowRequests++);
+        var workflow = menu.Items.OfType<MenuItem>().Single(item =>
+            Equals(item.Header, Localization.LocalizationService.Get("FlowTitle")));
+        workflow.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        InteractionAssert(workflowRequests == 1 && inputs.Count == 0, "Workflow menu sent pointer input or opened twice");
         var procedure = type.GetMethod("WindowProcedure", InteractionMembers)!;
         var checks = 0;
         foreach (var layout in new[] { "normal", "fixed", "fullscreen" })

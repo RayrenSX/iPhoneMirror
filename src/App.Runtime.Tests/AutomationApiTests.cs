@@ -151,9 +151,93 @@ internal static partial class Program
         Console.WriteLine("Automation API integration tests passed.");
         return 0;
     }
+
+    private static async Task TestCaptureSubscriberLimitsAsync()
+    {
+        var events = new CaptureEvents();
+        using var fast = events.Subscribe();
+        var idle = Enumerable.Range(0, 7).Select(_ => events.Subscribe()).ToArray();
+        try
+        {
+            try
+            {
+                using var extra = events.Subscribe();
+                throw new InvalidOperationException("A ninth event listener was admitted.");
+            }
+            catch (AutomationException e) when (e.Status == 429 && e.Code == "RATE_LIMITED") { }
+
+            if (!fast.Reader.TryRead(out var initial) || initial.Name != "capture.snapshot")
+                throw new InvalidOperationException("Missing initial snapshot.");
+            for (var i = 1; i <= 65; i++)
+            {
+                events.SetStreaming("phone", i % 2 == 1);
+                if (!fast.Reader.TryRead(out var entry) || entry.Id != initial.Id + i ||
+                    entry.Name != (i % 2 == 1 ? "capture.started" : "capture.stopped"))
+                    throw new InvalidOperationException("A stalled subscriber disrupted another listener.");
+            }
+            foreach (var listener in idle)
+            {
+                var count = 0;
+                while (listener.Reader.TryRead(out _)) count++;
+                if (count != 64) throw new InvalidOperationException("Incorrect event queue bound.");
+                await listener.Reader.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+            }
+        }
+        finally { foreach (var listener in idle) listener.Dispose(); }
+        using var fresh = events.Subscribe();
+        if (!fresh.Reader.TryRead(out var snapshot) || snapshot.Name != "capture.snapshot" || snapshot.Id != 65)
+            throw new InvalidOperationException("Listener capacity did not recover with a fresh snapshot.");
+        Console.WriteLine("PASS capture subscriber limit, slow readers, sequence and recovery.");
+    }
+
+    private static async Task TestCaptureStreamAsync(HttpClient http, CaptureEvents events)
+    {
+        const string endpoint = "/api/v1/events";
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        async Task<JsonElement> Next(System.IO.StreamReader reader, string name)
+        {
+            var id = await reader.ReadLineAsync(deadline.Token);
+            var header = await reader.ReadLineAsync(deadline.Token);
+            var body = await reader.ReadLineAsync(deadline.Token);
+            if (id?.StartsWith("id: ") != true || header != "event: " + name ||
+                body?.StartsWith("data: ") != true || await reader.ReadLineAsync(deadline.Token) != "")
+                throw new InvalidOperationException($"Unexpected SSE frame {id} {header} for {name}");
+            return JsonSerializer.Deserialize<JsonElement>(body[6..]);
+        }
+
+        using var response = await http.GetAsync(endpoint, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        if (response.Content.Headers.ContentType?.MediaType != "text/event-stream") throw new InvalidOperationException("SSE content type missing.");
+        using var stream = new System.IO.StreamReader(await response.Content.ReadAsStreamAsync());
+        if ((await Next(stream, "capture.snapshot")).GetProperty("sessions").GetArrayLength() != 0)
+            throw new InvalidOperationException("Unexpected active capture.");
+        events.SetStreaming("one", false);
+        events.SetStreaming("one", true);
+        events.SetStreaming("one", true);
+        var started = await Next(stream, "capture.started");
+        var id = started.GetProperty("sessionId").GetGuid();
+        if (started.GetProperty("deviceId").GetString() != AutomationDeviceId.Encode("one") ||
+            started.GetProperty("timestamp").GetDateTimeOffset().Offset != TimeSpan.Zero || id == Guid.Empty)
+            throw new InvalidOperationException("Invalid capture identity.");
+        using var reconnect = await http.GetAsync(endpoint, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        using var second = new System.IO.StreamReader(await reconnect.Content.ReadAsStreamAsync());
+        if ((await Next(second, "capture.snapshot")).GetProperty("sessions")[0].GetProperty("sessionId").GetGuid() != id)
+            throw new InvalidOperationException("Reconnect lost active session.");
+        events.SetStreaming("one", false);
+        events.SetStreaming("one", false);
+        events.SetStreaming("one", true);
+        foreach (var reader in new[] { stream, second })
+        {
+            if ((await Next(reader, "capture.stopped")).GetProperty("sessionId").GetGuid() != id ||
+                (await Next(reader, "capture.started")).GetProperty("sessionId").GetGuid() == id)
+                throw new InvalidOperationException("Replacement session reused its old ID.");
+        }
+        events.SetStreaming("one", false);
+    }
+
     private static async Task RunAutomationApiTestsAsync()
     {
         _ = AutomationOpenApi.Document();
+        await TestCaptureSubscriberLimitsAsync();
         await TestAutomationTransportAdmissionAsync();
         await TestDeviceHubApiAsync();
         await TestDeviceHubCorrelationAsync();
@@ -166,7 +250,8 @@ internal static partial class Program
         var owner = new AutomationOwnership();
         var backend = new AutomationTestBackend(owner);
         var service = new AutomationService(backend, owner, new DeviceInputService());
-        await using var host = new AutomationApiHost(service);
+        var events = new CaptureEvents();
+        await using var host = new AutomationApiHost(service, captureEvents: events);
         var probe = new TcpListener(IPAddress.Loopback, 0);
         probe.Start(); var port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop();
         var settings = new AutomationSettings { Enabled = true, Port = port, RequestBurst = 500, RequestsPerSecond = 500 };
@@ -181,7 +266,11 @@ internal static partial class Program
             Expect((await Json(response)).GetProperty("error").GetProperty("code").GetString() == code, "Wrong error code.");
         }
         await Error(await http.GetAsync("/api/v1/devices"), 401, "UNAUTHORIZED");
+        await Error(await http.GetAsync("/api/v1/events", HttpCompletionOption.ResponseHeadersRead), 401, "UNAUTHORIZED");
         http.DefaultRequestHeaders.Add("X-API-Key", key);
+        foreach (var removed in new[] { "/viewer", "/api/v1/devices/a/audio", "/api/v1/devices/a/preview" })
+            await Error(await http.GetAsync(removed), 404, "INVALID_REQUEST");
+        await TestCaptureStreamAsync(http, events);
         Expect((await Json(await http.GetAsync("/api/v1/devices"))).GetProperty("devices").GetArrayLength() == 3, "Device list lost sources.");
         Expect((await Json(await http.GetAsync("/api/v1/devices/a"))).GetProperty("id").GetString() == "a", "Wrong device detail.");
         Expect((await Json(await http.GetAsync("/api/v1/devices/a/status"))).GetProperty("capabilities").GetProperty("tap").GetBoolean(), "Capabilities missing.");
@@ -248,11 +337,18 @@ internal static partial class Program
         await Error(await http.GetAsync("/api/v1/devices/a/clipboard"), 422, "CAPABILITY_NOT_SUPPORTED");
         backend.Supported = true;
         var spec = await Json(await http.GetAsync("/api/v1/openapi.json"));
-        Expect(spec.GetProperty("openapi").GetString() == "3.1.0" && spec.GetProperty("paths").EnumerateObject().Count() == 22 &&
+        Expect(spec.GetProperty("openapi").GetString() == "3.1.0" && spec.GetProperty("paths").EnumerateObject().Count() == 23 &&
+            !spec.GetProperty("paths").TryGetProperty("/api/v1/devices/{id}/audio", out _) &&
+            !spec.GetProperty("paths").TryGetProperty("/api/v1/devices/{id}/preview", out _) &&
+            spec.GetProperty("paths").GetProperty("/api/v1/events").GetProperty("get").GetProperty("responses")
+                .GetProperty("200").GetProperty("content").TryGetProperty("text/event-stream", out _) &&
             spec.GetProperty("paths").TryGetProperty("/api/v1/devices/{id}/ocr", out _) &&
             spec.GetProperty("paths").TryGetProperty("/api/v1/devices/{id}/apps/launch", out _) &&
             !spec.GetProperty("paths").TryGetProperty("/api/v1/devices/{id}/coredevice/start", out _), "Incomplete OpenAPI document.");
-        Expect((await http.GetStringAsync("/api/docs")).Contains("capture"), "Local docs missing.");
+        var docs = await http.GetStringAsync("/api/docs");
+        Expect(docs.Contains("GET /api/v1/events") && docs.Contains("capture.snapshot") &&
+            docs.Contains("capture.started") && docs.Contains("capture.stopped") && docs.Contains("device.read"),
+            "Local docs missing the capture subscription contract.");
         using (var crossOrigin = new HttpRequestMessage(HttpMethod.Get, "/api/v1/devices"))
         { crossOrigin.Headers.Add("Origin", "https://example.org"); await Error(await http.SendAsync(crossOrigin), 403, "FORBIDDEN"); }
         // Revocation cancels a running gesture and its finally must release.
@@ -265,8 +361,14 @@ internal static partial class Program
         await Error(await http.PostAsJsonAsync("/api/v1/devices/a/control/acquire", new { }), 409, "CONTROL_LOCKED");
         Expect(owner.HumanAllowed("phone-a"), "Renewing a released token silently reclaimed input ownership.");
         await host.StopAsync();
+        settings.Permissions = ["screen.capture"];
+        await host.StartAsync(settings, key);
+        await Error(await http.GetAsync("/api/v1/events", HttpCompletionOption.ResponseHeadersRead), 403, "FORBIDDEN");
+        await host.StopAsync();
         settings.Permissions = ["device.read"];
         await host.StartAsync(settings, key);
+        using var live = await http.GetAsync("/api/v1/events", HttpCompletionOption.ResponseHeadersRead);
+        Expect(live.IsSuccessStatusCode, "Read-only client could not subscribe.");
         await Error(await http.PostAsJsonAsync("/api/v1/devices/a/control/acquire", new { }), 403, "FORBIDDEN");
         await host.StopAsync();
         settings.Permissions = ["device.read"]; settings.RequestBurst = 1; settings.RequestsPerSecond = 1;

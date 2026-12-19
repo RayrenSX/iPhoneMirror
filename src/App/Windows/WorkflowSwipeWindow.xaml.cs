@@ -11,11 +11,15 @@ namespace IPhoneMirror.App.Windows;
 internal partial class WorkflowSwipeWindow : IPhoneMirror.UI.Controls.RoundedWindow
 {
     private Point? _start;
+    private readonly WorkflowStep _original;
+    internal string? Trace => _original.Trace != null && _original.Value.Replace('，', ',').Split(',').Take(4)
+        .Select(s => s.Trim()).SequenceEqual(Value.Split(',').Take(4).Select(s => s.Trim())) ? _original.Trace : null;
     private bool _updating;
     internal string Value => string.Join(", ", X1.Text.Trim(), Y1.Text.Trim(), X2.Text.Trim(), Y2.Text.Trim(), TimeMs.Text.Trim());
 
     internal WorkflowSwipeWindow(WorkflowStep step, ImageSource? preview)
     {
+        _original = step;
         InitializeComponent();
         Picture.Source = preview;
         Pad.Height = 320;
@@ -52,11 +56,12 @@ internal partial class WorkflowSwipeWindow : IPhoneMirror.UI.Controls.RoundedWin
     {
         var validTime = int.TryParse(TimeMs.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var ms)
             && ms is >= 50 and <= 10000;
-        var g = new WorkflowStep(WorkflowAction.Swipe, Value).Gesture();
+        var g = new WorkflowStep(WorkflowAction.Swipe, Value, Trace).Gesture();
         ApplyButton.IsEnabled = g != null && Value.Length <= 1024;
         Error.Text = ApplyButton.IsEnabled ? "" : LocalizationService.Get(validTime ? "FlowSwipeInvalid" : "MappingInvalidDuration");
         if (g == null) Route.Clear();
-        else Route.Draw(new(g.X * Pad.Width, g.Y * Pad.Height), new(g.EndX * Pad.Width, g.EndY * Pad.Height));
+        else Route.Draw(new(g.X * Pad.Width, g.Y * Pad.Height), new(g.EndX * Pad.Width, g.EndY * Pad.Height),
+            g.Path?.Select(p => new Point(p.X * Pad.Width, p.Y * Pad.Height)).ToArray());
     }
 
     private Point Position(MouseEventArgs e)

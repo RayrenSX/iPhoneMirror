@@ -393,7 +393,7 @@ internal sealed class NativePreviewHost : HwndHost
                         return 0;
                     }
                     if (BluetoothWindowMouseEnabled) _windowMouse.TrackLeave(hwnd);
-                    else lParam = DrainQueuedMouseMoves(_window, lParam);
+                    else lParam = DrainQueuedMouseMoves(_window, wParam, lParam);
                     RaiseMouseInput(PreviewPointerKind.Move, lParam, 0, 0,
                         NativePreviewMouse.PressedButtons(wParam));
                     handled = true;
@@ -402,7 +402,7 @@ internal sealed class NativePreviewHost : HwndHost
                 case 0x0204: // WM_RBUTTONDOWN
                 case 0x0207: // WM_MBUTTONDOWN
                 case 0x020B: // WM_XBUTTONDOWN
-                case 0x0203 when BluetoothWindowMouseEnabled: // WM_LBUTTONDBLCLK
+                case 0x0203 when BluetoothWindowMouseEnabled || CaptureTouchInput: // WM_LBUTTONDBLCLK
                 case 0x0206 when BluetoothWindowMouseEnabled || CaptureTouchInput: // WM_RBUTTONDBLCLK
                 case 0x0209 when BluetoothWindowMouseEnabled: // WM_MBUTTONDBLCLK
                     // STATIC children do not take keyboard focus on click.
@@ -427,7 +427,7 @@ internal sealed class NativePreviewHost : HwndHost
                         _capturedMouseButtons |= MouseButtonFromMessage(message, wParam);
                         if (firstButton) _ = SetCapture(_window);
                     }
-                    RaiseMouseInput(PreviewPointerKind.ButtonDown, lParam, MouseButtonFromMessage(message, wParam));
+                    RaiseMouseInput(PreviewPointerKind.ButtonDown, lParam, MouseButtonFromMessage(message, wParam), mouseKeys: wParam);
                     handled = true;
                     return message is 0x020B or 0x020C ? 1 : 0;
                 case 0x0202: // WM_LBUTTONUP
@@ -504,13 +504,13 @@ internal sealed class NativePreviewHost : HwndHost
     };
 
     private void RaiseMouseInput(PreviewPointerKind kind, nint position, byte button, int wheel = 0,
-        byte? windowsButtons = null)
+        byte? windowsButtons = null, nint mouseKeys = 0)
     {
         if (PointerInput is not { } handler) return;
         var (width, height) = GetClientSize();
         var (sourceWidth, sourceHeight) = FrameDimensions.GetValueOrDefault();
         handler(this, new PreviewPointerEventArgs(kind, GetSignedLowWord(position), GetSignedHighWord(position),
-            button, wheel, width, height, sourceWidth, sourceHeight) { WindowsButtons = windowsButtons });
+            button, wheel, width, height, sourceWidth, sourceHeight) { WindowsButtons = windowsButtons, MouseKeys = mouseKeys });
     }
 
     private (int Width, int Height) GetClientSize()
@@ -519,12 +519,16 @@ internal sealed class NativePreviewHost : HwndHost
         return (Math.Max(1, rect.Right - rect.Left), Math.Max(1, rect.Bottom - rect.Top));
     }
 
-    private static nint DrainQueuedMouseMoves(nint hwnd, nint currentLParam)
+    private static nint DrainQueuedMouseMoves(nint hwnd, nint buttonState, nint currentLParam)
     {
         var latest = currentLParam;
         var queued = new NativeMessage();
         var drained = 0;
-        while (drained++ < 64 && PeekMessageW(ref queued, hwnd, WmMouseMove, WmMouseMove, PmRemove))
+        // A queued hover must not overwrite a directly delivered drag. Never
+        // coalesce across a button transition, even when Windows is busy.
+        while (drained++ < 64 && PeekMessageW(ref queued, hwnd, WmMouseMove, 0x020E, 0) &&
+            queued.Message == WmMouseMove && queued.WParam == buttonState &&
+            PeekMessageW(ref queued, hwnd, WmMouseMove, WmMouseMove, PmRemove))
             latest = queued.LParam;
         return latest;
     }
@@ -660,6 +664,9 @@ internal sealed class PreviewPointerEventArgs : EventArgs
     internal int Y { get; }
     internal byte Button { get; }
     internal byte? WindowsButtons { get; init; }
+    // WM_LBUTTONDOWN contains the original modifier snapshot even if taking
+    // focus has just reset a deferred keyboard shortcut candidate.
+    internal nint MouseKeys { get; init; }
     internal int Wheel { get; }
     internal int SurfaceWidth { get; }
     internal int SurfaceHeight { get; }

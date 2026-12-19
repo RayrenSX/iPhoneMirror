@@ -10,7 +10,8 @@ namespace IPhoneMirror.App.Windows;
 public partial class InstanceConflictWindow : IPhoneMirror.UI.Controls.RoundedWindow
 {
     private readonly SingleInstanceCoordinator? _coordinator;
-    private bool _allowClose;
+    private readonly CancellationTokenSource _waiting = new();
+    private bool _requestedShutdown;
     private bool _isClosingOtherInstances;
     private readonly bool _previewOnly;
 
@@ -20,6 +21,12 @@ public partial class InstanceConflictWindow : IPhoneMirror.UI.Controls.RoundedWi
         _coordinator = coordinator;
         _previewOnly = previewOnly;
         InitializeComponent();
+        LaunchingCopyText.Text = SingleInstanceCoordinator.DescribeCopy(Environment.ProcessPath, Environment.ProcessId);
+        var copies = coordinator?.RunningCopies();
+        if (string.IsNullOrEmpty(copies))
+            RunningCopiesText.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty, "InstancePathUnavailable");
+        else
+            RunningCopiesText.Text = copies;
         LocalizationService.RefreshWhenLanguageChanges(this, () =>
             ErrorText.Text = LocalizationService.RefreshText(ErrorText.Text));
         if (_previewOnly)
@@ -40,27 +47,44 @@ public partial class InstanceConflictWindow : IPhoneMirror.UI.Controls.RoundedWi
 
     internal bool ContinueWithCurrentInstance { get; private set; }
 
-    private async void OnCloseOtherInstancesClick(object sender, RoutedEventArgs e)
+    private async void OnCloseOtherInstancesClick(object sender, RoutedEventArgs e) =>
+        await SwitchAsync(force: false);
+
+    private async void OnForceCloseClick(object sender, RoutedEventArgs e)
+    {
+        if (_previewOnly || _coordinator?.CanForceClose != true || _isClosingOtherInstances ||
+            !_requestedShutdown || ForceCloseButton.Visibility != Visibility.Visible) return;
+        var label = LocalizationService.Get("ForceCloseInstance");
+        if (AppPromptWindow.ConfirmDestructive(label,
+            LocalizationService.Get("ForceCloseInstanceWarning") + "\n\n" + RunningCopiesText.Text, label, this))
+            await SwitchAsync(force: true);
+    }
+
+    private async Task SwitchAsync(bool force)
     {
         if (_previewOnly || _coordinator is null || _isClosingOtherInstances) return;
+        var request = !_requestedShutdown;
+        _requestedShutdown = true;
         SetBusy(true);
         try
         {
+            if (force) _coordinator.ForceCloseDisplayedCopy();
             var result = await _coordinator.CloseOtherInstancesAsync(
-                TimeSpan.FromSeconds(20));
+                TimeSpan.FromSeconds(12), request, _waiting.Token);
+            if (_waiting.IsCancellationRequested) return;
             if (result.Succeeded &&
-                _coordinator.TryAcquirePrimaryInstance(TimeSpan.FromSeconds(2)))
+                _coordinator.TryAcquirePrimaryInstance(TimeSpan.Zero))
             {
                 DiagnosticLogger.Info("lifecycle", "instance_conflict_resolved",
                     ("action", "close_other"));
                 ContinueWithCurrentInstance = true;
-                _allowClose = true;
                 DialogResult = true;
                 return;
             }
 
             ShowCloseFailure(result.RemainingInstanceCount);
         }
+        catch (OperationCanceledException) when (_waiting.IsCancellationRequested) { }
         catch (Exception error)
         {
             DiagnosticLogger.Exception("lifecycle",
@@ -79,7 +103,6 @@ public partial class InstanceConflictWindow : IPhoneMirror.UI.Controls.RoundedWi
         DiagnosticLogger.Info("lifecycle", "instance_conflict_resolved",
             ("action", "close_current"));
         ContinueWithCurrentInstance = false;
-        _allowClose = true;
         DialogResult = false;
     }
 
@@ -87,8 +110,9 @@ public partial class InstanceConflictWindow : IPhoneMirror.UI.Controls.RoundedWi
     {
         _isClosingOtherInstances = busy;
         CloseOtherInstancesButton.IsEnabled = !busy;
-        CloseCurrentInstanceButton.IsEnabled = !busy;
-        HeaderCloseButton.IsEnabled = !busy;
+        CloseCurrentInstanceButton.SetResourceReference(ContentProperty, "CancelInstanceSwitch");
+        ForceCloseButton.Visibility = !busy && _coordinator?.CanForceClose == true
+            ? Visibility.Visible : Visibility.Collapsed;
         if (busy) ErrorText.Visibility = Visibility.Collapsed;
         BusyPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         if (busy)
@@ -107,6 +131,7 @@ public partial class InstanceConflictWindow : IPhoneMirror.UI.Controls.RoundedWi
 
     private void ShowCloseFailure(int remainingInstanceCount)
     {
+        CloseOtherInstancesButton.SetResourceReference(ContentProperty, "ContinueWaitingForInstance");
         ErrorText.Text = LocalizationService.Format(
             "CloseOtherInstancesFailedFormat", Math.Max(remainingInstanceCount, 1));
         DiagnosticLogger.Info("lifecycle", "instance_conflict_close_failed",
@@ -117,14 +142,7 @@ public partial class InstanceConflictWindow : IPhoneMirror.UI.Controls.RoundedWi
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
-        if (_isClosingOtherInstances && !_allowClose)
-        {
-            e.Cancel = true;
-            return;
-        }
-        if (_allowClose) return;
-        ContinueWithCurrentInstance = false;
-        _allowClose = true;
+        _waiting.Cancel();
     }
 
 }

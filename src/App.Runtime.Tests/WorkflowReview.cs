@@ -51,6 +51,13 @@ internal static partial class Program
             window.UpdateLayout();
             SaveWindowRender(window, Path.Combine(output, name + ".png"));
         }
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static Button LibraryAction(OcrWorkflowWindow window, string name)
+        {
+            window.UpdateLayout();
+            var item = (ContentPresenter)window.LibraryItems.ItemContainerGenerator.ContainerFromIndex(0);
+            return (Button)((FrameworkElement)VisualTreeHelper.GetChild(item, 0)).FindName(name);
+        }
         try
         {
             ApplyTheme(typeof(App).Assembly, AppTheme.Light);
@@ -186,6 +193,110 @@ internal static partial class Program
             var pixels = new byte[800 * 600 * 4];
             bitmap.CopyPixels(pixels, 3200, 0);
             var frame = new VideoFrame(800, 600, 3200, 0, pixels);
+            var recorder = new WorkflowRecorder(30);
+            recorder.Sample("down", 0.1, 0.2, 0);
+            recorder.Sample("up", 0.102, 0.2, 60);
+            recorder.Sample("down", 0.1, 0.2, 160);
+            recorder.Sample("up", 0.1, 0.2, 200);
+            recorder.Sample("down", 0.3, 0.5, 700);
+            recorder.Sample("up", 0.3, 0.5, 1500);
+            recorder.Sample("down", 0.5, 0.8, 1600);
+            recorder.Sample("move", 0.8, 0.5, 1800);
+            recorder.Sample("up", 0.5, 0.2, 2000);
+            var simplified = JsonSerializer.Deserialize<WorkflowStep[]>(JsonSerializer.Serialize(recorder.Steps))!;
+            InteractionAssert(simplified.SequenceEqual(recorder.Steps) && simplified is
+                [{ Action: WorkflowAction.DoubleTap }, { Action: WorkflowAction.Wait, Value: "0.5" },
+                 { Action: WorkflowAction.LongPress }, { Action: WorkflowAction.Swipe }] &&
+                simplified[2].Gesture()?.DurationMs == 800 &&
+                simplified[3].Gesture()?.Path?.Any(point => point.X > 0.75) == true &&
+                !(simplified[3] with { Trace = "10001,0" }).Valid, "Gesture simplification or path round trip failed");
+
+            ReviewRecordingEdges(frame, Wait, output);
+            ReviewPlaybackPreview(frame, Wait, output);
+            var sessions = new WorkflowSessions();
+            var playback = new List<(string Device, string Action)>();
+            WorkflowSource Phone(string id) => new(id, () => frame, () => true, (_, _) =>
+                new(id, () => true, (action, x, y, _) =>
+                {
+                    playback.Add((id, action));
+                    return Task.CompletedTask;
+                }, (x, y) => (x, y)), PhysicalId: id);
+            OcrWorkflowWindow Editor(string id) => new(() => Phone(id), fixedDevice: id, sessions: sessions,
+                devices: () => [new("a", "iPhone A"), new("b", "iPhone B")], resolveDevice: key => Phone(key!));
+            var left = Editor("a");
+            var right = Editor("b");
+            left.Show();
+            right.Show();
+            Wait(() => left.CanTest && right.CanTest);
+            left.RecordButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => sessions.Recording("a") && left.Surface.IsHitTestVisible);
+            sessions.Input("b", "down", 0.5, 0.5);
+            sessions.Input("b", "up", 0.5, 0.5);
+            InteractionAssert(left.Steps.Items.Count == 0, "Recording leaked between devices");
+            sessions.Input("a", "down", 0.1, 0.2);
+            sessions.Input("a", "up", 0.1, 0.2);
+            InteractionAssert(left.Draft.Steps.Single().Action == WorkflowAction.Tap, "Recording did not populate the editor live");
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(380));
+            sessions.Input("a", "down", 0.5, 0.8);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(120));
+            sessions.Input("a", "move", 0.7, 0.5);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(120));
+            sessions.Input("a", "up", 0.5, 0.2);
+            InteractionAssert(left.Draft.Steps is [{ Action: WorkflowAction.Tap }, { Action: WorkflowAction.Wait },
+                { Action: WorkflowAction.Swipe, Trace: not null }], "Right-hand step list did not simplify the swipe");
+            var originalVisibility = app.FindResource("InterfaceDescriptionsVisibility");
+            app.Resources["InterfaceDescriptionsVisibility"] = Visibility.Visible;
+            Render(left, "workflow-recording-help");
+            InteractionAssert(left.RecordingHint.IsVisible && left.Stop.IsVisible, "Recording instructions missing");
+            app.Resources["InterfaceDescriptionsVisibility"] = Visibility.Collapsed;
+            Render(left, "workflow-recording");
+            InteractionAssert(!left.RecordingHint.IsVisible && left.Stop.IsVisible && left.Status.IsVisible &&
+                left.Steps.IsVisible, "Hiding recording help hid steps or Stop");
+            app.Resources["InterfaceDescriptionsVisibility"] = originalVisibility;
+            left.Stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => left.Run.IsEnabled);
+            var recorded = left.Draft.Steps;
+            var changeDuration = new WorkflowSwipeWindow(recorded[^1], null);
+            changeDuration.TimeMs.Text = "720";
+            InteractionAssert(changeDuration.Trace == recorded[^1].Trace && changeDuration.ApplyButton.IsEnabled,
+                "Editing duration lost a recorded curve");
+            changeDuration.Close();
+            left.RecordButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => left.Surface.IsHitTestVisible);
+            KeyboardCall(left, "RecordEditorPoint", "down", 0.2, 0.4);
+            KeyboardCall(left, "RecordEditorPoint", "move", 0.2, 0.6);
+            KeyboardCall(left, "RecordEditorPoint", "up", 0.2, 0.8);
+            InteractionAssert(playback.SequenceEqual([("a", "down"), ("a", "move"), ("a", "up")]) &&
+                left.Draft.Steps.Length == recorded.Length + 1, "Live preview input was missed or duplicated");
+            playback.Clear();
+            left.Discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => left.Run.IsEnabled);
+            InteractionAssert(left.Draft.Steps.SequenceEqual(recorded), "Discard affected existing steps");
+            var tapPlan = new WorkflowPlan([new(WorkflowAction.Tap, "20,30")], 15, 0, 0, 1, 1);
+            var otherTarget = new SavedWorkflow(Guid.NewGuid(), "Other device", tapPlan, false, "", ["a"]);
+            KeyboardCall(right, "UseDraft", tapPlan, otherTarget);
+            Wait(() => right.CanTest);
+            InteractionAssert(!right.Hotkey.IsVisible && right.SaveButton.Content.ToString() == LocalizationService.Get("FlowSaveAs"),
+                "A pinned editor exposed another device's global shortcut or overwrite action");
+            right.Rounds.Text = "2";
+            right.Gap.Text = "0.1";
+            left.Forever.IsChecked = true;
+            left.Gap.Text = "0.2";
+            Render(left, "workflow-replay");
+            var looping = left.RunAsync(null);
+            var finite = right.RunAsync(null);
+            Wait(() => finite.IsCompleted);
+            finite.GetAwaiter().GetResult();
+            InteractionAssert(!looping.IsCompleted && playback.Count(p => p == ("b", "down")) == 2 &&
+                right.Status.Text.Contains(LocalizationService.Get("FlowDone")), $"Independent run left={left.Status.Text} right={right.Status.Text} completed={looping.IsCompleted} sends={string.Join(",", playback.Take(20))}");
+            Wait(() => playback.Count(p => p == ("a", "down")) >= 3);
+            left.Stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => looping.IsCompleted);
+            InteractionAssert(playback.Count(p => p.Action == "up") == playback.Count(p => p.Action == "down") &&
+                left.Status.Text.Contains(LocalizationService.Get("FlowCancelled")), "Stop leaked a touch");
+            left.Close();
+            right.Close();
+
             var current = true;
             var events = new List<string>();
             var window = new OcrWorkflowWindow(() => new("iPad", () => frame, () => current, (_, _) =>
@@ -272,6 +383,18 @@ internal static partial class Program
             var offline = new OcrWorkflowWindow(() => null, library: offlineLibrary, save: offlineLibrary.Save)
                 { Width = 790, Height = 560 };
             offline.Show();
+            Render(offline, "library-empty");
+            InteractionAssert(offline.LibraryEmpty.IsVisible && offline.NewButton.IsVisible && !offline.EditorPage.IsVisible &&
+                !offline.Run.IsVisible && !offline.ExportButton.IsVisible, "Empty library did not open first");
+            app.Resources["InterfaceDescriptionsVisibility"] = Visibility.Visible;
+            DrainDispatcher();
+            InteractionAssert(offline.EmptyHelp.IsVisible, "Empty library guidance is missing");
+            app.Resources["InterfaceDescriptionsVisibility"] = Visibility.Collapsed;
+            DrainDispatcher();
+            InteractionAssert(!offline.EmptyHelp.IsVisible && offline.EmptyTitle.IsVisible && offline.NewButton.IsVisible,
+                "Hiding help removed the empty state or the next action");
+            app.Resources["InterfaceDescriptionsVisibility"] = originalVisibility;
+            Click(offline.NewButton);
             Render(offline, "offline");
             InteractionAssert(offline.AddActionButton.IsEnabled && offline.Placeholder.IsVisible, "Offline editing failed");
             InteractionAssert(!offline.Run.IsEnabled && !offline.CanTest && !offline.ExportButton.IsEnabled, "Offline actions");
@@ -387,12 +510,12 @@ internal static partial class Program
                 new WorkflowStep(WorkflowAction.LongPress, "10,20,750").Gesture() is { X: 0.1, Y: 0.2, DurationMs: 750 },
                 "Call or gesture validation failed");
 
-            var captures = new List<string>();
+            var captures = new System.Collections.Concurrent.ConcurrentQueue<string>();
             var available = true;
             var swipePackets = new List<(string Action, double X, double Y)>();
             WorkflowSource PreviewSource(string id) => new(id, () =>
             {
-                captures.Add(id);
+                captures.Enqueue(id);
                 return available ? frame : null;
             }, () => true, (_, _) => new(id, () => true, (action, x, y, _) =>
             {
@@ -404,11 +527,28 @@ internal static partial class Program
                 resolveDevice: id => id is "a" or "b" ? PreviewSource(id) : null,
                 save: library.Save, delete: library.Delete) { Width = 790, Height = 560 };
             pinned.Show();
-            Wait(() => pinned.CanTest);
-            KeyboardCall(pinned, "UseDraft", persisted.Plan, persisted);
+            Render(pinned, "library-small");
+            InteractionAssert(pinned.LibraryItems.Items.Count == 2 && captures.Count == 0 && !pinned.Run.IsVisible,
+                "Browsing the library must not capture a device or show the editor");
+            pinned.LibrarySearch.Text = "missing name";
+            InteractionAssert(pinned.LibraryEmpty.IsVisible && !pinned.EmptyHelp.IsVisible, "Empty search results");
+            pinned.LibrarySearch.Text = "iphone B";
+            InteractionAssert(pinned.LibraryItems.Items.Count == 1, "Target name search");
+            pinned.LibrarySearch.Text = "ctrl+alt";
+            InteractionAssert(pinned.LibraryItems.Items.Count == 1, "Shortcut search");
+            Click(LibraryAction(pinned, "EditSavedButton"));
             Wait(() => pinned.CanTest);
             InteractionAssert(pinned.DeviceLabel.Text.StartsWith("a ") && pinned.ProfileLabel.Text == persisted.Name,
                 "Saved profile did not preview the first selected phone or was marked unsaved");
+            pinned.Hotkey.Text = "Ctrl+F7";
+            Click(pinned.LibraryButton);
+            Render(pinned, "library-resume");
+            InteractionAssert(pinned.LibraryPage.IsVisible && !pinned.EditorPage.IsVisible && pinned.ResumeButton.IsVisible &&
+                pinned.LibrarySearch.Text == "ctrl+alt" && pinned.Preview.Source == null, "Back lost the draft or search");
+            Click(pinned.ResumeButton);
+            Wait(() => pinned.CanTest);
+            InteractionAssert(pinned.Hotkey.Text == "Ctrl+F7" && pinned.Draft.Profile?.Id == persisted.Id &&
+                pinned.Draft.Steps.SequenceEqual(persisted.Plan.Steps), "Resume lost edits");
             var fixedDevice = child with { Plan = dryRunPlan, Targets = ["b"] };
             KeyboardCall(pinned, "UseDraft", fixedDevice.Plan, fixedDevice);
             Wait(() => pinned.CanTest);
@@ -437,6 +577,10 @@ internal static partial class Program
             InteractionAssert(swipePackets.Count >= 3 && swipePackets.First() == ("down", 0.5, 0.8) &&
                 swipePackets.Any(p => p.Action == "move") && swipePackets.Last().Action == "up" &&
                 Math.Abs(swipePackets.Last().Y - 0.2) < 0.00001, "Swipe run disagrees with preview");
+            var postSwipe = captures.Count;
+            Wait(() => captures.Count > postSwipe);
+            InteractionAssert(captures.Skip(postSwipe).All(id => id == "b") && pinned.DeviceLabel.Text.StartsWith("b ") &&
+                pinned.Status.Text.Contains(LocalizationService.Get("FlowDone")), "Post-run preview lost its selected device.");
             available = false;
             pinned.RefreshButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Wait(() => pinned.RefreshButton.IsEnabled);
@@ -461,14 +605,21 @@ internal static partial class Program
                 [new("a", "iPhone A"), new("b", "iPhone B")], resolveDevice: ResolvePhone,
                 save: library.Save, delete: library.Delete);
             multi.Show();
-            KeyboardCall(multi, "UseDraft", persisted.Plan, persisted);
+            Render(multi, "workflow-library");
+            multi.LibrarySearch.Text = "two";
+            Click(LibraryAction(multi, "EditSavedButton"));
             Render(multi, "workflow-saved");
-            var parallel = multi.RunSavedAsync(persisted);
+            multi.Forever.IsChecked = true;
+            KeyboardCall(multi, "AddAction", new WorkflowStep(WorkflowAction.Home));
+            Click(multi.LibraryButton);
+            Click(LibraryAction(multi, "RunSavedButton"));
             Wait(() => sends.Count == 2);
-            InteractionAssert(!parallel.IsCompleted && sends.All(item => item.Action == WorkflowAction.VolumeUp),
+            InteractionAssert(multi.Stop.IsVisible && !multi.LibraryPage.IsEnabled && sends.All(item => item.Action == WorkflowAction.VolumeUp),
                 "Targets ran serially or steps ran out of order");
             release.TrySetResult();
-            Wait(() => parallel.IsCompleted);
+            Wait(() => multi.LibraryPage.IsEnabled);
+            InteractionAssert(multi.LibraryPage.IsVisible && multi.Draft.Steps.Length == 3 && multi.ResumeButton.IsVisible &&
+                !multi.Run.IsVisible, "Direct playback replaced the parked draft");
             InteractionAssert(sends.Where(item => item.Device == "a").Select(item => item.Action).SequenceEqual(
                     [WorkflowAction.VolumeUp, WorkflowAction.VolumeDown, WorkflowAction.Home]) &&
                 sends.Where(item => item.Device == "b").Select(item => item.Action).SequenceEqual(
@@ -477,10 +628,294 @@ internal static partial class Program
                 multi.Status.Text.Contains(LocalizationService.Get("FlowDone")) && multi.Status.Text.Contains(LocalizationService.Get("FlowChanged")),
                 "A failed target affected the other workflow or the result omitted a device");
             Render(multi, "workflow-batch");
+            var parked = multi.Draft;
             multi.Close();
-            Console.WriteLine("PASS migration, game picker/pause, LAN pairing/upload/expiry/restart, offline editing, OCR, reorder, confirmation, cancel, device change, saved profiles, nested calls, and parallel devices");
+
+            ApplyTheme(typeof(App).Assembly, AppTheme.Light);
+            var tapWorkflow = new SavedWorkflow(Guid.NewGuid(), "确认设置", dryRunPlan, false, "Ctrl+Alt+W", []);
+            library.Save(tapWorkflow);
+            available = true;
+            swipePackets.Clear();
+            var home = new OcrWorkflowWindow(() => PreviewSource("iPad"), parked, library,
+                () => [new("a", "iPhone A"), new("b", "iPhone B")], save: library.Save, delete: library.Delete);
+            home.Show();
+            Render(home, "library-light-draft");
+            InteractionAssert(home.ResumeButton.IsVisible && home.Draft.Steps.Length == 3, "Draft lost across reopen");
+            home.LibrarySearch.Text = "确认";
+            Click(LibraryAction(home, "RunSavedButton"));
+            Wait(() => home.Confirm.IsVisible || home.LibraryPage.IsEnabled);
+            InteractionAssert(home.Confirm.IsVisible && home.Preview.IsVisible && home.Hit.Width > 0 && !home.StepPanel.IsVisible &&
+                !home.LibraryPage.IsVisible && swipePackets.Count == 0, "Direct run hid the OCR confirmation or sent input");
+            Render(home, "library-confirm");
+            Click(home.Stop);
+            Wait(() => home.LibraryPage.IsEnabled);
+            InteractionAssert(home.LibraryPage.IsVisible && !home.Preview.IsVisible && !home.Run.IsVisible &&
+                home.LibrarySearch.Text == "确认" && home.Draft.Steps.Length == 3 && swipePackets.Count == 0,
+                "Stopping a direct run lost the library state or the parked draft");
+
+            void AnswerPrompt(bool accept) => home.Dispatcher.InvokeAsync(() =>
+                app.Windows.OfType<AppPromptWindow>().Single(w => w.Owner == home).DialogResult = accept);
+            void AnswerName(string value) => home.Dispatcher.InvokeAsync(() =>
+            {
+                var input = app.Windows.OfType<TextInputWindow>().Single(w => w.Owner == home);
+                input.InputBox.Text = value;
+                Click(input.ConfirmButton);
+            });
+            AnswerPrompt(false);
+            Click(home.NewButton);
+            InteractionAssert(home.ResumeButton.IsVisible && home.Draft.Steps.Length == 3, "Cancel discarded the draft");
+            AnswerName("副本");
+            KeyboardCall(home, "CopySaved", tapWorkflow);
+            var copy = library.Load().Single(item => item.Name == "副本");
+            InteractionAssert(copy.Hotkey.Length == 0 && copy.Id != tapWorkflow.Id && home.ResumeButton.IsVisible &&
+                home.LibrarySearch.Text.Length == 0, "Copy stole a shortcut, hid the new row or displaced the draft");
+            AnswerName("重命名");
+            KeyboardCall(home, "RenameSaved", copy);
+            var renamed = library.Load().Single(item => item.Name == "重命名");
+            InteractionAssert(renamed.Id == copy.Id && home.Draft.Profile?.Id == parent.Id, "Rename changed the draft identity");
+            AnswerPrompt(true);
+            KeyboardCall(home, "DeleteSaved", renamed);
+            InteractionAssert(library.Load().Length == 3 && home.Draft.Steps.Length == 3, "Delete touched an unrelated draft");
+            AnswerPrompt(true);
+            Click(home.DiscardDraftButton);
+            InteractionAssert(!home.ResumeButton.IsVisible && home.Draft.Steps.Length == 0 && library.Load().Length == 3,
+                "Discard did not separate saved workflows from unsaved edits");
+            Render(home, "library-light");
+            KeyboardCall(home, "LoadJson", encodedClickPlan);
+            Wait(() => home.CanTest);
+            InteractionAssert(home.EditorPage.IsVisible && home.Draft.Profile == null && home.Draft.Steps.Length == 2,
+                "Import did not start an independent draft");
+            AnswerName("导入的工作流");
+            Click(home.SaveButton);
+            Click(home.LibraryButton);
+            InteractionAssert(!home.ResumeButton.IsVisible && home.LibraryItems.Items.Count == 4,
+                "Saved import did not appear in the library");
+            home.Close();
+            Console.WriteLine("PASS workflow library, search, resume, direct run, copy, rename, delete, import, recording, trace persistence, interrupted gestures, concurrent edits, independent loops, migration, game picker/pause, LAN pairing/upload/expiry/restart, offline editing, OCR, reorder, confirmation, cancel, device change, saved profiles, nested calls, and parallel devices");
             return 0;
         }
         finally { app.Shutdown(); }
+    }
+
+    private static void ReviewPlaybackPreview(VideoFrame initial, Action<Func<bool>> wait, string output)
+    {
+        // The list scrolls up by one row after the simulated phone releases the swipe.
+        var after = initial with { Pixels = new byte[initial.Pixels.Length] };
+        Array.Fill(after.Pixels, (byte)255);
+        initial.Pixels.AsSpan(checked((int)initial.Stride * 135)).CopyTo(after.Pixels);
+        VideoFrame? screen = initial;
+        var current = true;
+        var releases = 0;
+        var blockCapture = false;
+        using var pause = new ManualResetEventSlim();
+        var capturing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        VideoFrame? Capture()
+        {
+            var snapshot = Volatile.Read(ref screen);
+            if (Volatile.Read(ref blockCapture))
+            {
+                capturing.TrySetResult();
+                pause.Wait(TimeSpan.FromSeconds(5));
+            }
+            return snapshot;
+        }
+        WorkflowSource Phone() => new("Phone", Capture, () => current, (_, _) =>
+            new("phone", () => current, (action, _, _, _) =>
+            {
+                if (action == "up") releases++;
+                return Task.CompletedTask;
+            }, (x, y) => (x, y)), PhysicalId: "phone");
+        var swipe = new WorkflowStep(WorkflowAction.Swipe, "50,70,50,47.5,150");
+        var plan = new WorkflowPlan([swipe], 15, 0.1, 0.2, 0.6, 0.5);
+        var window = new OcrWorkflowWindow(Phone, new WorkflowDraft(plan.Steps, "15", new Rect(0.1, 0.2, 0.6, 0.5)));
+        var displayed = new byte[initial.Pixels.Length];
+        bool Shows(VideoFrame image)
+        {
+            if (window.Preview.Source is not BitmapSource bitmap) return false;
+            bitmap.CopyPixels(displayed, (int)image.Stride, 0);
+            return displayed.AsSpan().SequenceEqual(image.Pixels);
+        }
+        try
+        {
+            window.Show();
+            wait(() => window.CanTest && Shows(initial));
+            SaveWindowRender(window, Path.Combine(output, "workflow-before-run.png"));
+            var run = window.RunAsync(null);
+            wait(() => run.IsCompleted);
+            // The next decoded frame is not necessarily available on pointer up.
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(180));
+            Volatile.Write(ref screen, after);
+            wait(() => Shows(after));
+            InteractionAssert(releases == 1 && window.Status.Text.Contains(LocalizationService.Get("FlowDone")) &&
+                window.Draft.Area == new Rect(0.1, 0.2, 0.6, 0.5) && window.Draft.Steps.SequenceEqual(plan.Steps),
+                "A delayed final frame must not change the execution result, selection or draft.");
+            SaveWindowRender(window, Path.Combine(output, "workflow-after-run.png"));
+
+            KeyboardCall(window, "UseDraft", plan with { Steps = [swipe, new(WorkflowAction.Wait, "8")] }, null);
+            var waiting = window.RunAsync(null);
+            wait(() => releases == 2);
+            Volatile.Write(ref screen, initial);
+            wait(() => Shows(initial) || waiting.IsCompleted);
+            InteractionAssert(!waiting.IsCompleted, "Playback did not update the visible editor during a wait.");
+            window.StopCurrent();
+            wait(() => waiting.IsCompleted);
+            Volatile.Write(ref screen, after);
+            wait(() => Shows(after));
+            InteractionAssert(window.Status.Text.Contains(LocalizationService.Get("FlowCancelled")) && releases == 2,
+                "Refreshing after Stop lost the cancellation or repeated input.");
+
+            // A manual refresh supersedes a delayed playback read already in flight.
+            Volatile.Write(ref blockCapture, true);
+            wait(() => capturing.Task.IsCompleted);
+            Volatile.Write(ref blockCapture, false);
+            Volatile.Write(ref screen, initial);
+            window.RefreshButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            wait(() => window.CanTest && Shows(initial));
+            pause.Set();
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(450));
+            InteractionAssert(Shows(initial), "A late playback frame overwrote the newer manual refresh.");
+
+            KeyboardCall(window, "UseDraft", plan, null);
+            var missing = window.RunAsync(null);
+            wait(() => missing.IsCompleted);
+            Volatile.Write(ref screen, null);
+            wait(() => window.Preview.Source == null);
+            InteractionAssert(!window.CanTest && !window.Run.IsEnabled &&
+                window.Status.Text.Contains(LocalizationService.Get("FlowDone")),
+                "An unavailable final frame left stale pick coordinates or replaced the result.");
+            Volatile.Write(ref screen, initial);
+            window.RefreshButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            wait(() => window.CanTest && Shows(initial));
+            var last = window.RunAsync(null);
+            wait(() => last.IsCompleted);
+            current = false;
+            wait(() => window.Preview.Source == null);
+            InteractionAssert(!window.CanTest && !window.Run.IsEnabled && releases == 4, "Disconnected editor kept a stale frame.");
+            Console.WriteLine("PASS playback preview follows delayed frames, waits, Stop, manual refresh and disconnect.");
+        }
+        finally { pause.Set(); window.Close(); }
+    }
+
+    private static void ReviewRecordingEdges(VideoFrame frame, Action<Func<bool>> wait, string output)
+    {
+        var sameTick = new WorkflowRecorder(3);
+        sameTick.Sample("down", 0.5, 0.5, 0);
+        sameTick.Sample("move", 0.8, 0.7, 0);
+        sameTick.Sample("up", 0.5, 0.5, 0);
+        InteractionAssert(sameTick.Steps is [{ Valid: true, Action: WorkflowAction.Swipe }] &&
+            sameTick.Steps[0].Gesture()?.Path?.Any(p => p.X > 0.55) == true,
+            "An immediate reversal became a stationary press");
+        sameTick.Sample("down", 0.3, 0.5, 100);
+        sameTick.Sample("up", double.NaN, double.NaN, 150);
+        sameTick.Sample("down", 0.9, 0.8, 550);
+        sameTick.Sample("up", 0.9, 0.8, 620);
+        InteractionAssert(sameTick.Steps is [_, { Action: WorkflowAction.Tap, Valid: true }] &&
+            sameTick.ErrorKey == "FlowRecordingFull", "Overflow left an orphan wait or an invalid coordinate");
+        var overlong = new WorkflowRecorder(30);
+        overlong.Sample("down", 0.1, 0.2, 0);
+        overlong.Sample("up", 0.1, 0.2, 10001);
+        InteractionAssert(!overlong.Pressed && overlong.Steps.Count == 0 && overlong.ErrorKey == "FlowRecordingTooLong",
+            "An overlong contact leaked into the draft");
+
+        var sessions = new WorkflowSessions();
+        var live = true;
+        var startCapture = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var unblock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holdCapture = false;
+        var sent = new List<string>();
+        WorkflowSource Source() => new("Phone", () =>
+        {
+            if (Volatile.Read(ref holdCapture))
+            {
+                startCapture.TrySetResult();
+                unblock.Task.Wait(TimeSpan.FromSeconds(10));
+            }
+            return frame;
+        }, () => live, (_, _) => new("phone", () => live, (action, _, _, _) =>
+        {
+            sent.Add(action);
+            return Task.CompletedTask;
+        }, (x, y) => (x, y)), PhysicalId: "shared-phone");
+        var library = new WorkflowLibrary(Path.Combine(output, Guid.NewGuid().ToString("N"), "edge.json"));
+        var original = new SavedWorkflow(Guid.NewGuid(), "Shared",
+            new([new(WorkflowAction.Tap, "10,20")], 15, 0, 0, 1, 1), false, "", []);
+        library.Save(original);
+        OcrWorkflowWindow Open() => new(Source, library: library, save: library.Save, sessions: sessions);
+        var first = Open();
+        var second = Open();
+        first.Show();
+        second.Show();
+        try
+        {
+            first.NewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            second.NewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            wait(() => first.CanTest && second.CanTest);
+            Volatile.Write(ref holdCapture, true);
+            second.RefreshButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            wait(() => startCapture.Task.IsCompleted);
+            var pendingShortcut = second.RunSavedAsync(original);
+            second.StopCurrent();
+            Volatile.Write(ref holdCapture, false);
+            unblock.TrySetResult();
+            wait(() => pendingShortcut.IsCompleted);
+            InteractionAssert(sent.Count == 0, "A shortcut waiting for a refresh ran after Stop");
+            second.RefreshButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            wait(() => second.CanTest);
+            startCapture = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            unblock = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            KeyboardCall(first, "UseDraft", original.Plan, original);
+            KeyboardCall(second, "UseDraft", original.Plan, original);
+            first.RecordButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            wait(() => first.Surface.IsHitTestVisible && sessions.Recording("phone"));
+            var blocked = second.RunAsync(null);
+            wait(() => blocked.IsCompleted);
+            InteractionAssert(sent.Count == 0 && second.Status.Text.Contains(LocalizationService.Get("FlowDeviceBusy")),
+                "Two editors acquired the same physical phone");
+            KeyboardCall(first, "RecordEditorPoint", "down", 0.2, 0.5);
+            Volatile.Write(ref holdCapture, true);
+            wait(() => startCapture.Task.IsCompleted);
+            first.StopCurrent();
+            InteractionAssert(sent.SequenceEqual(["down", "up"]), "Stop waited for a blocked screenshot before releasing");
+            wait(() => first.CanTest);
+            InteractionAssert(!unblock.Task.IsCompleted && first.Draft.Steps.SequenceEqual(original.Plan.Steps),
+                "A cancelled gesture was saved or a blocked screenshot held the editor");
+            Volatile.Write(ref holdCapture, false);
+            unblock.TrySetResult();
+            first.RecordButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            wait(() => first.Surface.IsHitTestVisible && sessions.Recording("phone"));
+            sessions.Input("phone", "down", 0.6, 0.7);
+            sessions.Input("phone", "up", 0.6, 0.7);
+            live = false;
+            KeyboardCall(first, "CheckSource");
+            wait(() => first.RecordButton.IsEnabled);
+            InteractionAssert(first.Draft.Steps.Length == 2 && !first.Run.IsEnabled && first.Preview.Source == null &&
+                first.Status.Text == LocalizationService.Get("FlowChanged") && !sessions.Recording("phone"),
+                "Disconnect lost completed gestures or displayed success");
+            first.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            InteractionAssert(library.Load().Single().Plan.Steps.SequenceEqual(first.Draft.Steps), "Recorded steps did not save");
+            KeyboardCall(second, "LoadLibrary");
+            second.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            InteractionAssert(second.Status.Text == LocalizationService.Get("FlowLibraryChanged") &&
+                library.Load().Single().Plan.Steps.Length == 2, "A stale editor overwrote a newer recording");
+            live = true;
+            var stale = second.RunSavedAsync(original);
+            wait(() => stale.IsCompleted);
+            InteractionAssert(second.Status.Text.Contains(LocalizationService.Get("FlowLibraryChanged")) &&
+                sent.Count == 2, "Queued stale steps were executed");
+            second.RefreshButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            wait(() => second.CanTest);
+            second.RecordButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            wait(() => second.Surface.IsHitTestVisible && sessions.Recording("phone"));
+            KeyboardCall(second, "RecordEditorPoint", "down", 0.2, 0.5);
+            second.Close();
+            wait(() => !sessions.Recording("phone"));
+            InteractionAssert(sent.SequenceEqual(["down", "up", "down", "up"]), "Closing the editor leaked a touch");
+        }
+        finally
+        {
+            unblock.TrySetResult();
+            first.Close();
+            if (second.IsVisible) second.Close();
+        }
     }
 }

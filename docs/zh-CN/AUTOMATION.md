@@ -2,7 +2,7 @@
 
 [文档索引](../README.md) · [English API reference](../api/README.md)
 
-本页以 Mirract 的 v1.8.5 接口为基准。连续点击「关于」页的版本号五次打开「开发者工具」，在「自动化 API」中启用服务、选定端口并点击「应用」。默认端口为 `17890`，服务只监听 `127.0.0.1`。退出应用会停止服务。
+本页包含开发版新增接口，请以运行中应用的 OpenAPI 文档为准。连续点击「关于」页的版本号五次打开「开发者工具」，在「自动化 API」中启用服务、选定端口并点击「应用」。默认端口为 `17890`，服务只监听 `127.0.0.1`。退出应用会停止服务。
 
 ## 访问接口
 
@@ -10,6 +10,30 @@
 - OpenAPI 地址为 `http://127.0.0.1:17890/api/v1/openapi.json`。
 - 设备接口请求通过 `X-API-Key` 发送密钥。不要把密钥放入网址或公开日志。
 - 用 `GET /api/v1/devices` 取得设备 ID。启用触控操作前，先完成设备信任、绑定和服务准备。
+
+## 待机显示与锁屏界面
+
+在已连接的 CoreDevice 设备上，使用 `device.read` 权限向 `POST /api/v1/devices/{id}/hub/standby_state` 发送 `{}`，读取 `standByVisible` 与 `lockScreenVisible`。这些值仅表示界面是否可见，不能判断是否已通过身份验证。15 秒无人读取后停止订阅。
+
+## 投屏会话事件
+
+使用 `X-API-Key` 请求头订阅 `GET /api/v1/events`。密钥需要 `device.read` 权限，无需取得控制租约。若当前版本的 OpenAPI 未列出此接口，可查询设备状态中的 `capturing` 字段。
+
+将密钥放在本机环境变量 `MIRRACT_API_KEY` 中，在 PowerShell 运行以下命令。
+
+```powershell
+curl.exe -N -H "X-API-Key: $env:MIRRACT_API_KEY" http://127.0.0.1:17890/api/v1/events
+```
+
+服务以 SSE（`text/event-stream`）持续发送事件。每条包含编号、事件名和 JSON 数据，时间使用 UTC。
+
+| 事件 | 处理方式 |
+|---|---|
+| `capture.snapshot` | 每次连接先收到快照。用 `sessions` 替换本地列表，每项带有 `deviceId`、`sessionId` 和 `startedAt`。空数组表示当前没有投屏。快照时间为 `timestamp`。 |
+| `capture.started` | 进入投屏状态时收到 `deviceId`、新的 `sessionId` 和 `timestamp`。需要立即截图时，请再检查截图能力，首帧可能仍在准备中。 |
+| `capture.stopped` | 投屏结束、出错或会话被替换时收到相同的设备和会话 ID，以及结束时间 `timestamp`。 |
+
+`deviceId` 对应设备列表中的 ID。每次重新开始投屏会生成新的 UUID 作为 `sessionId`。空闲时每 15 秒发送一次保活注释。最多可同时订阅 8 路，单路积压超过 64 条时会断开。重新连接后请按会话 ID 核对快照，服务不回放断线期间的历史事件。
 
 ## 截图与反控
 

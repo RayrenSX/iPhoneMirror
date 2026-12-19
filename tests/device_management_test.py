@@ -429,7 +429,7 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_contract_covers_all_dispatchers(self):
         media = {"media_start", "media_stop", "media_status", "record_start", "record_stop"}
-        bridge_only = {"mirror_start", "mirror_stop"}
+        bridge_only = {"mirror_start", "mirror_stop", "standby_state"}
         for action in ACTIONS.keys() - bridge_only:
             self.assertTrue(callable(getattr(self.management, "_" + action, None)), action)
         for action in bridge_only:

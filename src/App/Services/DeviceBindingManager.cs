@@ -5,7 +5,7 @@ using IPhoneMirror.App.Localization;
 
 namespace IPhoneMirror.App.Services;
 
-internal enum ReverseControlMode { None, Bluetooth, Wireless, Usb }
+internal enum ReverseControlMode { None, Bluetooth, Wireless, Usb, Automatic }
 public enum ControlInputMode { Auto, Direct, Indigo, MediaStream }
 internal enum DeviceIdentityType { Wired, AirPlay, Bluetooth }
 internal enum DeviceBindingCompatibility { Confirmed, Compatible, Incompatible, Unknown }

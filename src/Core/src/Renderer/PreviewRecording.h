@@ -39,8 +39,10 @@ public:
         std::lock_guard lock(mutex);
         if (stopped) return;
         stopped = true;
-        stop_qpc = cutoff;
-        if (cutoff > 0 && last_qpc > cutoff) failure = BadTimestamp;
+        // A Present can acquire this lock after the caller samples its
+        // cutoff but before stop() acquires it. Never retract an accepted
+        // frame. Keep zero as the explicit close-without-drain sentinel.
+        stop_qpc = cutoff > 0 ? std::max(cutoff, last_qpc) : 0;
         // Reservations begun before Stop can drain if their actual Present
         // completed by the shared cutoff. No new reservation can start.
         changed.notify_all();

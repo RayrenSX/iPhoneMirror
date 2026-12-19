@@ -14,7 +14,7 @@ internal enum WorkflowAction
 }
 
 [JsonConverter(typeof(WorkflowStepConverter))]
-internal sealed record WorkflowStep(WorkflowAction Action = WorkflowAction.Text, string Value = "")
+internal sealed record WorkflowStep(WorkflowAction Action = WorkflowAction.Text, string Value = "", string? Trace = null)
 {
     internal bool IsRecognition => Action is WorkflowAction.Text or WorkflowAction.TextTap;
     internal bool Touch => Action is WorkflowAction.Tap or WorkflowAction.DoubleTap or WorkflowAction.LongPress or WorkflowAction.Swipe;
@@ -36,7 +36,7 @@ internal sealed record WorkflowStep(WorkflowAction Action = WorkflowAction.Text,
         _ => "ShortcutSettings" + action,
     };
 
-    internal bool Valid => Enum.IsDefined(Action) && Value is { Length: <= 1024 } &&
+    internal bool Valid => Enum.IsDefined(Action) && (Trace is null || Action == WorkflowAction.Swipe) && Value is { Length: <= 1024 } &&
         !Value.Any(c => char.IsControl(c) && (Action != WorkflowAction.Paste || c is not ('\n' or '\r' or '\t'))) &&
         Action switch
         {
@@ -77,8 +77,10 @@ internal sealed record WorkflowStep(WorkflowAction Action = WorkflowAction.Text,
         };
         var endX = count == 4 ? positions[2] : positions[0];
         var endY = count == 4 ? positions[3] : positions[1];
-        if (count == 4 && endX == positions[0] && endY == positions[1]) return null;
-        return new(Guid.NewGuid(), action, positions[0], positions[1], endX, endY, duration);
+        var path = Trace == null ? null : WorkflowRecorder.Decode(Trace, positions[0], positions[1], endX, endY);
+        if (Trace != null && path == null) return null;
+        if (count == 4 && path == null && endX == positions[0] && endY == positions[1]) return null;
+        return new(Guid.NewGuid(), action, positions[0], positions[1], endX, endY, duration, Path: path);
     }
 
     private static bool Milliseconds(string value, int min, int max, out int number) =>
@@ -127,9 +129,10 @@ internal sealed class WorkflowStepConverter : JsonConverter<WorkflowStep>
             action.ValueKind != JsonValueKind.String || action.GetString() is not { Length: > 0 } name ||
             !char.IsAsciiLetter(name[0]) || !Enum.TryParse<WorkflowAction>(name, false, out var parsed) || parsed.ToString() != name)
             throw new JsonException();
-        if (!item.TryGetProperty("Value", out var value)) return new(parsed);
+        var trace = item.TryGetProperty("Trace", out var data) ? data.GetString() : null;
+        if (!item.TryGetProperty("Value", out var value)) return new(parsed, Trace: trace);
         if (value.ValueKind != JsonValueKind.String) throw new JsonException();
-        return new(parsed, value.GetString()!);
+        return new(parsed, value.GetString()!, trace);
     }
 
     public override void Write(Utf8JsonWriter writer, WorkflowStep step, JsonSerializerOptions options)
@@ -138,6 +141,7 @@ internal sealed class WorkflowStepConverter : JsonConverter<WorkflowStep>
         writer.WriteStartObject();
         writer.WriteString("Action", step.Action.ToString());
         if (step.Value.Length > 0) writer.WriteString("Value", step.Value);
+        if (step.Trace is not null) writer.WriteString("Trace", step.Trace);
         writer.WriteEndObject();
     }
 }
