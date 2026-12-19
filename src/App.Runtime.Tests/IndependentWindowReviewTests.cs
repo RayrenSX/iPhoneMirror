@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -122,6 +123,20 @@ internal static partial class Program
                 "Maximizing a locked media window changed the bounds.");
             Console.WriteLine("PASS independent-window startup restored after reopen, source rotation and fullscreen roundtrip.");
             VerifyRememberedWindowLayout(main, app, phone.Udid, store, windows);
+            var projection = new ProjectionSettingsWindow(vm, () => Task.CompletedTask, () => Task.CompletedTask,
+                () => Task.CompletedTask, () => Task.CompletedTask, () => { }, previewOnly: true) { Owner = main };
+            try
+            {
+                projection.Show();
+                app.IsUiPreviewMode = false;
+                VerifyCustomLayoutEdits(main, store, phone.Udid);
+                VerifyCustomLayoutEdits(projection, store, phone.Udid);
+            }
+            finally
+            {
+                app.IsUiPreviewMode = true;
+                projection.Close();
+            }
             return 0;
         }
         finally
@@ -130,6 +145,61 @@ internal static partial class Program
             CloseWorkspaceTestWindow(main);
             app.Shutdown();
         }
+    }
+
+    private static void VerifyCustomLayoutEdits(Window window, UpdateSettingsStore store, string udid)
+    {
+        var mode = (ComboBox)window.FindName("IndependentLayoutModeSelector");
+        var status = (TextBlock)window.FindName("IndependentLayoutStatus");
+        var x = (TextBox)window.FindName("IndependentLayoutX");
+        var y = (TextBox)window.FindName("IndependentLayoutY");
+        var width = (TextBox)window.FindName("IndependentLayoutWidth");
+        var height = (TextBox)window.FindName("IndependentLayoutHeight");
+        var invalid = LocalizationService.Get("IndependentWindowLayoutInvalid");
+        IndependentWindowLayout? Saved() => store.Load().IndependentWindowLayoutHistoryByDevice[udid].CustomLayout;
+        static void Blur(TextBox field, UIElement next) => field.RaiseEvent(new KeyboardFocusChangedEventArgs(
+            Keyboard.PrimaryDevice, Environment.TickCount, field, next) { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
+
+        mode.SelectedValue = IndependentWindowLayoutMode.Custom;
+        x.Text = y.Text = width.Text = height.Text = "";
+        Blur(x, mode);
+        x.Text = "999";
+        Blur(x, y);
+        InteractionAssert(status.Text.Length == 0 && Saved() is null, "Moving to Y validated a half-entered position.");
+        y.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!,
+            Environment.TickCount, Key.Enter) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        InteractionAssert(status.Text == invalid && Saved() is null, "Enter must validate incomplete coordinates.");
+        y.Text = "180";
+        Blur(y, width);
+        var position = new IndependentWindowLayout(999, 180);
+        InteractionAssert(Saved() == position, "Completing a position did not save it.");
+        height.Text = "620";
+        Blur(height, width);
+        InteractionAssert(status.Text.Length == 0 && Saved() == position, "Moving to width validated an incomplete size.");
+        Blur(width, x);
+        InteractionAssert(status.Text == invalid && Saved() == position, "Leaving an incomplete size should report it.");
+        width.Text = "420";
+        x.Text = "−1920";
+        Blur(x, mode);
+        var expected = new IndependentWindowLayout(-1920, 180, 420, 620);
+        InteractionAssert(Saved() == expected, "The minus sign used in the layout hint was rejected.");
+        foreach (var bad in new[] { "abc", "-1000001" })
+        {
+            x.Text = bad;
+            Blur(x, y);
+            InteractionAssert(status.Text == invalid && Saved() == expected, "Invalid coordinates overwrote saved bounds.");
+            mode.SelectedValue = IndependentWindowLayoutMode.Last;
+            mode.SelectedValue = IndependentWindowLayoutMode.Custom;
+            InteractionAssert(x.Text == "-1920" && Saved() == expected, "A mode switch presented an invalid draft as saved.");
+        }
+        y.Text = "";
+        Blur(y, x);
+        InteractionAssert(status.Text.Length == 0 && Saved() == expected, "Clearing a position validated too soon.");
+        x.Text = "";
+        Blur(x, mode);
+        InteractionAssert(Saved() == new IndependentWindowLayout(Width: 420, Height: 620),
+            "Clearing both coordinates must restore automatic positioning without losing size.");
+        Console.WriteLine($"PASS custom layout edits in {window.GetType().Name}: paired fields, minus sign and mode switching.");
     }
 
     private static void VerifyLastLayoutMigration(string output)
