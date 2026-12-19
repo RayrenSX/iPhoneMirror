@@ -278,6 +278,8 @@ The context menu includes rotation, mute, topmost, position locking, borders, op
 
 **Settings → Projection → Independent window startup layout** lets you restore the last per-device layout, place windows automatically, save the current layout as a preset, or enter a custom position and size. The selection applies when the window next opens.
 
+The last layout remembers the position, size, lock state and corner choice when the window closes. In a custom layout, enter or clear X and Y together, and width and height together. Coordinates accept both `-1920` and `−1920`. Press Enter or leave a pair to validate it. Switching away and back after a validation error restores the saved values.
+
 To save square corners, right-click the independent preview and choose **Image → Remove rounded corners**. If the command is unavailable, leave full screen, restore the window to normal size and hide the device frame. Select **Use saved preset**, then click **Save current window as preset**. This saves the window position, size and corner choice for that device. Older presets keep rounded corners until you save them again. Temporary changes leave the saved preset intact.
 
 At opacity below 80%, click-through is available under **Window → Style**. Restore interaction with `Ctrl+Alt+Shift+P` or the tray menu. Use **Reverse control → Shortcut settings** to configure window actions and choose which Windows hotkeys to pass through or block.
@@ -303,6 +305,10 @@ With wired or wireless control active, right-click inside the focused main or in
 In the main preview, unassigned right and middle mouse buttons no longer send taps to a device under wired or wireless touch control. Use the left button to tap.
 
 ## Recording, streaming, and OBS
+
+Set **Device audio offset (ms)** separately for recording and streaming before starting each output. The range is −1000 to 1000 and the default is 0. If sound is 150 ms early, enter `150` to add silence at the start. If sound is 100 ms late, enter `-100` to trim the first 100 ms. Check a short clip before going live. The microphone and local playback stay unchanged. Mirract remembers the values per source until you exit. A fixed offset cannot fully correct drift.
+
+When recording at the preview frame rate, **Stop mirroring** waits for recording to finish before releasing the preview. An unexpected disconnect can still leave a partial file.
 
 If USB video keeps updating but audio packets stop for about four seconds, Projection settings show a warning until audio resumes. When a game uses the phone microphone, try the experimental Bluetooth audio input for OBS. The app leaves the audio route unchanged unless you switch it.
 
