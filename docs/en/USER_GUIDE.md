@@ -70,7 +70,8 @@ To send the video to conferencing apps, [install the virtual camera](#recording-
 
 1. Connect the PC and phone to the same local network.
 2. Under **Settings → Projection → Wireless AirPlay**, set the receiver name, resolution and frame rate, then click **Apply**. The original receiver supports screen mirroring, music, and supported video-app casting. UxPlay is an optional mirroring receiver.
-3. Open **Control Center → Screen Mirroring** and select the configured receiver. Its default name is `Mirract AirPlay`. To disconnect, stop mirroring in Control Center or end the session in Mirract.
+3. Open **Control Center → Screen Mirroring** and select the configured receiver. Its default name is `Mirract AirPlay`.
+4. To stop one device, choose **Control Center → Screen Mirroring → Stop Mirroring** on that device. Stopping from the PC restarts the shared receiver. When multiple devices are mirroring, Mirract asks before disconnecting them all. Choose **Cancel** to keep them connected.
 
 Choose 30 or 60 fps independently for Original, 1080p, 720p or 540p. The default is 1080p at 60 fps. On an unstable network, try 30 fps before lowering resolution. AirPlay advertises these settings to the phone. Actual quality depends on the phone and network. Applying changes restarts the receiver, so reconnect from Control Center.
 
@@ -96,7 +97,7 @@ With a multi-touch USB or Wi-Fi connection, hold **Shift** and left-click or dra
 
 ### Background clicks in independent windows
 
-Start USB or Wi-Fi control and confirm you can tap the independent preview. In **Settings → Control → Mouse and wheel**, enable **Allow background clicks and touch in independent windows** and confirm the warning. The setting is off by default and applies to all independent windows.
+Start USB or Wi-Fi control and confirm you can tap the independent preview. In **Settings → Control → Preview window controls**, enable **Allow background clicks and touch in independent windows** and confirm the warning. The setting is off by default and applies to all independent windows.
 
 Target the window directly with left-button down, move and up messages or native touch. Tools that simulate global clicks may still move the system cursor or change focus. Keyboard shortcuts retain their normal focus rules. Hiding, minimizing or enabling click-through pauses background input. Turning off the setting releases background contacts. Contacts also expire after 10 seconds without a new message. The main preview and Bluetooth control stay foreground-only.
 
