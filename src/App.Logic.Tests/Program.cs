@@ -257,6 +257,15 @@ static async Task VerifyStreamingModesAsync()
     var order = new MediaOutputService.StreamContentOrder();
     var originals = new MediaOutputService.TimedOriginalQueue(4);
     byte[] selected = new byte[4];
+    var startup = new MediaOutputService.TimedOriginalQueue(4);
+    Equal(false, startup.TryCopy(10, 0, selected, out _), "wait for the first decoded frame");
+    startup.Publish(new byte[] { 1, 1, 1, 1 }, 27, 100);
+    startup.Publish(new byte[] { 2, 2, 2, 2 }, 44, 200);
+    Equal(true, startup.TryCopy(10, 0, selected, out var firstTime), "start without a DLSS frame");
+    Equal(100L, firstTime, "bootstrap with the oldest available sample");
+    Equal((byte)1, selected[0], "first sample pixels match");
+    Equal(false, startup.TryCopy(21, firstTime, selected, out _), "hold until the second sample is due");
+    Equal(true, startup.TryCopy(44, firstTime, selected, out _), "resume normal slot matching");
     Equal(true, order.TryAdvance(90), "accept the initial generated content time");
     originals.Publish(new byte[] { 1, 1, 1, 1 }, 100, 100);
     originals.Publish(new byte[] { 2, 2, 2, 2 }, 130, 130);

@@ -12,6 +12,11 @@
 
 namespace iPhoneMirror::renderer {
 
+// Undo only the generator's canonical orientation. Preview rotation is local.
+constexpr int stream_source_turns(int input_turns) noexcept {
+    return (4 - input_turns) % 4;
+}
+
 // Raw and interpolated content share the decoder's monotonic capture clock.
 inline std::int64_t stream_phase_time(std::int64_t previous, std::int64_t current, float phase) noexcept {
     if (phase == 1.0f) return std::max<std::int64_t>(0, current);

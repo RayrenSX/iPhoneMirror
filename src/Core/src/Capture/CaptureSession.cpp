@@ -403,8 +403,14 @@ UsbConfigurationRestoreResult restore_libusb0_configuration(
         // The QuickTime parent is started but has no normal management child
         // or exact USBMux row. A missing parent is only an in-flight PnP
         // transition and must never authorize a control open.
-        const bool quicktime_residual = detail::is_libusb0_quicktime_pnp_state(
+        bool quicktime_residual = detail::is_libusb0_quicktime_pnp_state(
             mux_present, pnp_normal, parent_present, true);
+        if (fallback_allowed && !restore_request_sent && parent_present &&
+            pnp_normal && !mux_present && std::chrono::steady_clock::now() >= automatic_restore_deadline) {
+            const auto active = device::inspect_apple_usb_configuration(identity.serial);
+            quicktime_residual = detail::has_residual_quicktime_configuration(
+                parent_present, mux_present, active.value_or(0), identity.expected_quicktime_configuration);
+        }
         stable_quicktime_residual = quicktime_residual
             ? stable_quicktime_residual + 1U : 0U;
         auto observation = detail::stabilize_normal_configuration_observation(

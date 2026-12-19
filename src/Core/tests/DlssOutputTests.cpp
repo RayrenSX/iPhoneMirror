@@ -13,6 +13,10 @@ int main() {
     };
     try {
         using iPhoneMirror::renderer::stream_phase_time;
+        using iPhoneMirror::renderer::stream_source_turns;
+        for (int turns = 0; turns < 4; ++turns)
+            expect((turns + stream_source_turns(turns)) % 4 == 0,
+                "stream restores decoded orientation independent of preview rotation");
         expect(stream_phase_time(100, 200, .5f) == 150 &&
             stream_phase_time(100, 200, 1.f) == 200 &&
             stream_phase_time(0, 200, .5f) == 0, "interpolate between the actual decoder content times");

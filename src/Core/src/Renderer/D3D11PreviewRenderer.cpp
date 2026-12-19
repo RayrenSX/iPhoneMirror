@@ -589,7 +589,7 @@ constexpr char OutputShader[] = R"(
 Texture2D<float4> picture : register(t0);
 SamplerState linearSampler : register(s0);
 RWTexture2D<uint> dest : register(u0);
-cbuffer Format : register(b0) { uint width, height, turns, unused; };
+cbuffer Format : register(b0) { uint width, height, turns, stream; };
 [numthreads(8,8,1)]
 void main(uint3 id : SV_DispatchThreadID) {
     uint2 base = id.xy * 2;
@@ -599,10 +599,17 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (turns & 1) { uint tmp = w; w = h; h = tmp; }
     float2 outputSize = float2(width,height);
     float2 size = float2(w,h) * min(float(width)/w, float(height)/h);
+    float2 offset = (outputSize-size)*0.5;
+    if (stream != 0) {
+        // Match copy_nv12_frame_letterboxed: no upscaling, even NV12 bounds.
+        uint2 extent = max(uint2(2,2), uint2(floor(min(size,float2(w,h))+0.5)) & ~1u);
+        size = float2(extent);
+        offset = float2(((uint2(width,height)-extent)/2u) & ~1u);
+    }
     float3 sum = 0;
     [unroll] for (uint i=0; i<4; ++i) {
         uint2 pos = base + uint2(i&1, i>>1);
-        float2 uv = (float2(pos)+0.5-outputSize*0.5)/size+0.5;
+        float2 uv = (float2(pos)+0.5-offset)/size;
         if (turns == 1) uv = float2(uv.y, 1.0 - uv.x);
         else if (turns == 2) uv = 1.0 - uv;
         else if (turns == 3) uv = float2(1.0 - uv.y, uv.x);
@@ -635,7 +642,7 @@ struct StreamReadback {
     bool failed{};
 
     void initialize(ID3D11Device* device, const DlssOutput& out) {
-        UINT values[]{out.width, out.height, 0, 0};
+        UINT values[]{out.width, out.height, 0, 1};
         D3D11_BUFFER_DESC desc{};
         desc.ByteWidth = sizeof(values);
         desc.Usage = D3D11_USAGE_IMMUTABLE;
@@ -2650,7 +2657,7 @@ struct D3D11PreviewRenderer::Impl {
                 : scaled_inference ? render_view.Get() : interpolation.current.view.Get();
             if (fps && interpolation.mode == detail::Dlss) {
                 stream_view = copy_view;
-                stream_turns = draw_turns;
+                stream_turns = stream_source_turns(input_turns);
             }
             const bool correct_generated = fps && requested_mode == detail::Dlss && phase > 0 && phase < 1;
             if (correct_generated) {

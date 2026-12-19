@@ -40,6 +40,16 @@ int count_disable_actions(std::span<const UsbConfigurationObservation> observati
 } // namespace
 
 int main() {
+    using iPhoneMirror::capture::detail::has_residual_quicktime_configuration;
+    check(has_residual_quicktime_configuration(true, false, 5, 5) &&
+        has_residual_quicktime_configuration(true, false, 6, 6),
+        "started PnP children can coexist with the exact live QuickTime configuration");
+    check(!has_residual_quicktime_configuration(true, false, 3, 5) &&
+        !has_residual_quicktime_configuration(true, false, 5, 6) &&
+        !has_residual_quicktime_configuration(true, false, 0, 0) &&
+        !has_residual_quicktime_configuration(false, false, 5, 5) &&
+        !has_residual_quicktime_configuration(true, true, 5, 5),
+        "normal, mismatched, unknown, transitioning and managed devices are excluded");
     using iPhoneMirror::capture::detail::should_reconnect_normal_usb_device;
     check(should_reconnect_normal_usb_device(false, true, 3, true, false),
         "only the restored normal stack missing its exact Apple USB row authorizes a reconnect");

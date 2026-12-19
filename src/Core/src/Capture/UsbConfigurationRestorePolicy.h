@@ -39,6 +39,14 @@ stabilize_normal_configuration_observation(
     return transition_seen && !normal_stack_present && parent_present;
 }
 
+// Some iPhones keep both normal PnP children started while the hub still
+// reports the session's QuickTime configuration. A descriptor alone is not
+// sufficient: only accept the live configuration of the exact USB parent.
+[[nodiscard]] constexpr bool has_residual_quicktime_configuration(
+    bool parent_started, bool mux_present, unsigned active, unsigned expected) noexcept {
+    return parent_started && !mux_present && expected != 0 && active == expected;
+}
+
 struct UsbConfigurationCandidateEvidence {
     bool serial_matches{};
     bool serial_available{};

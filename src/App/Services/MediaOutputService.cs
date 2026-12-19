@@ -860,7 +860,9 @@ internal sealed class MediaOutputService : IMediaOutputSession
                 {
                     var item = _items[(_next + _items.Length - age) % _items.Length]!;
                     if (item.ContentNs <= afterContent) break;
-                    if (item.SampledAt > slot) continue;
+                    // Slot zero predates the reader. Bootstrap with the oldest
+                    // available sample, then enforce the slot boundary strictly.
+                    if (item.SampledAt > slot && (afterContent != 0 || age != _count)) continue;
                     item.Pixels.CopyTo(pixels, 0);
                     contentNs = item.ContentNs;
                     return true;
