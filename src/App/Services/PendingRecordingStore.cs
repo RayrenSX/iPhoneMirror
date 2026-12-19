@@ -16,8 +16,7 @@ internal static class PendingRecordingStore
     internal static string CreatePath(string deviceName)
     {
         Directory.CreateDirectory(DefaultDirectory);
-        var invalid = Path.GetInvalidFileNameChars();
-        var label = string.Concat(deviceName.Take(60).Select(c => invalid.Contains(c) ? '_' : c)).Trim();
+        var label = DeviceFileName.Label(deviceName);
         return Path.Combine(DefaultDirectory,
             $"Mirract_{label}_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{Guid.NewGuid():N}.mp4");
     }

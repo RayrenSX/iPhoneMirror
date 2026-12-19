@@ -883,6 +883,11 @@
     <system:String x:Key="MediaCastSystemDecoder">系統媒體解碼</system:String>
     <system:String x:Key="MediaOutputButton">錄製與串流</system:String>
     <system:String x:Key="MediaOutputTitle">輸出設定</system:String>
+    <system:String x:Key="SaveRecordingPreferences">儲存錄製參數</system:String>
+    <system:String x:Key="ResetRecordingPreferences">還原預設值</system:String>
+    <system:String x:Key="RecordingPreferencesSaved">已儲存此裝置的錄製參數。</system:String>
+    <system:String x:Key="RecordingPreferencesReset">已還原此裝置的預設錄製參數。</system:String>
+    <system:String x:Key="RecordingPreferencesDescription">儲存此裝置的解像度、幀率、位元速率、「跟隨 DLSS 預覽」選項和音訊偏移，錄製快捷鍵也會使用。咪高峰需另行選擇。</system:String>
     <system:String x:Key="RecordTab">錄製</system:String>
     <system:String x:Key="RecordDescription">按一下後立即開始錄製目前螢幕鏡像畫面。結束錄製並完成 MP4 封裝後，再選擇儲存位置和檔案名稱。</system:String>
     <system:String x:Key="OutputWidth">寬度</system:String>

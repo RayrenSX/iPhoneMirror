@@ -17,6 +17,12 @@ using IPhoneMirror.App.Updater;
 using IPhoneMirror.Shared.Networking;
 using IPhoneMirror.SharedUI.Services;
 
+if (args is ["--device-file-names"])
+{
+    VerifyDeviceFileNames();
+    return;
+}
+
 if (args is ["--streaming-mode"])
 {
     await VerifyStreamingModesAsync();
@@ -5298,6 +5304,27 @@ Throws<InvalidOperationException>(() => MediaOutputService.BuildArguments(
     new MediaOutputRequest(MediaOutputKind.Rtmp, "rtmp://localhost/live", 1280, 720, 30, 6000,
         MicrophoneDevice: "mic"), ffmpegCapabilities, includeAudio: false),
     "microphone cannot be silently discarded when no audio encoder is available");
+static void VerifyDeviceFileNames()
+{
+    var directory = Directory.CreateTempSubdirectory("mirract-shortcuts-");
+    try
+    {
+        foreach (var count in new[] { 58, 59, 60 })
+        {
+            var prefix = new string('a', count);
+            var name = prefix + "📱";
+            var label = count == 58 ? name : prefix;
+            var shortcut = CompactLaunchOptions.CreateShortcut(directory.FullName, "test-device", name);
+            Equal($"Mirract - {label}.lnk", Path.GetFileName(shortcut), "Unicode shortcut filename");
+            Equal(true, File.Exists(shortcut), "shortcut must be saved to the requested Unicode path");
+            Equal(true, Path.GetFileName(PendingRecordingStore.CreatePath(name)).StartsWith($"Mirract_{label}_", StringComparison.Ordinal),
+                "recording path must retain the same UTF-16 label when passed to FFmpeg");
+        }
+        Equal("a_b", DeviceFileName.Label(" a:b "), "device filename cleanup");
+    }
+    finally { directory.Delete(recursive: true); }
+}
+VerifyDeviceFileNames();
 var compactLaunch = CompactLaunchOptions.Parse(["--compact", "--device", "PHONE-B"]);
 var remoteMouse = new RawMouseDeltaTracker();
 Equal((0.0, 0.0), remoteMouse.Translate(1, 1, 30000, 30000, 1920, 1080),

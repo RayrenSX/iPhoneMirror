@@ -307,7 +307,9 @@ In the main preview, unassigned right and middle mouse buttons no longer send ta
 
 ## Recording, streaming, and OBS
 
-Set **Device audio offset (ms)** separately for recording and streaming before starting each output. The range is −1000 to 1000 and the default is 0. If sound is 150 ms early, enter `150` to add silence at the start. If sound is 100 ms late, enter `-100` to trim the first 100 ms. Check a short clip before going live. The microphone and local playback stay unchanged. Mirract remembers the values per source until you exit. A fixed offset cannot fully correct drift.
+Set **Device audio offset (ms)** separately for recording and streaming before starting each output. The range is −1000 to 1000 and the default is 0. If sound is 150 ms early, enter `150` to add silence at the start. If sound is 100 ms late, enter `-100` to trim the first 100 ms. Check a short clip before going live. The microphone and local playback stay unchanged. Unsaved offsets last until you exit or reload saved recording settings for that source. A fixed offset cannot fully correct drift.
+
+Click **Save recording settings** to remember the resolution, frame rate, bitrate, whether to follow the DLSS preview, and device audio offset for the current device. These settings apply when you reopen the recording tab, restart Mirract or use the recording shortcut. Select the microphone separately. **Restore defaults** clears the saved settings for this device and restores the preview size, fixed 30 fps, 6000 kbps and zero offset.
 
 When recording at the preview frame rate, **Stop mirroring** waits for recording to finish before releasing the preview. An unexpected disconnect can still leave a partial file.
 

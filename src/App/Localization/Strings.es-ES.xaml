@@ -874,6 +874,11 @@
     <system:String x:Key="MediaCastSystemDecoder">decodificador multimedia del sistema</system:String>
     <system:String x:Key="MediaOutputButton">Grabar y transmitir</system:String>
     <system:String x:Key="MediaOutputTitle">Ajustes de salida</system:String>
+    <system:String x:Key="SaveRecordingPreferences">Guardar ajustes de grabación</system:String>
+    <system:String x:Key="ResetRecordingPreferences">Restaurar valores predeterminados</system:String>
+    <system:String x:Key="RecordingPreferencesSaved">Ajustes de grabación guardados para este dispositivo.</system:String>
+    <system:String x:Key="RecordingPreferencesReset">Se han restaurado los ajustes de grabación predeterminados de este dispositivo.</system:String>
+    <system:String x:Key="RecordingPreferencesDescription">Guarda la resolución, los FPS, la tasa de bits, la opción de seguir la vista previa de DLSS y el desfase de audio para este dispositivo y su atajo de grabación. El micrófono se elige aparte.</system:String>
     <system:String x:Key="RecordTab">Grabar</system:String>
     <system:String x:Key="RecordDescription">Empieza a grabar el video duplicado de inmediato. Elige dónde guardarlo y el nombre del archivo cuando termine de cerrarse el MP4.</system:String>
     <system:String x:Key="OutputWidth">Ancho</system:String>

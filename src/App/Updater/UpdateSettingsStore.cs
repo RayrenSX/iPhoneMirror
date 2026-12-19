@@ -36,6 +36,15 @@ internal enum SourceCardFields
     All = Default | Model | SystemVersion,
 }
 
+internal sealed record RecordingPreferences(uint Width, uint Height, int FrameRate, int BitrateKbps,
+    bool FollowPreview, int AudioOffsetMs)
+{
+    internal bool IsValid => Width is >= 160 and <= 3840 && Height is >= 160 and <= 2160 &&
+        (Width & 1) == 0 && (Height & 1) == 0 && FrameRate is >= 10 and <= 60 &&
+        BitrateKbps is >= 500 and <= 50000 &&
+        AudioOffsetMs is >= -MediaOutputRequest.MaxAudioOffsetMs and <= MediaOutputRequest.MaxAudioOffsetMs;
+}
+
 internal sealed class UpdateSettings
 {
     public bool PhoneFrameEnabled { get; set; } = true;
@@ -78,6 +87,7 @@ internal sealed class UpdateSettings
     public bool AutoSyncDeviceClipboard { get; set; } = true;
     public Services.Automation.AutomationSettings AutomationApi { get; set; } = new();
     public Dictionary<string, DeviceVideoPreferences> DeviceVideoPreferences { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, RecordingPreferences> RecordingByDevice { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public KeyboardMappingSettings KeyboardMapping { get; set; } = new();
     public bool CheckOnStartup { get; set; } = true;
     public bool AutoDownload { get; set; }
@@ -185,6 +195,9 @@ internal sealed class UpdateSettings
     public Dictionary<string, string> BluetoothControlDeviceBindings { get; set; } =
         new(StringComparer.OrdinalIgnoreCase);
 
+    internal RecordingPreferences? RecordingFor(string? source) =>
+        source is not null && RecordingByDevice.GetValueOrDefault(source) is { IsValid: true } saved ? saved : null;
+
     internal UpdateSettings Clone() => new()
     {
         DeviceControlPreferences = CopyDeviceSettings(DeviceControlPreferences),
@@ -218,6 +231,7 @@ internal sealed class UpdateSettings
         IndependentWindowLayouts = CopyDeviceSettings(IndependentWindowLayouts),
         IndependentWindowLayoutHistoryByDevice = CopyDeviceSettings(IndependentWindowLayoutHistoryByDevice),
         DeviceVideoPreferences = CopyDeviceSettings(DeviceVideoPreferences),
+        RecordingByDevice = CopyDeviceSettings(RecordingByDevice),
         KeyboardMapping = KeyboardMapping.Clone(),
         CheckOnStartup = CheckOnStartup,
         AutoDownload = AutoDownload,
@@ -336,6 +350,7 @@ internal sealed class UpdateSettingsStore
             new DeviceSettingsConverter<bool>(),
             new DeviceSettingsConverter<string>(),
             new DeviceSettingsConverter<DeviceVideoPreferences>(),
+            new DeviceSettingsConverter<RecordingPreferences>(),
             new DeviceSettingsConverter<DeviceControlPreferences>(),
             new DeviceSettingsConverter<ControlInputMode>(),
             new DeviceSettingsConverter<int>(),
@@ -484,6 +499,7 @@ internal sealed class UpdateSettingsStore
                 WasRepaired(settings.IndependentWindowLayouts) ||
                 WasRepaired(settings.IndependentWindowLayoutHistoryByDevice) ||
                 WasRepaired(settings.DeviceVideoPreferences) ||
+                WasRepaired(settings.RecordingByDevice) ||
                 WasRepaired(settings.DeviceFrameEnabled) ||
                 WasRepaired(settings.DeviceFrameColors) ||
                 WasRepaired(settings.LastSharedDocumentAppByDevice) ||

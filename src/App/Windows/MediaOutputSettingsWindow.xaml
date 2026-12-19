@@ -71,7 +71,18 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <Border Style="{StaticResource SectionCard}">
                         <StackPanel Grid.IsSharedSizeScope="True">
-                            <TextBlock Text="{DynamicResource StreamPictureSection}" Style="{StaticResource OutputSectionHeading}"/>
+                            <DockPanel Margin="0,0,0,6">
+                                <TextBlock Text="{DynamicResource StreamPictureSection}" Style="{StaticResource OutputSectionHeading}"
+                                           VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <WrapPanel HorizontalAlignment="Right">
+                                    <Button x:Name="SaveRecordingPreferencesButton" Margin="0,0,8,0"
+                                            Content="{DynamicResource SaveRecordingPreferences}" Click="OnSaveRecordingPreferences"/>
+                                    <Button x:Name="ResetRecordingPreferencesButton"
+                                            Content="{DynamicResource ResetRecordingPreferences}" Click="OnResetRecordingPreferences"/>
+                                </WrapPanel>
+                            </DockPanel>
+                            <TextBlock x:Name="RecordingPreferencesDescription" Style="{StaticResource SettingsDescription}"
+                                       Margin="0,0,0,6" TextWrapping="Wrap" Text="{DynamicResource RecordingPreferencesDescription}"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>

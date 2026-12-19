@@ -883,6 +883,11 @@
     <system:String x:Key="MediaCastSystemDecoder">系统媒体解码</system:String>
     <system:String x:Key="MediaOutputButton">录制与推流</system:String>
     <system:String x:Key="MediaOutputTitle">输出设置</system:String>
+    <system:String x:Key="SaveRecordingPreferences">保存录制参数</system:String>
+    <system:String x:Key="ResetRecordingPreferences">恢复默认</system:String>
+    <system:String x:Key="RecordingPreferencesSaved">已保存此设备的录制参数。</system:String>
+    <system:String x:Key="RecordingPreferencesReset">已恢复此设备的默认录制参数。</system:String>
+    <system:String x:Key="RecordingPreferencesDescription">保存此设备的分辨率、帧率、码率、「跟随 DLSS 预览」开关和设备声音偏移，录制快捷键也会使用。麦克风需单独选择。</system:String>
     <system:String x:Key="RecordTab">录制</system:String>
     <system:String x:Key="RecordDescription">点击后立即开始录制当前投屏画面。结束录制并完成 MP4 封装后，再选择保存位置和文件名。</system:String>
     <system:String x:Key="OutputWidth">宽度</system:String>

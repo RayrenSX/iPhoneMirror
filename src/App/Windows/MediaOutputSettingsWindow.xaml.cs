@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Services;
+using IPhoneMirror.App.Updater;
 using IPhoneMirror.App.ViewModels;
 using Microsoft.Win32;
 
@@ -24,7 +25,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
     private IReadOnlyList<MicrophoneDevice> _availableMicrophones = [];
     private (bool Recording, bool Streaming) _activeMicrophoneSlots;
     private string? _idleRecordingMicrophone, _idleStreamingMicrophone;
-    private sealed record OutputDraft(string RecordWidth, string RecordHeight, string RecordFps, string RecordBitrate,
+    private sealed record OutputDraft(string RecordWidth, string RecordHeight, string RecordFps, string RecordBitrate, bool FollowPreview,
         string StreamWidth, string StreamHeight, string StreamBitrate,
         int Protocol, string Destination, string Authorization, string? RecordingMicrophone, string? StreamingMicrophone);
     private readonly Dictionary<string, OutputDraft> _drafts = new(StringComparer.OrdinalIgnoreCase);
@@ -63,8 +64,8 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         ApplyPreviewOutputDefaults(force: true);
-        RecordFpsBox.Text = "30";
-        RecordBitrateBox.Text = StreamBitrateBox.Text = "6000";
+        RestoreRecordingPreferences();
+        StreamBitrateBox.Text = "6000";
         VirtualCameraFpsBox.SelectedIndex = 0;
         SynchronizeStreamMode();
         if (_viewModel.IsVirtualCameraOutputRunning) CameraTab.IsSelected = true;
@@ -107,6 +108,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         RememberAudioOffsets();
         if (_draftSource is not null)
             _drafts[_draftSource] = new(RecordWidthBox.Text, RecordHeightBox.Text, RecordFpsBox.Text, RecordBitrateBox.Text,
+                RecordFollowPreviewBox.IsChecked == true,
                 StreamWidthBox.Text, StreamHeightBox.Text, StreamBitrateBox.Text,
                 StreamProtocolBox.SelectedIndex, StreamDestinationBox.Text, StreamAuthorizationBox.Text,
                 _idleRecordingMicrophone, _idleStreamingMicrophone);
@@ -120,22 +122,84 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         {
             RecordWidthBox.Text = draft.RecordWidth;
             RecordHeightBox.Text = draft.RecordHeight;
+            RecordFpsBox.Text = draft.RecordFps;
+            RecordBitrateBox.Text = draft.RecordBitrate;
+            RecordFollowPreviewBox.IsChecked = draft.FollowPreview;
             StreamWidthBox.Text = draft.StreamWidth;
             StreamHeightBox.Text = draft.StreamHeight;
             StreamProtocolBox.SelectedIndex = draft.Protocol;
         }
-        else SelectFirstSupportedProtocol();
-        RecordFpsBox.Text = draft?.RecordFps ?? "30";
+        else
+        {
+            RestoreRecordingPreferences();
+            SelectFirstSupportedProtocol();
+        }
         _showingLiveStreamMode = false;
         RestoreRateDraft();
         SynchronizeStreamMode();
-        RecordBitrateBox.Text = draft?.RecordBitrate ?? "6000";
         StreamBitrateBox.Text = draft?.StreamBitrate ?? "6000";
         StreamDestinationBox.Text = draft?.Destination ?? "";
         StreamAuthorizationBox.Text = draft?.Authorization ?? "";
         _idleRecordingMicrophone = draft?.RecordingMicrophone;
         _idleStreamingMicrophone = draft?.StreamingMicrophone;
         ApplyMicrophoneChoices();
+    }
+
+    private void RestoreRecordingPreferences()
+    {
+        var saved = MainViewModel.SavedRecordingFor(_draftSource);
+        if (saved is not null)
+        {
+            RecordWidthBox.Text = saved.Width.ToString();
+            RecordHeightBox.Text = saved.Height.ToString();
+            if (!_viewModel.IsRecordingMediaOutput)
+                RecordOffsetBox.Text = saved.AudioOffsetMs.ToString();
+        }
+        RecordFpsBox.Text = (saved?.FrameRate ?? 30).ToString();
+        RecordBitrateBox.Text = (saved?.BitrateKbps ?? 6000).ToString();
+        RecordFollowPreviewBox.IsChecked = saved?.FollowPreview ?? false;
+    }
+
+    private bool CanEditRecordingPreferences => !_previewOnly && _draftSource is not null &&
+        !_viewModel.IsRecordingMediaOutput && !_viewModel.IsMediaOutputTransitioning;
+
+    private void OnSaveRecordingPreferences(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditRecordingPreferences) return;
+        var follow = RecordFollowPreviewBox.IsChecked == true;
+        if (!TryReadOutputSettings(RecordWidthBox, RecordHeightBox, RecordFpsBox, RecordBitrateBox,
+                out var width, out var height, out var fps, out var bitrate, follow) ||
+            !TryReadAudioOffset(RecordOffsetBox, out var offset)) return;
+        // Preserve the manual rate behind the variable-rate control.
+        if (follow && (!int.TryParse(RecordFpsBox.Text, out fps) || fps is < 10 or > 60))
+            fps = MainViewModel.SavedRecordingFor(_draftSource)?.FrameRate ?? 30;
+        if (StoreRecordingPreferences(new(width, height, fps, bitrate, follow, offset)))
+            RestoreRecordingPreferences();
+    }
+
+    private void OnResetRecordingPreferences(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditRecordingPreferences || !StoreRecordingPreferences(null)) return;
+        var size = _viewModel.SuggestedMediaOutputSize();
+        RecordWidthBox.Text = size.Width.ToString();
+        RecordHeightBox.Text = size.Height.ToString();
+        RecordOffsetBox.Text = "0";
+        RememberAudioOffsets();
+        RestoreRecordingPreferences();
+    }
+
+    private bool StoreRecordingPreferences(RecordingPreferences? preferences)
+    {
+        if (Application.Current is not App app || _draftSource is not { } source) return false;
+        var updated = UpdateSettings.CopyDeviceSettings(app.UpdateSettings.RecordingByDevice);
+        if (preferences is null) updated.Remove(source);
+        else updated[source] = preferences;
+        var saved = app.TrySetUpdatePreference(settings => settings.RecordingByDevice,
+            (settings, value) => settings.RecordingByDevice = value, updated);
+        SetFeedback(LocalizationService.Get(!saved ? "SetupSaveFailed" :
+            preferences is null ? "RecordingPreferencesReset" : "RecordingPreferencesSaved"),
+            saved ? StatusTone.Success : StatusTone.Error);
+        return saved;
     }
 
     private void RememberRateDraft()
@@ -254,9 +318,9 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         var size = _viewModel.SuggestedMediaOutputSize();
         var cameraSize = _viewModel.SuggestedVirtualCameraSize();
         var previous = _lastDefaultSize;
-        var updateRecording = force || previous is null ||
+        var updateRecording = force || MainViewModel.SavedRecordingFor(_draftSource) is null && (previous is null ||
             (RecordWidthBox.Text == previous.Value.Width.ToString() &&
-             RecordHeightBox.Text == previous.Value.Height.ToString());
+             RecordHeightBox.Text == previous.Value.Height.ToString()));
         var updateStreaming = force || previous is null ||
             (StreamWidthBox.Text == previous.Value.Width.ToString() &&
              StreamHeightBox.Text == previous.Value.Height.ToString());
@@ -386,6 +450,7 @@ public partial class MediaOutputSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         StartStreamingButton.IsEnabled = !_previewOnly && (_viewModel.IsStreamingMediaOutput
             ? _viewModel.CanStopStreaming : _viewModel.CanStartStreaming && SelectedProtocolSupported());
         RecordOffsetBox.IsEnabled = !_previewOnly && _viewModel.CanStartRecording;
+        SaveRecordingPreferencesButton.IsEnabled = ResetRecordingPreferencesButton.IsEnabled = CanEditRecordingPreferences;
         StreamOffsetBox.IsEnabled = !_previewOnly && _viewModel.CanStartStreaming;
         StartVirtualCameraButton.IsEnabled = !_previewOnly && (_viewModel.IsVirtualCameraOutputRunning
             ? _viewModel.CanStopVirtualCamera : _viewModel.CanUseVirtualCamera);
