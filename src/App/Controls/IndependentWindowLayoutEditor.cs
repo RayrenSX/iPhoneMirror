@@ -43,9 +43,24 @@ internal sealed class IndependentWindowLayoutEditor
         IndependentLayoutWidth = (TextBox)window.FindName("IndependentLayoutWidth");
         IndependentLayoutHeight = (TextBox)window.FindName("IndependentLayoutHeight");
         IndependentLayoutStatus = (TextBlock)window.FindName("IndependentLayoutStatus");
-        foreach (var field in new[] { IndependentLayoutX, IndependentLayoutY, IndependentLayoutWidth, IndependentLayoutHeight })
+        BindField(IndependentLayoutX, IndependentLayoutY);
+        BindField(IndependentLayoutY, IndependentLayoutX);
+        BindField(IndependentLayoutWidth, IndependentLayoutHeight);
+        BindField(IndependentLayoutHeight, IndependentLayoutWidth);
+
+        void BindField(TextBox field, TextBox partner)
         {
-            field.LostKeyboardFocus += (_, _) => SaveCustomEdit();
+            field.LostKeyboardFocus += (_, e) =>
+            {
+                // Let the user finish entering or clearing a pair before validating it.
+                if (e.NewFocus == partner && TryReadLayoutNumber(field, out var current) &&
+                    TryReadLayoutNumber(partner, out var other) && current.HasValue != other.HasValue)
+                {
+                    IndependentLayoutStatus.Text = "";
+                    return;
+                }
+                SaveCustomEdit();
+            };
             field.PreviewKeyDown += (_, e) =>
             {
                 if (e.Key != System.Windows.Input.Key.Enter) return;
@@ -127,9 +142,11 @@ internal sealed class IndependentWindowLayoutEditor
             }
         }
         RefreshIndependentLayoutModeDetails();
+        _savedState = ReadSavedState();
+        if (mode != previousMode && mode == IndependentWindowLayoutMode.Custom)
+            ShowIndependentWindowLayout(_savedState.Layout);
         if (mode != previousMode)
             ShowSettingsFeedback(IndependentLayoutStatus, LocalizationService.Get("IndependentWindowLayoutSaved"), true);
-        _savedState = ReadSavedState();
     }
 
     private void RefreshIndependentLayoutModeDetails()
@@ -247,7 +264,9 @@ internal sealed class IndependentWindowLayoutEditor
     {
         value = null;
         if (string.IsNullOrWhiteSpace(field.Text)) return true;
-        if (!int.TryParse(field.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)) return false;
+        // Accept the mathematical minus used in the coordinate range hint.
+        var text = field.Text.Replace('\u2212', '-');
+        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)) return false;
         value = parsed;
         return true;
     }
