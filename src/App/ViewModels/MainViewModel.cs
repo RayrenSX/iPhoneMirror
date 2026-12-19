@@ -1074,8 +1074,8 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         "WirelessProfileAppliedFormat", _wireless.AppliedProfile.Label) : string.Empty;
     private DeviceCaptureState? CurrentDeviceSession => SelectedDevice is null ? null :
         _sessions.Get(SelectedDevice.Udid);
-    // A handle remains owned until native teardown completes, but it must never
-    // be presented or queried after a stop was requested. Exposed as ulong for
+    // Keep the preview available while draining a recording, but never present
+    // or query the handle once native teardown begins. Exposed as ulong for
     // binding/interop consumers; the SafeHandle itself stays in DeviceCaptureState.
     public ulong CurrentSessionHandle => IsSessionPresentable(CurrentDeviceSession)
         ? CurrentDeviceSession!.Handle?.RawHandle ?? 0
@@ -6237,19 +6237,24 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         if (ownsBusyState) IsBusy = true;
         var gateHeld = false;
         DeviceCaptureState? stoppedState = null;
-        // Hide the native HwndHost before USB teardown starts. Native stop can
-        // wait on QuickTime and configuration restore; keeping its last frame
-        // visible during that interval falsely implies that mirroring is still
-        // active and allows a stale preview to be presented after tab changes.
-        requestedState.IsStopping = true;
-        _activeCaptureUdid = null;
-        IsCapturing = false;
-        NativeCore.SelectPreviewSession(null);
-        NotifyCaptureSessionChanged();
-        CaptureStatus = LocalizationService.Get("CaptureCleaningDevice");
-        ResetPreviewState();
+        // A preview recording still needs the renderer to drain accepted GPU readbacks.
+        // Otherwise hide the HwndHost immediately, before potentially slow USB teardown.
+        var deferDetach = OutputFor(requestedState.Udid) is { } output &&
+            (output.IsRecording || IsMediaOutputTransitioning);
+        void DetachPreview()
+        {
+            requestedState.IsStopping = true;
+            if (!ReferenceEquals(CurrentDeviceSession, requestedState)) return;
+            _activeCaptureUdid = null;
+            IsCapturing = false;
+            NativeCore.SelectPreviewSession(null);
+            NotifyCaptureSessionChanged();
+            CaptureStatus = LocalizationService.Get("CaptureCleaningDevice");
+            ResetPreviewState();
+        }
         try
         {
+            if (!deferDetach) DetachPreview();
             await _coreGate.WaitAsync();
             gateHeld = true;
             if (!ownsBusyState && !IsBusy)
@@ -6287,6 +6292,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             var stoppedUdid = stoppedState.Udid;
             var externalCapture = stoppedState.ExternalCapture is CoreDeviceCaptureFeed;
             await StopMediaOutputForSessionAsync(stoppedState.Udid);
+            if (deferDetach) DetachPreview();
             await DisableWiredControlForCaptureTeardownAsync(stoppedUdid);
             UsbConfigurationRestoreWarningException? restoreWarning = null;
             try
