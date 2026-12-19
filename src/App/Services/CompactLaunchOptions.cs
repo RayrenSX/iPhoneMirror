@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using IPhoneMirror.App.Localization;
 
@@ -52,37 +53,56 @@ internal sealed record CompactLaunchOptions(bool Enabled, string? DeviceId, bool
         return result.Append('\\', slashes * 2).Append('"').ToString();
     }
 
-    internal static string CreateDesktopShortcut(string deviceId, string displayName)
+    internal static string CreateDesktopShortcut(string deviceId, string displayName) =>
+        CreateShortcut(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), deviceId, displayName);
+
+    internal static string CreateShortcut(string desktop, string deviceId, string displayName)
     {
         var executable = Environment.ProcessPath ?? throw new InvalidOperationException("Executable path is unavailable.");
-        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         if (string.IsNullOrEmpty(desktop)) throw new DirectoryNotFoundException("Desktop directory is unavailable.");
-        var safeName = new string(displayName.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)
-            .Take(60).ToArray()).Trim().TrimEnd('.');
+        var safeName = DeviceFileName.Label(displayName).TrimEnd('.');
         var stem = "Mirract - " + (safeName.Length == 0 ? "iPhone" : safeName);
         var destination = Path.Combine(desktop, stem + ".lnk");
         for (var suffix = 2; File.Exists(destination); ++suffix)
             destination = Path.Combine(desktop, $"{stem} ({suffix}).lnk");
-        var shellType = Type.GetTypeFromProgID("WScript.Shell", throwOnError: true)!;
-        object? shell = null;
-        object? shortcut = null;
+        // WScript.Shell can convert a Unicode path through the system code page.
+        var link = (IShellLinkW)new ShellLink();
         try
         {
-            shell = Activator.CreateInstance(shellType)!;
-            shortcut = ((dynamic)shell).CreateShortcut(destination);
-            dynamic link = shortcut;
-            link.TargetPath = executable;
-            link.WorkingDirectory = Path.GetDirectoryName(executable)!;
-            link.Arguments = "--compact --device " + QuoteArgument(deviceId);
-            link.Description = displayName;
-            link.IconLocation = executable + ",0";
-            link.Save();
+            link.SetPath(executable);
+            link.SetWorkingDirectory(Path.GetDirectoryName(executable)!);
+            link.SetArguments("--compact --device " + QuoteArgument(deviceId));
+            link.SetDescription(displayName);
+            link.SetIconLocation(executable, 0);
+            ((IPersistFile)link).Save(destination, true);
             return destination;
         }
-        finally
-        {
-            if (shortcut is not null) Marshal.FinalReleaseComObject(shortcut);
-            if (shell is not null) Marshal.FinalReleaseComObject(shell);
-        }
+        finally { Marshal.FinalReleaseComObject(link); }
+    }
+
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    private class ShellLink { }
+
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkW
+    {
+        void GetPath(IntPtr path, int size, IntPtr findData, uint flags);
+        void GetIDList(out IntPtr list);
+        void SetIDList(IntPtr list);
+        void GetDescription(IntPtr text, int size);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetWorkingDirectory(IntPtr path, int size);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
+        void GetArguments(IntPtr args, int size);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+        void GetHotkey(out ushort key);
+        void SetHotkey(ushort key);
+        void GetShowCmd(out int command);
+        void SetShowCmd(int command);
+        void GetIconLocation(IntPtr path, int size, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(IntPtr window, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
     }
 }

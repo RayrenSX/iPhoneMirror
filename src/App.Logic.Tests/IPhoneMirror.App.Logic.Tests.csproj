@@ -125,6 +125,7 @@
     <Compile Include="..\App\Services\PreviewRecordingMatroska.cs" Link="PreviewRecordingMatroska.cs" />
     <Compile Include="..\App\Services\CameraFrameTimer.cs" Link="CameraFrameTimer.cs" />
     <Compile Include="..\App\Services\MediaOutputMicrophone.cs" Link="MediaOutputMicrophone.cs" />
+    <Compile Include="..\App\Services\DeviceFileName.cs" Link="DeviceFileName.cs" />
     <Compile Include="..\App\Services\CompactLaunchOptions.cs" Link="CompactLaunchOptions.cs" />
     <Compile Include="..\App\Services\CompactLaunchChannel.cs" Link="CompactLaunchChannel.cs" />
     <Compile Include="..\App\Services\RawMouseDeltaTracker.cs" Link="RawMouseDeltaTracker.cs" />

@@ -883,6 +883,11 @@
     <system:String x:Key="MediaCastSystemDecoder">system media decoder</system:String>
     <system:String x:Key="MediaOutputButton">Recording and streaming</system:String>
     <system:String x:Key="MediaOutputTitle">Output settings</system:String>
+    <system:String x:Key="SaveRecordingPreferences">Save recording settings</system:String>
+    <system:String x:Key="ResetRecordingPreferences">Restore defaults</system:String>
+    <system:String x:Key="RecordingPreferencesSaved">Recording settings saved for this device.</system:String>
+    <system:String x:Key="RecordingPreferencesReset">Default recording settings restored for this device.</system:String>
+    <system:String x:Key="RecordingPreferencesDescription">Save resolution, frame rate, bitrate, whether to follow the DLSS preview and audio offset for this device and its recording shortcut. Choose the microphone separately.</system:String>
     <system:String x:Key="RecordTab">Record</system:String>
     <system:String x:Key="RecordDescription">Start recording the mirrored video immediately. Choose the save location and file name after MP4 finalization finishes.</system:String>
     <system:String x:Key="OutputWidth">Width</system:String>

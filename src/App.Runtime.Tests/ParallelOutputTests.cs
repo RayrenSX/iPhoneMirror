@@ -18,6 +18,91 @@ internal static partial class Program
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
     }
 
+    private static void TestRecordingPreferences(MainViewModel vm, ParallelOutputSession recording, string output)
+    {
+        var app = (App)Application.Current;
+        var original = app.UpdateSettings.Clone();
+        var source = vm.SelectedDevice!.Udid;
+        var originalStore = KeyboardField(app, "_settingsStore");
+        var preview = app.IsUiPreviewMode;
+        var path = Path.Combine(output, "recording-settings.json");
+        var store = new Updater.UpdateSettingsStore(path);
+        var window = new MediaOutputSettingsWindow(vm);
+        TextBox Field(string name) => (TextBox)window.FindName("Record" + name + "Box");
+        void Click(string name) => ((Button)window.FindName(name + "RecordingPreferencesButton"))
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            SetKeyboardField(app, "_settingsStore", store);
+            app.IsUiPreviewMode = false;
+            var other = new Updater.RecordingPreferences(640, 480, 25, 3000, false, 80);
+            app.UpdateSettings.RecordingByDevice["other-device"] = other;
+            app.UpdateSettings.RecordingByDevice["invalid-device"] = other with { Width = 161 };
+            Field("Width").Text = "1280";
+            Field("Height").Text = "720";
+            Field("Fps").Text = "48";
+            Field("Bitrate").Text = "9500";
+            Field("Offset").Text = "-120";
+            var follow = (CheckBox)window.FindName("RecordFollowPreviewBox");
+            follow.IsChecked = true;
+            Click("Save");
+            Field("Width").Text = "161";
+            Click("Save");
+            Field("Width").Text = "640";
+            Field("Offset").Text = "1001";
+            Click("Save");
+            SetKeyboardField(app, "_settingsStore", new Updater.UpdateSettingsStore(Path.Combine(path, "blocked.json")));
+            Field("Offset").Text = "0";
+            Click("Save");
+            InteractionAssert(app.UpdateSettings.RecordingFor(source)?.Width == 1280,
+                "Failed writes must not replace the last saved settings in memory.");
+            SetKeyboardField(app, "_settingsStore", store);
+            app.RestoreUpdateSettings(store.Load());
+            InteractionAssert(app.UpdateSettings.RecordingFor(source.ToUpperInvariant()) ==
+                new Updater.RecordingPreferences(1280, 720, 48, 9500, true, -120) &&
+                app.UpdateSettings.RecordingFor("other-device") == other &&
+                app.UpdateSettings.RecordingFor("invalid-device") is null,
+                "Invalid edits must not overwrite this device's saved settings or affect other devices.");
+            var reopened = new MediaOutputSettingsWindow(vm, previewOnly: true) { ShowActivated = false, ShowInTaskbar = false };
+            try
+            {
+                reopened.Show();
+                reopened.UpdateLayout();
+                InteractionAssert(((TextBox)reopened.FindName("RecordWidthBox")).Text == "1280" &&
+                    ((TextBox)reopened.FindName("RecordHeightBox")).Text == "720" &&
+                    ((TextBox)reopened.FindName("RecordFpsBox")).Text == "48" &&
+                    ((TextBox)reopened.FindName("RecordBitrateBox")).Text == "9500" &&
+                    ((TextBox)reopened.FindName("RecordOffsetBox")).Text == "-120" &&
+                    ((CheckBox)reopened.FindName("RecordFollowPreviewBox")).IsChecked == true,
+                    "Reopening must restore the saved recording values including the hidden fixed rate.");
+            }
+            finally { reopened.Close(); }
+            follow.IsChecked = false;
+            Field("Width").Text = "1280";
+            Field("Offset").Text = "-120";
+            Click("Save");
+            var start = vm.StartShortcutRecordingAsync(source);
+            WaitReviewTask(start);
+            InteractionAssert(start.Result.Success && recording.LastRequest is { Width: 1280, Height: 720,
+                FrameRate: 48, BitrateKbps: 9500, FollowPreview: false, DeviceAudioOffsetMs: -120, MicrophoneDevice: null },
+                "The shortcut must apply the device's saved settings without enabling a microphone.");
+            WaitReviewTask(vm.StopRecordingAsync(source));
+            Click("Reset");
+            var reset = store.Load();
+            InteractionAssert(reset.RecordingFor(source) is null && reset.RecordingFor("other-device") == other &&
+                Field("Fps").Text == "30" &&
+                Field("Bitrate").Text == "6000" && Field("Offset").Text == "0" && follow.IsChecked == false,
+                "Reset must clear the saved settings and restore defaults.");
+        }
+        finally
+        {
+            app.IsUiPreviewMode = preview;
+            SetKeyboardField(app, "_settingsStore", originalStore);
+            window.Close();
+            app.RestoreUpdateSettings(original);
+        }
+    }
+
     private static void TestParallelMediaOutputUiCore(string? output)
     {
         TestStopDrainsRecordingBeforePreviewDetach();
@@ -42,9 +127,14 @@ internal static partial class Program
             true, true, true, true, true, true, true, "libx264", "unused", ""));
         outputs.StatusChanged += (status, failed) => KeyboardCall(vm, "OnDeviceOutputStatusChanged", "parallel-output-test", status, failed);
         secondOutputs.StatusChanged += (status, failed) => KeyboardCall(vm, "OnDeviceOutputStatusChanged", "parallel-shortcut-other", status, failed);
+        if (output is not null)
+        {
+            Directory.CreateDirectory(output);
+            TestRecordingPreferences(vm, recording, output);
+            pendingPaths.Clear();
+        }
         var window = new MediaOutputSettingsWindow(vm) { ShowInTaskbar = false, ShowActivated = false };
         PlaceOnReviewScreen(window, "Mirract QA - Output");
-        if (output is not null) Directory.CreateDirectory(output);
         // Load the real controls, but don't probe external components or
         // enumerate hardware: this fixture supplies output capabilities.
         window.Loaded -= (RoutedEventHandler)Delegate.CreateDelegate(typeof(RoutedEventHandler), window,
@@ -96,6 +186,10 @@ internal static partial class Program
                 "A queued recording must not follow the original device onto a replacement session.");
             window.Show();
             window.UpdateLayout();
+            KeyboardCall(window, "ApplyPreviewOutputDefaults", true);
+            KeyboardCall(window, "RestoreRecordingPreferences");
+            KeyboardCall(window, "UpdateStartButtons");
+            Capture("record-preferences");
             var tabs = Visuals(window).OfType<TabControl>().First();
             var recordButton = (Button)window.FindName("StartRecordingButton");
             var streamButton = (Button)window.FindName("StartStreamingButton");
@@ -137,6 +231,9 @@ internal static partial class Program
                 InteractionAssert(((TextBlock)window.FindName(section + "OffsetDescription")).Visibility == Visibility.Collapsed &&
                     ((TextBox)window.FindName(section + "OffsetBox")).Visibility == Visibility.Visible,
                     "The offset must remain editable with its description hidden.");
+            InteractionAssert(((TextBlock)window.FindName("RecordingPreferencesDescription")).Visibility == Visibility.Collapsed &&
+                ((Button)window.FindName("SaveRecordingPreferencesButton")).Visibility == Visibility.Visible,
+                "Hiding recording preferences help must leave Save visible.");
             window.Resources.Remove("InterfaceDescriptionsVisibility");
             recordOffset.Text = "200";
             streamOffset.Text = "−150";
@@ -184,7 +281,11 @@ internal static partial class Program
                 new(MediaOutputKind.Rtmp, "unused", 160, 160, 20, 500, MicrophoneDevice: "other-live"), capabilities));
             WaitReviewTask(secondOutputs.StartAsync(812,
                 new(MediaOutputKind.Recording, "unused", 160, 160, 20, 500, MicrophoneDevice: "other-record"), capabilities));
+            follow.IsChecked = true;
             deviceBox.SelectedIndex = 1;
+            InteractionAssert(follow.IsChecked == false && recordingRate.Text == "30" &&
+                !((Button)window.FindName("SaveRecordingPreferencesButton")).IsEnabled,
+                "A second device must not inherit preview mode or allow saving during a recording.");
             InteractionAssert(recordOffset.Text == "0" && streamOffset.Text == "0",
                 "Audio offset drafts leaked to a second device.");
             InteractionAssert(interpolate.IsChecked == false && !interpolate.IsEnabled && manualRate is { Text: "20", IsReadOnly: true },
@@ -206,6 +307,9 @@ internal static partial class Program
                 streamingMicrophone.Items.Count == 2, "Active microphones leaked into the other device's draft or inventory.");
             InteractionAssert(vm.SelectedDevice?.Udid == primary.Udid && addressBox.Text == "rtmp://127.0.0.1/live/test",
                 "Switching back must restore the first device's settings.");
+            InteractionAssert(follow.IsChecked == true && recordingRate.Text == "20",
+                "Switching back must restore both the preview selection and the hidden recording rate.");
+            follow.IsChecked = false;
             InteractionAssert(recordOffset.Text == "200" && streamOffset.Text == "−150",
                 "Switching devices lost separate recording and streaming offsets.");
             InteractionAssert(interpolate.IsChecked == true && manualRate.Text == "47",

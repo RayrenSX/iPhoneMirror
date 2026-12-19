@@ -883,6 +883,11 @@
     <system:String x:Key="MediaCastSystemDecoder">システムのメディアデコーダー</system:String>
     <system:String x:Key="MediaOutputButton">録画と配信</system:String>
     <system:String x:Key="MediaOutputTitle">出力設定</system:String>
+    <system:String x:Key="SaveRecordingPreferences">録画設定を保存</system:String>
+    <system:String x:Key="ResetRecordingPreferences">既定値に戻す</system:String>
+    <system:String x:Key="RecordingPreferencesSaved">このデバイスの録画設定を保存しました。</system:String>
+    <system:String x:Key="RecordingPreferencesReset">このデバイスの録画設定を既定値に戻しました。</system:String>
+    <system:String x:Key="RecordingPreferencesDescription">解像度、フレームレート、ビットレート、DLSS プレビューへの追従、音声のずれをデバイスごとに保存し、録画ショートカットにも適用します。マイクは別途選択してください。</system:String>
     <system:String x:Key="RecordTab">録画</system:String>
     <system:String x:Key="RecordDescription">ミラーリング中の映像をすぐに録画します。保存先とファイル名は、MP4の最終処理が終わってから選びます。</system:String>
     <system:String x:Key="OutputWidth">幅</system:String>

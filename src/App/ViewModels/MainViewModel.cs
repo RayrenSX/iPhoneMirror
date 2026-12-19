@@ -1776,13 +1776,13 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     internal ActiveStreamingMode? CurrentStreamingMode => OutputFor(SelectedDevice?.Udid)?.StreamingMode;
 
     // Window drafts belong to the selected source, not to the active encoder.
-    // Keep rate and audio timing drafts in memory across dialog opens.
+    // Session drafts take precedence over the saved recording offset.
     private readonly Dictionary<string, (string Recording, string Streaming)> _audioOffsetDrafts =
         new(StringComparer.OrdinalIgnoreCase);
     internal (string Recording, string Streaming) ReadAudioOffsets(string? source)
     {
         var draft = source is not null && _audioOffsetDrafts.TryGetValue(source, out var value)
-            ? value : (Recording: "0", Streaming: "0");
+            ? value : (Recording: (SavedRecordingFor(source)?.AudioOffsetMs ?? 0).ToString(), Streaming: "0");
         var output = OutputFor(source);
         return (output?.IsRecording == true ? output.RecordingAudioOffsetMs.ToString() : draft.Recording,
             output?.IsStreaming == true ? output.StreamingAudioOffsetMs.ToString() : draft.Streaming);
@@ -8382,8 +8382,14 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         return result;
     }
 
+    internal static RecordingPreferences? SavedRecordingFor(string? source) =>
+        (Application.Current as App)?.UpdateSettings.RecordingFor(source);
+
     internal Task<(bool Success, string Message)> StartShortcutRecordingAsync(string source)
     {
+        if (SavedRecordingFor(source) is { } saved)
+            return StartRecordingAsync(saved.Width, saved.Height, saved.FollowPreview ? 30 : saved.FrameRate,
+                saved.BitrateKbps, source, followPreview: saved.FollowPreview, deviceAudioOffsetMs: saved.AudioOffsetMs);
         var size = SuggestedMediaOutputSize();
         if (!DeviceViewModel.IsMediaCastUdid(source) && _sessions.Get(source)?.Handle is { IsClosed: false, IsInvalid: false } handle)
         {
