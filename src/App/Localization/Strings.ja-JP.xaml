@@ -581,6 +581,7 @@
     <system:String x:Key="CaptureActionUsbMissing">有効化の前に選択した USB デバイスが見つかりませんでした。PC に直接接続し、一覧に再表示されてから再試行してください。</system:String>
     <system:String x:Key="CaptureActionUsbMismatch">この USB ポートのデバイスは選択したものと異なります。接続を確認し、デバイスを選択し直してください。</system:String>
     <system:String x:Key="CaptureActionUsbOpenFailed">USB デバイスを開けません。アクセス権と USB ドライバーを確認してから再試行してください。</system:String>
+    <system:String x:Key="CaptureActionUsbLookupTimeout">USB デバイスの検索がタイムアウトしました。ロックを解除して PC に直接接続し、再表示されてから再試行してください。</system:String>
     <system:String x:Key="CaptureActionReconnectDevice">デバイスのロックを解除したままケーブルをつなぎ直し、もう一度お試しください。</system:String>
     <system:String x:Key="CaptureActionRestartDevice">iPhoneまたはiPadを再起動して、もう一度お試しください。</system:String>
     <system:String x:Key="CaptureActionWaitForCleanup">デバイスの整理が終わるまで待ってから、もう一度ミラーリングを開始してください。</system:String>

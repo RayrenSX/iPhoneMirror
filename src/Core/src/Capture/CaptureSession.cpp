@@ -485,13 +485,22 @@ UsbConfigurationRestoreResult restore_qt_configuration(bool use_usbdk,
     bool primary_request_sent = false) noexcept {
     const auto backend = use_usbdk ? std::string_view("usbdk") :
         std::string_view("libusb1");
+    unsigned normal_samples{};
     return restore_usb_configuration(backend, [&] {
+        const auto previous = std::exchange(normal_samples, 0U);
         transport::QtUsbContext context(use_usbdk);
         const auto device = find_device(context, identity);
         if (!device) return detail::UsbConfigurationObservation::Missing;
-        return device->quicktime_configuration
-            ? detail::UsbConfigurationObservation::QuickTime
-            : detail::UsbConfigurationObservation::Normal;
+        if (device->quicktime_active()) return detail::UsbConfigurationObservation::QuickTime;
+        // A stale QuickTime descriptor can outlive the switch back to USBMux.
+        // Require the original phone and two live management observations.
+        const bool live_mux = device->active_configuration_known && device->mux_configuration &&
+            device->active_configuration == device->mux_endpoints.configuration;
+        if (live_mux || (!device->quicktime_configuration && usbmux_contains_serial(identity.serial))) {
+            normal_samples = previous + 1U;
+            return detail::stabilize_normal_configuration_observation(true, normal_samples);
+        }
+        return detail::UsbConfigurationObservation::Missing;
     }, [&] {
         transport::QtUsbContext context(use_usbdk);
         (void)transport::QtUsbConnection::disable_quicktime_configuration(
@@ -2447,20 +2456,19 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
             if (!device)
                 throw std::runtime_error("Apple device disconnected before capture started");
             auto identity = transport::make_apple_usb_identity(*device);
-            const auto quicktime_active = [&] {
-                return device->quicktime_configuration &&
-                    device->active_configuration_known &&
-                    device->active_configuration ==
-                        device->quicktime_endpoints.configuration;
+            const auto wait_for_usb = [&](std::chrono::milliseconds delay) {
+                std::mutex mutex;
+                std::unique_lock lock(mutex);
+                std::condition_variable_any{}.wait_for(lock, stop_token, delay, [] { return false; });
+                if (stop_token.stop_requested()) throw std::runtime_error("USB startup cancelled");
             };
-            if (quicktime_active()) {
+            if (device->quicktime_active()) {
                 configuration_restore.arm([&, use_usbdk, identity] {
                     configuration_restore_attempted = true;
                     configuration_restore_result = restore_qt_configuration(
                         use_usbdk, identity, active_normal_request_sent);
                 });
-            }
-            if (!quicktime_active()) {
+            } else {
                 auto activation =
                     transport::QtUsbConnection::enable_quicktime_configuration(
                         *qt_context, identity, stop_token);
@@ -2473,7 +2481,8 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                         use_usbdk, identity, active_normal_request_sent);
                 });
                 logging::write(std::format(
-                    "usb_activation requested device_fp={} acknowledged={} expected_qt_config={} lookup_attempts={} prior_failures={}",
+                    "usb_activation {} device_fp={} acknowledged={} expected_qt_config={} lookup_attempts={} prior_failures={}",
+                    activation.already_active ? "already_active" : "requested",
                     device_fp, activation.acknowledged, identity.expected_quicktime_configuration,
                     activation.attempts, activation.lookup_failures.empty() ? "none" : activation.lookup_failures));
                 qt_context.reset();
@@ -2485,17 +2494,15 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                     std::chrono::seconds(20);
                 std::string last_usb_diagnostic;
                 do {
-                    if (stop_token.stop_requested()) {
-                        qt_context.reset();
-                        set_state(State::Stopped, L"投屏已取消");
-                        return;
-                    }
-                    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+                    device.reset();
+                    qt_context.reset();
+                    wait_for_usb(std::chrono::milliseconds(250));
                     try {
                         qt_context = std::make_unique<transport::QtUsbContext>(use_usbdk);
-                        device = qt_context->find_apple_device(identity, true);
+                        device = qt_context->find_apple_device(identity, true, stop_token);
                         const auto diagnostic = device
-                            ? std::format("target_ready=true config={} interface={}",
+                            ? std::format("target_ready={} config={} interface={}",
+                                device->quicktime_active(),
                                 device->quicktime_endpoints.configuration,
                                 device->quicktime_endpoints.interface_number)
                             : std::string("target_ready=false");
@@ -2506,21 +2513,17 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                                 diagnostic));
                             last_usb_diagnostic = diagnostic;
                         }
-                        if (device && device->quicktime_configuration &&
-                            device->active_configuration_known &&
-                            device->active_configuration ==
-                                device->quicktime_endpoints.configuration) break;
+                        if (device && device->quicktime_active()) break;
                     } catch (const std::exception& error) {
+                        if (stop_token.stop_requested()) throw;
+                        device.reset();
                         qt_context.reset();
                         logging::write(logging::Level::Warning, "usb",
                             std::format("usb_reenumeration pending device_fp={} backend={} error={}",
                                 device_fp, use_usbdk ? "usbdk" : "libusb1", error.what()));
                     }
                 } while (std::chrono::steady_clock::now() < deadline);
-                if (!device || !device->quicktime_configuration ||
-                    !device->active_configuration_known ||
-                    device->active_configuration !=
-                        device->quicktime_endpoints.configuration) {
+                if (!device || !device->quicktime_active()) {
                     logging::write(std::format(
                         "usb_reenumeration descriptor_timeout device_fp={} backend={} expected_qt_config={} fallback=disabled",
                         device_fp, use_usbdk ? "usbdk" : "libusb1",
@@ -2528,7 +2531,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                     throw std::runtime_error(
                         "Apple device did not expose a stable QuickTime USB interface after activation");
                 }
-                if (!usb) std::this_thread::sleep_for(std::chrono::seconds(1));
+                wait_for_usb(std::chrono::seconds(1));
             }
             failure_stage = FailureStage::InterfaceOpen;
             failure_code = -2103;
@@ -2536,7 +2539,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                 if (!qt_context)
                     qt_context = std::make_unique<transport::QtUsbContext>(use_usbdk);
                 usb = std::make_unique<CaptureConnectionAdapter<transport::QtUsbConnection>>(
-                    transport::QtUsbConnection::open_quicktime(*qt_context, identity, false));
+                    transport::QtUsbConnection::open_quicktime(*qt_context, identity, false, stop_token));
             }
         }
         // libusb1/UsbDk needs an explicit halt clear. The libusb0 filter

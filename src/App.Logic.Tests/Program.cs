@@ -2806,6 +2806,7 @@ foreach (var (reason, key) in new[]
     ("missing", "CaptureActionUsbMissing"),
     ("mismatch", "CaptureActionUsbMismatch"),
     ("open_failed", "CaptureActionUsbOpenFailed"),
+    ("timeout", "CaptureActionUsbLookupTimeout"),
     ("busy_unknown", "CaptureActionReconnectDevice"),
 })
 {

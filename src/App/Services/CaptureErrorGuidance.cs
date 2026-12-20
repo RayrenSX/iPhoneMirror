@@ -145,6 +145,7 @@ internal static class CaptureErrorGuidance
             "missing" => "CaptureActionUsbMissing",
             "mismatch" => "CaptureActionUsbMismatch",
             "open_failed" => "CaptureActionUsbOpenFailed",
+            "timeout" => "CaptureActionUsbLookupTimeout",
             _ => "CaptureActionReconnectDevice",
         });
     }

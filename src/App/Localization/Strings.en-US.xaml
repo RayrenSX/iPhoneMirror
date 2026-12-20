@@ -581,6 +581,7 @@
     <system:String x:Key="CaptureActionUsbMissing">The selected USB device could not be found before activation. Connect it directly to the PC and wait for it to reappear in the list before retrying.</system:String>
     <system:String x:Key="CaptureActionUsbMismatch">The device on this USB port does not match your selection. Check the connection and select the device again.</system:String>
     <system:String x:Key="CaptureActionUsbOpenFailed">Could not open the USB device. Check device access permissions and USB drivers, then retry.</system:String>
+    <system:String x:Key="CaptureActionUsbLookupTimeout">USB device lookup timed out. Unlock the device, connect it directly to the PC, and retry once it reappears.</system:String>
     <system:String x:Key="CaptureActionReconnectDevice">Keep the device unlocked, reconnect the cable, then try again.</system:String>
     <system:String x:Key="CaptureActionRestartDevice">Restart the iPhone or iPad, then try again.</system:String>
     <system:String x:Key="CaptureActionWaitForCleanup">Wait for device cleanup to finish, then start mirroring again.</system:String>

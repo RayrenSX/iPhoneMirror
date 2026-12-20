@@ -45,6 +45,11 @@ struct AppleUsbDevice {
     std::uint8_t highest_configuration_value{};
     UsbEndpointSet mux_endpoints;
     UsbEndpointSet quicktime_endpoints;
+
+    [[nodiscard]] bool quicktime_active() const noexcept {
+        return quicktime_configuration && active_configuration_known &&
+            active_configuration != 0 && active_configuration == quicktime_endpoints.configuration;
+    }
 };
 
 struct AppleUsbIdentity {
@@ -132,7 +137,7 @@ public:
     [[nodiscard]] std::vector<AppleUsbDevice> enumerate() const;
     [[nodiscard]] std::optional<AppleUsbDevice> find_apple_device(
         const AppleUsbIdentity& identity,
-        bool require_quicktime = false) const;
+        bool require_quicktime = false, std::stop_token stop = {}) const;
     [[nodiscard]] libusb_context* native() const noexcept { return context_; }
     [[nodiscard]] bool using_usbdk() const noexcept { return using_usbdk_; }
 
@@ -143,6 +148,7 @@ private:
 
 struct QtUsbActivation {
     bool acknowledged{};
+    bool already_active{};
     std::string verified_topology;
     std::string lookup_failures;
     int attempts{};
@@ -158,7 +164,8 @@ public:
     QtUsbConnection& operator=(QtUsbConnection&& other) noexcept;
 
     [[nodiscard]] static QtUsbConnection open_quicktime(QtUsbContext& context,
-        const AppleUsbIdentity& identity, bool allow_conventional_fallback = false);
+        const AppleUsbIdentity& identity, bool allow_conventional_fallback = false,
+        std::stop_token stop = {});
     [[nodiscard]] static QtUsbConnection open_quicktime(QtUsbContext& context,
         const std::string& serial);
     [[nodiscard]] static QtUsbActivation enable_quicktime_configuration(QtUsbContext& context,

@@ -164,7 +164,7 @@ internal static partial class Program
                 ToolsCapture(dialog, Path.Combine(output, "wired-start-failure-light.png"));
             }
             finally { dialog.Close(); }
-            foreach (var reason in new[] { "busy", "serial_read", "missing", "mismatch", "open_failed" })
+            foreach (var reason in new[] { "busy", "serial_read", "missing", "mismatch", "open_failed", "timeout" })
             {
                 var failure = CaptureErrorGuidance.Notice(new NativeCaptureStatus
                 {

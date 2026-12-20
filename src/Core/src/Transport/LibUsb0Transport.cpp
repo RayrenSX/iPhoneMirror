@@ -849,11 +849,7 @@ bool can_initialize_libusb0_quicktime_configuration(
 
 bool is_libusb0_quicktime_configuration_active(
     const AppleUsbDevice& device) noexcept {
-    return device.quicktime_configuration &&
-        device.active_configuration_known &&
-        device.active_configuration != 0 &&
-        device.active_configuration ==
-            device.quicktime_endpoints.configuration;
+    return device.quicktime_active();
 }
 
 bool is_libusb0_invalid_configuration_claim(

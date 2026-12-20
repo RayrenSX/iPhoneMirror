@@ -579,8 +579,9 @@
     <system:String x:Key="CaptureActionUsbBusy">USB 设备正忙。请停止反控，关闭其他使用该设备的程序后重试。</system:String>
     <system:String x:Key="CaptureActionUsbSerialRead">无法读取设备序列号。请解锁设备，重新连接数据线后重试。</system:String>
     <system:String x:Key="CaptureActionUsbMissing">激活前未找到所选 USB 设备。请将设备直连电脑，等它重新出现在列表中再试。</system:String>
-    <system:String x:Key="CaptureActionUsbMismatch">该 USB 接口上的设备与所选设备不符。请确认连接并重新选择设备。</system:String>
+    <system:String x:Key="CaptureActionUsbMismatch">USB 设备与所选设备不符。请确认连接并重新选择。</system:String>
     <system:String x:Key="CaptureActionUsbOpenFailed">无法打开 USB 设备。请检查设备访问权限和 USB 驱动后重试。</system:String>
+    <system:String x:Key="CaptureActionUsbLookupTimeout">查找 USB 设备超时。请解锁设备，直连电脑后重试。</system:String>
     <system:String x:Key="CaptureActionReconnectDevice">请保持设备解锁，重新插拔数据线后再试。</system:String>
     <system:String x:Key="CaptureActionRestartDevice">请重启 iPhone 或 iPad 后再试。</system:String>
     <system:String x:Key="CaptureActionWaitForCleanup">请等待设备清理完成后，再次开始投屏。</system:String>

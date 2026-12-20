@@ -581,6 +581,7 @@
     <system:String x:Key="CaptureActionUsbMissing">啟用前找不到所選的 USB 裝置。請將裝置直接連接電腦，等它重新出現在清單中再試。</system:String>
     <system:String x:Key="CaptureActionUsbMismatch">此 USB 連接埠上的裝置與所選裝置不符。請確認連線並重新選擇裝置。</system:String>
     <system:String x:Key="CaptureActionUsbOpenFailed">無法開啟 USB 裝置。請檢查裝置存取權限和 USB 驅動程式後再試。</system:String>
+    <system:String x:Key="CaptureActionUsbLookupTimeout">搜尋 USB 裝置逾時。請解鎖裝置並直接連接電腦，等裝置重新出現後再試。</system:String>
     <system:String x:Key="CaptureActionReconnectDevice">請保持裝置解鎖，重新插拔傳輸線後再試。</system:String>
     <system:String x:Key="CaptureActionRestartDevice">請重新啟動 iPhone 或 iPad 後再試。</system:String>
     <system:String x:Key="CaptureActionWaitForCleanup">請等待裝置清理完成後，再次開始螢幕鏡像。</system:String>

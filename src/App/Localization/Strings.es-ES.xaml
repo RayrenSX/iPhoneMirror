@@ -575,6 +575,7 @@
     <system:String x:Key="CaptureActionUsbMissing">No se encontró el dispositivo USB seleccionado antes de la activación. Conéctalo directamente al PC y espera a que reaparezca en la lista antes de volver a intentarlo.</system:String>
     <system:String x:Key="CaptureActionUsbMismatch">El dispositivo de este puerto USB no coincide con el seleccionado. Comprueba la conexión y vuelve a elegir el dispositivo.</system:String>
     <system:String x:Key="CaptureActionUsbOpenFailed">No se pudo abrir el dispositivo USB. Comprueba los permisos de acceso y los controladores USB e inténtalo de nuevo.</system:String>
+    <system:String x:Key="CaptureActionUsbLookupTimeout">Se agotó el tiempo de búsqueda del dispositivo USB. Desbloquéalo, conéctalo directamente al PC y vuelve a intentarlo cuando aparezca.</system:String>
     <system:String x:Key="CaptureActionReconnectDevice">Mantén el dispositivo desbloqueado, vuelve a conectar el cable e inténtalo de nuevo.</system:String>
     <system:String x:Key="CaptureActionRestartDevice">Reinicia el iPhone o iPad e inténtalo de nuevo.</system:String>
     <system:String x:Key="CaptureActionWaitForCleanup">Espera a que termine la limpieza del dispositivo y vuelve a iniciar la duplicación.</system:String>
