@@ -229,11 +229,13 @@ private:
 
 bool quicktime_descriptor_matches(const struct usb_device& device,
     std::uint8_t expected_configuration) noexcept {
+    if (!device.config) return false;
     for (int c = 0; c < device.descriptor.bNumConfigurations; ++c) {
         const auto& config = device.config[c];
-        if (config.bConfigurationValue != expected_configuration) continue;
+        if (!config.interface || config.bConfigurationValue != expected_configuration) continue;
         for (int i = 0; i < config.bNumInterfaces; ++i) {
             const auto& group = config.interface[i];
+            if (!group.altsetting) continue;
             for (int a = 0; a < group.num_altsetting; ++a) {
                 const auto& interface = group.altsetting[a];
                 if (interface.bInterfaceClass == 0xff &&
@@ -302,8 +304,10 @@ int wmain(int argc, wchar_t** argv) {
     bool saw_topology{};
     struct usb_device* exact_topology_device{};
     struct usb_device* scoped_device{};
+    struct usb_device* restore_candidate{};
     std::size_t exact_topology_matches{};
     std::size_t scoped_matches{};
+    std::size_t restore_candidates{};
     for (struct usb_bus* bus = usb_get_busses(); bus; bus = bus->next) {
         for (struct usb_device* device = bus->devices; device;
              device = device->next) {
@@ -318,10 +322,9 @@ int wmain(int argc, wchar_t** argv) {
             if (topology_matches) saw_topology = true;
             // Selection is deliberately handle-free. Opening every Apple
             // node to compare serials enters AppleUsbFilter on both phones and
-            // can overlap another device's PnP transition. The full libusb0
-            // topology contains its synthetic slot and is authoritative while
-            // present; a broader bus/location scope is allowed only when it
-            // contains exactly one Apple node.
+            // can overlap another device's PnP transition. Prefer the full
+            // slot. If it vanished, require one scoped Apple node or, only
+            // for restore, one matching QuickTime descriptor in that scope.
             if (exact_topology_match) {
                 ++exact_topology_matches;
                 exact_topology_device = device;
@@ -329,15 +332,21 @@ int wmain(int argc, wchar_t** argv) {
             if (topology_matches) {
                 ++scoped_matches;
                 scoped_device = device;
+                // Cancel can arrive before the stream records its new slot.
+                // Narrow only the restore lookup, without opening any sibling.
+                if (operation == L"restore" &&
+                    quicktime_descriptor_matches(*device, expected_configuration)) {
+                    restore_candidate = device;
+                    ++restore_candidates;
+                }
             }
         }
     }
 
-    if (exact_topology_matches > 1 ||
-        (exact_topology_matches == 0 && scoped_matches > 1))
-        return 29;
+    if (exact_topology_matches > 1) return 29;
     auto* selected_device = exact_topology_matches == 1
-        ? exact_topology_device : scoped_matches == 1 ? scoped_device : nullptr;
+        ? exact_topology_device : scoped_matches == 1 ? scoped_device :
+        restore_candidates == 1 ? restore_candidate : nullptr;
     if (!selected_device) {
         if (!saw_apple) return 26;
         if (!expected_topology_scope.empty() && !saw_topology) return 27;

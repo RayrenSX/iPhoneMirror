@@ -80,6 +80,34 @@ int usb_control_msg(usb_dev_handle*, int type, int request,
 }
 
 int main() {
+    // A stop during activation has no stream handle yet, so the saved
+    // topology can still contain the pre-switch libusb0 slot.
+    reset();
+    usb_config_descriptor config{};
+    usb_interface group{};
+    usb_interface_descriptor iface{};
+    config.bConfigurationValue = 5;
+    config.bNumInterfaces = 1;
+    config.interface = &group;
+    group.num_altsetting = 1;
+    group.altsetting = &iface;
+    iface.bInterfaceClass = 0xff;
+    iface.bInterfaceSubClass = 0x2a;
+    strcpy_s(selected.filename, "new-slot");
+    selected.descriptor.bNumConfigurations = 1;
+    selected.config = &config;
+    // The live configuration is already normal. Checking the one eligible
+    // serial is correct, but sending another restore command would be wrong.
+    check(run() == 20 && opens == 1 && other_opens == 0 && closes == 1 &&
+        controls == 1 && vendor_requests == 0, "restore must rediscover a moved QuickTime slot");
+    serial_value[0] = '9';
+    check(run() == 28 && opens == 2 && closes == 2 && controls == 1 &&
+        vendor_requests == 0, "a stale descriptor cannot authorize another device");
+    other.config = &config;
+    other.descriptor.bNumConfigurations = 1;
+    check(run() == 29 && opens == 2 && other_opens == 0, "ambiguous restored ports must stay closed");
+    other.descriptor.bNumConfigurations = 0;
+    check(run(L"activate") == 29 && opens == 2, "restore lookup must not broaden activation");
     for (const auto unreadable : {-1, 0, 257}) {
         reset(); serial_result = unreadable;
         check(run() == 34 && controls == 0 && vendor_requests == 0 &&
