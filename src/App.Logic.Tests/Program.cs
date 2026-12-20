@@ -2799,6 +2799,30 @@ Equal(true, CaptureErrorGuidance.IsUsbConfigurationFailure(
 Equal(false, CaptureErrorGuidance.IsUsbConfigurationFailure(
         "QuickTime endpoint opened but iPhone sent no PING; keep the device unlocked"),
     "capture guidance does not confuse a no-PING timeout with a USB configuration failure");
+foreach (var (reason, key) in new[]
+{
+    ("busy", "CaptureActionUsbBusy"),
+    ("serial_read", "CaptureActionUsbSerialRead"),
+    ("missing", "CaptureActionUsbMissing"),
+    ("mismatch", "CaptureActionUsbMismatch"),
+    ("open_failed", "CaptureActionUsbOpenFailed"),
+    ("busy_unknown", "CaptureActionReconnectDevice"),
+})
+{
+    var diagnostic = $"采集失败：usb_activation_lookup reason={reason} attempts=5 results=busy:-6,missing:0";
+    var status = new NativeCaptureStatus
+    {
+        FailureKind = CaptureFailureKind.UsbConnection, FailureStage = CaptureFailureStage.UsbActivation,
+        ErrorCode = -2101, Message = diagnostic,
+    };
+    var expected = new CaptureFailureNotice(LocalizationService.Get(key), CaptureFailureStage.UsbActivation, -2101);
+    Equal(expected, CaptureErrorGuidance.Notice(status), $"USB activation notice for {reason}");
+    Equal(expected, CaptureErrorGuidance.StartFailureNotice(-2101, diagnostic, status.FailureKind, status.FailureStage),
+        $"USB activation startup message for {reason}");
+    Equal(LocalizationService.Get("CaptureActionInterfaceOpen"),
+        CaptureErrorGuidance.UserMessage(status.FailureKind, CaptureFailureStage.InterfaceOpen, -2103, diagnostic),
+        "activation guidance must not replace a later interface failure");
+}
 var compactCaptureGuidance = CaptureErrorGuidance.UserMessage(
     CaptureFailureKind.NoVideoFrames, CaptureFailureStage.VideoStream, -42,
     "decoder failed while opening a 1920x1080 frame");

@@ -576,6 +576,11 @@
     <system:String x:Key="CaptureNoPingUnlockHint">重新连接并开始投屏时，请保持设备处于解锁状态。</system:String>
     <system:String x:Key="CaptureUsbConfigurationRecovery" xml:space="preserve">未能切换 iPhone 或 iPad 的 USB 投屏配置。&#xA;&#xA;请依次尝试：&#xA;1. 拔下数据线，等待几秒后重新插入&#xA;2. 重启 iPhone 或 iPad 后再连接&#xA;3. 更换 Apple 原装或 MFi 认证数据线&#xA;&#xA;重新连接并开始投屏时，请保持设备处于解锁状态。</system:String>
     <system:String x:Key="CaptureFailureDetailsFormat" xml:space="preserve">错误类型：{0}&#xA;失败阶段：{1}&#xA;错误码：{2}&#xA;&#xA;详细信息：{3}</system:String>
+    <system:String x:Key="CaptureActionUsbBusy">USB 设备正忙。请停止反控，关闭其他使用该设备的程序后重试。</system:String>
+    <system:String x:Key="CaptureActionUsbSerialRead">无法读取设备序列号。请解锁设备，重新连接数据线后重试。</system:String>
+    <system:String x:Key="CaptureActionUsbMissing">激活前未找到所选 USB 设备。请将设备直连电脑，等它重新出现在列表中再试。</system:String>
+    <system:String x:Key="CaptureActionUsbMismatch">该 USB 接口上的设备与所选设备不符。请确认连接并重新选择设备。</system:String>
+    <system:String x:Key="CaptureActionUsbOpenFailed">无法打开 USB 设备。请检查设备访问权限和 USB 驱动后重试。</system:String>
     <system:String x:Key="CaptureActionReconnectDevice">请保持设备解锁，重新插拔数据线后再试。</system:String>
     <system:String x:Key="CaptureActionRestartDevice">请重启 iPhone 或 iPad 后再试。</system:String>
     <system:String x:Key="CaptureActionWaitForCleanup">请等待设备清理完成后，再次开始投屏。</system:String>

@@ -576,6 +576,11 @@
     <system:String x:Key="CaptureNoPingUnlockHint">重新連線並開始螢幕鏡像時，請保持裝置處於解鎖狀態。</system:String>
     <system:String x:Key="CaptureUsbConfigurationRecovery" xml:space="preserve">未能切換 iPhone 或 iPad 的 USB 螢幕鏡像設定。&#xA;&#xA;請依序嘗試：&#xA;1. 拔下傳輸線，等待幾秒後重新插入&#xA;2. 重新啟動 iPhone 或 iPad 後再連線&#xA;3. 更換 Apple 原廠或 MFi 認證傳輸線&#xA;&#xA;重新連線並開始螢幕鏡像時，請保持裝置處於解鎖狀態。</system:String>
     <system:String x:Key="CaptureFailureDetailsFormat" xml:space="preserve">錯誤類型：{0}&#xA;失敗階段：{1}&#xA;錯誤碼：{2}&#xA;&#xA;詳細資料：{3}</system:String>
+    <system:String x:Key="CaptureActionUsbBusy">USB 裝置忙碌中。請停止反向控制，關閉其他使用此裝置的程式後再試。</system:String>
+    <system:String x:Key="CaptureActionUsbSerialRead">無法讀取裝置序號。請解鎖裝置，重新連接傳輸線後再試。</system:String>
+    <system:String x:Key="CaptureActionUsbMissing">啟用前找不到所選的 USB 裝置。請將裝置直接連接電腦，等它重新出現在清單中再試。</system:String>
+    <system:String x:Key="CaptureActionUsbMismatch">此 USB 連接埠上的裝置與所選裝置不符。請確認連線並重新選擇裝置。</system:String>
+    <system:String x:Key="CaptureActionUsbOpenFailed">無法開啟 USB 裝置。請檢查裝置存取權限和 USB 驅動程式後再試。</system:String>
     <system:String x:Key="CaptureActionReconnectDevice">請保持裝置解鎖，重新插拔傳輸線後再試。</system:String>
     <system:String x:Key="CaptureActionRestartDevice">請重新啟動 iPhone 或 iPad 後再試。</system:String>
     <system:String x:Key="CaptureActionWaitForCleanup">請等待裝置清理完成後，再次開始螢幕鏡像。</system:String>

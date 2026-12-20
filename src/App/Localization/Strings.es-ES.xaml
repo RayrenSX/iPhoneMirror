@@ -570,6 +570,11 @@
     <system:String x:Key="CaptureNoPingUnlockHint">Mantén el dispositivo desbloqueado al reconectar y al volver a iniciar la duplicación.</system:String>
     <system:String x:Key="CaptureUsbConfigurationRecovery" xml:space="preserve">No se pudo activar la configuración de duplicación USB del iPhone o iPad.&#xA;&#xA;Prueba estos pasos en orden:&#xA;1. Desconecta el cable, espera unos segundos y vuelve a conectarlo&#xA;2. Reinicia el iPhone o iPad y vuelve a conectarlo&#xA;3. Cambia el cable por uno original de Apple o certificado MFi&#xA;&#xA;Mantén el dispositivo desbloqueado al reconectar y al volver a iniciar la duplicación.</system:String>
     <system:String x:Key="CaptureFailureDetailsFormat" xml:space="preserve">Tipo de error: {0}&#xA;Etapa del fallo: {1}&#xA;Código de error: {2}&#xA;&#xA;Detalles: {3}</system:String>
+    <system:String x:Key="CaptureActionUsbBusy">El dispositivo USB está ocupado. Detén el control remoto y cierra las demás aplicaciones que usan el dispositivo. Vuelve a intentarlo.</system:String>
+    <system:String x:Key="CaptureActionUsbSerialRead">No se pudo leer el número de serie. Desbloquea el dispositivo, vuelve a conectar el cable e inténtalo de nuevo.</system:String>
+    <system:String x:Key="CaptureActionUsbMissing">No se encontró el dispositivo USB seleccionado antes de la activación. Conéctalo directamente al PC y espera a que reaparezca en la lista antes de volver a intentarlo.</system:String>
+    <system:String x:Key="CaptureActionUsbMismatch">El dispositivo de este puerto USB no coincide con el seleccionado. Comprueba la conexión y vuelve a elegir el dispositivo.</system:String>
+    <system:String x:Key="CaptureActionUsbOpenFailed">No se pudo abrir el dispositivo USB. Comprueba los permisos de acceso y los controladores USB e inténtalo de nuevo.</system:String>
     <system:String x:Key="CaptureActionReconnectDevice">Mantén el dispositivo desbloqueado, vuelve a conectar el cable e inténtalo de nuevo.</system:String>
     <system:String x:Key="CaptureActionRestartDevice">Reinicia el iPhone o iPad e inténtalo de nuevo.</system:String>
     <system:String x:Key="CaptureActionWaitForCleanup">Espera a que termine la limpieza del dispositivo y vuelve a iniciar la duplicación.</system:String>

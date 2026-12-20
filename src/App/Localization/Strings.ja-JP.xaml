@@ -576,6 +576,11 @@
     <system:String x:Key="CaptureNoPingUnlockHint">つなぎ直してミラーリングをもう一度開始するときは、デバイスのロックを解除したままにしてください。</system:String>
     <system:String x:Key="CaptureUsbConfigurationRecovery" xml:space="preserve">iPhoneまたはiPadのUSBミラーリング設定を有効にできませんでした。&#xA;&#xA;次の手順を順番にお試しください。&#xA;1. ケーブルを抜いて数秒待ち、もう一度差し込む&#xA;2. iPhoneまたはiPadを再起動して、つなぎ直す&#xA;3. Apple純正またはMFi認証のケーブルに交換する&#xA;&#xA;つなぎ直してミラーリングをもう一度開始するときは、デバイスのロックを解除したままにしてください。</system:String>
     <system:String x:Key="CaptureFailureDetailsFormat" xml:space="preserve">エラーの種類: {0}&#xA;失敗した段階: {1}&#xA;エラーコード: {2}&#xA;&#xA;詳細: {3}</system:String>
+    <system:String x:Key="CaptureActionUsbBusy">USB デバイスは使用中です。リモート操作を停止し、デバイスを使用中の他のアプリを閉じてから再試行してください。</system:String>
+    <system:String x:Key="CaptureActionUsbSerialRead">デバイスのシリアル番号を読み取れません。ロックを解除し、ケーブルを接続し直してから再試行してください。</system:String>
+    <system:String x:Key="CaptureActionUsbMissing">有効化の前に選択した USB デバイスが見つかりませんでした。PC に直接接続し、一覧に再表示されてから再試行してください。</system:String>
+    <system:String x:Key="CaptureActionUsbMismatch">この USB ポートのデバイスは選択したものと異なります。接続を確認し、デバイスを選択し直してください。</system:String>
+    <system:String x:Key="CaptureActionUsbOpenFailed">USB デバイスを開けません。アクセス権と USB ドライバーを確認してから再試行してください。</system:String>
     <system:String x:Key="CaptureActionReconnectDevice">デバイスのロックを解除したままケーブルをつなぎ直し、もう一度お試しください。</system:String>
     <system:String x:Key="CaptureActionRestartDevice">iPhoneまたはiPadを再起動して、もう一度お試しください。</system:String>
     <system:String x:Key="CaptureActionWaitForCleanup">デバイスの整理が終わるまで待ってから、もう一度ミラーリングを開始してください。</system:String>

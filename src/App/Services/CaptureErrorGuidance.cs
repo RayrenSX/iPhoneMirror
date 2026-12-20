@@ -11,6 +11,7 @@ internal static class CaptureErrorGuidance
     private const int DeviceSessionClosedErrorCode = -2109;
     private const int LibUsb0WriteTimeoutErrorCode = -116;
     private const string NoPingMarker = "sent no PING";
+    private const string ActivationLookupMarker = "usb_activation_lookup reason=";
     // Keep this match on the stable libusb0 diagnostic prefix. The localized
     // Win32 text after `win error:` can be ANSI/CP936 in the native log and
     // may already be replacement characters by the time it reaches WPF.
@@ -116,7 +117,8 @@ internal static class CaptureErrorGuidance
             _ => CaptureFailureStage.UsbPreflight,
         });
         var message = failureKind.HasValue && !string.IsNullOrWhiteSpace(diagnostic)
-            ? diagnostic : UserMessage(StartFailureKind(errorCode), stage, errorCode, diagnostic);
+            ? ActivationMessage(stage, diagnostic) ?? diagnostic
+            : UserMessage(StartFailureKind(errorCode), stage, errorCode, diagnostic);
         return new(message, stage, errorCode);
     }
 
@@ -128,9 +130,29 @@ internal static class CaptureErrorGuidance
                     ? LocalizationService.Get("CaptureFailureCodeUnavailable") : ErrorCodeText(errorCode)),
         ]);
 
+    private static string? ActivationMessage(CaptureFailureStage stage, string? diagnostic)
+    {
+        if (stage != CaptureFailureStage.UsbActivation || diagnostic is null) return null;
+        var start = diagnostic.IndexOf(ActivationLookupMarker, StringComparison.Ordinal);
+        if (start < 0) return null;
+        // Only the final reason drives recovery. Earlier attempts may differ.
+        var reason = diagnostic.AsSpan(start + ActivationLookupMarker.Length);
+        var end = reason.IndexOf(' ');
+        return LocalizationService.Get((end < 0 ? reason : reason[..end]) switch
+        {
+            "busy" => "CaptureActionUsbBusy",
+            "serial_read" => "CaptureActionUsbSerialRead",
+            "missing" => "CaptureActionUsbMissing",
+            "mismatch" => "CaptureActionUsbMismatch",
+            "open_failed" => "CaptureActionUsbOpenFailed",
+            _ => "CaptureActionReconnectDevice",
+        });
+    }
+
     internal static string UserMessage(CaptureFailureKind kind,
         CaptureFailureStage stage, int errorCode, string? diagnostic)
     {
+        if (ActivationMessage(stage, diagnostic) is { } activation) return activation;
         if (kind == CaptureFailureKind.VideoStream && errorCode == -2110)
             return LocalizationService.Get("CaptureActionNativeAirPlayDecoder");
         if (kind == CaptureFailureKind.VideoStream && errorCode == -2111)

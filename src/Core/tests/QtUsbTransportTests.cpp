@@ -31,6 +31,9 @@ int list_calls{};
 int activation_requests{};
 int activation_result{};
 bool allow_activation{};
+int open_error{};
+int serial_error{};
+bool has_serial_descriptor{true};
 
 void require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
@@ -87,7 +90,7 @@ int LIBUSB_CALL libusb_get_device_descriptor(libusb_device*, libusb_device_descr
     *result = {};
     result->idVendor = 0x05ac;
     result->idProduct = 0x1234;
-    result->iSerialNumber = 1;
+    result->iSerialNumber = has_serial_descriptor ? 1 : 0;
     result->bNumConfigurations = 1;
     return 0;
 }
@@ -95,12 +98,14 @@ int LIBUSB_CALL libusb_get_config_descriptor(libusb_device*, std::uint8_t,
     libusb_config_descriptor** result) { *result = descriptor(); return 0; }
 void LIBUSB_CALL libusb_free_config_descriptor(libusb_config_descriptor*) {}
 int LIBUSB_CALL libusb_open(libusb_device*, libusb_device_handle** result) {
+    if (open_error) return open_error;
     *result = &handle; ++open_handles; ++open_calls; return 0;
 }
 void LIBUSB_CALL libusb_close(libusb_device_handle*) { --open_handles; }
 int LIBUSB_CALL libusb_get_configuration(libusb_device_handle*, int* value) { *value = 5; return 0; }
 int LIBUSB_CALL libusb_get_string_descriptor_ascii(libusb_device_handle*, std::uint8_t,
     unsigned char* destination, int size) {
+    if (serial_error) return serial_error;
     constexpr char serial[] = "fixture";
     if (size < sizeof(serial)) return LIBUSB_ERROR_OVERFLOW;
     std::memcpy(destination, serial, sizeof(serial));
@@ -196,12 +201,44 @@ void test_activation_after_preflight() {
     try { (void)QtUsbConnection::enable_quicktime_configuration(usb, id, cancelled.get_token()); }
     catch (const std::runtime_error&) { stopped = true; }
     require(stopped && list_calls == 4 && activation_requests == 2, "cancel before enumeration");
+    auto expect_failure = [&](std::string_view reason, std::string_view results) {
+        const int before = list_calls;
+        try { (void)QtUsbConnection::enable_quicktime_configuration(usb, id); }
+        catch (const std::runtime_error& error) {
+            const std::string message = error.what();
+            require(message.starts_with("usb_activation_lookup reason=" + std::string(reason) +
+                " attempts=5 results=" + std::string(results)), "wrong activation lookup diagnostic");
+            require(message.find("fixture") == std::string::npos &&
+                message.find("other") == std::string::npos && message.find("1:1") == std::string::npos,
+                "activation diagnostics must not include identifiers");
+            require(list_calls == before + 5 && activation_requests == 2 && open_handles == 0,
+                "failed lookup must stop without activating a replacement or leaking handles");
+            return;
+        }
+        throw std::runtime_error("activation unexpectedly succeeded");
+    };
     id.serial = "other";
-    bool missing{};
-    try { (void)QtUsbConnection::enable_quicktime_configuration(usb, id); }
-    catch (const std::runtime_error&) { missing = true; }
-    require(missing && list_calls == 9 && activation_requests == 2 && open_handles == 0,
-        "bounded retries must never activate a replacement device on the same port");
+    expect_failure("mismatch", "mismatch:0");
+    id.serial = "fixture";
+    missing_lists = 5;
+    expect_failure("missing", "missing:0");
+    missing_lists = 2;
+    open_error = LIBUSB_ERROR_BUSY;
+    expect_failure("busy", "missing:0,missing:0,busy:-6,busy:-6,busy:-6");
+    id.topology_id = "1:2";
+    expect_failure("missing", "missing:0");
+    id.topology_id = "1:1";
+    open_error = LIBUSB_ERROR_ACCESS;
+    expect_failure("open_failed", "open_failed:-3");
+    open_error = 0;
+    serial_error = LIBUSB_ERROR_IO;
+    expect_failure("serial_read", "serial_read:-1");
+    serial_error = LIBUSB_ERROR_NO_DEVICE;
+    expect_failure("missing", "missing:-4");
+    serial_error = 0;
+    has_serial_descriptor = false;
+    expect_failure("serial_read", "serial_read:0");
+    has_serial_descriptor = true;
     allow_activation = false;
 }
 

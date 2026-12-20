@@ -164,6 +164,37 @@ internal static partial class Program
                 ToolsCapture(dialog, Path.Combine(output, "wired-start-failure-light.png"));
             }
             finally { dialog.Close(); }
+            foreach (var reason in new[] { "busy", "serial_read", "missing", "mismatch", "open_failed" })
+            {
+                var failure = CaptureErrorGuidance.Notice(new NativeCaptureStatus
+                {
+                    FailureKind = CaptureFailureKind.UsbConnection,
+                    FailureStage = CaptureFailureStage.UsbActivation,
+                    ErrorCode = -2101,
+                    Message = $"采集失败：usb_activation_lookup reason={reason} attempts=5 results=missing:0",
+                });
+                var inspect = window.Dispatcher.InvokeAsync(() =>
+                {
+                    var notice = app.Windows.OfType<CaptureStatusNoticeWindow>().Single(item => item.IsVisible);
+                    try
+                    {
+                        var labels = FindVisualDescendants<TextBlock>(notice).Where(text => text.IsVisible)
+                            .Select(text => text.Text).ToArray();
+                        InteractionAssert(labels.Contains(failure.Message) &&
+                            labels.Contains(CaptureErrorGuidance.ErrorCodeText(-2101)) &&
+                            labels.Contains(CaptureErrorGuidance.FailureStageText(failure.Stage)) &&
+                            !failure.Message.Contains("usb_activation_lookup", StringComparison.Ordinal) &&
+                            failure.Message != LocalizationService.Get("CaptureActionReconnectDevice"),
+                            $"Missing recovery action or failure details for {reason}.");
+                        ToolsCapture(notice, Path.Combine(output, $"usb-activation-{reason}.png"));
+                    }
+                    finally { notice.Close(); }
+                }, DispatcherPriority.ContextIdle);
+                CaptureStatusNoticeWindow.ShowError(
+                    LocalizationService.Format("DeviceCaptureErrorTitleFormat", discoveryPending.DisplayName),
+                    failure, recover: () => { });
+                inspect.Task.GetAwaiter().GetResult();
+            }
             ThemeService.Apply(AppTheme.Dark);
             CaptureStatusNoticeWindow.ShowDeveloperReverseControlErrorPreview(window);
             var reverse = app.Windows.OfType<CaptureStatusNoticeWindow>().Single();
