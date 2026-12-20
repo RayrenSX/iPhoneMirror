@@ -17,6 +17,16 @@ enum class UsbConfigurationRestoreAction {
     Complete,
 };
 
+// Before a stream was claimed, the helper's interface arrival alone is not
+// evidence of either state. Wait for the exact parent's live configuration.
+[[nodiscard]] constexpr UsbConfigurationObservation unclaimed_usb_observation(
+    bool parent_started, unsigned active, unsigned expected, bool management_ready) noexcept {
+    if (!parent_started || !active) return UsbConfigurationObservation::Missing;
+    if (expected != 0 && active == expected) return UsbConfigurationObservation::QuickTime;
+    if (active == 3 && management_ready) return UsbConfigurationObservation::Normal;
+    return UsbConfigurationObservation::Missing;
+}
+
 [[nodiscard]] inline UsbConfigurationObservation
 stabilize_normal_configuration_observation(
     bool normal, unsigned int consecutive_normal_observations) noexcept {

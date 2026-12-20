@@ -40,6 +40,14 @@ int count_disable_actions(std::span<const UsbConfigurationObservation> observati
 } // namespace
 
 int main() {
+    using iPhoneMirror::capture::detail::unclaimed_usb_observation;
+    check(unclaimed_usb_observation(true, 3, 5, false) == UsbConfigurationObservation::Missing &&
+        unclaimed_usb_observation(true, 3, 5, true) == UsbConfigurationObservation::Normal &&
+        unclaimed_usb_observation(true, 5, 5, true) == UsbConfigurationObservation::QuickTime &&
+        unclaimed_usb_observation(true, 6, 5, true) == UsbConfigurationObservation::Missing &&
+        unclaimed_usb_observation(false, 5, 5, false) == UsbConfigurationObservation::Missing &&
+        unclaimed_usb_observation(true, 0, 5, true) == UsbConfigurationObservation::Missing,
+        "cancel during activation waits for a stable normal stack or confirmed live QuickTime");
     using iPhoneMirror::capture::detail::has_residual_quicktime_configuration;
     check(has_residual_quicktime_configuration(true, false, 5, 5) &&
         has_residual_quicktime_configuration(true, false, 6, 6),

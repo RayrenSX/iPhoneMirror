@@ -372,7 +372,7 @@ UsbConfigurationRestoreResult restore_usb_configuration(
 
 UsbConfigurationRestoreResult restore_libusb0_configuration(
     const transport::AppleUsbIdentity& identity,
-    bool primary_request_sent = false) noexcept {
+    bool primary_request_sent = false, bool unclaimed = false) noexcept {
     bool restore_request_sent = primary_request_sent;
     const auto filter_safety =
         device::inspect_apple_usb_filter_stack(identity.serial);
@@ -407,19 +407,25 @@ UsbConfigurationRestoreResult restore_libusb0_configuration(
         const bool pnp_normal =
             device::is_complete_apple_normal_usb_stack(pnp);
         const bool parent_present = pnp.parent_started;
-        const bool normal = mux_present && pnp_normal && parent_present;
-        stable_normal = normal ? stable_normal + 1U : 0U;
+        bool normal = mux_present && pnp_normal && parent_present;
         // The QuickTime parent is started but has no normal management child
         // or exact USBMux row. A missing parent is only an in-flight PnP
         // transition and must never authorize a control open.
         bool quicktime_residual = detail::is_libusb0_quicktime_pnp_state(
             mux_present, pnp_normal, parent_present, true);
-        if (fallback_allowed && !restore_request_sent && parent_present &&
+        if (unclaimed && !restore_request_sent) {
+            const auto active = device::inspect_apple_usb_configuration(identity.serial);
+            const auto observed = detail::unclaimed_usb_observation(parent_present,
+                active.value_or(0), identity.expected_quicktime_configuration, normal);
+            normal = observed == detail::UsbConfigurationObservation::Normal;
+            quicktime_residual = observed == detail::UsbConfigurationObservation::QuickTime;
+        } else if (fallback_allowed && !restore_request_sent && parent_present &&
             pnp_normal && !mux_present && std::chrono::steady_clock::now() >= automatic_restore_deadline) {
             const auto active = device::inspect_apple_usb_configuration(identity.serial);
             quicktime_residual = detail::has_residual_quicktime_configuration(
                 parent_present, mux_present, active.value_or(0), identity.expected_quicktime_configuration);
         }
+        stable_normal = normal ? stable_normal + 1U : 0U;
         stable_quicktime_residual = quicktime_residual
             ? stable_quicktime_residual + 1U : 0U;
         auto observation = detail::stabilize_normal_configuration_observation(
@@ -2420,29 +2426,15 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                 libusb0_restore_identity = identity;
                 configuration_restore.arm([&] {
                     configuration_restore_attempted = true;
-                    // Stop may have arrived inside the configuration helper,
-                    // before any stream handle existed. Only the exact USB
-                    // parent's live configuration can authorize cleanup here.
-                    if (!libusb0_restore_authorized && stop_token.stop_requested()) {
-                        const auto& target = *libusb0_restore_identity;
-                        const auto active = device::inspect_apple_usb_configuration(target.serial);
-                        libusb0_restore_authorized = target.expected_quicktime_configuration != 0 &&
-                            active == target.expected_quicktime_configuration;
-                    }
-                    if (!libusb0_restore_authorized) {
-                        logging::write(logging::Level::Warning, "usb",
-                            std::format(
-                                "usb_configuration_restore backend=libusb0 action=skip_control reason=quicktime_interface_not_ready device_fp={}",
-                                device_fp));
-                        return;
-                    }
+                    // A cancelled or failed open may still be transitioning.
+                    // Observe the exact parent before allowing any control.
                     if (!libusb0_restore_lease_acquired) {
                         libusb0_restore_lease_acquired =
                             libusb0_restore_lease.acquire(device_fp);
                     }
                     if (!libusb0_restore_lease_acquired) return;
                     configuration_restore_result = restore_libusb0_configuration(
-                        *libusb0_restore_identity, active_normal_request_sent);
+                        *libusb0_restore_identity, active_normal_request_sent, !libusb0_restore_authorized);
                 });
                 logging::write(std::format(
                     "usb_activation requested device_fp={} helper_succeeded={} acknowledgment_scope=pnp_transition configuration_verified=false expected_qt_config={}",
