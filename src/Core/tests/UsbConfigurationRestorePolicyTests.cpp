@@ -51,6 +51,15 @@ int main() {
         !has_residual_quicktime_configuration(true, true, 5, 5),
         "normal, mismatched, unknown, transitioning and managed devices are excluded");
     using iPhoneMirror::capture::detail::should_reconnect_normal_usb_device;
+    using iPhoneMirror::capture::detail::can_retry_normal_usb_reconnect;
+    check(can_retry_normal_usb_reconnect(1, true, 3, 2) &&
+        !can_retry_normal_usb_reconnect(0, true, 3, 2) &&
+        !can_retry_normal_usb_reconnect(2, true, 3, 2) &&
+        !can_retry_normal_usb_reconnect(1, true, 3, 1) &&
+        !can_retry_normal_usb_reconnect(1, false, 3, 2) &&
+        !can_retry_normal_usb_reconnect(1, true, 5, 2) &&
+        !can_retry_normal_usb_reconnect(1, true, 0, 2),
+        "retry only after a confirmed first cycle, stable normal stack and repeated USBMux absence");
     check(should_reconnect_normal_usb_device(false, true, 3, true, false),
         "only the restored normal stack missing its exact Apple USB row authorizes a reconnect");
     check(!should_reconnect_normal_usb_device(true, true, 3, true, false) &&

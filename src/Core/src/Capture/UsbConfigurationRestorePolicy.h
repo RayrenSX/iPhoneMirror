@@ -60,6 +60,16 @@ struct UsbConfigurationCandidateEvidence {
         management_stack_present && !exact_usbmux_present;
 }
 
+// Only an explicitly accepted first cycle may be followed by a second.
+// A missing management service or an incomplete PnP transition is not proof
+// that the original device is stranded in the normal configuration.
+[[nodiscard]] constexpr bool can_retry_normal_usb_reconnect(
+    unsigned accepted_cycles, bool complete_stack, unsigned configuration,
+    unsigned consecutive_confirmed_absences) noexcept {
+    return accepted_cycles == 1 && complete_stack && configuration == 3 &&
+        consecutive_confirmed_absences >= 2;
+}
+
 [[nodiscard]] inline UsbConfigurationObservation
 classify_libusb0_configuration_observation(
     std::span<const UsbConfigurationCandidateEvidence> candidates,

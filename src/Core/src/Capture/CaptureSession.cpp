@@ -239,18 +239,27 @@ std::uint16_t mux_product_id_for(std::string_view serial) noexcept {
     return 0;
 }
 
-bool usbmux_contains_serial(std::string_view serial) noexcept {
-    if (serial.empty()) return false;
+std::optional<bool> usbmux_presence(std::string_view serial) noexcept {
+    if (serial.empty()) return std::nullopt;
+    bool responded{};
+    bool failed{};
     for (const auto port : {std::uint16_t{27015}, std::uint16_t{37015}}) {
         if (!transport::Socket::probe_loopback(port)) continue;
         try {
             transport::UsbMuxClient mux(port);
             if (transport::UsbMuxClient::contains_usb_device(mux.list_devices(), serial))
                 return true;
+            responded = true;
         } catch (...) {
+            failed = true;
         }
     }
+    if (!responded || failed) return std::nullopt;
     return false;
+}
+
+bool usbmux_contains_serial(std::string_view serial) noexcept {
+    return usbmux_presence(serial).value_or(false);
 }
 
 transport::AppleUsbIdentity requested_usb_identity(std::string_view serial) {
@@ -451,17 +460,19 @@ UsbConfigurationRestoreResult restore_libusb0_configuration(
     const auto configuration = result.normal_observed ? std::optional<std::uint8_t>{} :
         device::inspect_apple_usb_configuration(identity.serial);
     const auto reconnect_pnp = device::inspect_apple_normal_usb_stack(identity.serial);
-    if (detail::should_reconnect_normal_usb_device(result.normal_observed,
+    const auto present = usbmux_presence(identity.serial);
+    if (present && detail::should_reconnect_normal_usb_device(result.normal_observed,
             configuration.has_value(), configuration.value_or(0),
             reconnect_pnp.parent_started && reconnect_pnp.management_interface_started,
-            usbmux_contains_serial(identity.serial))) {
+            *present)) {
         logging::write("usb_configuration_restore backend=libusb0 action=reconnect_exact_normal_port");
-        bool accepted{};
-        try { accepted = transport::LibUsb0Connection::reconnect_normal_device(identity); }
-        catch (const std::exception& error) {
-            logging::write(logging::Level::Warning, "usb_reconnect", error.what());
-        } catch (...) {}
-        if (accepted) {
+        for (unsigned attempt = 1; attempt <= 2; ++attempt) {
+            bool accepted{};
+            try { accepted = transport::LibUsb0Connection::reconnect_normal_device(identity); }
+            catch (const std::exception& error) {
+                logging::write(logging::Level::Warning, "usb_reconnect", error.what());
+            } catch (...) {}
+            if (!accepted) break;
             // An accepted cycle is not a recovered Apple management channel.
             // Require the exact USBMux row and complete normal PnP stack again.
             unsigned stable{};
@@ -473,9 +484,30 @@ UsbConfigurationRestoreResult restore_libusb0_configuration(
                 if (stable >= 2) { result.normal_observed = true; break; }
                 std::this_thread::sleep_for(std::chrono::milliseconds(200));
             }
+            logging::write(std::format("usb_reconnect accepted=true management_restored={} attempt={}",
+                result.normal_observed, attempt));
+            if (result.normal_observed || attempt != 1) break;
+
+            // The filter may publish the media child later than the parent.
+            // Recheck current evidence after the first observation window.
+            unsigned absent{};
+            bool retry{};
+            const auto settle = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (std::chrono::steady_clock::now() < settle) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(400));
+                const auto mux = usbmux_presence(identity.serial);
+                const auto stack = device::is_apple_normal_usb_stack_present(identity.serial);
+                stable = mux.value_or(false) && stack ? stable + 1U : 0U;
+                if (stable >= 2) { result.normal_observed = true; break; }
+                absent = mux && !*mux && stack ? absent + 1U : 0U;
+                if (absent < 2) continue;
+                const auto active = device::inspect_apple_usb_configuration(identity.serial);
+                retry = detail::can_retry_normal_usb_reconnect(attempt, stack, active.value_or(0), absent);
+                break;
+            }
+            if (!retry) break;
+            logging::write("usb_reconnect action=retry_confirmed_missing_normal_device");
         }
-        logging::write(std::format("usb_reconnect accepted={} management_restored={}",
-            accepted, result.normal_observed));
     }
     return result;
 }
