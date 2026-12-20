@@ -2446,7 +2446,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                 requested_usb_identity(serial_));
             if (!device)
                 throw std::runtime_error("Apple device disconnected before capture started");
-            const auto identity = transport::make_apple_usb_identity(*device);
+            auto identity = transport::make_apple_usb_identity(*device);
             const auto quicktime_active = [&] {
                 return device->quicktime_configuration &&
                     device->active_configuration_known &&
@@ -2461,18 +2461,21 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                 });
             }
             if (!quicktime_active()) {
-                const bool activation_acknowledged =
+                auto activation =
                     transport::QtUsbConnection::enable_quicktime_configuration(
                         *qt_context, identity, stop_token);
+                // The original phone may have returned on a different port.
+                // Don't use the old port as fallback during reconnect/restore.
+                identity.topology_id = std::move(activation.verified_topology);
                 configuration_restore.arm([&, use_usbdk, identity] {
                     configuration_restore_attempted = true;
                     configuration_restore_result = restore_qt_configuration(
                         use_usbdk, identity, active_normal_request_sent);
                 });
                 logging::write(std::format(
-                    "usb_activation requested device_fp={} acknowledged={} expected_qt_config={}",
-                    device_fp, activation_acknowledged,
-                    identity.expected_quicktime_configuration));
+                    "usb_activation requested device_fp={} acknowledged={} expected_qt_config={} lookup_attempts={} prior_failures={}",
+                    device_fp, activation.acknowledged, identity.expected_quicktime_configuration,
+                    activation.attempts, activation.lookup_failures.empty() ? "none" : activation.lookup_failures));
                 qt_context.reset();
                 set_state(State::WaitingForDevice,
                     L"等待 Apple 设备以 QuickTime 配置重新连接");

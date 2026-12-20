@@ -6,9 +6,10 @@
 #include <array>
 #include <chrono>
 #include <climits>
+#include <condition_variable>
 #include <format>
 #include <memory>
-#include <thread>
+#include <mutex>
 #include <utility>
 
 namespace iPhoneMirror::transport {
@@ -187,6 +188,12 @@ libusb_device* find_device(const QtUsbContext& context,
     ActivationLookup* lookup = nullptr) {
     libusb_device** raw_devices{};
     const auto count = libusb_get_device_list(context.native(), &raw_devices);
+    if (lookup && (count == LIBUSB_ERROR_BUSY || count == LIBUSB_ERROR_NO_DEVICE ||
+            count == LIBUSB_ERROR_IO || count == LIBUSB_ERROR_TIMEOUT ||
+            count == LIBUSB_ERROR_INTERRUPTED)) {
+        lookup->failed("open_failed", static_cast<int>(count));
+        return nullptr;
+    }
     if (count < 0) throw UsbError("libusb_get_device_list", static_cast<int>(count));
     std::unique_ptr<libusb_device*, DeviceListDeleter> devices(raw_devices);
     std::vector<AppleUsbDevice> candidates;
@@ -251,6 +258,7 @@ libusb_device* find_device(const QtUsbContext& context,
             if (apple_usb_serial_equal(candidates[index].serial,
                     identity.serial)) {
                 if (verify_activation) {
+                    info.topology_id = std::move(candidates[index].topology_id);
                     *activation_handle = std::move(probe);
                     return libusb_ref_device(candidate_devices[index]);
                 }
@@ -392,47 +400,62 @@ void QtUsbConnection::remember_active_identity(
 
 bool QtUsbConnection::enable_quicktime_configuration(QtUsbContext& context, const std::string& serial) {
     return enable_quicktime_configuration(context,
-        AppleUsbIdentity{.serial = serial});
+        AppleUsbIdentity{.serial = serial}).acknowledged;
 }
 
-bool QtUsbConnection::enable_quicktime_configuration(QtUsbContext& context,
+QtUsbActivation QtUsbConnection::enable_quicktime_configuration(QtUsbContext& context,
     const AppleUsbIdentity& identity, std::stop_token stop) {
-    // The preflight context has already closed. UsbDk can briefly return
-    // an empty list while releasing the phone. Retry only the lookup/open,
-    // never the vendor request (even a lost reply can mean it succeeded).
+    // A port can be reused while we wait. Never activate on port evidence alone.
+    if (identity.serial.empty())
+        throw std::runtime_error("usb_activation_lookup reason=serial_read attempts=0 results=unverified");
+    using namespace std::chrono_literals;
+    constexpr std::array delays{200ms, 200ms, 200ms, 200ms, 400ms, 600ms, 800ms, 1000ms};
+    constexpr int quick_attempts = 5;
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    // Keep the new context alive until after the verified handle is closed.
+    std::optional<QtUsbContext> refreshed;
     UsbHandle handle(nullptr, &libusb_close);
-    constexpr int max_attempts = 5;
-    std::string history;
-    for (int attempt = 1; attempt <= max_attempts; ++attempt) {
+    QtUsbActivation activation;
+    for (;;) {
         if (stop.stop_requested()) throw std::runtime_error("USB activation cancelled");
+        // Rebuild the enumeration context once after the fast path. Do not
+        // change drivers or disturb other connections on the original backend.
+        if (activation.attempts == quick_attempts) {
+            try {
+                refreshed.emplace(context.using_usbdk());
+            } catch (const UsbError& error) {
+                // If Windows cannot start another context, the original one is
+                // still usable. Keep the lookup history and the remaining budget.
+                activation.lookup_failures += std::format(",refresh:{}", error.code());
+            }
+        }
+        if (stop.stop_requested()) throw std::runtime_error("USB activation cancelled");
+        ++activation.attempts;
         AppleUsbDevice info;
         ActivationLookup lookup;
         std::unique_ptr<libusb_device, decltype(&libusb_unref_device)> device(
-            find_device(context, identity, info, false, &handle, &lookup), &libusb_unref_device);
-        if (handle) break;
-        if (device) {
-            libusb_device_handle* opened{};
-            const auto result = libusb_open(device.get(), &opened);
-            if (result == LIBUSB_SUCCESS) {
-                handle.reset(opened);
-                break;
-            }
-            lookup.failed("open_failed", result);
+            find_device(refreshed ? *refreshed : context, identity, info, false, &handle, &lookup),
+            &libusb_unref_device);
+        if (handle) {
+            activation.verified_topology = std::move(info.topology_id);
+            break;
         }
+        auto& history = activation.lookup_failures;
         if (!history.empty()) history += ',';
         history += std::format("{}:{}", lookup.reason, lookup.code);
-        if (attempt == max_attempts || (device && lookup.code != LIBUSB_ERROR_NO_DEVICE &&
-                lookup.code != LIBUSB_ERROR_BUSY)) {
-            // Keep the reason first so it survives the bounded native status buffer.
-            auto diagnostic = std::format("usb_activation_lookup reason={} attempts={} results={}",
-                lookup.reason, attempt, history);
-            if (device) throw UsbError(diagnostic + " libusb_open", lookup.code);
-            throw std::runtime_error(diagnostic);
+        const auto attempt = static_cast<std::size_t>(activation.attempts);
+        if (attempt > delays.size() || std::chrono::steady_clock::now() + delays[attempt - 1] >= deadline ||
+            (activation.attempts > quick_attempts && lookup.code == LIBUSB_ERROR_NOT_SUPPORTED)) {
+            throw std::runtime_error(std::format("usb_activation_lookup reason={} attempts={} results={}",
+                lookup.reason, attempt, history));
         }
-        for (int tick = 0; tick < 5 && !stop.stop_requested(); ++tick)
-            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        device.reset();
+        std::mutex mutex;
+        std::unique_lock lock(mutex);
+        std::condition_variable_any{}.wait_for(lock, stop, delays[attempt - 1], [] { return false; });
     }
     if (stop.stop_requested()) throw std::runtime_error("USB activation cancelled");
+    // Never retry the vendor request. A lost reply can mean it succeeded.
     const int result = libusb_control_transfer(handle.get(),
         static_cast<std::uint8_t>(LIBUSB_ENDPOINT_OUT) |
             static_cast<std::uint8_t>(LIBUSB_REQUEST_TYPE_VENDOR) |
@@ -440,7 +463,8 @@ bool QtUsbConnection::enable_quicktime_configuration(QtUsbContext& context,
         0x52, 0, 2, nullptr, 0, 1000);
     // The successful operation disconnects the device and may surface as
     // NO_DEVICE/IO on some Windows backends. Re-enumeration is the authority.
-    return result >= 0;
+    activation.acknowledged = result >= 0;
+    return activation;
 }
 
 QtUsbConnection QtUsbConnection::open_quicktime(QtUsbContext& context, const std::string& serial) {

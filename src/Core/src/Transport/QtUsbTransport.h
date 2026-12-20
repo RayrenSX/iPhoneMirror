@@ -141,6 +141,13 @@ private:
     bool using_usbdk_{};
 };
 
+struct QtUsbActivation {
+    bool acknowledged{};
+    std::string verified_topology;
+    std::string lookup_failures;
+    int attempts{};
+};
+
 class QtUsbConnection {
 public:
     QtUsbConnection() = default;
@@ -154,7 +161,7 @@ public:
         const AppleUsbIdentity& identity, bool allow_conventional_fallback = false);
     [[nodiscard]] static QtUsbConnection open_quicktime(QtUsbContext& context,
         const std::string& serial);
-    [[nodiscard]] static bool enable_quicktime_configuration(QtUsbContext& context,
+    [[nodiscard]] static QtUsbActivation enable_quicktime_configuration(QtUsbContext& context,
         const AppleUsbIdentity& identity, std::stop_token stop = {});
     [[nodiscard]] static bool enable_quicktime_configuration(QtUsbContext& context,
         const std::string& serial);
