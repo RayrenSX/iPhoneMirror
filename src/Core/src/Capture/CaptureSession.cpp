@@ -1049,8 +1049,10 @@ void CaptureSession::start(bool use_usbdk) {
         };
         const auto record_backend = [&](UsbBackend backend, std::string detail) {
             backend_diagnostics.push_back(std::format("{}:{}", backend_name(backend), detail));
-            logging::write(std::format("usb_backend_attempt backend={} {}",
-                backend_name(backend), detail));
+            // A missing optional backend isn't a failed capture. If all probes
+            // fail, startup reports their combined diagnostic separately.
+            logging::write(detail.starts_with("exception=") ? logging::Level::Warning : logging::Level::Info,
+                "usb", std::format("usb_backend_attempt backend={} {}", backend_name(backend), detail));
         };
 
         std::vector<UsbBackend> backend_order;
@@ -2369,6 +2371,8 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                 });
             }
             if (!transport::is_libusb0_quicktime_configuration_active(*device)) {
+                if (stop_token.stop_requested())
+                    throw std::runtime_error("USB activation cancelled");
                 quicktime_activation_requested = true;
                 newly_activated_libusb0 = true;
                 set_state(State::WaitingForDevice,
@@ -2384,6 +2388,15 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                 libusb0_restore_identity = identity;
                 configuration_restore.arm([&] {
                     configuration_restore_attempted = true;
+                    // Stop may have arrived inside the configuration helper,
+                    // before any stream handle existed. Only the exact USB
+                    // parent's live configuration can authorize cleanup here.
+                    if (!libusb0_restore_authorized && stop_token.stop_requested()) {
+                        const auto& target = *libusb0_restore_identity;
+                        const auto active = device::inspect_apple_usb_configuration(target.serial);
+                        libusb0_restore_authorized = target.expected_quicktime_configuration != 0 &&
+                            active == target.expected_quicktime_configuration;
+                    }
                     if (!libusb0_restore_authorized) {
                         logging::write(logging::Level::Warning, "usb",
                             std::format(
@@ -2404,8 +2417,7 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                     device_fp, activation_acknowledged,
                     identity.expected_quicktime_configuration));
                 if (stop_token.stop_requested()) {
-                    set_state(State::Stopped, L"投屏已取消");
-                    return;
+                    throw std::runtime_error("USB activation cancelled after helper");
                 }
                 logging::write(std::format(
                     "usb_reenumeration device_fp={} backend=libusb0 source=configuration_helper pnp_stable=true configuration_verified=false stop_requested=false",
@@ -3277,8 +3289,13 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
         libusb0_restore_lease.release();
         transition_release.run_now();
         release_usb_transition_gate();
-        logging::write(std::format("capture_run exception stop_requested={} error={}",
-            stop_token.stop_requested(), error.what()));
+        if (stopped_by_request && restored && diagnostic.find("cancelled") != std::string::npos) {
+            logging::write(logging::Level::Info, "capture",
+                std::format("capture_run cancelled stop_requested=true reason={}", error.what()));
+        } else {
+            logging::write(std::format("capture_run exception stop_requested={} error={}",
+                stop_token.stop_requested(), error.what()));
+        }
         if (stopped_by_request) {
             if (restored) set_state(State::Stopped, L"投屏已停止");
         } else {

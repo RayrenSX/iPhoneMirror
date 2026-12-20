@@ -27,6 +27,8 @@ constexpr std::array<unsigned char, 32> live_descriptor{
 int configuration_reads{}, descriptor_reads{}, opens{}, closes{}, claims{}, sets{}, unexpected_calls{};
 int ready_on_read{}, claim_result{};
 bool unreadable_configuration{};
+bool unreadable_serial{};
+int pending_serial_reads{};
 std::stop_source* cancel_on_probe{};
 
 void require(bool condition, const char* message) {
@@ -64,6 +66,8 @@ void reset(int ready_after = 4, bool cached_quicktime = true) {
     ready_on_read = ready_after;
     claim_result = 0;
     unreadable_configuration = false;
+    unreadable_serial = false;
+    pending_serial_reads = 0;
     cancel_on_probe = nullptr;
 }
 
@@ -93,6 +97,8 @@ usb_dev_handle* usb_open(struct usb_device* value) {
 }
 int usb_close(usb_dev_handle*) { ++closes; return 0; }
 int usb_get_string_simple(usb_dev_handle*, int, char* output, size_t capacity) {
+    if (unreadable_serial) return -1;
+    if (pending_serial_reads > 0) { --pending_serial_reads; return 0; }
     constexpr char serial[] = "fixture";
     if (capacity < sizeof(serial)) return -1;
     std::memcpy(output, serial, sizeof(serial));
@@ -143,6 +149,36 @@ int usb_bulk_write(usb_dev_handle*, int, char*, int, int) { ++unexpected_calls; 
 
 int main() {
     try {
+        using namespace iPhoneMirror::transport;
+        reset(1);
+        unreadable_serial = true;
+        try {
+            auto connection = LibUsb0Connection::open_quicktime(AppleUsbIdentity{
+                .serial = "fixture", .topology_id = "fixture-bus:00000000:fixture-phone",
+                .expected_quicktime_configuration = 5});
+        } catch (const std::runtime_error&) {}
+        const int unverified_claims = claims;
+        require(closes == opens, "serial failure leaked a USB handle");
+        reset(3);
+        std::stop_source during_ready;
+        cancel_on_probe = &during_ready;
+        try { auto connection = open(true, during_ready.get_token()); }
+        catch (const std::runtime_error&) {}
+        std::printf("unverified_claims=%d cancelled_claims=%d\n", unverified_claims, claims);
+        require(during_ready.stop_requested() && !unverified_claims && !claims && !sets && opens == closes,
+            "an unreadable serial or a stop during the last descriptor read must prevent claim");
+        reset(1);
+        pending_serial_reads = 2;
+        { auto connection = LibUsb0Connection::open_quicktime(AppleUsbIdentity{
+            .serial = "fixture", .topology_id = "fixture-bus:00000000:fixture-phone",
+            .expected_quicktime_configuration = 5}); }
+        require(!pending_serial_reads && claims == 1 && opens == 1 && closes == 1 && !sets,
+            "recover a late serial on the selected handle without another open");
+        reset(1);
+        try { auto connection = open(true, during_ready.get_token()); }
+        catch (const std::runtime_error&) {}
+        require(!opens && !claims, "an already cancelled request must not open the device");
+
         // The reported failure: descriptor 5 is already cached, but the phone
         // returns active=3 twice and commits configuration 5 only after a probe.
         reset();
