@@ -230,6 +230,33 @@ async def _drain_media(transport, health: MediaStreamHealth, sink=None):
 
 
 async def _bounded_remote_exit(service, timeout):
+    if isinstance(service, CoreDeviceTunnelProxy):
+        # The pinned SDK proxy is close-only, not an async context manager.
+        # Its ServiceConnection clears the references even on cancellation.
+        # Retain only its own transport for forced cleanup, never the parent
+        # Lockdown connection.
+        connection = service._service
+        writer, sock = connection.writer, connection.socket
+        closed = False
+        try:
+            async with asyncio.timeout(timeout):
+                await service.close()
+            closed = True
+        finally:
+            if not closed:
+                aborted = False
+                if writer is not None:
+                    try:
+                        writer.transport.abort()
+                        aborted = True
+                    except Exception:
+                        pass
+                # When there is no usable stream transport, close the owned
+                # raw socket. Otherwise abort owns its socket's teardown.
+                if not aborted and sock is not None:
+                    with contextlib.suppress(Exception):
+                        sock.close()
+        return
     # A candidate owns its RemoteXPC channel, not its parent RSD. Keep the
     # writer before SDK teardown: cancelled wait_closed may retain the channel
     # while retry opens another one on the same still-live tunnel.
