@@ -577,6 +577,26 @@ float4 detailEdges(float4 p,float2 uv,bool rejectCommon) {
 float4 detailNativeMain(float4 p:SV_POSITION,float2 uv:TEXCOORD0):SV_TARGET {
     return detailEdges(p,uv,true);
 }
+Texture2D<float4> fullEndpoint : register(t7);
+float4 rifeMain(float4 p:SV_POSITION,float2 uv:TEXCOORD0):SV_TARGET {
+    // Keep the same screen-to-texture mapping as the ordinary copy path.
+    float2 q = rotateUv(screenUv(uv));
+    float3 g = image.SampleLevel(linearSampler,q,0).rgb;
+    // Only the two real inputs are evidence of change. The model can
+    // soften fine strokes even when both inputs are identical.
+    uint w,h; image.GetDimensions(w,h);
+    float change = 0;
+    [unroll] for (int y=-1; y<=1; ++y) {
+        [unroll] for (int x=-1; x<=1; ++x) {
+            float2 r = q + float2(x,y)/float2(w,h);
+            change = max(change,delta8(beforeFrame.SampleLevel(linearSampler,r,0).rgb,
+                                       afterFrame.SampleLevel(linearSampler,r,0).rgb));
+        }
+    }
+    float motion = smoothstep(1,6,change);
+    float3 original = fullEndpoint.SampleLevel(linearSampler,q,0).rgb;
+    return frameComposite(lerp(original,g,motion),uv,p.xy);
+}
 float4 maskMain(float4 position : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     return premultiplyForCorner(float3(0.0, 0.0, 0.0), position.xy);
 }
@@ -966,6 +986,7 @@ struct D3D11PreviewRenderer::Impl {
     ComPtr<ID3D11PixelShader> pixel_shader;
     ComPtr<ID3D11PixelShader> copy_pixel_shader;
     ComPtr<ID3D11PixelShader> detail_shader;
+    ComPtr<ID3D11PixelShader> rife_shader;
     ComPtr<ID3D11PixelShader> mask_pixel_shader;
     ComPtr<ID3D11Buffer> shape_constants;
     ComPtr<ID3D11SamplerState> sampler;
@@ -1086,6 +1107,12 @@ struct D3D11PreviewRenderer::Impl {
         }
         loading_device.Reset();
         interpolation.engine = loading.get();
+        const auto engine_mode = interpolation.engine->mode();
+        if ((engine_mode == detail::RifeLite || engine_mode == detail::Rife) && !rife_shader) {
+            const auto blob = compile_shader(PreviewPixelShaders, "rifeMain", "ps_5_0");
+            check(device->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(),
+                nullptr, &rife_shader), "Create RIFE static detail shader");
+        }
         if (requested_mode == detail::Dlss && !detail_shader) {
             const auto blob = compile_shader(PreviewPixelShaders, "detailNativeMain", "ps_5_0");
             check(device->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(),
@@ -1543,6 +1570,7 @@ struct D3D11PreviewRenderer::Impl {
         mask_pixel_shader.Reset();
         copy_pixel_shader.Reset();
         detail_shader.Reset();
+        rife_shader.Reset();
         pixel_shader.Reset();
         vertex_shader.Reset();
         composition_visual.Reset();
@@ -2659,19 +2687,24 @@ struct D3D11PreviewRenderer::Impl {
                 stream_view = copy_view;
                 stream_turns = stream_source_turns(input_turns);
             }
-            const bool correct_generated = fps && requested_mode == detail::Dlss && phase > 0 && phase < 1;
+            const bool scaled_rife = scaled_inference &&
+                (interpolation.mode == detail::RifeLite || interpolation.mode == detail::Rife);
+            const bool correct_generated = fps && (requested_mode == detail::Dlss || scaled_rife)
+                && phase > 0 && phase < 1;
             if (correct_generated) {
                 ID3D11ShaderResourceView* refs[] = {
                     interpolation.previous.view.Get(), interpolation.current.view.Get()};
                 context->PSSetShaderResources(5, 2, refs);
-                context->PSSetShader(detail_shader.Get(), nullptr, 0);
+                if (scaled_rife) context->PSSetShaderResources(7, 1, render_view.GetAddressOf());
+                context->PSSetShader(scaled_rife ? rife_shader.Get() : detail_shader.Get(), nullptr, 0);
             }
             context->PSSetShaderResources(2, 1, &copy_view);
             context->Draw(3, 0);
             if (correct_generated) {
-                context->PSSetShaderResources(5, 2, empty);
+                context->PSSetShaderResources(5, scaled_rife ? 3 : 2, empty);
                 if (!interpolation.detail_logged) {
-                    logging::write(std::format("d3d_preview detail_C=applied source={}x{} inference={}x{}",
+                    logging::write(std::format("d3d_preview {}=applied source={}x{} inference={}x{}",
+                        scaled_rife ? "rife_static_detail" : "detail_C",
                         frame.width, frame.height, interpolation.width, interpolation.height));
                     interpolation.detail_logged = true;
                 }

@@ -153,7 +153,9 @@ void run_surface(bool composition, const RECT& work, const wchar_t* class_name, 
     bool slow_upload, unsigned interpolation_fps, bool landscape) {
     const std::string name = composition ? "DirectComposition" : "child_HWND";
     const auto instance = GetModuleHandleW(nullptr);
-    const int width = landscape ? 879 : 320, height = landscape ? 639 : 696;
+    // Exact 2:1 downscale, still larger than the RIFE inference budget.
+    const int width = landscape ? 879 : interpolation_fps ? 497 : 320;
+    const int height = landscape ? 639 : interpolation_fps ? 1080 : 696;
     const auto input_hz = landscape ? 44ULL : 60ULL;
     TestWindow parent{CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         class_name, L"Synthetic preview cadence test", WS_POPUP | WS_VISIBLE,
@@ -196,7 +198,9 @@ void run_surface(bool composition, const RECT& work, const wchar_t* class_name, 
             for (unsigned y = 0; y < frame->height; ++y)
                 for (unsigned x = 0; x < frame->width; ++x)
                     frame->nv12[y * frame->stride + x] = static_cast<std::uint8_t>(y < frame->height / 2
-                        ? pattern(x + index * 24, y) : (y > 1550 && y < 1690 ? 80 + (index % 3) * 14 : 80));
+                        ? (x >= 128 && x < 256 && !landscape ? ((x / 4) % 2 ? 205 : 45)
+                            : pattern(x + index * 24, y))
+                        : (y > 1550 && y < 1690 ? 80 + (index % 3) * 14 : 80));
             ++index;
         }
     }
@@ -208,7 +212,7 @@ void run_surface(bool composition, const RECT& work, const wchar_t* class_name, 
     std::atomic<unsigned> measure_mode{};
     struct Measurement {
         std::atomic<unsigned> count{};
-        std::atomic<double> error{}, blend{};
+        std::atomic<double> error{}, blend{}, static_error{};
     } lite, quality, fsr, dlss;
     int prior_index = -1, current_index = -1;
     std::wstring active_gpu;
@@ -310,9 +314,16 @@ void run_surface(bool composition, const RECT& work, const wchar_t* class_name, 
         D3D11_MAPPED_SUBRESOURCE data{};
         if (FAILED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &data))) return;
         if (measure) {
-            double motion = 0, blend = 0;
+            double motion = 0, blend = 0, static_error = 0;
             for (unsigned i = 0; i < count; ++i) {
                 const auto pixel = static_cast<unsigned char*>(data.pData)[i * 4 + 1];
+                // Static strokes beside the translating panel must retain
+                // their endpoint contrast even on generated frames.
+                if (x + i < 136) {
+                    if (x + i >= 80 && x + i < 112)
+                        static_error += std::abs(int(pixel) - (((x + i) / 2) % 2 ? 205 : 45));
+                    continue;
+                }
                 const double u = (x + i + 0.5) * 994 / screenWidth - 0.5 + 24 * prior_index;
                 const int v = static_cast<int>((y + 0.5) * 2160 / screenHeight);
                 const auto sample = [&](double t) {
@@ -325,8 +336,10 @@ void run_surface(bool composition, const RECT& work, const wchar_t* class_name, 
             }
             context->Unmap(staging.Get(), 0);
             auto& result = mode == 5 ? lite : mode == 6 ? quality : mode == 11 ? dlss : fsr;
-            result.error += motion / count;
-            result.blend += blend / count;
+            const auto moving_pixels = x + count - 136;
+            result.error += motion / moving_pixels;
+            result.blend += blend / moving_pixels;
+            result.static_error += static_error / 32;
             ++result.count;
             return;
         }
@@ -489,7 +502,12 @@ void run_surface(bool composition, const RECT& work, const wchar_t* class_name, 
                 if (mode >= 11) {
                     require(preview.interpolation_target() == 120, name + ": SDK cadence mismatch");
                     require(motion < blend, name + ": SDK did not resolve translation");
-                } else require(motion < blend, name + ": RIFE did not resolve translation");
+                } else {
+                    require(motion < blend, name + ": RIFE did not resolve translation");
+                    const auto error = result.static_error.load() / samples;
+                    std::cout << name << " static_MAE=" << error << std::endl;
+                    require(error < 5, name + ": RIFE blurred stationary strokes");
+                }
             }
             preview.set_interpolation(144, 5, key, 3);
             const auto rate_deadline = Clock::now() + 10s;
