@@ -1,5 +1,6 @@
 """Real SDK RemoteXPC teardown at retry and media-auth boundaries."""
 import asyncio
+import contextlib
 import socket
 import sys
 import unittest
@@ -11,10 +12,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import usb_touch_bridge as b
 from pymobiledevice3.remote.remote_service import RemoteService
 from pymobiledevice3.remote.remotexpc import RemoteXPCConnection
+from pymobiledevice3.service_connection import ServiceConnection
 
 
 class RemoteCleanupTests(unittest.IsolatedAsyncioTestCase):
-    def stalled_service(self):
+    def stalled_writer(self):
         raw, peer = socket.socketpair()
         self.addCleanup(raw.close)
         self.addCleanup(peer.close)
@@ -26,12 +28,50 @@ class RemoteCleanupTests(unittest.IsolatedAsyncioTestCase):
         # abort releases a real socket; close alone deliberately retains it.
         writer = SimpleNamespace(close=Mock(), wait_closed=wait_closed,
                                  transport=SimpleNamespace(abort=Mock(side_effect=raw.close)))
+        return writer, raw, closing
+
+    def stalled_service(self):
+        writer, raw, closing = self.stalled_writer()
         connection = RemoteXPCConnection(('test-phone', 1))
         connection._writer = writer
         parent = SimpleNamespace(service=SimpleNamespace(close=AsyncMock()))
         service = RemoteService(parent, 'test.hid')
         service._service = connection
         return service, raw, closing
+
+    async def test_proxy_close_is_idempotent_without_cleanup_warnings(self):
+        raw, peer = socket.socketpair()
+        with raw, peer:
+            proxy = b.CoreDeviceTunnelProxy(ServiceConnection(raw), 'test')
+            session = b.TouchSession(SimpleNamespace(emit=AsyncMock()), 120)
+            for _ in range(2):
+                await session._close_remote_service(proxy, 'projection_recovery_proxy')
+            session.ipc.emit.assert_not_awaited()
+            self.assertEqual(-1, raw.fileno())
+
+    async def test_cancel_during_tunnel_exit_releases_proxy_stream(self):
+        writer, raw, closing = self.stalled_writer()
+        connection = ServiceConnection(raw)
+        connection.writer = writer
+        proxy = b.CoreDeviceTunnelProxy(connection, 'test')
+        session = b.TouchSession(SimpleNamespace(emit=AsyncMock()), 120)
+
+        @contextlib.asynccontextmanager
+        async def tunnel(service, **kwargs):
+            yield
+            await connection.close()  # SDK stop_tunnel closes before the proxy callback.
+
+        with patch.object(b, 'start_tunnel', tunnel):
+            async with contextlib.AsyncExitStack() as stack:
+                stack.push_async_callback(session._close_remote_service, proxy, 'projection_recovery_proxy')
+                await stack.enter_async_context(session._bounded_tunnel(proxy))
+                task = asyncio.create_task(stack.aclose())
+                await asyncio.wait_for(closing.wait(), 1)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+        self.assertEqual(-1, raw.fileno())
+        session.ipc.emit.assert_not_awaited()
 
     async def test_candidate_cleanup_timeout_aborts_only_candidate_connection(self):
         service, raw, _ = self.stalled_service()
