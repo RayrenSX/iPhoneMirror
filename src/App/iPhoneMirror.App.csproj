@@ -28,7 +28,7 @@
     <FrameComponentManifest Condition="'$(MirractMfgPreview)' == 'true'">$(MSBuildProjectDirectory)\..\..\config\frame-components.mfg1.json</FrameComponentManifest>
     <FrameComponentManifest Condition="'$(MirractMfgPreview)' != 'true'">$(MSBuildProjectDirectory)\..\..\config\frame-components.json</FrameComponentManifest>
     <RootNamespace>IPhoneMirror.App</RootNamespace>
-    <Version>1.8.6-pre2</Version>
+    <Version>1.8.6-pre3</Version>
     <AssemblyVersion>1.8.6.0</AssemblyVersion>
     <FileVersion>1.8.6.0</FileVersion>
     <Authors>RayrenSX</Authors>

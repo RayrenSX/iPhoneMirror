@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [简体中文使用指南](../USER_GUIDE.md)
 
-This guide covers Mirract 1.8.5 and the 1.8.6-pre2 preview. [Release notes](RELEASE_NOTES.md)
+This guide covers Mirract 1.8.5 and the 1.8.6-pre3 preview. [Release notes](RELEASE_NOTES.md)
 
 [USB setup](#usb-mirroring) · [AirPlay](#wireless-airplay) · [Control](#reverse-control) · [Workflows](#create-your-first-workflow) · [Screenshots](#screenshots-and-screen-text) · [File transfer](#choose-a-file-transfer-method) · [Troubleshooting](#troubleshooting)
 
@@ -293,7 +293,7 @@ Enable the device frame under **Settings → App** for the main preview or indep
 
 ### Show the iPad Dock
 
-In **Settings → Control → Configure shortcuts → System navigation**, assign a shortcut to **Show Dock (iPad)** and save it. With wired or wireless control active, open an app on the iPad, focus its preview and press the shortcut. Mirract swipes up a short distance from the bottom center and pauses to reveal the Dock. After rotating the iPad, wait for the preview orientation to settle. In 1.8.6-pre2 the shortcut is ignored on all iPhones, including Duo.
+In **Settings → Control → Configure shortcuts → System navigation**, assign a shortcut to **Show Dock (iPad)** and save it. With wired or wireless control active, open an app on the iPad, focus its preview and press the shortcut. Mirract swipes up a short distance from the bottom center and pauses to reveal the Dock. After rotating the iPad, wait for the preview orientation to settle. In 1.8.6-pre3 the shortcut is ignored on all iPhones, including Duo.
 
 ### Go back with the right mouse button
 

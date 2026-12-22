@@ -22,7 +22,7 @@ The app builds the checked-in Python iUsbBridge source using the pinned recipe. 
 The app and Setup embed only the descriptor in `config/frame-components.json`. Keep this file unchanged across app updates to reuse the verified cache. For a component update, follow these steps.
 
 1. Run `./build.ps1 -PrepareFrameGeneration -NoPublish -SkipTests -OmitUxPlayRuntime` to prepare SDKs, models and providers.
-2. Run `python tools/package_frame_generation.py --version 1.0.0 --release v1.8.6-pre2` with a new component version whenever the files change. This writes the ZIP to `outputs/iPhoneMirror-main/Components` and updates the descriptor.
+2. Run `python tools/package_frame_generation.py --version 1.0.0 --release v1.8.6-pre3` with a new component version whenever the files change. This writes the ZIP to `outputs/iPhoneMirror-main/Components` and updates the descriptor.
 3. Run `python tools/verify_frame_generation.py <ZIP>` to verify a local archive. After publication, omit the path to test public downloads and verify each file. Compatible builds can also install a matching ZIP next to the executable or in the sibling `Components` directory.
 4. Stage the frame ZIP on the hosting GitHub release draft. The release workflow downloads and verifies the ZIP and includes it in the checksums. Every subsequent release includes the same ZIP alongside UxPlay. The client checks the verified cache first. For a new download it prefers the newest app release with the expected file name, size and SHA-256, and keeps the original source URL as a fallback.
 
@@ -43,7 +43,7 @@ The full build runs native, Python, application-logic and driver tests. WPF runt
 ./scripts/package_release.ps1 -GenerateSbom
 ```
 
-The packaging script reads the app version and checks it against Driver Manager and the native core. For 1.8.6-pre2, the product version is `1.8.6-pre2` and the managed assembly and file version is `1.8.6.0`. Output includes Setup, the portable ZIP, the optional UxPlay component, SHA-256 hashes, and the SPDX SBOM. `-SkipBuild` requires a matching staged payload.
+The packaging script reads the app version and checks it against Driver Manager and the native core. For 1.8.6-pre3, the product version is `1.8.6-pre3` and the managed assembly and file version is `1.8.6.0`. Output includes Setup, the portable ZIP, the optional UxPlay component, SHA-256 hashes, and the SPDX SBOM. `-SkipBuild` requires a matching staged payload.
 
 GitHub Releases builds the experimental CoreDevice decoder before packaging and uses `-RequireCoreDeviceDecoder` to verify that Setup and ZIP contain the same decoder and licenses. To prepare that payload locally, first run `./scripts/build_coredevice_decoder.ps1 -MsysRoot <MSYS2 directory>`.
 When packaging an isolated local build, pass its `build.ps1 -OutputRoot` directory to `package_release.ps1 -BuildOutputRoot`.

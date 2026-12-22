@@ -2,7 +2,7 @@
 
 [English README](../../README.en.md) · [简体中文文档](../README.md)
 
-These guides cover Mirract 1.8.5 and the 1.8.6-pre2 preview. [Release notes](RELEASE_NOTES.md)
+These guides cover Mirract 1.8.5 and the 1.8.6-pre3 preview. [Release notes](RELEASE_NOTES.md)
 
 | Topic | Guide |
 | --- | --- |

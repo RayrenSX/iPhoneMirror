@@ -11,6 +11,7 @@
 
 ## 版本记录
 
+- **Mirract 1.8.6-pre3 预览版**（2026-12-21）。[下载与校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre3) · [简体中文](v1.8.6-pre3.zh-CN.md) · [English](v1.8.6-pre3.md) · [繁體中文（香港）](v1.8.6-pre3.zh-HK.md) · [繁體中文（台灣）](v1.8.6-pre3.zh-TW.md) · [日本語](v1.8.6-pre3.ja-JP.md)。
 - **Mirract 1.8.6-pre2 预览版**（2026-12-15）。[下载与校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre2) · [简体中文](v1.8.6-pre2.zh-CN.md) · [English](v1.8.6-pre2.md) · [繁體中文（香港）](v1.8.6-pre2.zh-HK.md) · [繁體中文（台灣）](v1.8.6-pre2.zh-TW.md) · [日本語](v1.8.6-pre2.ja-JP.md)。
 
 - **Mirract 1.8.6-pre1 预览版**（2026-12-15）。[下载与校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre1) · [简体中文](v1.8.6-pre1.zh-CN.md) · [English](v1.8.6-pre1.md) · [繁體中文（香港）](v1.8.6-pre1.zh-HK.md) · [繁體中文（台灣）](v1.8.6-pre1.zh-TW.md) · [日本語](v1.8.6-pre1.ja-JP.md)。

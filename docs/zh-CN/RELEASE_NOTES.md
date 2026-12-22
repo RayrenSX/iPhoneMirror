@@ -2,13 +2,13 @@
 
 [文档索引](../README.md) · [English release notes](../en/RELEASE_NOTES.md)
 
-## [1.8.6-pre2 预览版](../releases/v1.8.6-pre2.zh-CN.md)
+## [1.8.6-pre3 预览版](../releases/v1.8.6-pre3.zh-CN.md)
 
-[下载与校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre2)
+[下载与校验文件](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre3)
 
 ### 版本说明
 
-**Mirract 1.8.6-pre2** 是 Windows x64 预览版，稳定通道仍为 1.8.5。
+**Mirract 1.8.6-pre3** 是 Windows x64 预览版，稳定通道仍为 1.8.5。
 
 ### 新增
 
@@ -17,6 +17,8 @@
 - 底部状态栏分别显示输入帧率和预览帧率。
 
 ### 修复
+
+- RIFE 补帧使用缩放预览画面时，保留真实端点的完整分辨率细节，静态文字和其他静止区域不再在清晰与模糊画面之间切换。
 
 - 再次点击独立窗口按钮或按 Ctrl+Shift+P，即可返回主窗口，投屏不中断。未固定时可拖动画面移动窗口，开启反控或固定窗口时可按住 Alt 拖动。顶部中间仍留给手机操作。
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.8.6-pre3] - 2026-12-21
+
+### Fixed
+
+- Preserve full-resolution detail from the real endpoint when RIFE interpolation renders scaled preview frames. Static text and other still areas no longer alternate between sharp and soft frames.
+
 All notable changes to Mirract, formerly iPhoneMirror, are documented here. The project follows
 [Semantic Versioning](https://semver.org/) for published releases.
 

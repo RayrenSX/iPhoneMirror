@@ -2,7 +2,7 @@
 
 [简体中文 README](../README.zh-CN.md) · [English documentation](en/README.md)
 
-现行文档适用于 Mirract 1.8.5 正式版和 1.8.6-pre2 预览版。[发布说明](zh-CN/RELEASE_NOTES.md)
+现行文档适用于 Mirract 1.8.5 正式版和 1.8.6-pre3 预览版。[发布说明](zh-CN/RELEASE_NOTES.md)
 
 公开安装包的功能以其各自的发布说明为准。[公开发行版](https://github.com/RayrenSX/iPhoneMirror/releases)
 
