@@ -1,13 +1,19 @@
 # Changelog
 
-## [1.8.6-pre3] - 2026-12-21
+All notable changes to Mirract, formerly iPhoneMirror, are documented here. The project follows
+[Semantic Versioning](https://semver.org/) for published releases.
+
+## [1.8.6-pre3] - 2026-12-22
+
+### Notes
+
+**Mirract 1.8.6-pre3** is a Windows x64 preview. The stable channel stays on 1.8.5.
 
 ### Fixed
 
 - Preserve full-resolution detail from the real endpoint when RIFE interpolation renders scaled preview frames. Static text and other still areas no longer alternate between sharp and soft frames.
-
-All notable changes to Mirract, formerly iPhoneMirror, are documented here. The project follows
-[Semantic Versioning](https://semver.org/) for published releases.
+- Improved USB device selection and recovery after a cancelled start with multiple devices connected.
+- Fixed iPad orientation and recording finalization. Recording preferences now persist per device.
 
 ## [1.8.6-pre2] - 2026-12-15
 

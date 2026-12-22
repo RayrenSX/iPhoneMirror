@@ -39,10 +39,10 @@ Join our QQ group to share your experience, ask questions, and discuss feature i
 | Version | Installer | Portable | Verify | Changes |
 | --- | :---: | :---: | :---: | :---: |
 | **Stable (recommended)**<br>[1.8.5](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) | **[Download EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe)**<br>194.1 MiB | **[Download ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip)**<br>304.0 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt) | [Release notes](docs/releases/v1.8.5.md) |
-| **Preview**<br>[1.8.6-pre3](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre3) | **[Download EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-Setup-v1.8.6-pre3-x64.exe)**<br>194.3 MiB | **[Download ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-v1.8.6-pre3-win-x64.zip)**<br>304.4 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/SHA256SUMS.txt) | [Release notes](docs/releases/v1.8.6-pre3.md) |
+| **Preview**<br>[1.8.6-pre3](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre3) | **[Download EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-Setup-v1.8.6-pre3-x64.exe)**<br>194.4 MiB | **[Download ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-v1.8.6-pre3-win-x64.zip)**<br>304.5 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/SHA256SUMS.txt) | [Release notes](docs/releases/v1.8.6-pre3.md) |
 
 - **First install** — Choose the stable EXE. For the portable version, extract the entire ZIP and run `iPhoneMirror.exe`.
-- **Preview** — Try optional GPU interpolation in Projection settings. Click the independent window button again to return to the main preview.
+- **Preview** — This preview reduces flicker in static text with RIFE and improves USB recovery after cancellation.
 - **[Upgrading](docs/en/USER_GUIDE.md#install-update-and-uninstall)** — Keep the same package type to retain your settings and device profiles.
 
 [All releases](https://github.com/RayrenSX/iPhoneMirror/releases) · [Changelog](CHANGELOG.md)

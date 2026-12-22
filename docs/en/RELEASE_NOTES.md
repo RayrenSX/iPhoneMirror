@@ -10,19 +10,13 @@
 
 **Mirract 1.8.6-pre3** is a Windows x64 preview. The stable channel stays on 1.8.5.
 
-### Added
-
-- Enable GPU interpolation in Projection settings and select **Download interpolation components**. One optional 84.31 MiB download installs RIFE 4.22 Lite, RIFE 4.26, NVIDIA DLSS and AMD FSR 3.1. Verified components stay available across app updates.
-- Auto uses RIFE Lite. Choose a GPU and set a custom target or a multiplier. DLSS and FSR are experimental and run at 2× on compatible hardware. Interpolation only affects the local preview and can increase latency.
-- The status bar shows input and preview frame rates separately.
-
 ### Fixed
 
 - Preserve full-resolution detail from the real endpoint when RIFE interpolation renders scaled preview frames. Static text and other still areas no longer alternate between sharp and soft frames.
+- Improved USB device selection and recovery after a cancelled start with multiple devices connected.
+- Fixed iPad orientation and recording finalization. Recording preferences now persist per device.
 
-- Select the independent window button again or press Ctrl+Shift+P to return to the main preview without restarting mirroring. Drag an unlocked preview to move it. Use Alt-drag when control is active or the window is locked. The top center remains available for phone input.
-
-[1.8.6-pre1](../releases/v1.8.6-pre1.md)
+[1.8.6-pre2](../releases/v1.8.6-pre2.md) · [1.8.6-pre1](../releases/v1.8.6-pre1.md)
 
 ## Stable channel
 

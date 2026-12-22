@@ -1,5 +1,57 @@
 [
   {
+    "tag_name": "v1.8.6-pre3",
+    "name": "Mirract v1.8.6-pre3",
+    "body": "### Notes\n\n**Mirract 1.8.6-pre3** is a Windows x64 preview. The stable channel stays on 1.8.5.\n\n### Fixed\n\n- Preserve full-resolution detail from the real endpoint when RIFE interpolation renders scaled preview frames. Static text and other still areas no longer alternate between sharp and soft frames.",
+    "published_at": "2026-12-22T00:41:22Z",
+    "draft": false,
+    "prerelease": true,
+    "assets": [
+      {
+        "name": "Mirract-Setup-v1.8.6-pre3-x64.exe",
+        "size": 203871791,
+        "digest": "sha256:ce646dde525c9a20fb76c4672b38c7a044f823e68a6c544c95b0101d8e2e06b2",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-Setup-v1.8.6-pre3-x64.exe"
+      },
+      {
+        "name": "Mirract-v1.8.6-pre3-win-x64.zip",
+        "size": 319298821,
+        "digest": "sha256:d54a6063d6bdfab25ca9c98b2672759cb99d6c0c47281d6447672a189680a668",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-v1.8.6-pre3-win-x64.zip"
+      },
+      {
+        "name": "Mirract-UxPlay-v1.8.6-pre3-win-x64.zip",
+        "size": 74118338,
+        "digest": "sha256:82ee0b83d322162a3c63ddd220771835e8dc8160b37ba965243101493e5e4d28",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-UxPlay-v1.8.6-pre3-win-x64.zip"
+      },
+      {
+        "name": "Mirract-FrameGeneration-v1.0.0-x64.zip",
+        "size": 88409277,
+        "digest": "sha256:b9eed24415dc166f09866de162b8dd2e14e22add363f85c25a3945eccbac70e4",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-FrameGeneration-v1.0.0-x64.zip"
+      },
+      {
+        "name": "Mirract-v1.8.6-pre3-win-x64-sbom.spdx.json",
+        "size": 802884,
+        "digest": "sha256:5d492265b7f78d7df1cca0c9bc3b7290b9e8a25a831ce8218f8d76ff409fb678",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-v1.8.6-pre3-win-x64-sbom.spdx.json"
+      },
+      {
+        "name": "SHA256SUMS.txt",
+        "size": 517,
+        "digest": "sha256:29f403babbcaadf45a0f2df3c232d46097aa32aa0da2c5dc32301de895fc077c",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/SHA256SUMS.txt"
+      }
+    ],
+    "localized_notes": {
+      "zh-CN": "### 版本说明\n\n**Mirract 1.8.6-pre3** 是 Windows x64 预览版，稳定通道仍为 1.8.5。\n\n### 修复\n\n- RIFE 补帧使用缩放预览画面时，保留真实端点的完整分辨率细节，静态文字和其他静止区域不再在清晰与模糊画面之间切换。",
+      "zh-HK": "### 版本說明\n\n**Mirract 1.8.6-pre3** 是 Windows x64 預覽版，穩定通道仍為 1.8.5。\n\n### 修正\n\n- RIFE 補幀使用縮放預覽畫面時，保留真實端點的完整解析度細節，靜態文字與其他靜止區域不再在清晰和模糊畫面之間切換。",
+      "zh-TW": "### 版本說明\n\n**Mirract 1.8.6-pre3** 是 Windows x64 預覽版，穩定通道仍為 1.8.5。\n\n### 修正\n\n- RIFE 補幀使用縮放預覽畫面時，保留真實端點的完整解析度細節，靜態文字與其他靜止區域不再在清晰和模糊畫面之間切換。",
+      "ja-JP": "### リリース情報\n\n**Mirract 1.8.6-pre3** は Windows x64 向けのプレビュー版です。安定版は引き続き 1.8.5 です。\n\n### 修正\n\n- RIFE 補間で縮小されたプレビューフレームを描画するとき、実際の終端フレームの高解像度ディテールを保持します。静止した文字やその他の領域が鮮明さとぼやけを交互に繰り返さなくなりました。"
+    }
+  },
+  {
     "tag_name": "v1.8.6-pre2",
     "name": "Mirract v1.8.6-pre2",
     "body": "### Notes\n\n**Mirract 1.8.6-pre2** is a Windows x64 preview. The stable channel stays on 1.8.5.\n\n### Added\n\n- Enable GPU interpolation in Projection settings and select **Download interpolation components**. One optional 84.31 MiB download installs RIFE 4.22 Lite, RIFE 4.26, NVIDIA DLSS and AMD FSR 3.1. Verified components stay available across app updates.\n- Auto uses RIFE Lite. Choose a GPU and set a custom target or a multiplier. DLSS and FSR are experimental and run at 2× on compatible hardware. Interpolation only affects the local preview and can increase latency.\n- The status bar shows input and preview frame rates separately.\n\n### Fixed\n\n- Select the independent window button again or press Ctrl+Shift+P to return to the main preview without restarting mirroring. Drag an unlocked preview to move it. Use Alt-drag when control is active or the window is locked. The top center remains available for phone input.",
