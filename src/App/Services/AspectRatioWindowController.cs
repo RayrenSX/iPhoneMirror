@@ -84,16 +84,20 @@ internal sealed class AspectRatioWindowController : IDisposable
 
     internal void Reflow() => QueueResize(fitToWorkArea: false);
 
-    internal void RememberRestoredSize(bool matchOrientation)
+    internal void RememberRestoredSize(bool matchSource)
     {
         if (!GetWindowRect(_handle, out var current)) return;
         GetFrameSize(out var frameWidth, out var frameHeight);
         var bounds = ToPixelRect(current);
         _preferredAutomaticArea = ClientArea(bounds, frameWidth, frameHeight, GetDpiScale());
-        if (matchOrientation &&
-            (bounds.Width - frameWidth > bounds.Height - frameHeight) != (_aspectRatio > 1))
+        // The source may have rotated, or the phone frame may have been toggled,
+        // since these bounds were saved. Leave matching bounds exactly in place.
+        if (matchSource && !MatchesAspect(bounds.Width - frameWidth, bounds.Height - frameHeight))
             _ = ResizeWindowToAspect(fitToWorkArea: false);
     }
+
+    private bool MatchesAspect(int clientWidth, int clientHeight) =>
+        Math.Abs(clientWidth - clientHeight * _aspectRatio) <= Math.Max(1, _aspectRatio);
 
     internal void BeginInteractiveResize()
     {
@@ -210,7 +214,7 @@ internal sealed class AspectRatioWindowController : IDisposable
             var currentClientWidth = Math.Max(1, current.Right - current.Left - frameWidth);
             var currentClientHeight = Math.Max(1, current.Bottom - current.Top - frameHeight);
             if ((PlaceAutomaticBounds is not null || _preferredAutomaticArea.HasValue) &&
-                Math.Abs(currentClientWidth - currentClientHeight * _aspectRatio) <= Math.Max(1, _aspectRatio) &&
+                MatchesAspect(currentClientWidth, currentClientHeight) &&
                 current.Left >= workArea.Left && current.Top >= workArea.Top &&
                 current.Right <= workArea.Right && current.Bottom <= workArea.Bottom)
                 return true;

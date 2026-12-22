@@ -871,7 +871,7 @@ internal sealed class NativePreviewWindow : IDisposable
                 _aspectController.AutomaticResizeEnabled = !layout.HasSize || resizeRestoredLayout;
                 _aspectController.KeepPositionOnAutomaticResize = layout.HasPosition;
                 if (layout.HasSize && resizeRestoredLayout)
-                    _aspectController.RememberRestoredSize(matchOrientation: !layout.Fixed);
+                    _aspectController.RememberRestoredSize(matchSource: !layout.Fixed);
                 applied = true;
             }
             else if (!applied) applied = _aspectController.ApplyInitialBounds();
