@@ -229,7 +229,30 @@ async def _drain_media(transport, health: MediaStreamHealth, sink=None):
         health.packet_available.set()  # wake startup on failure as well as data
 
 
+async def _bounded_tunnel_close(service, operation, timeout):
+    # SDK stop_tunnel and proxy.close both close the same ServiceConnection.
+    # Cancellation clears its references even if the transport is still open.
+    writer = sock = None
+    if isinstance(service, CoreDeviceTunnelProxy):
+        writer, sock = service._service.writer, service._service.socket
+    try:
+        async with asyncio.timeout(timeout):
+            await operation
+    except BaseException:
+        if writer is not None:
+            with contextlib.suppress(Exception):
+                writer.transport.abort()
+                sock = None  # The transport owns socket teardown.
+        if sock is not None:
+            with contextlib.suppress(Exception):
+                sock.close()
+        raise
+
+
 async def _bounded_remote_exit(service, timeout):
+    if isinstance(service, CoreDeviceTunnelProxy):
+        await _bounded_tunnel_close(service, service.close(), timeout)
+        return
     # A candidate owns its RemoteXPC channel, not its parent RSD. Keep the
     # writer before SDK teardown: cancelled wait_closed may retain the channel
     # while retry opens another one on the same still-live tunnel.
@@ -4435,8 +4458,7 @@ class TouchSession:
             yield result
         finally:
             try:
-                async with asyncio.timeout(3):
-                    await manager.__aexit__(*sys.exc_info())
+                await _bounded_tunnel_close(service, manager.__aexit__(*sys.exc_info()), 3)
             except Exception as error:
                 log.warning('Tunnel cleanup failed: %s', type(error).__name__)
             finally:
