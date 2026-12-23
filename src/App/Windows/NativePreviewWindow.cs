@@ -817,6 +817,19 @@ internal sealed class NativePreviewWindow : IDisposable
         return layout.IsValid ? layout : null;
     }
 
+    private bool FrameChangedSince(IndependentWindowLayout layout)
+    {
+        var framed = HasFrameGeometry && DeviceFrame is not null;
+        if (layout.HadPhoneFrame is { } previous) return previous != framed;
+
+        // For old history, only infer a transition if the saved size matches
+        // this device's other outline. Arbitrary custom sizes are intentional.
+        if (DeviceFrame is not { } frame || _sourceWidth == 0 || _sourceHeight == 0) return false;
+        var aspect = framed ? _sourceWidth / (double)_sourceHeight : frame.FrameWidth / (double)frame.FrameHeight;
+        if ((framed ? _rotation : DefaultFrameRotation) % 2 != 0) aspect = 1 / aspect;
+        return AspectRatioWindowController.MatchesAspect(layout.Width!.Value, layout.Height!.Value, aspect);
+    }
+
     private bool ApplyInitialLayout(IndependentWindowLayout? layout, bool resizeRestoredLayout)
     {
         if (layout is not { IsValid: true }) layout = new();
@@ -871,7 +884,7 @@ internal sealed class NativePreviewWindow : IDisposable
                 _aspectController.AutomaticResizeEnabled = !layout.HasSize || resizeRestoredLayout;
                 _aspectController.KeepPositionOnAutomaticResize = layout.HasPosition;
                 if (layout.HasSize && resizeRestoredLayout)
-                    _aspectController.RememberRestoredSize(matchOrientation: !layout.Fixed);
+                    _aspectController.RememberRestoredSize(layout.Fixed, FrameChangedSince(layout));
                 applied = true;
             }
             else if (!applied) applied = _aspectController.ApplyInitialBounds();
@@ -2327,6 +2340,8 @@ internal sealed class NativePreviewWindow : IDisposable
         if (_disposed) return;
         ObserveNormalBounds();
         ClosedLayout = GetNormalLayout();
+        if (ClosedLayout is not null && DeviceFrame is not null)
+            ClosedLayout = ClosedLayout with { HadPhoneFrame = HasFrameGeometry };
         Log("independent_window_dispose_begin",
             ("mode", WindowMode), ("attached", _attached),
             ("full_screen", _isFullScreen));

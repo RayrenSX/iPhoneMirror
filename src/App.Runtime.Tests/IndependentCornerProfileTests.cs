@@ -153,6 +153,50 @@ internal static partial class Program
         }
         Console.WriteLine("PASS removed corners survive disk reload in Last and Preset, independently of later toggles.");
 
+        const string frameDevice = "frame-layout";
+        var frameSize = new IndependentWindowLayout(100, 100, 293, 600);
+        using (var framed = CreateAttachedPreview())
+        {
+            framed.UpdateDeviceAppearance("iPhone18,1", DeviceAppearance.Unknown);
+            InteractionAssert(framed.SetPhoneFrame(true), "Cannot prepare framed history.");
+            KeyboardCall(framed, "ShowWithInitialLayout", frameSize, false);
+            MultiDevicePreviewManager.TrackLayoutHistory(frameDevice, framed);
+        }
+        historyStore.Save(app.UpdateSettings);
+        app.RestoreUpdateSettings(historyStore.Load());
+        app.UpdateSettings.IndependentWindowStartupMode = IndependentWindowLayoutMode.Last;
+        var savedFrame = MultiDevicePreviewManager.GetStartupLayout(frameDevice);
+        InteractionAssert(savedFrame == (frameSize with { HadPhoneFrame = true }),
+            "The frame state did not survive closing and reloading the preview.");
+        foreach (var layout in new[] { savedFrame!, frameSize })
+        {
+            using var bare = CreateAttachedPreview();
+            bare.UpdateDeviceAppearance("iPhone18,1", DeviceAppearance.Unknown);
+            KeyboardCall(bare, "ShowWithInitialLayout", layout, true);
+            InteractionAssert(bare.GetCurrentLayout() is { X: 100, Y: 100, Width: 284, Height: 618 },
+                $"Framed history left bars on the bare preview: {bare.GetCurrentLayout()}.");
+        }
+        foreach (var enabled in new[] { false, true })
+        {
+            using var unchanged = CreateAttachedPreview();
+            unchanged.UpdateDeviceAppearance("iPhone18,1", DeviceAppearance.Unknown);
+            InteractionAssert(unchanged.SetPhoneFrame(enabled), "Cannot set frame state.");
+            var custom = enabled ? new IndependentWindowLayout(100, 100, 450, 575) : frameSize;
+            KeyboardCall(unchanged, "ShowWithInitialLayout", custom with { HadPhoneFrame = enabled }, true);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(50));
+            InteractionAssert(unchanged.GetCurrentLayout() == custom, "Unchanged frame resized custom history.");
+        }
+        using (var enabled = CreateAttachedPreview())
+        {
+            enabled.UpdateDeviceAppearance("iPhone18,1", DeviceAppearance.Unknown);
+            InteractionAssert(enabled.SetPhoneFrame(true), "Cannot enable the restored frame.");
+            var bareSize = new IndependentWindowLayout(100, 100, 284, 618) { HadPhoneFrame = false };
+            KeyboardCall(enabled, "ShowWithInitialLayout", bareSize, true);
+            InteractionAssert(enabled.GetCurrentLayout() is { Width: 293, Height: 599 },
+                $"Enabling the frame did not resize the bare layout: {enabled.GetCurrentLayout()}.");
+        }
+        Console.WriteLine("PASS framed and legacy history, exact custom sizes and deferred frame resizing.");
+
         using var preview = CreateAttachedPreview();
         try
         {

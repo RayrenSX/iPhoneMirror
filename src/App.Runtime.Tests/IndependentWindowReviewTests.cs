@@ -543,6 +543,34 @@ internal static partial class Program
             CheckSize(custom, 277, 600);
         }
 
+        // Bounds saved with a phone frame are wider than the bare picture.
+        // Restoring them after the frame was hidden must not leave side bars.
+        var savedFramed = new IndependentWindowLayout(100, 100, 293, 600) { HadPhoneFrame = true };
+        IndependentWindowLayout corrected;
+        using (var unframed = CreateIndependentReviewPreview())
+        {
+            KeyboardCall(unframed, "ShowWithInitialLayout", savedFramed, true);
+            CheckSize(unframed, 285, 617);
+            corrected = unframed.GetCurrentLayout()!;
+            InteractionAssert(corrected is { X: 100, Y: 100 }, "Correcting the restored aspect moved the preview.");
+        }
+        using (var reopened = CreateIndependentReviewPreview())
+        {
+            KeyboardCall(reopened, "ShowWithInitialLayout", corrected, true);
+            InteractionAssert(reopened.GetCurrentLayout() == corrected, "Reopening a corrected layout changed its bounds again.");
+        }
+        using (var lockedFramed = CreateIndependentReviewPreview())
+        {
+            KeyboardCall(lockedFramed, "ShowWithInitialLayout", savedFramed with { Fixed = true }, true);
+            CheckSize(lockedFramed, 293, 600);
+        }
+        using (var presetFramed = CreateIndependentReviewPreview())
+        {
+            KeyboardCall(presetFramed, "ShowWithInitialLayout", savedFramed, false);
+            CheckSize(presetFramed, 293, 600);
+        }
+        Console.WriteLine("PASS restored aspect: hidden phone frame, stable reopen, locked bounds and explicit sizes.");
+
         static void CheckSize(NativePreviewWindow window, int width, int height)
         {
             InteractionAssert(window.GetCurrentLayout() is { Width: int actualWidth, Height: int actualHeight } &&

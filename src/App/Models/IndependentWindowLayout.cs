@@ -5,6 +5,10 @@ namespace IPhoneMirror.App.Models;
 internal sealed record IndependentWindowLayout(int? X = null, int? Y = null,
     int? Width = null, int? Height = null, bool Fixed = false, bool RemoveCorners = false)
 {
+    // Older history entries only recorded the outer bounds.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? HadPhoneFrame { get; init; }
+
     // Read the positive spelling used by the PR build. Only RemoveCorners
     // is written, so existing installations keep their preset format.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

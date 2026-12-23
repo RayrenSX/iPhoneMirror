@@ -84,16 +84,25 @@ internal sealed class AspectRatioWindowController : IDisposable
 
     internal void Reflow() => QueueResize(fitToWorkArea: false);
 
-    internal void RememberRestoredSize(bool matchOrientation)
+    internal void RememberRestoredSize(bool locked, bool frameChanged)
     {
         if (!GetWindowRect(_handle, out var current)) return;
+        // Applying the frame before showing the HWND can queue a resize.
+        // Resolve it here so it cannot override an exact restore after show.
+        _queuedResize?.Abort();
+        _queuedResize = null;
         GetFrameSize(out var frameWidth, out var frameHeight);
         var bounds = ToPixelRect(current);
         _preferredAutomaticArea = ClientArea(bounds, frameWidth, frameHeight, GetDpiScale());
-        if (matchOrientation &&
-            (bounds.Width - frameWidth > bounds.Height - frameHeight) != (_aspectRatio > 1))
+        var width = bounds.Width - frameWidth;
+        var height = bounds.Height - frameHeight;
+        var rotated = (width > height) != (_aspectRatio > 1);
+        if (!locked && (rotated || frameChanged) && !MatchesAspect(width, height, _aspectRatio))
             _ = ResizeWindowToAspect(fitToWorkArea: false);
     }
+
+    internal static bool MatchesAspect(int clientWidth, int clientHeight, double aspect) =>
+        Math.Abs(clientWidth - clientHeight * aspect) <= Math.Max(1, aspect);
 
     internal void BeginInteractiveResize()
     {
@@ -210,7 +219,7 @@ internal sealed class AspectRatioWindowController : IDisposable
             var currentClientWidth = Math.Max(1, current.Right - current.Left - frameWidth);
             var currentClientHeight = Math.Max(1, current.Bottom - current.Top - frameHeight);
             if ((PlaceAutomaticBounds is not null || _preferredAutomaticArea.HasValue) &&
-                Math.Abs(currentClientWidth - currentClientHeight * _aspectRatio) <= Math.Max(1, _aspectRatio) &&
+                MatchesAspect(currentClientWidth, currentClientHeight, _aspectRatio) &&
                 current.Left >= workArea.Left && current.Top >= workArea.Top &&
                 current.Right <= workArea.Right && current.Bottom <= workArea.Bottom)
                 return true;
