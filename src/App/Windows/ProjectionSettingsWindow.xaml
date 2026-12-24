@@ -222,6 +222,9 @@
                                     <controls:ProjectionAudioSettings/>
                                 </Border>
                 <Border Style="{StaticResource ControlSectionCard}">
+                    <controls:DlssCompatibilitySettings x:Name="DlssCompatibilityPanel"/>
+                </Border>
+                <Border Style="{StaticResource ControlSectionCard}">
                     <controls:BluetoothObsSettings/>
                 </Border>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource UsbAutoMirroringSettings}"/>

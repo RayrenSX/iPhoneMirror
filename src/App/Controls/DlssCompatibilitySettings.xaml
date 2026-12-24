@@ -1,0 +1,18 @@
+<UserControl x:Class="IPhoneMirror.App.Controls.DlssCompatibilitySettings"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <TextBlock Text="{DynamicResource MfgTitle}" Style="{DynamicResource ControlSectionTitle}" TextWrapping="Wrap"/>
+        <TextBlock Text="{DynamicResource MfgLicenseHelp}" Style="{StaticResource SettingsDescription}"/>
+        <Button Content="{DynamicResource MfgRelease}" Click="OpenReleaseClick"
+                AutomationProperties.AutomationId="MfgRelease" Margin="0,6,0,0" Style="{DynamicResource SettingsActionButton}"/>
+        <Button Content="{DynamicResource MfgImport}" Click="ImportMfgClick" IsEnabled="{Binding CanImportMfg}"
+                AutomationProperties.AutomationId="MfgImport" Margin="0,6,0,0" Style="{DynamicResource SettingsActionButton}"/>
+        <Button x:Name="MfgToggle" Content="{Binding MfgAction}" Click="ToggleMfgClick" IsEnabled="{Binding CanToggleMfg}"
+                AutomationProperties.AutomationId="MfgToggle" Margin="0,6,0,0" Style="{DynamicResource SettingsActionButton}"/>
+        <TextBlock x:Name="MfgStatus" Text="{Binding MfgStatus}" Foreground="{DynamicResource TextBrush}"
+                   Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+        <TextBlock x:Name="MfgMultiplierDescription" Text="{Binding MfgMultiplierDescription}"
+                   Style="{StaticResource SettingsDescription}"/>
+    </StackPanel>
+</UserControl>

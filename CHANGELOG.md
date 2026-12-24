@@ -3,6 +3,16 @@
 All notable changes to Mirract, formerly iPhoneMirror, are documented here. The project follows
 [Semantic Versioning](https://semver.org/) for published releases.
 
+## [Unreleased]
+
+### Added
+
+- Experimental local ZIP import for an optional third-party DLSS frame generation proxy. It is disabled by default, requires confirmation and a restart, and is not bundled with Mirract.
+
+### Changed
+
+- Experimental DLSS Frame Generation change for mirrored video. This build uses zero motion vectors and skips the external NVIDIA Optical Flow pass. Performance and image quality still need validation across GPUs and capture devices. FSR retains its existing optical flow support.
+
 ## [1.8.6-pre3] - 2026-12-22
 
 ### Notes

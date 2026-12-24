@@ -464,10 +464,12 @@ struct VendorEngine final : FrameGenerator, GpuBridge {
             IID_PPV_ARGS(&commands)),"FG command list");
         constexpr DXGI_FORMAT formats[]{DXGI_FORMAT_R8G8B8A8_UNORM,DXGI_FORMAT_R16G16_FLOAT,
             DXGI_FORMAT_R32_FLOAT,DXGI_FORMAT_R8G8B8A8_UNORM};
-        for (int i=0; i<4; ++i) share_image(device,w,h,formats[i],i==3 || (nvidia && i==1),shared[i],images[i]);
+        // DLSS-G reads the stationary motion texture initialized on first use/reset.
+        // Only FSR can have an external writer for the motion texture.
+        use_hardware_flow = engine == Fsr && nvidia;
+        for (int i=0; i<4; ++i) share_image(device,w,h,formats[i],i==3 || (use_hardware_flow && i==1),shared[i],images[i]);
         hr(device->CreateRenderTargetView(shared[1].Get(),nullptr,&motion),"FG motion");
         hr(device->CreateRenderTargetView(shared[2].Get(),nullptr,&depth),"FG depth");
-        use_hardware_flow = nvidia;
         if (engine==Dlss) {
             cache = ngx_cache();
         }
@@ -824,7 +826,6 @@ struct VendorEngine final : FrameGenerator, GpuBridge {
                 flow=std::make_unique<NvidiaFlow>(device.Get(),shared[1].Get());
                 logging::write("d3d_preview NVIDIA Optical Flow enabled");
             } catch (const std::exception& error) {
-                if (engine==Dlss) throw;
                 logging::write(std::format("d3d_preview using FSR internal flow only: {}",error.what()));
             }
         }
@@ -832,12 +833,12 @@ struct VendorEngine final : FrameGenerator, GpuBridge {
         const float ms=continuous ? float(pts-last)/10000.f : 1000.f/60;
         const bool reset=previous!=last_frame || !continuous;
         if (reset) evaluate(previous,true,ms);
-        // Ensure previous D3D12 batch is done reading shared[1] (motion) before NvidiaFlow writes it.
-        gpu_wait_output_fence(last_batch_end_fence);
-        const auto t_flow0 = now_qpc();
-        if (flow) check(flow->run(flow->instance,context.Get(),previous,current,reset),"hardware optical flow");
-        const auto t_flow1 = now_qpc();
         if (flow) {
+            // Wait for the previous D3D12 reader before FSR's external motion update.
+            gpu_wait_output_fence(last_batch_end_fence);
+            const auto t_flow0 = now_qpc();
+            check(flow->run(flow->instance,context.Get(),previous,current,reset),"hardware optical flow");
+            const auto t_flow1 = now_qpc();
             std::lock_guard lock(telemetry_mutex);
             stats.cpu_flow_ms += qpc_ms(t_flow0, t_flow1);
         }
@@ -1043,7 +1044,7 @@ unsigned query_capabilities(IDXGIAdapter* adapter, bool nvidia) {
     if (directory.empty()) return flags;
     const auto dlss = directory / L"Mirract.Dlss.dll";
     const auto fsr = directory / L"Mirract.Fsr.dll";
-    const bool check_dlss = nvidia && fs::exists(dlss) && fs::exists(directory / L"Mirract.NvidiaFlow.dll");
+    const bool check_dlss = nvidia && fs::exists(dlss);
     if (!check_dlss && !fs::exists(fsr)) return flags;
     ComPtr<ID3D12Device> gpu;
     if (FAILED(D3D12CreateDevice(adapter, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&gpu)))) return flags;

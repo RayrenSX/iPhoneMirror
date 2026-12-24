@@ -13,6 +13,71 @@ namespace IPhoneMirror.App.Runtime.Tests;
 
 internal static partial class Program
 {
+    private static void VerifyDlssCompatibilitySettings(MainViewModel vm, Window owner, Window projection, string output)
+    {
+        var root = Directory.CreateDirectory(Path.Combine(output, "mfg-" + Guid.NewGuid().ToString("N"))).FullName;
+        var fixture = new DlssCompatibility(root);
+        var selected = vm.SelectedDevice;
+        var original = KeyboardField(vm, "_mfg");
+        var previousStatus = KeyboardField(vm, "_mfgStatusKey");
+        void SelectDevice(DeviceViewModel? device)
+        {
+            SetKeyboardField(vm, "_selectedDevice", device);
+            foreach (var name in new[] { "SelectedDevice", "CanChangeDecoderPipeline", "InterpolationEnabled", "VideoSettingsVisibility" })
+                KeyboardCall(vm, "OnPropertyChanged", name);
+            DrainDispatcher();
+        }
+        try
+        {
+            SetKeyboardField(vm, "_mfg", fixture);
+            SelectDevice(null);
+            var invalid = Path.Combine(root, "invalid.zip");
+            File.WriteAllText(invalid, "not a supported package");
+            WaitReviewTask(owner.Dispatcher.InvokeAsync(() => vm.ImportMfgAsync(invalid)).Task.Unwrap());
+            InteractionAssert(!fixture.Installed && !fixture.Enabled && vm.CanImportMfg && !vm.CanToggleMfg &&
+                vm.MfgStatus == (string)owner.FindResource("MfgInvalid"), "An invalid import changed compatibility state.");
+
+            // Simulate an existing package without executing a third-party DLL.
+            var package = (string)KeyboardField(fixture, "Package");
+            foreach (var surface in new[] { owner, projection })
+            {
+                File.Copy(invalid, package);
+                vm.ToggleMfg(true);
+                fixture.LoadIfEnabled(); // Enabling must not attempt to load until the next startup.
+                try
+                {
+                    new DlssCompatibility(root).LoadIfEnabled();
+                    throw new InvalidOperationException("Startup accepted a damaged compatibility package.");
+                }
+                catch (InvalidDataException) { }
+                File.Delete(package);
+                KeyboardCall(vm, "NotifyMfg");
+                DrainDispatcher();
+                var panel = (FrameworkElement)surface.FindName("DlssCompatibilityPanel");
+                var toggle = (Button)panel.FindName("MfgToggle");
+                var status = (TextBlock)panel.FindName("MfgStatus");
+                var description = (TextBlock)panel.FindName("MfgMultiplierDescription");
+                InteractionAssert(!vm.InterpolationEnabled && fixture.Enabled && toggle.IsVisible && toggle.IsEnabled &&
+                    Equals(toggle.Content, owner.FindResource("MfgDisable")),
+                    "Disabling compatibility must remain available without a device, interpolation or package.");
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                DrainDispatcher();
+                InteractionAssert(!fixture.Enabled && vm.CanImportMfg && !vm.CanToggleMfg &&
+                    status.IsVisible && status.Text == (string)owner.FindResource("MfgRestart") &&
+                    description.Visibility == Visibility.Collapsed && description.Text.Length == 0,
+                    "Disabling compatibility must clear consent and retain the restart action.");
+            }
+            Console.WriteLine("PASS invalid DLSS import, restart boundary and device-independent disable in both windows.");
+        }
+        finally
+        {
+            SetKeyboardField(vm, "_mfg", original);
+            SetKeyboardField(vm, "_mfgStatusKey", previousStatus);
+            KeyboardCall(vm, "NotifyMfg");
+            SelectDevice(selected);
+        }
+    }
+
     private static int RunInterfaceDescriptionsTests(string output)
     {
         Directory.CreateDirectory(output);
@@ -185,6 +250,12 @@ internal static partial class Program
                 {
                     AssertResourceDescriptions(surface, new[] { "IndependentWindowLayoutPresetHelp" }, hidden);
                     var pageRoot = (FrameworkElement)surface;
+                    var mfg = (FrameworkElement)pageRoot.FindName("DlssCompatibilityPanel");
+                    AssertResourceDescriptions(mfg, new[] { "MfgLicenseHelp", "MfgMultiplierDescription" }, hidden);
+                    AssertResourceDescriptions(mfg, new[] { "MfgTitle", "MfgLoaded" }, hidden: false);
+                    var multiplier = (TextBlock)mfg.FindName("MfgMultiplierDescription");
+                    InteractionAssert(!hidden || multiplier.DesiredSize.Height == 0,
+                        "Hidden multiplier help must not reserve space.");
                     InteractionAssert(((Button)pageRoot.FindName("IndependentLayoutSaveCurrentButton")).Visibility == Visibility.Visible,
                         "Hiding descriptions hid the preset control.");
                     var settings = (FrameworkElement)((FrameworkElement)surface).FindName("InterpolationSettings");
@@ -251,6 +322,10 @@ internal static partial class Program
             // The shared AirPlay form instantiates its template when the projection tab is first shown.
             ((RadioButton)owner.FindName("ProjectionSettingsTab")).IsChecked = true;
             DrainDispatcher(); owner.UpdateLayout();
+            VerifyDlssCompatibilitySettings(vm, owner, projection, output);
+            // Exercise the loaded state without loading the optional proxy in a UI test.
+            SetKeyboardField(vm, "_mfgStatusKey", "MfgLoaded");
+            KeyboardCall(vm, "NotifyMfg");
             ((RadioButton)owner.FindName("ApplicationSettingsTab")).IsChecked = true;
             foreach (var surface in new Window[] { owner, projection })
             {
