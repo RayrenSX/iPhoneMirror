@@ -29,8 +29,68 @@ internal sealed partial class MainViewModel
         _ => LocalizationService.Get(_frameStatusKey)
     };
 
+    private readonly bool _mfgEnabledAtStartup = DlssCompatibility.Enabled;
+    private bool _mfgImporting;
+    private string? _mfgStatusKey;
+    public bool CanImportMfg => !_mfgImporting && !DlssCompatibility.Enabled;
+    public bool CanToggleMfg => !_mfgImporting && (DlssCompatibility.Enabled || DlssCompatibility.Installed);
+    public string MfgAction => LocalizationService.Get(DlssCompatibility.Enabled ? "MfgDisable" : "MfgEnable");
+    public string MfgStatus => LocalizationService.Get(_mfgStatusKey ??
+        (DlssCompatibility.Loaded ? "MfgLoaded" : DlssCompatibility.Enabled ? "MfgPending" :
+            DlssCompatibility.Installed ? "MfgReady" : "MfgMissing"));
+
+    private void NotifyMfg()
+    {
+        OnPropertyChanged(nameof(CanImportMfg));
+        OnPropertyChanged(nameof(CanToggleMfg));
+        OnPropertyChanged(nameof(MfgAction));
+        OnPropertyChanged(nameof(MfgStatus));
+    }
+
+    internal async Task ImportMfgAsync(string path)
+    {
+        if (_disposed || !CanImportMfg) return;
+        _mfgImporting = true;
+        _mfgStatusKey = "VerifyingDownload";
+        NotifyMfg();
+        try
+        {
+            var token = _shutdownCancellation.Token;
+            await Task.Run(() => DlssCompatibility.ImportAsync(path, token), token);
+            _mfgStatusKey = DlssCompatibility.Loaded ? "MfgRestart" : null;
+        }
+        catch (OperationCanceledException) { _mfgStatusKey = null; }
+        catch (Exception error)
+        {
+            _mfgStatusKey = "MfgInvalid";
+            DiagnosticLogger.ExceptionOnce("mfg-import", "components", "mfg_import_failed", error);
+        }
+        finally
+        {
+            _mfgImporting = false;
+            if (!_disposed) NotifyMfg();
+        }
+    }
+
+    internal void ToggleMfg(bool enable)
+    {
+        if (_disposed || !CanToggleMfg || enable == DlssCompatibility.Enabled) return;
+        try
+        {
+            DlssCompatibility.SetEnabled(enable);
+            _mfgStatusKey = "MfgRestart";
+        }
+        catch (Exception error)
+        {
+            _mfgStatusKey = "MfgError";
+            DiagnosticLogger.ExceptionOnce("mfg-toggle", "components", "mfg_toggle_failed", error);
+        }
+        NotifyMfg();
+    }
+
     private void NotifyFrameDownload()
     {
+        NotifyMfg();
         OnPropertyChanged(nameof(FrameDownloadVisibility));
         OnPropertyChanged(nameof(FrameDownloadAction));
         OnPropertyChanged(nameof(FrameDownloadStatus));
@@ -77,6 +137,18 @@ internal sealed partial class MainViewModel
             request.Token.ThrowIfCancellationRequested();
             _frameStatusKey = null;
             if (path is null || _disposed) return;
+            // The optional proxy must load before the first DLSS capability query.
+            try
+            {
+                await Task.Run(() => DlssCompatibility.LoadIfEnabled(_mfgEnabledAtStartup), request.Token);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                _mfgStatusKey = "MfgError";
+                DiagnosticLogger.ExceptionOnce("mfg-load", "components", "mfg_load_failed", error);
+            }
+            request.Token.ThrowIfCancellationRequested();
+            if (_disposed) return;
             if (NativeCore.im_set_frame_runtime(path) != 0) throw new InvalidOperationException("Frame runtime rejected.");
             _framesReady = true;
             foreach (var name in new[] { nameof(HasRifeLite), nameof(HasRife), nameof(RifeLiteLabel), nameof(RifeLabel) })

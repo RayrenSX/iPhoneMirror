@@ -73,6 +73,20 @@
                     </Style>
                 </TextBlock.Style>
             </TextBlock>
+            <StackPanel x:Name="DlssCompatibilityPanel" Margin="0,12,0,0">
+                <TextBlock Text="{DynamicResource MfgTitle}" Style="{StaticResource DetailLabel}" TextWrapping="Wrap"/>
+                <TextBlock Text="{DynamicResource MfgLicenseHelp}" Style="{StaticResource SettingsDescription}"/>
+                <WrapPanel>
+                    <Button Content="{DynamicResource MfgRelease}" Click="OpenReleaseClick"
+                            AutomationProperties.AutomationId="MfgRelease" Margin="0,6,6,0" Style="{DynamicResource SettingsActionButton}"/>
+                    <Button Content="{DynamicResource MfgImport}" Click="ImportMfgClick" IsEnabled="{Binding CanImportMfg}"
+                            AutomationProperties.AutomationId="MfgImport" Margin="0,6,6,0" Style="{DynamicResource SettingsActionButton}"/>
+                    <Button Content="{Binding MfgAction}" Click="ToggleMfgClick" IsEnabled="{Binding CanToggleMfg}"
+                            AutomationProperties.AutomationId="MfgToggle" Margin="0,6,0,0" Style="{DynamicResource SettingsActionButton}"/>
+                </WrapPanel>
+                <TextBlock Text="{Binding MfgStatus}" Foreground="{DynamicResource TextBrush}" Margin="0,6,0,0"
+                           AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+            </StackPanel>
             <TextBlock Text="{DynamicResource InterpolationAdapterLabel}" Style="{StaticResource DetailLabel}" Margin="0,9,0,5"/>
             <ComboBox x:Name="Adapter" AutomationProperties.Name="{DynamicResource InterpolationAdapterLabel}"
                       ItemsSource="{Binding PreviewAdapters}" DisplayMemberPath="Label"

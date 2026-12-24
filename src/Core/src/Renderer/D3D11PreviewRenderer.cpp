@@ -1349,6 +1349,12 @@ struct D3D11PreviewRenderer::Impl {
             worker.request_stop();
             worker.join();
         }
+        // Finish pending provider creation while both devices are still alive.
+        if (loading.valid()) {
+            try { (void)loading.get(); }
+            catch (...) { } // Initialization may have failed during shutdown.
+        }
+        loading_device.Reset();
         release_device_resources();
     }
 
