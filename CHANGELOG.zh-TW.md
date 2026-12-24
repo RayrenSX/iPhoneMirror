@@ -2,6 +2,12 @@
 
 Mirract（原名 iPhoneMirror）的重要變更均記錄於此。已發布版本遵循[語意化版本](https://semver.org/)規範。
 
+## [Unreleased]
+
+### 變更
+
+- 投影影片的實驗性 DLSS 畫格生成變更。此版本使用零運動向量，並略過外部 NVIDIA Optical Flow 計算。仍需在不同 GPU 與擷取裝置上驗證效能及畫質。FSR 保留現有的光流支援。
+
 ## [1.8.6-pre3] - 2026-12-22
 
 ### 版本說明
