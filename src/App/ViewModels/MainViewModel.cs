@@ -1198,8 +1198,11 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     private Task? _adapterProbe;
     // Visibility changes can run on the UI thread without a synchronization
     // context. Keep the post-probe property notifications on the dispatcher.
-    internal Task ProbeInterpolationAdaptersAsync() => _adapterProbe ??=
-        Application.Current.Dispatcher.InvokeAsync(ProbeAsync).Task.Unwrap();
+    internal Task ProbeInterpolationAdaptersAsync()
+    {
+        if (_disposed) return Task.CompletedTask;
+        return _adapterProbe ??= Application.Current.Dispatcher.InvokeAsync(ProbeAsync).Task.Unwrap();
+    }
 
     private async Task ProbeAsync()
     {
@@ -9243,8 +9246,10 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         _imageSettingsWindows.Clear();
         _disposed = true;
         _shutdownCancellation.Cancel();
-        if (_frameLoadTask is { } frameLoad)
-            await AwaitShutdownStageAsync("stop_frame_components", frameLoad, TimeSpan.FromSeconds(5));
+        // The independent settings adapter probe may also be in a non-cancellable
+        // vendor SDK call. Cancellation only prevents the next call, not this one.
+        var frameWork = Task.WhenAll(_frameLoadTask ?? Task.CompletedTask, _adapterProbe ?? Task.CompletedTask);
+        await AwaitShutdownStageAsync("stop_frame_components", frameWork, TimeSpan.FromSeconds(5));
         await AwaitShutdownStageAsync("stop_bluetooth_obs", StopBluetoothObsAsync(), shutdownStageTimeout);
         _clipboardSyncState?.Stop();
         _reverseBindings.ProfilesChanged -= QueueDeviceCardRefresh;
@@ -9260,6 +9265,15 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         _virtualCamera.StatusChanged -= OnMediaOutputStatusChanged;
         await AwaitShutdownStageAsync("dispose_media_output",
             DisposeMediaOutputAsync(), mediaOutputTimeout);
+        // The bounded wait may have timed out. Other cleanup may have given the
+        // loader/probe time to finish; if not, leave the core and crash guard
+        // intact for process teardown rather than racing a native SDK call.
+        if (!frameWork.IsCompleted)
+        {
+            AddDiagnosticLog(AppLog.Event("app_shutdown_core_skipped_frame_work_pending",
+                ("elapsed_ms", shutdownTimer.ElapsedMilliseconds)));
+            return;
+        }
         AddDiagnosticLog(AppLog.Event("app_shutdown_wait_core_gate"));
         var coreGateHeld = false;
         try
