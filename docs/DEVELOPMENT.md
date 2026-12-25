@@ -145,8 +145,7 @@ $env:PATH = (Join-Path $PWD 'third_party/libusb/bin/x64') + ';' + $env:PATH
 & ./work/usb-touch-bridge-python/Scripts/python.exe -m unittest discover -s tests -p '*test.py'
 ```
 
-完整构建会在运行 Python 测试前安装 [测试依赖](../tests/requirements.txt)，包含手机边框验证使用的
-Pillow、NumPy 和 SciPy；这些依赖不属于 HID 桥接运行时。
+完整构建在运行 Python 测试前安装[测试依赖](../tests/requirements.txt)。边框验证使用 pyspng 读取 PNG、PyPNG 写入遮罩，使用 NumPy 和 SciPy 校验透明度和几何数据。单独验证边框时，可在干净的 Python 3.13 环境中安装这份依赖，运行 `python scripts/prepare_device_frames.py --check-only`。此步骤无需安装 Pillow。
 
 静态预览回归使用合成 NV12 帧，不连接手机或启动无线接收器：
 
