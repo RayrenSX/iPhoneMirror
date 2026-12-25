@@ -502,6 +502,12 @@ IM_API int IM_CALL im_read_dlss_output_timed(void* output, std::int64_t time_qpc
     std::int64_t tick_qpc, void* pixels, unsigned size, std::int64_t* content_ns);
 // Bit 0: NVIDIA GPU, bit 1: NGX frame generation, bit 2: FidelityFX FG 3.1.
 IM_API std::int32_t IM_CALL im_set_frame_runtime(const wchar_t* directory);
+// Optional process-wide lifecycle hook covering the first DLSS-G engine
+// initialization through its first presented generated output.
+// Events: 1 = begin, 2 = first output ready, 3 = aborted before first output.
+// Begin must return nonzero only after the crash guard is persisted.
+using DlssLifecycleCallback = std::int32_t (IM_CALL*)(std::uint32_t event);
+IM_API void IM_CALL im_set_dlss_lifecycle_callback(DlssLifecycleCallback callback);
 IM_API std::uint32_t IM_CALL im_get_preview_adapter_capabilities(std::uint32_t key);
 IM_API std::int32_t IM_CALL im_get_preview_adapter(
     std::uint32_t index, std::uint32_t* key, wchar_t* name, std::uint32_t capacity);

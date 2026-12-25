@@ -296,6 +296,12 @@
     <system:String x:Key="MfgRestart">设置已保存。请完全退出并重新启动 Mirract。</system:String>
     <system:String x:Key="MfgInvalid">导入失败。请选择未修改的 0.4.3-bugfix2 x64 原始 ZIP 并检查磁盘权限。</system:String>
     <system:String x:Key="MfgError">兼容组件操作失败。请停用后重启并重新导入。</system:String>
+    <system:String x:Key="MfgRecovered">上次初始化未完成，已自动停用兼容模式并恢复原生模式。本地安装包已保留，可重新启用或重新导入后重启。</system:String>
+    <system:String x:Key="MfgPackageMissing">未找到已导入的兼容组件包，已跳过加载并继续使用原生模式。请停用后重新导入本地 ZIP。</system:String>
+    <system:String x:Key="MfgVerifyFailed">兼容组件包校验失败，已跳过加载并继续使用原生模式。请停用后重新导入未修改的 0.4.3-bugfix2 x64 原始 ZIP。</system:String>
+    <system:String x:Key="MfgLoadFailed">兼容组件加载失败，已跳过加载并继续使用原生模式。请检查磁盘权限，或停用后重新导入并重启。</system:String>
+    <system:String x:Key="MfgUnsupported">兼容组件已加载，但当前显卡或驱动不支持 DLSS 帧生成。可停用并重启以恢复原生模式。</system:String>
+    <system:String x:Key="MfgDisableRestart">已停用兼容模式。当前进程仍在使用已加载的组件，请完全退出并重启 Mirract 以恢复原生模式。</system:String>
     <system:String x:Key="FrameDownloadButton">一键下载补帧组件</system:String>
     <system:String x:Key="FrameDownloadDescription">包含两款 RIFE 模型、DLSS 和 FSR，约 {0} MiB。更新主程序后可继续使用。</system:String>
     <system:String x:Key="FrameOfflineInstallButton">安装本地补帧组件</system:String>
@@ -307,7 +313,8 @@
     <system:String x:Key="InterpolationDlss">NVIDIA DLSS · 实验性</system:String>
     <system:String x:Key="InterpolationFsr">AMD FSR 3.1 · 实验性</system:String>
     <system:String x:Key="DlssDisplayMatch">自动匹配刷新率</system:String>
-    <system:String x:Key="DlssRateHelp">自动模式按显示器刷新率选择整数倍率。实际倍率受显卡和负载限制，最高 6×。高倍率可能增加延迟和重影。</system:String>
+    <system:String x:Key="DlssBypassed">DLSS 自动匹配：原画输出（已旁路补帧）。</system:String>
+    <system:String x:Key="DlssRateHelp">自动模式按实际显示器刷新率选择整数倍率，输入已接近刷新率时保持原画输出。实际倍率受显卡和负载限制，最高 6×。高倍率可能增加延迟和重影。</system:String>
     <system:String x:Key="InterpolationDlssHelp">需要支持帧生成的 NVIDIA 显卡。滚动文字可能重影。</system:String>
     <system:String x:Key="InterpolationFsrHelp">支持多种显卡。快速运动时可能出现重影。</system:String>
     <system:String x:Key="InterpolationFixedDouble">固定 2×</system:String>

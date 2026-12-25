@@ -12,6 +12,7 @@ internal sealed partial class MainViewModel
     private readonly string _frameCacheRoot = FrameComponents.CacheRoot;
     private bool _framesReady;
     private CancellationTokenSource? _frameDownload;
+    private Task? _frameLoadTask;
     private string? _frameStatusKey;
     private int _framePercent;
 
@@ -36,12 +37,51 @@ internal sealed partial class MainViewModel
     public bool CanImportMfg => !_mfgImporting && !MfgEnabled;
     public bool CanToggleMfg => !_mfgImporting && (MfgEnabled || _mfg.Installed);
     public string MfgAction => LocalizationService.Get(MfgEnabled ? "MfgDisable" : "MfgEnable");
-    private string MfgStatusKey => _mfgStatusKey ??
-        (DlssCompatibility.Loaded ? "MfgLoaded" : MfgEnabled ? "MfgPending" :
-            _mfg.Installed ? "MfgReady" : "MfgMissing");
+    private string MfgStatusKey
+    {
+        get
+        {
+            if (_mfgStatusKey is not null) return _mfgStatusKey;
+            if (_mfg.IsLoaded)
+            {
+                if (!MfgEnabled) return "MfgDisableRestart";
+                if (_framesReady && _adaptersReady && !HasDlss) return "MfgUnsupported";
+                return "MfgLoaded";
+            }
+            if (_mfg.RecoveredFromIncompleteInit) return "MfgRecovered";
+            if (MfgEnabled)
+            {
+                return _mfg.LastOutcome switch
+                {
+                    DlssCompatibilityOutcome.PackageMissing => "MfgPackageMissing",
+                    DlssCompatibilityOutcome.VerificationFailed => "MfgVerifyFailed",
+                    DlssCompatibilityOutcome.StateWriteFailed or
+                    DlssCompatibilityOutcome.AccessFailed or
+                    DlssCompatibilityOutcome.LoadFailed => "MfgLoadFailed",
+                    _ => !_mfg.Installed ? "MfgPackageMissing" : "MfgPending"
+                };
+            }
+            return _mfg.Installed ? "MfgReady" : "MfgMissing";
+        }
+    }
     public string MfgStatus => LocalizationService.Get(MfgStatusKey);
     public string MfgMultiplierDescription => MfgStatusKey == "MfgLoaded"
         ? LocalizationService.Get("MfgMultiplierDescription") : string.Empty;
+
+    private static string MapMfgFailureStatus(DlssCompatibilityOutcome outcome, Exception error) => outcome switch
+    {
+        DlssCompatibilityOutcome.PackageMissing => "MfgPackageMissing",
+        DlssCompatibilityOutcome.VerificationFailed => "MfgVerifyFailed",
+        DlssCompatibilityOutcome.StateWriteFailed or
+        DlssCompatibilityOutcome.AccessFailed or
+        DlssCompatibilityOutcome.LoadFailed => "MfgLoadFailed",
+        _ => error switch
+        {
+            FileNotFoundException => "MfgPackageMissing",
+            InvalidDataException => "MfgVerifyFailed",
+            _ => "MfgLoadFailed"
+        }
+    };
 
     private void NotifyMfg()
     {
@@ -62,7 +102,7 @@ internal sealed partial class MainViewModel
         {
             var token = _shutdownCancellation.Token;
             await Task.Run(() => _mfg.ImportAsync(path, token), token);
-            _mfgStatusKey = DlssCompatibility.Loaded ? "MfgRestart" : null;
+            _mfgStatusKey = _mfg.IsLoaded ? "MfgRestart" : null;
         }
         catch (OperationCanceledException) { _mfgStatusKey = null; }
         catch (Exception error)
@@ -83,7 +123,7 @@ internal sealed partial class MainViewModel
         try
         {
             _mfg.SetEnabled(enable);
-            _mfgStatusKey = "MfgRestart";
+            _mfgStatusKey = !enable && _mfg.IsLoaded ? "MfgDisableRestart" : "MfgRestart";
         }
         catch (Exception error)
         {
@@ -102,20 +142,28 @@ internal sealed partial class MainViewModel
         OnPropertyChanged(nameof(FrameDownloadDescription));
     }
 
-    internal async Task LoadFrameComponentsAsync(bool download)
+    internal Task LoadFrameComponentsAsync(bool download)
     {
-        if (_disposed || _framesReady) return;
+        if (_disposed || _framesReady) return Task.CompletedTask;
         if (_frameDownload is not null)
         {
             if (download) _frameDownload.Cancel();
-            return;
+            return _frameLoadTask ?? Task.CompletedTask;
         }
 
+        var task = LoadFrameComponentsCoreAsync(download);
+        _frameLoadTask = task;
+        return task;
+    }
+
+    private async Task LoadFrameComponentsCoreAsync(bool download)
+    {
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_shutdownCancellation.Token);
         _frameDownload = request;
         _framePercent = 0;
         _frameStatusKey = download && !FrameComponents.OfflineOnly ? "FrameDownloading" : "VerifyingDownload";
         NotifyFrameDownload();
+        DlssCompatibility.InitializationAttempt? mfgAttempt = null;
         try
         {
             var root = _frameCacheRoot;
@@ -145,16 +193,26 @@ internal sealed partial class MainViewModel
             // The optional proxy must load before the first DLSS capability query.
             try
             {
-                await Task.Run(_mfg.LoadIfEnabled, request.Token);
+                mfgAttempt = await Task.Run(_mfg.BeginStartupLoad, request.Token);
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
-                _mfgStatusKey = "MfgError";
+                _mfgStatusKey = MapMfgFailureStatus(_mfg.LastOutcome, error);
                 DiagnosticLogger.ExceptionOnce("mfg-load", "components", "mfg_load_failed", error);
             }
+            if (_mfg.RecoveredFromIncompleteInit) _mfgStatusKey = null;
             request.Token.ThrowIfCancellationRequested();
             if (_disposed) return;
+            if (_mfg.IsLoaded && !_mfg.AttachFirstGenerationLifecycle())
+            {
+                _mfgStatusKey = "MfgError";
+                NotifyMfg();
+                // The optional DLL cannot be unloaded safely. Do not start the runtime
+                // in this process when its first-generation crash guard is unavailable.
+                throw new InvalidOperationException("DLSS compatibility lifecycle guard unavailable.");
+            }
             if (NativeCore.im_set_frame_runtime(path) != 0) throw new InvalidOperationException("Frame runtime rejected.");
+            if (_adapterProbe is not null) _adaptersReady = false;
             _framesReady = true;
             foreach (var name in new[] { nameof(HasRifeLite), nameof(HasRife), nameof(RifeLiteLabel), nameof(RifeLabel) })
                 OnPropertyChanged(name);
@@ -166,7 +224,10 @@ internal sealed partial class MainViewModel
             }
             if (_adapterProbe is not null) await _adapterProbe;
             _adapterProbe = null;
+            _adaptersReady = false;
             if (!_disposed) await ProbeInterpolationAdaptersAsync();
+            if (_mfg.IsLoaded && _adaptersReady && !HasDlss)
+                DiagnosticLogger.Warning("components", "mfg_unsupported", ("has_nvidia", HasNvidiaAdapter));
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { _frameStatusKey = null; }
         catch (Exception error)
@@ -176,7 +237,9 @@ internal sealed partial class MainViewModel
         }
         finally
         {
+            mfgAttempt?.Complete(request.IsCancellationRequested ? "cancelled" : "probe_completed");
             _frameDownload = null;
+            _frameLoadTask = null;
             if (!_disposed) NotifyFrameDownload();
         }
     }

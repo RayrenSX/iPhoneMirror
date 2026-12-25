@@ -604,8 +604,12 @@ internal sealed partial class NativeCore : IDisposable
     private static extern int im_session_set_interpolation_ex(ulong handle, uint fps, uint mode, uint adapter, uint multiplier);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int im_get_preview_adapter(uint index, out uint key, System.Text.StringBuilder name, uint capacity);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int NativeDlssLifecycleCallback(uint lifecycleEvent);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int im_set_frame_runtime([MarshalAs(UnmanagedType.LPWStr)] string directory);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void im_set_dlss_lifecycle_callback(NativeDlssLifecycleCallback? callback);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern uint im_get_preview_adapter_capabilities(uint key);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]

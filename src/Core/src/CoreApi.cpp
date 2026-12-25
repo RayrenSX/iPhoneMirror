@@ -2018,6 +2018,10 @@ std::int32_t IM_CALL im_set_frame_runtime(const wchar_t* directory) {
     catch (...) { return -1; }
 }
 
+void IM_CALL im_set_dlss_lifecycle_callback(DlssLifecycleCallback callback) {
+    iPhoneMirror::renderer::detail::set_dlss_lifecycle_callback(callback);
+}
+
 std::uint32_t IM_CALL im_get_preview_adapter_capabilities(std::uint32_t key) {
     try {
         return iPhoneMirror::renderer::D3D11PreviewRenderer::adapter_capabilities(key);
@@ -2089,7 +2093,10 @@ void* IM_CALL im_session_open_preview_recording(iPhoneMirror::SessionHandle hand
         int best{};
         const auto foreground = GetForegroundWindow();
         for (const auto& [hwnd, renderer] : context->renderers) {
-            if (!renderer || renderer->active_interpolation_mode() != 11 || !IsWindowVisible(hwnd)) continue;
+            if (!renderer || !IsWindowVisible(hwnd)) continue;
+            const auto mode = renderer->active_interpolation_mode();
+            if (mode != iPhoneMirror::renderer::detail::Dlss &&
+                mode != iPhoneMirror::renderer::detail::DlssBypassed) continue;
             const auto top = GetAncestor(hwnd, GA_ROOT);
             if (IsIconic(top)) continue;
             const int rank = top == foreground ? 3 : GetPropW(hwnd, L"iPhoneMirrorMainPreview") ? 2 : 1;

@@ -1012,31 +1012,150 @@ struct D3D11PreviewRenderer::Impl {
     bool multi_frame_queue{};
     bool use_readback{};
     bool nvidia_adapter{};
+    UINT actual_adapter_key{};
+    std::optional<bool> dlss_bypass_supported;
     std::atomic_uint32_t active_interpolation_mode{}, interpolation_target{};
     detail::SourceRate source_rate;
     unsigned display_hz{60};
+    double display_hz_exact{60.0};
+    bool display_refresh_valid{};
+    unsigned display_probe_failures{};
+    HMONITOR display_monitor{};
     std::chrono::steady_clock::time_point next_hz_probe{};
-    void update_display_rate(std::chrono::steady_clock::time_point now) {
-        if (now < next_hz_probe) return;
-        next_hz_probe = now + std::chrono::seconds(1);
+    bool factory_stale_probed{};
+
+    static bool query_display_config_rate(const wchar_t* gdi_device, double& out_hz) noexcept {
+        if (!gdi_device || !gdi_device[0]) return false;
+        try {
+            UINT32 path_count = 0, mode_count = 0;
+            if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &path_count, &mode_count) != ERROR_SUCCESS ||
+                path_count == 0)
+                return false;
+            std::vector<DISPLAYCONFIG_PATH_INFO> paths(path_count);
+            std::vector<DISPLAYCONFIG_MODE_INFO> modes(mode_count);
+            if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, paths.data(),
+                    &mode_count, modes.data(), nullptr) != ERROR_SUCCESS)
+                return false;
+            for (UINT32 i = 0; i < path_count; ++i) {
+                DISPLAYCONFIG_SOURCE_DEVICE_NAME source_name{};
+                source_name.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+                source_name.header.size = sizeof(source_name);
+                source_name.header.adapterId = paths[i].sourceInfo.adapterId;
+                source_name.header.id = paths[i].sourceInfo.id;
+                if (DisplayConfigGetDeviceInfo(&source_name.header) != ERROR_SUCCESS) continue;
+                if (_wcsicmp(source_name.viewGdiDeviceName, gdi_device) != 0) continue;
+                const auto& rate = paths[i].targetInfo.refreshRate;
+                if (rate.Denominator > 0 && rate.Numerator > 0) {
+                    const double hz = static_cast<double>(rate.Numerator) / static_cast<double>(rate.Denominator);
+                    if (hz >= 23.0 && hz <= 1000.0) {
+                        out_hz = hz;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } catch (...) {
+            return false;
+        }
+    }
+
+    void update_display_rate(std::chrono::steady_clock::time_point now, bool force = false) {
+        const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        const bool monitor_changed = monitor && monitor != display_monitor;
+        const bool factory_stale = factory && !factory->IsCurrent();
+        const bool factory_changed = factory_stale && !factory_stale_probed;
+        if (!force && !monitor_changed && !factory_changed && now < next_hz_probe) return;
+        if (factory_changed) {
+            factory_stale_probed = true;
+            next_color_output_probe = {};
+        } else if (!factory_stale) {
+            factory_stale_probed = false;
+        }
         MONITORINFOEXW info{};
-        info.cbSize=sizeof(info);
-        DEVMODEW mode{};
-        mode.dmSize=sizeof(mode);
-        if (GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST), &info) &&
-            EnumDisplaySettingsW(info.szDevice,ENUM_CURRENT_SETTINGS,&mode) && mode.dmDisplayFrequency>1)
-            display_hz=mode.dmDisplayFrequency;
+        info.cbSize = sizeof(info);
+        double measured_hz = 0.0;
+        bool ok = false;
+        if (monitor && GetMonitorInfoW(monitor, &info)) {
+            ok = query_display_config_rate(info.szDevice, measured_hz);
+            if (!ok) {
+                DEVMODEW mode{};
+                mode.dmSize = sizeof(mode);
+                if (EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) &&
+                    mode.dmDisplayFrequency > 1) {
+                    measured_hz = static_cast<double>(mode.dmDisplayFrequency);
+                    ok = true;
+                }
+            }
+        }
+        if (ok) {
+            const bool rate_changed = !display_refresh_valid || monitor_changed ||
+                std::abs(measured_hz - display_hz_exact) > 0.25;
+            display_monitor = monitor;
+            display_hz_exact = measured_hz;
+            display_hz = static_cast<unsigned>(std::clamp<long>(std::lround(measured_hz), 24L, 1000L));
+            display_refresh_valid = true;
+            display_probe_failures = 0;
+            next_hz_probe = now + std::chrono::seconds(1);
+            if (rate_changed) {
+                interpolation.dlss.on_display_change();
+                logging::write(std::format("d3d_preview display_rate hz={:.3f} rounded={} monitor_changed={}",
+                    display_hz_exact, display_hz, monitor_changed ? 1 : 0));
+            }
+        } else {
+            ++display_probe_failures;
+            next_hz_probe = now + std::chrono::milliseconds(250);
+            if (monitor_changed || display_probe_failures >= 3U) {
+                // Never keep a stale high refresh rate from a previous monitor or failed probe.
+                const bool state_changed = display_refresh_valid || display_hz != 60U ||
+                    display_monitor != monitor;
+                display_monitor = monitor;
+                display_hz_exact = 60.0;
+                display_hz = 60U;
+                display_refresh_valid = false;
+                if (state_changed) interpolation.dlss.on_display_change();
+            }
+        }
     }
     struct Surface {
         ComPtr<ID3D11Texture2D> texture;
         ComPtr<ID3D11RenderTargetView> target;
         ComPtr<ID3D11ShaderResourceView> view;
     };
+    struct DlssLifecycleGuard {
+        bool armed{};
+        DlssLifecycleGuard() = default;
+        DlssLifecycleGuard(const DlssLifecycleGuard&) = delete;
+        DlssLifecycleGuard& operator=(const DlssLifecycleGuard&) = delete;
+        DlssLifecycleGuard(DlssLifecycleGuard&& other) noexcept
+            : armed(std::exchange(other.armed, false)) {}
+        DlssLifecycleGuard& operator=(DlssLifecycleGuard&& other) noexcept {
+            if (this != &other) {
+                abort();
+                armed = std::exchange(other.armed, false);
+            }
+            return *this;
+        }
+        ~DlssLifecycleGuard() { abort(); }
+        void arm() {
+            if (armed) return;
+            const auto result = detail::notify_dlss_first_init_begin();
+            if (result == detail::DlssLifecycleArm::Rejected)
+                throw std::runtime_error("DLSS compatibility initialization guard could not be persisted");
+            armed = result == detail::DlssLifecycleArm::Armed;
+        }
+        void complete() noexcept {
+            if (std::exchange(armed, false)) detail::notify_dlss_first_output_ready();
+        }
+        void abort() noexcept {
+            if (std::exchange(armed, false)) detail::notify_dlss_first_init_aborted();
+        }
+    };
     struct Interpolation {
         Surface current, previous, generated;
         std::int64_t previous_content_ns{}, current_content_ns{};
         bool detail_logged{};
         std::unique_ptr<detail::FrameGenerator> engine;
+        DlssLifecycleGuard dlss_lifecycle;
         detail::InterpolationClock clock;
         detail::DlssSchedule dlss;
         detail::DlssPairPlan plan;
@@ -1062,6 +1181,8 @@ struct D3D11PreviewRenderer::Impl {
     // Model compilation can take a second. Keep presenting source pictures,
     // and discard any stale result after a resize or device change.
     std::future<std::unique_ptr<detail::FrameGenerator>> loading;
+    DlssLifecycleGuard loading_dlss_lifecycle;
+    bool loading_discarded{};
     ComPtr<ID3D11Device> loading_device;
     UINT loading_width{}, loading_height{}, loading_mode{};
     std::chrono::steady_clock::time_point size_stable_at{};
@@ -1084,7 +1205,18 @@ struct D3D11PreviewRenderer::Impl {
 
     bool prepare_interpolation(UINT width, UINT height) {
         if (interpolation.engine && interpolation.width == width && interpolation.height == height) return true;
-        interpolation = {};
+        // Release any stale engine/surfaces while preserving DLSS auto-match state
+        // across async model loading so stable source rates do not bounce on ready.
+        if (interpolation.engine || interpolation.current.texture ||
+            interpolation.previous.texture || interpolation.generated.texture) {
+            const auto preserved_dlss = interpolation.dlss;
+            interpolation = {};
+            if (requested_mode == detail::Dlss) {
+                interpolation.dlss = preserved_dlss;
+                interpolation.dlss.previous_pts = 0;
+                interpolation.dlss.index = 0;
+            }
+        }
         if (dxgi_format(output_state.actual_format) != DXGI_FORMAT_B8G8R8A8_UNORM)
             throw std::runtime_error("Frame generation requires SDR");
         if (std::chrono::steady_clock::now() < size_stable_at) return false;
@@ -1093,20 +1225,26 @@ struct D3D11PreviewRenderer::Impl {
             loading_width = width;
             loading_height = height;
             loading_mode = requested_mode;
+            loading_discarded = false;
+            if (requested_mode == detail::Dlss) loading_dlss_lifecycle.arm();
             loading = std::async(std::launch::async, [gpu=device, width, height, mode=requested_mode, nv=nvidia_adapter] {
                 return detail::create_generator(gpu.Get(), width, height, mode, nv);
             });
             return false;
         }
         if (loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
-        if (loading_device.Get() != device.Get() || loading_width != width ||
+        if (loading_discarded || loading_device.Get() != device.Get() || loading_width != width ||
             loading_height != height || loading_mode != requested_mode) {
+            try { (void)loading.get(); } catch (...) {}
             loading = {};
+            loading_discarded = false;
+            loading_dlss_lifecycle.abort();
             loading_device.Reset();
             return false;
         }
         loading_device.Reset();
         interpolation.engine = loading.get();
+        interpolation.dlss_lifecycle = std::move(loading_dlss_lifecycle);
         const auto engine_mode = interpolation.engine->mode();
         if ((engine_mode == detail::RifeLite || engine_mode == detail::Rife) && !rife_shader) {
             const auto blob = compile_shader(PreviewPixelShaders, "rifeMain", "ps_5_0");
@@ -1134,6 +1272,19 @@ struct D3D11PreviewRenderer::Impl {
         std::fprintf(stderr, "Frame provider unavailable: %s\n", error.what());
 #endif
         logging::write(std::format("d3d_preview interpolation_disabled reason={}", error.what()));
+        if (loading.valid()) {
+            if (loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                try { (void)loading.get(); } catch (...) {}
+                loading = {};
+                loading_discarded = false;
+                loading_dlss_lifecycle.abort();
+                loading_device.Reset();
+            } else {
+                loading_discarded = true;
+            }
+        } else {
+            loading_dlss_lifecycle.abort();
+        }
         interpolation = {};
         interpolation_failed = true;
         active_interpolation_mode.store(dxgi_format(output_state.actual_format) == DXGI_FORMAT_B8G8R8A8_UNORM
@@ -1354,6 +1505,7 @@ struct D3D11PreviewRenderer::Impl {
             try { (void)loading.get(); }
             catch (...) { } // Initialization may have failed during shutdown.
         }
+        loading_dlss_lifecycle.abort();
         loading_device.Reset();
         release_device_resources();
     }
@@ -1402,6 +1554,19 @@ struct D3D11PreviewRenderer::Impl {
         DXGI_ADAPTER_DESC gpu{};
         check(adapter->GetDesc(&gpu), "IDXGIAdapter GetDesc");
         nvidia_adapter = gpu.VendorId == 0x10de;
+        actual_adapter_key = chosen.key;
+        dlss_bypass_supported.reset();
+        if (!actual_adapter_key && nvidia_adapter) {
+            for (UINT index = 0; ; ++index) {
+                const auto candidate = find_adapter(index, 0);
+                if (!candidate.adapter) break;
+                if (candidate.desc.AdapterLuid.LowPart == gpu.AdapterLuid.LowPart &&
+                    candidate.desc.AdapterLuid.HighPart == gpu.AdapterLuid.HighPart) {
+                    actual_adapter_key = candidate.key;
+                    break;
+                }
+            }
+        }
         logging::write(std::format("d3d_preview gpu vendor={:04X} device={:04X} adapter={}",
             gpu.VendorId, gpu.DeviceId, chosen.key));
         check(adapter->GetParent(IID_PPV_ARGS(&factory)), "query IDXGIFactory2");
@@ -1600,6 +1765,9 @@ struct D3D11PreviewRenderer::Impl {
         scheduled_fps = 0;
         next_present_due = {};
         next_resize_allowed = {};
+        next_hz_probe = {};
+        factory_stale_probed = false;
+        display_refresh_valid = false;
         output_state.target_valid = false;
         output_state.applied_color_space = output::AppliedColorSpace::Invalid;
         output_state.color_space_monitor_generation = 0;
@@ -1704,6 +1872,7 @@ struct D3D11PreviewRenderer::Impl {
                 if (SUCCEEDED(result)) {
                     factory = std::move(replacement);
                     factory_refresh_pending = true;
+                    factory_stale_probed = false;
                 } else {
                     factory_refresh_failed = true;
                 }
@@ -2311,7 +2480,7 @@ struct D3D11PreviewRenderer::Impl {
     }
 
     RenderResult render(const media::DecodedFrame& frame, unsigned fps, bool reuse,
-        std::chrono::steady_clock::time_point sample_time) {
+        std::chrono::steady_clock::time_point sample_time, bool dlss_bypass = false) {
         if (target_width == 0 || target_height == 0) return RenderResult::Retry;
         if (!reuse) {
             const auto upload_start = std::chrono::steady_clock::now();
@@ -2497,6 +2666,40 @@ struct D3D11PreviewRenderer::Impl {
         const auto original_height = std::min(current_local_height, limited_height);
         auto multiplier = requested_mode == detail::Dlss ? interpolation.dlss.ratio :
             static_cast<UINT>((applied_interpolation >> 24) & 0xff);
+        if (dlss_bypass) {
+            if (dxgi_format(output_state.actual_format) != DXGI_FORMAT_B8G8R8A8_UNORM)
+                return disable_interpolation(std::runtime_error("Frame generation requires SDR"));
+            if (!detail::has_frame_runtime())
+                return disable_interpolation(std::runtime_error("Frame generation components are not installed"));
+            if (!nvidia_adapter)
+                return disable_interpolation(std::runtime_error("DLSS-G requires an NVIDIA adapter"));
+            if (!dlss_bypass_supported.has_value()) {
+                try {
+                    // A newly attached adapter may not have a cached SDK probe result.
+                    DlssLifecycleGuard probe_guard;
+                    probe_guard.arm();
+                    dlss_bypass_supported =
+                        (D3D11PreviewRenderer::adapter_capabilities(actual_adapter_key) & detail::SupportsDlss) != 0;
+                } catch (const std::exception& error) {
+                    return disable_interpolation(error);
+                }
+            }
+            if (!*dlss_bypass_supported)
+                return disable_interpolation(std::runtime_error("DLSS-G is not supported by this adapter"));
+            fps = 0;
+            multiplier = 1U;
+            if (!reuse && !last_presented_frame.matches(last_frame)) {
+                source_rate.push(frame.timestamp_100ns);
+                interpolation.dlss.previous_pts = 0;
+                interpolation.plan.active = false;
+                interpolation.last_effective_ratio = 1U;
+                interpolation.last_new_frame_at = std::chrono::steady_clock::now();
+                interpolation.previous_content_ns = interpolation.current_content_ns;
+                interpolation.current_content_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    frame.received_at.time_since_epoch()).count();
+            }
+        }
+        const bool bypass_needs_stream = dlss_bypass && !stream_output.load().expired();
         if (fps) {
             try {
                 // Match both DLSS endpoints and intermediates to the decoded source.
@@ -2518,13 +2721,20 @@ struct D3D11PreviewRenderer::Impl {
                 }
                 if (reuse && (interpolation.width != w || interpolation.height != h))
                     return RenderResult::Retry;
-                if (!prepare_interpolation(w, h)) fps = 0;
+                if (!prepare_interpolation(w, h)) {
+                    // Keep tracking real source frame cadence while DLSS loads asynchronously
+                    // so loading latency does not look like a stall when the engine comes ready.
+                    if (requested_mode == detail::Dlss && !reuse && !last_presented_frame.matches(last_frame)) {
+                        source_rate.push(frame.timestamp_100ns);
+                    }
+                    fps = 0;
+                }
                 else if (scaled_inference) ensure_render_texture(original_width, original_height);
             } catch (const std::exception& error) {
                 return disable_interpolation(error);
             }
         }
-        if (!use_limited_pass && !fps) {
+        if (!use_limited_pass && !fps && !bypass_needs_stream) {
             context->OMSetRenderTargets(1, target.GetAddressOf(), nullptr);
             context->ClearRenderTargetView(target.Get(), composition_mode ? transparent : black);
             if (draw_background) draw_black_background(rounded);
@@ -2546,10 +2756,12 @@ struct D3D11PreviewRenderer::Impl {
                     source_rate.push(frame.timestamp_100ns);
                     interpolation.clock.push(sample_time, frame.timestamp_100ns, fps);
                 } else {
-                    ensure_render_texture(limited_width, limited_height);
+                    const UINT offscreen_w = use_limited_pass ? limited_width : (swaps_axes ? frame.height : frame.width);
+                    const UINT offscreen_h = use_limited_pass ? limited_height : (swaps_axes ? frame.width : frame.height);
+                    ensure_render_texture(offscreen_w, offscreen_h);
                 }
-                const auto w = fps ? interpolation.width : limited_width;
-                const auto h = fps ? interpolation.height : limited_height;
+                const auto w = fps ? interpolation.width : (use_limited_pass ? limited_width : (swaps_axes ? frame.height : frame.width));
+                const auto h = fps ? interpolation.height : (use_limited_pass ? limited_height : (swaps_axes ? frame.width : frame.height));
                 auto* offscreen = fps ? interpolation.current.target.Get() : render_target.Get();
                 context->OMSetRenderTargets(1, &offscreen, nullptr);
                 const D3D11_VIEWPORT intermediate{0, 0, static_cast<float>(w), static_cast<float>(h), 0, 1};
@@ -2644,11 +2856,13 @@ struct D3D11PreviewRenderer::Impl {
                 release_shared_gpu_frame();
                 try {
                     const auto start = std::chrono::steady_clock::now();
-                    if (requested_mode == detail::Dlss)
+                    if (requested_mode == detail::Dlss) {
+                        // Re-arm first-generation protection if an earlier guard was aborted while bypassed.
+                        interpolation.dlss_lifecycle.arm();
                         interpolation.engine->generate_pair(interpolation.previous.texture.Get(),
                             interpolation.current.texture.Get(), interpolation.generated.texture.Get(),
                             multiplier,interpolation.dlss.index);
-                    else
+                    } else
                         interpolation.engine->run(interpolation.previous.texture.Get(), interpolation.current.texture.Get(),
                             interpolation.generated.texture.Get(), phase);
                     // Ignore startup and isolated spikes. Stop a severely
@@ -2692,6 +2906,9 @@ struct D3D11PreviewRenderer::Impl {
             if (fps && interpolation.mode == detail::Dlss) {
                 stream_view = copy_view;
                 stream_turns = stream_source_turns(input_turns);
+            } else if (bypass_needs_stream) {
+                stream_view = copy_view;
+                stream_turns = stream_source_turns(turns);
             }
             const bool scaled_rife = scaled_inference &&
                 (interpolation.mode == detail::RifeLite || interpolation.mode == detail::Rife);
@@ -2795,7 +3012,9 @@ struct D3D11PreviewRenderer::Impl {
                 ? RenderResult::Occluded : RenderResult::Retry;
         }
         interpolation.busy_rate_ema *= 0.95;
-        if (!interpolation_failed) active_interpolation_mode.store(fps ? interpolation.mode : 0U, std::memory_order_relaxed);
+        if (!interpolation_failed)
+            active_interpolation_mode.store(dlss_bypass ? detail::DlssBypassed : (fps ? interpolation.mode : 0U),
+                std::memory_order_relaxed);
         if (stream_view)
             send_outputs(stream_view, phase < 1, stream_turns,
                 stream_phase_time(interpolation.previous_content_ns, interpolation.current_content_ns, phase));
@@ -2833,9 +3052,10 @@ struct D3D11PreviewRenderer::Impl {
         }
         const unsigned presented_phase_index = requested_mode == detail::Dlss ? interpolation.dlss.index : 0U;
         const bool presented_generated = phase < 1;
-        const unsigned effective_ratio = (requested_mode == detail::Dlss && dlss_latency_config.enabled)
-            ? (presented_generated ? interpolation.plan.planned_ratio : interpolation.last_effective_ratio)
-            : (fps && multiplier ? multiplier : 1U);
+        const unsigned effective_ratio = dlss_bypass ? 1U
+            : (requested_mode == detail::Dlss && dlss_latency_config.enabled)
+                ? (presented_generated ? interpolation.plan.planned_ratio : interpolation.last_effective_ratio)
+                : (fps && multiplier ? multiplier : 1U);
         {
             std::lock_guard lock(perf_mutex);
             if (presented_generated) ++perf_stats.generated_presented;
@@ -2860,6 +3080,7 @@ struct D3D11PreviewRenderer::Impl {
 #endif
         interpolation.pending = presented_generated;
         if (requested_mode == detail::Dlss) {
+            if (presented_generated) interpolation.dlss_lifecycle.complete();
             if (dlss_latency_config.enabled && interpolation.plan.active) {
                 if (presented_generated) interpolation.plan.last_presented_idx = presented_phase_index;
                 else {
@@ -2936,31 +3157,18 @@ struct D3D11PreviewRenderer::Impl {
                 sample_rate(iteration_started);
                 if (!IsWindow(window)) break;
                 const auto request = interpolation_request.load(std::memory_order_acquire);
+                const bool interpolation_requested = (request != 0ULL);
                 const auto custom_fps = static_cast<UINT>(request & 0xffff);
-                auto multiplier = static_cast<UINT>((request >> 24) & 0xff);
-                const bool dlss = ((request >> 16) & 0xff) == detail::Dlss;
-                const bool needs_queue = dlss && (dlss_latency_config.enabled || multiplier != 2);
-                if (dlss) {
-                    update_display_rate(iteration_started);
-                    auto& batch = interpolation.dlss;
-                    const auto maximum = interpolation.engine ? interpolation.engine->max_multiplier() : 2U;
-                    if (!interpolation.pending)
-                        batch.ratio = detail::DlssSchedule::select(multiplier,display_hz,source_rate.target(1),
-                            std::min(maximum,batch.ceiling));
-                    multiplier=batch.ratio;
-                }
-                const auto requested_interpolation = multiplier ? source_rate.target(multiplier) : custom_fps;
-                if (!request && loading.valid() &&
-                    loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-                    loading = {};
-                    loading_device.Reset();
-                }
+                const auto requested_mult = static_cast<UINT>((request >> 24) & 0xff);
+                auto multiplier = requested_mult;
+                const bool dlss = interpolation_requested && ((request >> 16) & 0xff) == detail::Dlss;
+                const bool needs_queue = dlss && (dlss_latency_config.enabled || requested_mult != 2);
                 if (applied_interpolation != request) {
-                    auto adapter = requested_interpolation ? static_cast<UINT>(request >> 32) : 0U;
+                    auto adapter = interpolation_requested ? static_cast<UINT>(request >> 32) : 0U;
                     const auto mode = static_cast<UINT>((request >> 16) & 0xff);
-                    if (requested_interpolation && !adapter) adapter = automatic_adapter(mode);
+                    if (interpolation_requested && !adapter) adapter = automatic_adapter(mode);
                     const auto previous = preferred_adapter;
-                    const bool reset = !requested_interpolation || previous != adapter || mode != requested_mode;
+                    const bool reset = !interpolation_requested || previous != adapter || mode != requested_mode;
                     if (dlss && !reset) interpolation.dlss = {};
                     requested_mode = mode;
                     applied_interpolation = request;
@@ -2971,6 +3179,7 @@ struct D3D11PreviewRenderer::Impl {
                         interpolation = {};
                     }
                     interpolation_failed = false;
+                    next_hz_probe = {};
                     refresh_requested.store(true, std::memory_order_release);
                     // Reserve a second queued present only for multi-frame bursts.
                     if (previous != adapter || multi_frame_queue != needs_queue) {
@@ -2979,6 +3188,40 @@ struct D3D11PreviewRenderer::Impl {
                         rebuild_device_resources();
                     }
                 }
+                if (dlss) {
+                    update_display_rate(iteration_started, false);
+                    auto& batch = interpolation.dlss;
+                    const auto maximum = interpolation.engine ? interpolation.engine->max_multiplier() : 2U;
+                    if (!interpolation.pending) {
+                        batch.update_ratio(requested_mult, display_hz_exact, display_refresh_valid,
+                            source_rate.stable_fps(), source_rate.stable(), source_rate.generation(),
+                            maximum);
+                        // The explicit 90 FPS stream consumes actual generated preview frames.
+                        // Keep the previous 2x minimum while that subscription is active,
+                        // independently of a low-refresh local display.
+                        batch.require_stream_generation(!stream_output.load().expired());
+                    }
+                    multiplier = batch.ratio;
+                }
+                const bool dlss_bypass = dlss && requested_mult == 0 && multiplier == 1U && !interpolation_failed;
+                if (dlss_bypass && interpolation.dlss_lifecycle.armed) {
+                    // Entering bypass before first generated output must not leave a dangling
+                    // first-generation crash marker across an active bypass session.
+                    interpolation.dlss_lifecycle.abort();
+                }
+                if (loading.valid() &&
+                    loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready &&
+                    (!request || interpolation_failed || dlss_bypass || loading_discarded ||
+                     loading_mode != requested_mode || loading_device.Get() != device.Get() || !last_frame)) {
+                    try { (void)loading.get(); } catch (...) {}
+                    loading = {};
+                    loading_discarded = false;
+                    loading_dlss_lifecycle.abort();
+                    loading_device.Reset();
+                }
+                const auto requested_interpolation = !interpolation_requested ? 0U
+                    : dlss_bypass ? 0U
+                    : (multiplier ? source_rate.target(multiplier) : custom_fps);
                 if (output_state.last_failure == output::Failure::DeviceLost ||
                     !device || !context || !swap_chain) {
                     rebuild_device_resources();
@@ -3008,6 +3251,17 @@ struct D3D11PreviewRenderer::Impl {
                     source_rate = {};
                     last_presented_frame.clear();
                     reset_rate();
+                    if (loading.valid()) {
+                        if (loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                            try { (void)loading.get(); } catch (...) {}
+                            loading = {};
+                            loading_discarded = false;
+                            loading_dlss_lifecycle.abort();
+                            loading_device.Reset();
+                        } else {
+                            loading_discarded = true;
+                        }
+                    }
                     interpolation = {};
                     publish_diagnostic_field(diagnostic_output_snapshot,
                         DiagnosticSourceHdrMask, 0);
@@ -3017,9 +3271,12 @@ struct D3D11PreviewRenderer::Impl {
                     continue;
                 }
                 const auto fps = interpolation_failed ? 0U : requested_interpolation;
-                interpolation_target.store(fps && multiplier ? source_rate.measured_target(multiplier) : fps,
+                interpolation_target.store(dlss_bypass ? source_rate.measured_target(1)
+                    : (fps && multiplier ? source_rate.measured_target(multiplier) : fps),
                     std::memory_order_relaxed);
-                const auto requested_fps = fps ? fps : max_fps.load(std::memory_order_relaxed);
+                // In DLSS auto bypass, present original frames directly on source cadence
+                // without re-applying an inactive local max_fps cap.
+                const auto requested_fps = dlss_bypass ? 0U : (fps ? fps : max_fps.load(std::memory_order_relaxed));
                 const auto effective_fps = std::max(requested_fps, 1U);
                 const auto interval = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                     std::chrono::duration<double>(1.0 / effective_fps));
@@ -3265,7 +3522,7 @@ struct D3D11PreviewRenderer::Impl {
                 const auto sample_time = fps && next_present_due < render_started &&
                     render_started - next_present_due < std::chrono::duration<double>(1.0 / fps)
                     ? next_present_due : render_started;
-                const auto render_result = render(*frame, fps, reuse, sample_time);
+                const auto render_result = render(*frame, fps, reuse, sample_time, dlss_bypass);
                 const auto render_ms = std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - render_started).count();
                 cadence.render_ms += render_ms;

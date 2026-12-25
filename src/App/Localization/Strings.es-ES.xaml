@@ -294,6 +294,12 @@
     <system:String x:Key="MfgRestart">Guardado. Cierra Mirract por completo y vuelve a iniciarlo.</system:String>
     <system:String x:Key="MfgInvalid">Error al importar. Selecciona el ZIP 0.4.3-bugfix2 x64 original y revisa los permisos.</system:String>
     <system:String x:Key="MfgError">Error de compatibilidad. Desactiva, reinicia e importa de nuevo.</system:String>
+    <system:String x:Key="MfgRecovered">La inicialización anterior no se completó. Se desactivó el modo de compatibilidad y se restauró el modo nativo. El archivo local se conservó; vuelve a activarlo o importarlo y reinicia para reintentar.</system:String>
+    <system:String x:Key="MfgPackageMissing">Falta el archivo de compatibilidad importado. Se omitió la carga y continúa el modo nativo. Desactiva la compatibilidad e importa el ZIP local de nuevo.</system:String>
+    <system:String x:Key="MfgVerifyFailed">Error al verificar el archivo de compatibilidad. Se omitió la carga y continúa el modo nativo. Desactiva la compatibilidad e importa el ZIP 0.4.3-bugfix2 x64 original.</system:String>
+    <system:String x:Key="MfgLoadFailed">No se pudo cargar el módulo de compatibilidad. Se omitió la carga y continúa el modo nativo. Revisa los permisos de disco, o desactiva, vuelve a importar y reinicia.</system:String>
+    <system:String x:Key="MfgUnsupported">Módulo cargado, pero la GPU o el controlador actuales no admiten la generación de fotogramas DLSS. Desactiva y reinicia para volver al modo nativo.</system:String>
+    <system:String x:Key="MfgDisableRestart">Compatibilidad desactivada. El módulo cargado sigue activo en este proceso; cierra Mirract por completo y vuelve a iniciarlo para restaurar el modo nativo.</system:String>
     <system:String x:Key="FrameDownloadButton">Descargar componentes de interpolación</system:String>
     <system:String x:Key="FrameDownloadDescription">Incluye ambos modelos RIFE, DLSS y FSR ({0} MiB). Se conservan al actualizar la aplicación.</system:String>
     <system:String x:Key="FrameOfflineInstallButton">Instalar componentes locales de interpolación</system:String>
@@ -305,7 +311,8 @@
     <system:String x:Key="InterpolationDlss">NVIDIA DLSS · Experimental</system:String>
     <system:String x:Key="InterpolationFsr">AMD FSR 3.1 · Experimental</system:String>
     <system:String x:Key="DlssDisplayMatch">Ajustar a la frecuencia de pantalla</system:String>
-    <system:String x:Key="DlssRateHelp">El modo automático elige un multiplicador entero según la pantalla. La GPU y la carga limitan el valor a un máximo de 6×. Los valores altos pueden aumentar la latencia y las imágenes fantasma.</system:String>
+    <system:String x:Key="DlssBypassed">Ajuste automático DLSS: fotogramas originales (generación omitida).</system:String>
+    <system:String x:Key="DlssRateHelp">El modo automático elige un multiplicador entero según la pantalla y mantiene los fotogramas originales cuando la entrada ya se acerca a la frecuencia de actualización. La GPU y la carga limitan el valor a un máximo de 6×. Los valores altos pueden aumentar la latencia y las imágenes fantasma.</system:String>
     <system:String x:Key="InterpolationDlssHelp">Requiere una GPU NVIDIA compatible. El texto en movimiento puede dejar rastros.</system:String>
     <system:String x:Key="InterpolationFsrHelp">Compatible con varias marcas de GPU. El movimiento rápido puede dejar rastros.</system:String>
     <system:String x:Key="InterpolationFixedDouble">Fijo en 2×</system:String>

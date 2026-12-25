@@ -29,15 +29,38 @@ class SourceRate {
     std::int64_t last_{};
     double sample_seconds_{};
     unsigned sample_frames_{}, measured_{};
+    double exact_fps_{};
+    double measured_fps_{};
+    unsigned stable_streak_{};
+    std::uint64_t generation_{};
 public:
     void push(std::int64_t pts) noexcept {
+        if (last_ && pts == last_) return; // Redraw/refresh of the same frame must not reset stability.
         const double dt = (static_cast<double>(pts) - last_) / 1e7;
         const auto previous = last_;
         last_ = pts;
-        if (!previous || dt < 1.0 / 250) return;
-        if (dt > 0.125) {
-            sample_seconds_ = 0;
+        ++generation_;
+        if (!previous) return;
+        if (dt < 0.0) {
+            // Backward timestamp jump: invalidate stability until fresh frames arrive.
+            sample_seconds_ = 0.0;
             sample_frames_ = measured_ = 0;
+            measured_fps_ = 0.0;
+            exact_fps_ = 0.0;
+            stable_streak_ = 0;
+            return;
+        }
+        if (dt < 1.0 / 250.0) {
+            // Burst / duplicate packet: ignore interval and require fresh stability.
+            stable_streak_ = 0;
+            return;
+        }
+        if (dt > 0.125) {
+            // Pause / stall: clear windowed average and require fresh stability on resume.
+            sample_seconds_ = 0.0;
+            sample_frames_ = measured_ = 0;
+            measured_fps_ = 0.0;
+            stable_streak_ = 0;
             return;
         }
         // A 44 fps stream on a 60 Hz iPad alternates one and two display ticks.
@@ -45,18 +68,30 @@ public:
         sample_seconds_ += dt;
         ++sample_frames_;
         if (sample_seconds_ >= 0.499) {
-            measured_ = static_cast<unsigned>(std::lround(sample_frames_ / sample_seconds_));
-            sample_seconds_ = 0;
+            measured_fps_ = static_cast<double>(sample_frames_) / sample_seconds_;
+            measured_ = static_cast<unsigned>(std::lround(measured_fps_));
+            sample_seconds_ = 0.0;
             sample_frames_ = 0;
         }
         intervals_[cursor_] = dt;
         cursor_ = (cursor_ + 1) % 9;
         if (count_ < 9) ++count_;
+        if (stable_streak_ < 1000000U) ++stable_streak_;
         if (count_ < 5) return;
         auto sorted = intervals_;
         std::sort(sorted.begin(), sorted.begin() + count_);
-        const auto hz = static_cast<unsigned>(std::lround(1.0 / sorted[count_ / 2]));
+        const double median_dt = sorted[count_ / 2];
+        const double median_hz = median_dt > 0.0 ? (1.0 / median_dt) : 0.0;
+        const auto hz = static_cast<unsigned>(std::lround(median_hz));
         if (hz + 1 < rate_ || hz > rate_ + 1) rate_ = hz;
+        const unsigned lo = count_ / 4;
+        const unsigned hi = std::min(count_ - 1, count_ - 1 - lo);
+        const double iqr_ratio = median_dt > 0.0 ? (sorted[hi] - sorted[lo]) / median_dt : 0.0;
+        if (measured_fps_ > 0.0 && iqr_ratio > 0.20) {
+            exact_fps_ = measured_fps_;
+        } else {
+            exact_fps_ = median_hz;
+        }
     }
     unsigned measured_target(unsigned multiplier) const noexcept {
         return measured_ ? std::min(1000U, measured_ * multiplier) : target(multiplier);
@@ -64,6 +99,14 @@ public:
     unsigned target(unsigned multiplier) const noexcept {
         return std::min(1000U, (rate_ ? rate_ : 60U) * multiplier);
     }
+    bool stable() const noexcept {
+        return count_ >= 5 && stable_streak_ >= 8 && exact_fps_ >= 5.0;
+    }
+    double stable_fps() const noexcept {
+        return stable() ? exact_fps_ : 0.0;
+    }
+    std::uint64_t generation() const noexcept { return generation_; }
+    void reset_stability() noexcept { stable_streak_ = 0; }
     double median_interval_ms() const noexcept {
         if (count_ == 0) return 1000.0 / (rate_ ? rate_ : 60U);
         auto sorted = intervals_;
@@ -113,11 +156,16 @@ public:
     }
 };
 
-// Fixed modes are upper bounds. Auto picks a whole multiplier for this monitor.
+// Fixed modes are upper bounds. Auto picks a whole multiplier for this monitor,
+// or 1 (bypass generation) when input already meets or nears display refresh rate.
 // Keep the ratio stable for the lifetime of each submitted NGX batch.
 struct DlssSchedule {
     unsigned ratio{2}, index{}, ceiling{6}, late{}, good{};
     std::int64_t previous_pts{};
+    // Auto-match hysteresis & stability state (updated only at safe batch boundaries).
+    unsigned pending_ratio{}, pending_streak{}, last_device_max{2};
+    std::uint64_t last_sample_gen{};
+    bool auto_initialized{}, display_resampled{};
     // Sample CPU-backed NV12 without a GPU readback. Ignore small local changes.
     std::array<unsigned char, 16*9> luma{};
     bool sampled{};
@@ -138,9 +186,149 @@ struct DlssSchedule {
         }
         return std::exchange(sampled,true) && changed>luma.size()*3/4;
     }
+    static unsigned select_exact(unsigned requested, double display_hz, double source_fps,
+        unsigned maximum, bool currently_bypassed = true) noexcept {
+        const unsigned max_cap = std::clamp(maximum, 2U, 6U);
+        if (requested != 0U) return std::clamp(requested, 2U, max_cap);
+        if (!std::isfinite(display_hz) || display_hz < 20.0 ||
+            !std::isfinite(source_fps) || source_fps < 1.0)
+            return std::min(2U, max_cap);
+        // Tolerance covers fractional broadcast/display rates (59.94/60, 119.88/120, 299/300).
+        const double tol_hz = std::min(std::max(1.2, display_hz * 0.01), source_fps * 0.08);
+        const double raw_ratio = display_hz / source_fps;
+        const double effective_ratio = (display_hz + tol_hz) / source_fps;
+        if (currently_bypassed) {
+            // Exit bypass only when display refresh reliably supports at least 2x.
+            if (effective_ratio < 2.0 || raw_ratio < 1.94) return 1U;
+        } else {
+            // Enter bypass with hysteresis so minor source jitter around 2x (e.g. 60-64 fps on 120 Hz)
+            // does not flap in and out of bypass.
+            if (raw_ratio < 1.82) return 1U;
+            if (effective_ratio < 2.0) return 2U;
+        }
+        // Whole-ratio floor match: NGX DLSS-G evaluates whole batches (1..count) with no
+        // per-target-time skipping, so 60->144/165 stays at 2x (lower GPU cost, lower native
+        // latency, uniform content phase spacing, and VRR-safe).
+        const auto whole = static_cast<unsigned>(std::floor(effective_ratio));
+        return std::clamp(whole, 2U, max_cap);
+    }
     static unsigned select(unsigned requested, unsigned hz, unsigned source, unsigned maximum) noexcept {
-        const auto automatic = (hz + 1U) / std::max(1U,source);
-        return std::clamp(requested ? requested : automatic, 2U, std::clamp(maximum,2U,6U));
+        return select_exact(requested, static_cast<double>(hz),
+            static_cast<double>(std::max(1U, source)), maximum, true);
+    }
+    static unsigned select_with_hysteresis(double display_hz, double source_fps,
+        unsigned maximum, unsigned current_ratio) noexcept {
+        const unsigned max_cap = std::clamp(maximum, 2U, 6U);
+        const bool bypassed = current_ratio <= 1U;
+        const unsigned target = select_exact(0U, display_hz, source_fps, max_cap, bypassed);
+        if (bypassed || target == 1U || current_ratio < 2U) return target;
+        const unsigned clamped_current = std::min(current_ratio, max_cap);
+        if (target == clamped_current) return clamped_current;
+        const double raw_ratio = display_hz / std::max(1.0, source_fps);
+        // Guard against flapping between adjacent integer multipliers (e.g. 59-61 fps on 240/300 Hz).
+        if (target + 1U == clamped_current && raw_ratio >= static_cast<double>(clamped_current) - 0.15)
+            return clamped_current;
+        if (target == clamped_current + 1U && raw_ratio < static_cast<double>(target) - 0.06)
+            return clamped_current;
+        return target;
+    }
+    void on_display_change() noexcept {
+        display_resampled = true;
+        pending_ratio = 0;
+        pending_streak = 0;
+    }
+    // Safe-boundary ratio update. Call only when !interpolation.pending.
+    unsigned update_ratio(unsigned requested, double display_hz, bool display_valid,
+        double source_fps, bool source_stable, std::uint64_t sample_gen,
+        unsigned device_max) noexcept {
+        const unsigned effective_max = std::clamp(std::min(device_max, ceiling), 2U, 6U);
+        if (requested != 0U) {
+            pending_ratio = 0;
+            pending_streak = 0;
+            auto_initialized = false;
+            display_resampled = false;
+            last_sample_gen = sample_gen;
+            last_device_max = device_max;
+            ratio = std::clamp(requested, 2U, effective_max);
+            return ratio;
+        }
+        // Overload backoff or tighter hardware limit applies immediately at batch boundary.
+        if (ratio > effective_max) {
+            ratio = effective_max;
+            pending_ratio = 0;
+            pending_streak = 0;
+        }
+        // When engine finishes loading and raises device_max (e.g. placeholder 2 -> 6),
+        // re-evaluate immediately without waiting through full steady-state hysteresis.
+        const bool capability_raised = device_max > last_device_max;
+        last_device_max = device_max;
+        if (capability_raised && ratio >= 2U) {
+            const double fps_ref = (source_stable && source_fps > 0.0) ? source_fps : 60.0;
+            if (display_valid) {
+                const unsigned upgraded = select_exact(0U, display_hz, fps_ref, effective_max, false);
+                if (upgraded > ratio) {
+                    ratio = upgraded;
+                    pending_ratio = 0;
+                    pending_streak = 0;
+                }
+            }
+        }
+
+        if (!source_stable || source_fps <= 0.0) {
+            // Source rate unknown/unstable (startup, pause, burst, or jump): hold safe default.
+            if (!auto_initialized) {
+                ratio = display_valid
+                    ? select_exact(0U, display_hz, 60.0, effective_max, true)
+                    : std::min(2U, effective_max);
+            } else if (ratio > effective_max) {
+                ratio = effective_max;
+            }
+            pending_ratio = 0;
+            pending_streak = 0;
+            last_sample_gen = sample_gen;
+            return ratio;
+        }
+
+        // Advance stability counters only once per new source frame sample.
+        if (sample_gen == last_sample_gen && auto_initialized && !display_resampled)
+            return ratio;
+        const bool new_sample = sample_gen != last_sample_gen;
+        last_sample_gen = sample_gen;
+
+        const double hz_use = display_valid ? display_hz : 60.0;
+        const unsigned target = (!auto_initialized || display_resampled)
+            ? select_exact(0U, hz_use, source_fps, effective_max, true)
+            : select_with_hysteresis(hz_use, source_fps, effective_max, ratio);
+
+        if (target == ratio) {
+            auto_initialized = true;
+            display_resampled = false;
+            pending_ratio = 0;
+            pending_streak = 0;
+            return ratio;
+        }
+
+        if (!new_sample) return ratio;
+
+        if (target == pending_ratio) ++pending_streak;
+        else {
+            pending_ratio = target;
+            pending_streak = 1U;
+        }
+        const unsigned required = (!auto_initialized || display_resampled)
+            ? 4U
+            : ((target == 1U || ratio == 1U) ? 10U : 12U);
+        if (pending_streak >= required) {
+            ratio = target;
+            auto_initialized = true;
+            display_resampled = false;
+            pending_ratio = 0;
+            pending_streak = 0;
+        }
+        return ratio;
+    }
+    void require_stream_generation(bool active) noexcept {
+        if (active && ratio == 1U) ratio = 2U;
     }
     void begin(unsigned selected, std::int64_t pts) noexcept {
         ratio=selected;
