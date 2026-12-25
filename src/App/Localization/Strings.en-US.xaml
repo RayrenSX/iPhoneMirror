@@ -296,6 +296,12 @@
     <system:String x:Key="MfgRestart">Saved. Fully exit and restart Mirract.</system:String>
     <system:String x:Key="MfgInvalid">Import failed. Select the unmodified 0.4.3-bugfix2 x64 ZIP and check disk permissions.</system:String>
     <system:String x:Key="MfgError">Compatibility operation failed. Disable, restart and import again.</system:String>
+    <system:String x:Key="MfgRecovered">The previous initialization did not finish. Compatibility mode was disabled and native mode was restored. The local archive was kept; re-enable or re-import and restart to retry.</system:String>
+    <system:String x:Key="MfgPackageMissing">The imported compatibility archive is missing. Loading was skipped and native mode continues. Disable compatibility and import the local ZIP again.</system:String>
+    <system:String x:Key="MfgVerifyFailed">Compatibility archive verification failed. Loading was skipped and native mode continues. Disable compatibility and import the unmodified 0.4.3-bugfix2 x64 ZIP again.</system:String>
+    <system:String x:Key="MfgLoadFailed">Failed to load the compatibility module. Loading was skipped and native mode continues. Check disk permissions, or disable, re-import and restart.</system:String>
+    <system:String x:Key="MfgUnsupported">Compatibility module loaded, but the current GPU or driver does not support DLSS Frame Generation. Disable and restart to return to native mode.</system:String>
+    <system:String x:Key="MfgDisableRestart">Compatibility disabled. The loaded module remains active in this process; fully exit and restart Mirract to return to native mode.</system:String>
     <system:String x:Key="FrameDownloadButton">Download interpolation components</system:String>
     <system:String x:Key="FrameDownloadDescription">Includes both RIFE models, DLSS and FSR ({0} MiB). Components are kept across app updates.</system:String>
     <system:String x:Key="FrameOfflineInstallButton">Install local interpolation components</system:String>
@@ -307,7 +313,8 @@
     <system:String x:Key="InterpolationDlss">NVIDIA DLSS · Experimental</system:String>
     <system:String x:Key="InterpolationFsr">AMD FSR 3.1 · Experimental</system:String>
     <system:String x:Key="DlssDisplayMatch">Match display refresh rate</system:String>
-    <system:String x:Key="DlssRateHelp">Auto chooses a whole multiplier for the display. GPU support and load limit the actual rate to at most 6×. Higher ratios may increase latency and ghosting.</system:String>
+    <system:String x:Key="DlssBypassed">DLSS automatic match: original frames (generation bypassed).</system:String>
+    <system:String x:Key="DlssRateHelp">Auto chooses a whole multiplier for the display and keeps original frames when input already nears the refresh rate. GPU support and load limit the actual rate to at most 6×. Higher ratios may increase latency and ghosting.</system:String>
     <system:String x:Key="InterpolationDlssHelp">Requires NVIDIA Frame Generation support. Scrolling text may ghost.</system:String>
     <system:String x:Key="InterpolationFsrHelp">Works across GPU brands. Fast motion may leave trails.</system:String>
     <system:String x:Key="InterpolationFixedDouble">Fixed 2×</system:String>

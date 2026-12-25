@@ -10,6 +10,7 @@
 #include <format>
 #include <mutex>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <stdexcept>
@@ -26,6 +27,11 @@ namespace fs = std::filesystem;
 
 std::mutex runtime_mutex;
 fs::path runtime_directory;
+std::mutex lifecycle_invoke_mutex;
+DlssLifecycleCallback lifecycle_callback{};
+std::atomic_int lifecycle_state{0}; // 0 = idle, 1 = in_progress, 2 = completed
+std::atomic_bool lifecycle_has_callback{false};
+unsigned lifecycle_active_inits{};
 
 fs::path runtime() {
     std::lock_guard lock(runtime_mutex);
@@ -1026,6 +1032,55 @@ struct RifeEngine final : FrameGenerator, GpuBridge {
 };
 
 } // namespace
+
+void set_dlss_lifecycle_callback(DlssLifecycleCallback callback) noexcept {
+    // Acquire invoke mutex so clearing the callback synchronously waits for any
+    // in-flight native-to-managed callback invocation to finish before returning.
+    std::lock_guard lock(lifecycle_invoke_mutex);
+    lifecycle_callback = callback;
+    lifecycle_has_callback.store(callback != nullptr, std::memory_order_release);
+}
+
+DlssLifecycleArm notify_dlss_first_init_begin() noexcept {
+    if (lifecycle_state.load(std::memory_order_acquire) == 2 ||
+        !lifecycle_has_callback.load(std::memory_order_acquire))
+        return DlssLifecycleArm::NotNeeded;
+    std::lock_guard lock(lifecycle_invoke_mutex);
+    if (!lifecycle_callback || lifecycle_state.load(std::memory_order_relaxed) == 2)
+        return DlssLifecycleArm::NotNeeded;
+    if (lifecycle_active_inits == 0) {
+        try {
+            if (!lifecycle_callback(DlssLifecycleBegin)) return DlssLifecycleArm::Rejected;
+        } catch (...) { return DlssLifecycleArm::Rejected; }
+    }
+    ++lifecycle_active_inits;
+    lifecycle_state.store(1, std::memory_order_release);
+    return DlssLifecycleArm::Armed;
+}
+
+void notify_dlss_first_output_ready() noexcept {
+    if (lifecycle_state.load(std::memory_order_acquire) != 1) return;
+    std::lock_guard lock(lifecycle_invoke_mutex);
+    if (lifecycle_state.load(std::memory_order_relaxed) != 1) return;
+    lifecycle_state.store(2, std::memory_order_release);
+    lifecycle_active_inits = 0;
+    if (lifecycle_callback) {
+        try { lifecycle_callback(DlssLifecycleReady); } catch (...) {}
+    }
+}
+
+void notify_dlss_first_init_aborted() noexcept {
+    if (lifecycle_state.load(std::memory_order_acquire) != 1) return;
+    std::lock_guard lock(lifecycle_invoke_mutex);
+    if (lifecycle_state.load(std::memory_order_relaxed) != 1) return;
+    if (lifecycle_active_inits > 0) --lifecycle_active_inits;
+    if (lifecycle_active_inits == 0) {
+        lifecycle_state.store(0, std::memory_order_release);
+        if (lifecycle_callback) {
+            try { lifecycle_callback(DlssLifecycleAborted); } catch (...) {}
+        }
+    }
+}
 
 bool has_frame_runtime() { return !runtime().empty(); }
 

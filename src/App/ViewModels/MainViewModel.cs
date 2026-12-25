@@ -1205,8 +1205,18 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     {
         if (_disposed) return;
         var adapters = PreviewAdapters.Where(a => a.Key != 0).ToArray();
-        var capabilities = await Task.Run(() => adapters.Select(a => NativeCore.GetPreviewAdapterCapabilities(a.Key)).ToArray());
-        if (_disposed) return;
+        var token = _shutdownCancellation.Token;
+        var capabilities = await Task.Run(() =>
+        {
+            var results = new uint[adapters.Length];
+            for (var i = 0; i < adapters.Length; i++)
+            {
+                if (token.IsCancellationRequested) break;
+                results[i] = NativeCore.GetPreviewAdapterCapabilities(adapters[i].Key);
+            }
+            return results;
+        });
+        if (_disposed || token.IsCancellationRequested) return;
         for (var i = 0; i < adapters.Length; i++) adapters[i].Capabilities = capabilities[i];
         _adaptersReady = true;
         UpdateAdapterCompatibility();
@@ -1215,6 +1225,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasFsr));
         OnPropertyChanged(nameof(DlssLabel));
         OnPropertyChanged(nameof(FsrLabel));
+        NotifyMfg();
         NotifyPreviewRate();
     }
 
@@ -1267,6 +1278,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         5 => LocalizationService.Format("InterpolationActiveFormat", LocalizationService.Get("InterpolationRifeLite")),
         6 => LocalizationService.Format("InterpolationActiveFormat", LocalizationService.Get("InterpolationRife")),
         11 => LocalizationService.Format("InterpolationActiveFormat", LocalizationService.Get("InterpolationDlss")),
+        13 => LocalizationService.Get("DlssBypassed"),
         12 => LocalizationService.Format("InterpolationActiveFormat", LocalizationService.Get("InterpolationFsr")),
         9 => LocalizationService.Get("InterpolationSdrRequired"),
         10 => LocalizationService.Get("InterpolationOverloaded"),
@@ -9230,9 +9242,11 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             window.CloseForShutdown();
         _imageSettingsWindows.Clear();
         _disposed = true;
+        _shutdownCancellation.Cancel();
+        if (_frameLoadTask is { } frameLoad)
+            await AwaitShutdownStageAsync("stop_frame_components", frameLoad, TimeSpan.FromSeconds(5));
         await AwaitShutdownStageAsync("stop_bluetooth_obs", StopBluetoothObsAsync(), shutdownStageTimeout);
         _clipboardSyncState?.Stop();
-        _shutdownCancellation.Cancel();
         _reverseBindings.ProfilesChanged -= QueueDeviceCardRefresh;
         if (_selectedDevice is not null) _selectedDevice.PropertyChanged -= OnSelectedDeviceNameChanged;
         await AwaitShutdownStageAsync("unmap_explorer_drive", StopExplorerMappingAsync(), TimeSpan.FromSeconds(12));
@@ -9307,6 +9321,9 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                     AddDiagnosticLog(AppLog.Event("app_shutdown_core_dispose_begin",
                         ("elapsed_ms", shutdownTimer.ElapsedMilliseconds)));
                     await Task.Run(_core.Dispose);
+                    // Native shutdown has joined preview workers and pending initializers.
+                    // On timeout/failure leave the persisted guard for the next startup.
+                    _mfg.DetachFirstGenerationLifecycle();
                 });
         }
         catch (Exception error)

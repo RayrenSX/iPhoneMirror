@@ -296,6 +296,12 @@
     <system:String x:Key="MfgRestart">保存しました。Mirract を完全に終了して再起動してください。</system:String>
     <system:String x:Key="MfgInvalid">インポート失敗。未変更の 0.4.3-bugfix2 x64 ZIP とディスクの権限を確認してください。</system:String>
     <system:String x:Key="MfgError">操作に失敗しました。無効にして再起動し、再インポートしてください。</system:String>
+    <system:String x:Key="MfgRecovered">前回の初期化が完了しなかったため、互換モードを自動で無効にし、ネイティブモードに戻しました。ローカル ZIP は保持されています。再試行するには再度有効化または再インポートして再起動してください。</system:String>
+    <system:String x:Key="MfgPackageMissing">インポート済みの互換パッケージが見つかりません。読み込みをスキップしてネイティブモードを継続します。無効にしてローカル ZIP を再インポートしてください。</system:String>
+    <system:String x:Key="MfgVerifyFailed">互換パッケージの検証に失敗しました。読み込みをスキップしてネイティブモードを継続します。無効にして未変更の 0.4.3-bugfix2 x64 ZIP を再インポートしてください。</system:String>
+    <system:String x:Key="MfgLoadFailed">互換モジュールの読み込みに失敗しました。読み込みをスキップしてネイティブモードを継続します。ディスク権限を確認するか、無効にして再インポートし再起動してください。</system:String>
+    <system:String x:Key="MfgUnsupported">互換モジュールは読み込まれましたが、現在の GPU またはドライバーは DLSS フレーム生成に対応していません。無効にして再起動するとネイティブモードに戻ります。</system:String>
+    <system:String x:Key="MfgDisableRestart">互換モードを無効にしました。読み込み済みのモジュールはこのプロセスで引き続き動作します。ネイティブモードに戻すには Mirract を完全に終了して再起動してください。</system:String>
     <system:String x:Key="FrameDownloadButton">補間コンポーネントを一括ダウンロード</system:String>
     <system:String x:Key="FrameDownloadDescription">RIFE モデル 2 種類、DLSS、FSR を含みます（約 {0} MiB）。アプリの更新後も引き続き使えます。</system:String>
     <system:String x:Key="FrameOfflineInstallButton">手元のフレーム補間コンポーネントをインストール</system:String>
@@ -307,7 +313,8 @@
     <system:String x:Key="InterpolationDlss">NVIDIA DLSS · 試験版</system:String>
     <system:String x:Key="InterpolationFsr">AMD FSR 3.1 · 試験版</system:String>
     <system:String x:Key="DlssDisplayMatch">リフレッシュレートに合わせる</system:String>
-    <system:String x:Key="DlssRateHelp">自動では画面の更新頻度に合わせて整数倍率を選びます。GPU の対応状況と負荷により最大 6× まで調整します。高倍率では遅延や残像が増える場合があります。</system:String>
+    <system:String x:Key="DlssBypassed">DLSS 自動マッチ: 元のフレームを表示中 (フレーム生成なし)。</system:String>
+    <system:String x:Key="DlssRateHelp">自動では画面の更新頻度に合わせて整数倍率を選び、入力が更新頻度に達している場合は原画をそのまま表示します。GPU の対応状況と負荷により最大 6× まで調整します。高倍率では遅延や残像が増える場合があります。</system:String>
     <system:String x:Key="InterpolationDlssHelp">フレーム生成対応の NVIDIA GPU が必要です。スクロール時に残像が出る場合があります。</system:String>
     <system:String x:Key="InterpolationFsrHelp">複数の GPU に対応。速い動きで残像が出る場合があります。</system:String>
     <system:String x:Key="InterpolationFixedDouble">2× 固定</system:String>

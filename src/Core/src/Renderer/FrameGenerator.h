@@ -7,9 +7,20 @@
 namespace iPhoneMirror::renderer::detail {
 
 // Values 1..4 and 7 are retired. Never interpret an old preference as a new engine.
-enum FrameEngine : unsigned { Auto = 0, RifeLite = 5, Rife = 6, Unavailable = 8, SdrRequired = 9, Overloaded = 10, Dlss = 11, Fsr = 12 };
+enum FrameEngine : unsigned { Auto = 0, RifeLite = 5, Rife = 6, Unavailable = 8, SdrRequired = 9, Overloaded = 10, Dlss = 11, Fsr = 12, DlssBypassed = 13 };
 
 enum AdapterCapability : unsigned { NvidiaGpu = 1, SupportsDlss = 2, SupportsFsr = 4 };
+enum DlssLifecycleEvent : std::uint32_t {
+    DlssLifecycleBegin = 1,
+    DlssLifecycleReady = 2,
+    DlssLifecycleAborted = 3,
+};
+using DlssLifecycleCallback = std::int32_t (__cdecl*)(std::uint32_t);
+enum class DlssLifecycleArm { NotNeeded, Armed, Rejected };
+void set_dlss_lifecycle_callback(DlssLifecycleCallback callback) noexcept;
+DlssLifecycleArm notify_dlss_first_init_begin() noexcept;
+void notify_dlss_first_output_ready() noexcept;
+void notify_dlss_first_init_aborted() noexcept;
 bool has_frame_runtime();
 bool set_frame_runtime(const wchar_t* directory);
 unsigned query_capabilities(IDXGIAdapter* adapter, bool nvidia);

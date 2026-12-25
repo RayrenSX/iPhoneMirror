@@ -1,6 +1,6 @@
 # DLSS multi-frame generation preview
 
-DLSS uses the decoded source dimensions for inference. Generated preview frames use a static-edge correction to reduce flicker. **Match display refresh rate** selects a whole multiplier; manual ratios go from 2× to 6×. The device, display and GPU load limit the actual rate. Older DLSS components without multi-frame support use at most 2×. FSR remains 2×.
+DLSS uses the decoded source dimensions for inference. Generated preview frames use a static-edge correction to reduce flicker. **Match display refresh rate** selects a whole multiplier and bypasses generation to present source frames directly when the input already meets or nears the display refresh rate; manual ratios go from 2× to 6×. The device, display and GPU load limit the actual rate. Older DLSS components without multi-frame support use at most 2×. FSR remains 2×.
 
 ## Optional preview recording
 
