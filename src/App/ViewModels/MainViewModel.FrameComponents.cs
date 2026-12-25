@@ -203,14 +203,15 @@ internal sealed partial class MainViewModel
             if (_mfg.RecoveredFromIncompleteInit) _mfgStatusKey = null;
             request.Token.ThrowIfCancellationRequested();
             if (_disposed) return;
-            if (_mfg.IsLoaded && !_mfg.AttachFirstGenerationLifecycle())
+            if (_mfg.IsLoaded && (mfgAttempt is null || !_mfg.AttachFirstGenerationLifecycle()))
             {
                 _mfgStatusKey = "MfgError";
                 NotifyMfg();
                 // The optional DLL cannot be unloaded safely. Do not start the runtime
-                // in this process when its first-generation crash guard is unavailable.
+                // in this process without both probe and first-generation guards.
                 throw new InvalidOperationException("DLSS compatibility lifecycle guard unavailable.");
             }
+            if (mfgAttempt is not null && _mfgStatusKey == "MfgError") _mfgStatusKey = null;
             if (NativeCore.im_set_frame_runtime(path) != 0) throw new InvalidOperationException("Frame runtime rejected.");
             if (_adapterProbe is not null) _adaptersReady = false;
             _framesReady = true;

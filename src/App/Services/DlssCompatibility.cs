@@ -776,7 +776,7 @@ internal sealed class DlssCompatibility
         }
     }
 
-    // Called once per process/instance before the first NGX capability probe.
+    // Load the proxy once, but guard every retry up to the first NGX probe.
     // Returns an active attempt handle that must be completed after the first
     // capability probe finishes (or returns null when loading was skipped/blocked).
     internal InitializationAttempt? BeginStartupLoad()
@@ -788,13 +788,15 @@ internal sealed class DlssCompatibility
             bool recovered;
             lock (_stateGate)
             {
-                if (_initializationAttempted) return null;
                 if (IsLoaded)
                 {
+                    // Cancellation can occur after Load returns but before runtime
+                    // registration. The previous attempt has already been closed.
                     _initializationAttempted = true;
                     _lastOutcome = DlssCompatibilityOutcome.AlreadyLoaded;
-                    return null;
+                    return CreatePersistedAttemptLocked(StageProbing);
                 }
+                if (_initializationAttempted) return null;
                 if (!Directory.Exists(Root))
                 {
                     _initializationAttempted = true;
@@ -970,11 +972,11 @@ internal sealed class DlssCompatibility
 
             if (alreadyLoaded)
             {
-                attempt.Complete("already_loaded");
                 sessionLock.Dispose();
                 TryDeleteDirectory(session);
                 FinishStartupAttempt(DlssCompatibilityOutcome.AlreadyLoaded);
-                return null;
+                attempt.TryAdvanceStage(StageProbing);
+                return attempt;
             }
 
             FinishStartupAttempt(DlssCompatibilityOutcome.Loaded);

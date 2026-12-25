@@ -1,4 +1,6 @@
 using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,12 +15,49 @@ namespace IPhoneMirror.App.Runtime.Tests;
 
 internal static partial class Program
 {
+    private static DlssCompatibility VerifyDlssProbeRetry(string output)
+    {
+        var root = Directory.CreateDirectory(Path.Combine(output, "probe-" + Guid.NewGuid().ToString("N"))).FullName;
+        using var buffer = new MemoryStream();
+        using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using var entry = archive.CreateEntry("version.dll").Open();
+            entry.WriteByte(1);
+        }
+        var bytes = buffer.ToArray();
+        var digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        var package = Path.Combine(root, digest + ".zip");
+        File.WriteAllBytes(package, bytes);
+        File.WriteAllBytes(Path.Combine(root, digest + ".enabled"), []);
+        var loads = 0;
+        DlssCompatibility Create() => new(root, digest, bytes.Length, ["version.dll"],
+            _ => { ++loads; return (IntPtr)1; }, useProcessGlobalLoaded: false);
+        var component = Create();
+        using var first = component.BeginStartupLoad();
+        first!.Complete("cancelled");
+        using var retry = component.BeginStartupLoad();
+        InteractionAssert(retry?.Stage == DlssCompatibility.StageProbing && loads == 1,
+            "Retry must guard capability probing without loading the proxy twice.");
+        InteractionAssert(!Create().RecoveredFromIncompleteInit, "A live probe was mistaken for a crash.");
+        // Simulate process exit by releasing the test handles without clearing the marker.
+        ((FileStream)KeyboardField(retry!, "_lockStream")).Dispose();
+        ((FileStream)KeyboardField(component, "_instanceSessionLock")).Dispose();
+        var recovered = Create();
+        InteractionAssert(recovered.RecoveredFromIncompleteInit && !recovered.Enabled &&
+            recovered.LastIncompleteStage == DlssCompatibility.StageProbing &&
+            recovered.BeginStartupLoad() is null && loads == 1 && File.ReadAllBytes(package).SequenceEqual(bytes),
+            "An interrupted retry must revoke consent and preserve the original archive.");
+        return recovered;
+    }
+
     private static void VerifyDlssCompatibilitySettings(MainViewModel vm, Window owner, Window projection, string output)
     {
         var root = Directory.CreateDirectory(Path.Combine(output, "mfg-" + Guid.NewGuid().ToString("N"))).FullName;
         var fixture = new DlssCompatibility(root);
         var selected = vm.SelectedDevice;
         var original = KeyboardField(vm, "_mfg");
+        InteractionAssert(KeyboardField(DlssCompatibility.Default, "_files") is string[] { Length: 5 },
+            "The production singleton must initialize its archive file list.");
         var previousStatus = KeyboardField(vm, "_mfgStatusKey");
         void SelectDevice(DeviceViewModel? device)
         {
@@ -67,7 +106,18 @@ internal static partial class Program
                     description.Visibility == Visibility.Collapsed && description.Text.Length == 0,
                     "Disabling compatibility must clear consent and retain the restart action.");
             }
-            Console.WriteLine("PASS invalid DLSS import, restart boundary and device-independent disable in both windows.");
+            SetKeyboardField(vm, "_mfg", VerifyDlssProbeRetry(output));
+            SetKeyboardField(vm, "_mfgStatusKey", null!);
+            KeyboardCall(vm, "NotifyMfg");
+            DrainDispatcher();
+            foreach (var surface in new[] { owner, projection })
+            {
+                var panel = (FrameworkElement)surface.FindName("DlssCompatibilityPanel");
+                var status = (TextBlock)panel.FindName("MfgStatus");
+                InteractionAssert(status.IsVisible && status.Text == (string)owner.FindResource("MfgRecovered")
+                    && vm.CanToggleMfg && vm.CanImportMfg, "Recovery status and actions must remain visible.");
+            }
+            Console.WriteLine("PASS DLSS import, restart boundary, disable and interrupted probe retry in both windows.");
         }
         finally
         {
