@@ -13,6 +13,11 @@ All notable changes to Mirract, formerly iPhoneMirror, are documented here. The 
 
 - Experimental DLSS Frame Generation change for mirrored video. This build uses zero motion vectors and skips the external NVIDIA Optical Flow pass. Performance and image quality still need validation across GPUs and capture devices. FSR retains its existing optical flow support.
 
+### Fixed
+
+- If initialization of the optional third-party DLSS proxy is interrupted unexpectedly, the next launch skips the proxy and restores native mode without removing the imported ZIP. Re-enabling it requires an explicit action and restart.
+- DLSS automatic display refresh matching now selects a whole multiplier for the current monitor and bypasses generation when the input already meets or nears its refresh rate, except when opt-in 90 FPS streaming needs generated frames. Manual multipliers and preview-following recording are retained.
+
 ## [1.8.6-pre3] - 2026-12-22
 
 ### Notes
