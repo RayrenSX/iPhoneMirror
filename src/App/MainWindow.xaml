@@ -2705,13 +2705,15 @@
                                                       IsEnabled="{Binding CanChangeDecoderPipeline}"
                                                       SelectedItem="{Binding SelectedDecoderPreference, Mode=TwoWay}"/>
                                             <TextBlock Text="{DynamicResource VideoPipelinePreferenceHelp}" Style="{StaticResource SettingsDescription}"/>
-                                            <controls:FrameInterpolationSettings x:Name="InterpolationSettings" Margin="0,16,0,0"/>
                                             <TextBlock Text="{Binding VideoSettingsDescription}" Style="{StaticResource SettingsDescription}"/>
                                             <TextBlock Text="{Binding SettingsStatus}" Visibility="{Binding VideoSettingsFeedbackVisibility}"
                                                 Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"
                                                 TextWrapping="Wrap" Margin="0,6,0,0"/>
                                         </StackPanel>
                                         </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource ControlSectionCard}">
+                                    <controls:FrameInterpolationSettings x:Name="InterpolationSettings"/>
                                 </Border>
                                 <Border>
                                     <Border.Style>
@@ -2724,9 +2726,6 @@
                                         </Style>
                                     </Border.Style>
                                     <controls:ProjectionAudioSettings/>
-                                </Border>
-                                <Border Style="{StaticResource ControlSectionCard}">
-                                    <controls:DlssCompatibilitySettings x:Name="DlssCompatibilityPanel"/>
                                 </Border>
                                 <Border Style="{StaticResource ControlSectionCard}">
                                     <controls:BluetoothObsSettings/>

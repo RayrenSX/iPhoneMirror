@@ -50,6 +50,15 @@ internal static partial class Program
         return recovered;
     }
 
+    private static FrameworkElement GpuCompatibilityPanel(FrameworkElement surface)
+    {
+        var gpu = (FrameworkElement)surface.FindName("InterpolationSettings");
+        var panel = (FrameworkElement)gpu.FindName("DlssCompatibilityPanel");
+        InteractionAssert(panel is not null && surface.FindName("DlssCompatibilityPanel") is null,
+            "Multi-frame compatibility must be part of GPU interpolation, not a second settings card.");
+        return panel!;
+    }
+
     private static void VerifyDlssCompatibilitySettings(MainViewModel vm, Window owner, Window projection, string output)
     {
         var root = Directory.CreateDirectory(Path.Combine(output, "mfg-" + Guid.NewGuid().ToString("N"))).FullName;
@@ -92,7 +101,7 @@ internal static partial class Program
                 File.Delete(package);
                 KeyboardCall(vm, "NotifyMfg");
                 DrainDispatcher();
-                var panel = (FrameworkElement)surface.FindName("DlssCompatibilityPanel");
+                var panel = GpuCompatibilityPanel(surface);
                 var toggle = (Button)panel.FindName("MfgToggle");
                 var status = (TextBlock)panel.FindName("MfgStatus");
                 var description = (TextBlock)panel.FindName("MfgMultiplierDescription");
@@ -112,7 +121,7 @@ internal static partial class Program
             DrainDispatcher();
             foreach (var surface in new[] { owner, projection })
             {
-                var panel = (FrameworkElement)surface.FindName("DlssCompatibilityPanel");
+                var panel = GpuCompatibilityPanel(surface);
                 var status = (TextBlock)panel.FindName("MfgStatus");
                 InteractionAssert(status.IsVisible && status.Text == (string)owner.FindResource("MfgRecovered")
                     && vm.CanToggleMfg && vm.CanImportMfg, "Recovery status and actions must remain visible.");
@@ -300,7 +309,7 @@ internal static partial class Program
                 {
                     AssertResourceDescriptions(surface, new[] { "IndependentWindowLayoutPresetHelp" }, hidden);
                     var pageRoot = (FrameworkElement)surface;
-                    var mfg = (FrameworkElement)pageRoot.FindName("DlssCompatibilityPanel");
+                    var mfg = GpuCompatibilityPanel(pageRoot);
                     AssertResourceDescriptions(mfg, new[] { "MfgLicenseHelp", "MfgMultiplierDescription" }, hidden);
                     AssertResourceDescriptions(mfg, new[] { "MfgTitle", "MfgLoaded" }, hidden: false);
                     var multiplier = (TextBlock)mfg.FindName("MfgMultiplierDescription");
@@ -317,9 +326,12 @@ internal static partial class Program
                     settings.UpdateLayout();
                     InteractionAssert(options.Visibility == Visibility.Collapsed && options.DesiredSize.Height == 0,
                         "Disabled interpolation must leave no space for options.");
+                    InteractionAssert(mfg.Visibility == Visibility.Visible && mfg.IsEnabled,
+                        "The global compatibility controls must stay accessible with interpolation off.");
                     interpolationToggle.IsChecked = true;
                     settings.UpdateLayout();
-                    InteractionAssert(options.Visibility == Visibility.Visible, "Enabled interpolation must reveal options.");
+                    InteractionAssert(options.Visibility == Visibility.Visible && mfg.Visibility == Visibility.Visible,
+                        "GPU options and compatibility controls must appear together.");
                     var download = (Button)settings.FindName("DownloadFrames");
                     var downloadHelp = (TextBlock)settings.FindName("DownloadDescription");
                     InteractionAssert(download.Visibility == Visibility.Visible &&

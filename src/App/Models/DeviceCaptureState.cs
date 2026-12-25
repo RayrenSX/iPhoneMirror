@@ -46,6 +46,7 @@ internal sealed class DeviceCaptureState
     internal bool PlayAudio { get; set; } = true;
     internal bool AudioOnDevice { get; set; }
     internal bool SyncAudioPreview { get; set; }
+    internal bool UsbVolumeButtons { get; set; }
     internal ProjectionAudioBuffer AudioBuffer { get; set; }
     internal double Volume { get; set; } = 100;
     internal uint AdvancedUsbWidth { get; set; }

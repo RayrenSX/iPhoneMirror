@@ -84,11 +84,15 @@ internal sealed partial class AutomationService(IAutomationBackend backend, Auto
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lease.Cancellation.Token, _stop.Token);
         var ct = linked.Token;
         bool Current() => ownership.IsCurrent(lease) && target.IsCurrent();
+        (double X, double Y) Point(double? x, double? y) => CapturePoint(target.Device.Geometry, x, y);
         try
         {
             if (!Current()) throw new OperationCanceledException();
-            if (lease.Touch is not null && action != "touch-up")
-                throw new AutomationException("CONTROL_LOCKED", "Release the active touch before another operation.");
+            if (lease.Touch is not null) await ReleaseContactsAsync(lease, expiredOnly: true);
+            if (action is "touch-down" or "touch-move" or "touch-up" or "touch-batch")
+                return await DispatchContactsAsync(lease, target, Current, action, request, ct);
+            if (lease.Touch is not null)
+                throw new AutomationException("CONTROL_LOCKED", "Release all active touches before another operation.");
             if (action == "key")
             {
                 Supported(target.Device.Capabilities.Keyboard);
@@ -104,58 +108,22 @@ internal sealed partial class AutomationService(IAutomationBackend backend, Auto
                 try { await target.Clipboard!("paste_text", request.Text, ct); }
                 finally { gate.Release(); }
             }
-            else if (action == "touch-up")
-            {
-                if (lease.Touch is null || request.TouchId != lease.TouchId)
-                    throw new AutomationException("INVALID_REQUEST", "Unknown touchId for this control session.", 400);
-                await ReleaseTouchAsync(lease);
-            }
             else
             {
                 Supported(target.Device.Capabilities.Tap);
-                var capturedRoute = target.TouchRoute(Current) ?? throw new AutomationException("CONTROL_NOT_AVAILABLE", "The touch route is unavailable.", 503);
-                MappedTouchRoute? route = null;
-                route = capturedRoute with { SendAsync = async (phase, x, y, token) =>
-                {
-                    if (phase == "down")
-                    {
-                        lease.Touch = route;
-                        lease.TouchDeadline = Stopwatch.GetTimestamp() + 10 * Stopwatch.Frequency;
-                    }
-                    lease.Position = (x, y);
-                    await capturedRoute.SendAsync(phase, x, y, token);
-                    if (phase == "up") { lease.Touch = null; lease.TouchId = null; }
-                } };
-                var geometry = target.Device.Geometry;
-                (double X, double Y) Point(double? x, double? y)
-                {
-                    if (x is null || y is null || !double.IsFinite(x.Value) || !double.IsFinite(y.Value) ||
-                        x < 0 || y < 0 || x >= geometry.Width || y >= geometry.Height || geometry.Width == 0 || geometry.Height == 0)
-                        throw new AutomationException("INVALID_COORDINATE", "Coordinates must lie inside the current capture frame.", 422);
-                    return (x.Value / geometry.Width, y.Value / geometry.Height);
-                }
+                var route = GestureRoute(lease, RequireTouchRoute(target, Current));
                 var points = action switch
                 {
-                    "tap" or "long-press" or "touch-down" => new[] { Point(request.X, request.Y) },
+                    "tap" or "long-press" => new[] { Point(request.X, request.Y) },
                     "swipe" => [Point(request.X1, request.Y1), Point(request.X2, request.Y2)],
                     "touch-path" when request.Points is { Length: >= 2 and <= 256 } => request.Points.Select(p => Point(p?.X, p?.Y)).ToArray(),
                     _ => throw new AutomationException("INVALID_REQUEST", "Unknown action or invalid path (2..256 points required).", 400)
                 };
-                var duration = action is "tap" or "touch-down" ? 0.04 : request.Duration;
-                if (duration is null || !double.IsFinite(duration.Value) || (action is not ("tap" or "touch-down") && duration is < .05 or > 10))
+                var duration = action == "tap" ? 0.04 : request.Duration;
+                if (duration is null || !double.IsFinite(duration.Value) || (action != "tap" && duration is < .05 or > 10))
                     throw new AutomationException("INVALID_DURATION", "Duration must be 0.05..10 seconds.", 422);
                 if (action == "swipe" && points[0] == points[^1])
                     throw new AutomationException("INVALID_COORDINATE", "A swipe must have different endpoints.", 422);
-                if (action == "touch-down")
-                {
-                    lease.Touch = route;
-                    lease.TouchId = Guid.NewGuid().ToString("N");
-                    lease.Position = route.Transform(points[0].X, points[0].Y);
-                    lease.TouchDeadline = Stopwatch.GetTimestamp() + 10 * Stopwatch.Frequency;
-                    try { await route.SendAsync("down", lease.Position.X, lease.Position.Y, ct); }
-                    catch { await ReleaseTouchAsync(lease); throw; }
-                    return new { status = "dispatched", touchId = lease.TouchId };
-                }
                 var gesture = new TouchGesture(Guid.NewGuid(), action == "tap" ? MappedTouchAction.Tap :
                     action == "long-press" ? MappedTouchAction.LongPress : MappedTouchAction.Swipe,
                     points[0].X, points[0].Y, points[^1].X, points[^1].Y, (int)Math.Round(duration.Value * 1000),
@@ -247,12 +215,12 @@ internal sealed partial class AutomationService(IAutomationBackend backend, Auto
         try
         {
             if (!ownership.IsCurrent(lease, allowUnknownGeometry: true)) await ReleaseLeaseAsync(lease);
-            else if (lease.Touch is not null && Stopwatch.GetTimestamp() >= lease.TouchDeadline && await lease.Operation.WaitAsync(0))
+            else if (lease.Touch is not null && await lease.Operation.WaitAsync(0))
             {
                 using var inputOwner = ownership.Use(lease);
                 try
                 {
-                    if (Stopwatch.GetTimestamp() >= lease.TouchDeadline) await ReleaseTouchAsync(lease);
+                    await ReleaseContactsAsync(lease, expiredOnly: true);
                 }
                 finally { lease.Operation.Release(); }
             }
@@ -261,14 +229,6 @@ internal sealed partial class AutomationService(IAutomationBackend backend, Auto
         {
             DiagnosticLogger.Warning("AutomationAPI", "lease_cleanup_failed", ("type", error.GetType().Name));
         }
-    }
-    private static async Task ReleaseTouchAsync(AutomationOwnership.Lease lease)
-    {
-        if (lease.Touch is not { } route) return;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-        await route.SendAsync("up", lease.Position.X, lease.Position.Y, timeout.Token);
-        lease.Touch = null;
-        lease.TouchId = null;
     }
     private async Task ReleaseLeaseAsync(AutomationOwnership.Lease lease)
     {
@@ -286,7 +246,7 @@ internal sealed partial class AutomationService(IAutomationBackend backend, Auto
             {
                 if ((lease.Target.SessionCurrent ?? lease.Target.IsCurrent)())
                 {
-                    await ReleaseTouchAsync(lease);
+                    await ReleaseContactsAsync(lease);
                     if (lease.Target.KeyboardRoute is { } keyboard)
                         lease.KeyboardRelease ??= keyboard.SendAsync(0, [], null);
                 }

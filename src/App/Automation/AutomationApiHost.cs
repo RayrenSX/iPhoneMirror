@@ -201,7 +201,13 @@ internal sealed partial class AutomationApiHost(AutomationService service,
                     Permission("device.control");
                     if (action is "key" or "text") Permission("keyboard.input");
                     if (action == "text") Permission("clipboard.write");
-                    var body = await ReadAsync<AutomationInput>(c);
+                    AutomationInput body;
+                    if (action == "touch-batch")
+                    {
+                        var batch = await ReadAsync<AutomationTouchBatch>(c);
+                        body = new() { Touches = batch.Touches, GeometryVersion = batch.GeometryVersion };
+                    }
+                    else body = await ReadAsync<AutomationInput>(c);
                     return Results.Json(await service.InputAsync(id, principal, Session(c), action, body, c.RequestAborted), statusCode: 202);
                 });
             app.MapGet("/api/v1/devices/{id}/clipboard", async (string id, HttpContext c) =>

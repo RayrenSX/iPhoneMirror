@@ -17,6 +17,69 @@ namespace IPhoneMirror.App.Runtime.Tests;
 
 internal static partial class Program
 {
+    // Explicit hardware test. Keep the listener isolated from saved user settings
+    // and verify that a physical volume change does not unmute local playback.
+    private static int RunUsbVolumeLive()
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var app = new App { IsUiPreviewMode = true, ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.InitializeComponent();
+        var vm = new MainViewModel();
+        var core = (NativeCore)KeyboardField(vm, "_core");
+        var sessions = (DeviceSessionManager)KeyboardField(vm, "_sessions");
+        try
+        {
+            var info = core.GetDevices(true).Single(d => d.ConnectionType == "USB");
+            var device = DeviceViewModel.FromNative(info, DeviceAppearance.Unknown);
+            SetKeyboardField(vm, "_selectedDevice", device);
+            var state = (DeviceCaptureState)KeyboardCall(vm, "GetOrCreateDeviceState", device)!;
+            state.UsbVolumeButtons = true;
+            state.AudioOnDevice = false;
+            state.Volume = 50;
+            state.PlayAudio = false;
+            SetKeyboardField(vm, "_playbackVolume", 50d);
+            SetKeyboardField(vm, "_playAudio", false);
+            var created = core.CreateDeviceSession(device.Udid, 0, 0, 60, false, .5);
+            InteractionAssert(created.Success, created.Message);
+            sessions.SetHandle(state, created.Handle);
+            var monitors = (Dictionary<string, UsbVolumeMonitor>)KeyboardField(vm, "_usbVolumeMonitors");
+            try
+            {
+                var started = System.Diagnostics.Stopwatch.StartNew();
+                var announced = false;
+                while (started.Elapsed < TimeSpan.FromSeconds(120))
+                {
+                    var status = core.GetDeviceSessionStatus(created.Handle!);
+                    KeyboardCall(vm, "ObserveCaptureSession", state, status);
+                    if (!announced && monitors.ContainsKey(device.Udid))
+                    {
+                        Console.WriteLine("USB audio active. Press a device volume button.");
+                        announced = true;
+                    }
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+                    if (vm.UsbVolumeUnavailable) throw new IOException("Volume observer unavailable.");
+                    if (state.Volume == 50) continue;
+                    InteractionAssert(state.Volume == vm.PlaybackVolume && !vm.PlayAudio && !state.PlayAudio,
+                        "Device volume did not match the preview slider or changed mute.");
+                    var monitor = monitors[device.Udid];
+                    state.UsbVolumeButtons = false;
+                    KeyboardCall(vm, "ObserveCaptureSession", state, status);
+                    WaitReviewTask(monitor.Completion, TimeSpan.FromSeconds(8));
+                    InteractionAssert(!monitors.ContainsKey(device.Udid), "Disabled monitor still attached.");
+                    Console.WriteLine($"PASS USB volume 50% -> {state.Volume}%, mute preserved, observer stopped.");
+                    return 0;
+                }
+                throw new TimeoutException("No USB volume change detected.");
+            }
+            finally { WaitReviewTask(sessions.StopAndDestroyAsync(state), TimeSpan.FromSeconds(60)); }
+        }
+        finally
+        {
+            WaitReviewTask(vm.ShutdownAsync(), TimeSpan.FromSeconds(60));
+            app.Shutdown();
+        }
+    }
+
     private static int RunProjectionAudioTests(string output)
     {
         Directory.CreateDirectory(output);
@@ -91,17 +154,22 @@ internal static partial class Program
                 }
                 InteractionAssert(route.IsEnabled && route.SelectedIndex == 0 && buffer.Items.Count == 4,
                     "USB defaults must expose Windows audio with four buffer options.");
+                var buttons = Control<CheckBox>(mainControls, "UsbVolumeCheckBox");
+                InteractionAssert(buttons.IsVisible && buttons.IsChecked == false,
+                    "USB log observation must require an explicit opt-in.");
 
                 app.IsUiPreviewMode = false;
                 try
                 {
                     buffer.SelectedIndex = 1;
                     sync.IsChecked = true;
+                    buttons.IsChecked = true;
                 }
                 finally { app.IsUiPreviewMode = true; }
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
                 InteractionAssert(store.Load().DeviceVideoPreferences[wired.Udid] is
-                    { AudioBuffer: ProjectionAudioBuffer.Low, SyncAudioPreview: true } &&
+                    { AudioBuffer: ProjectionAudioBuffer.Low, SyncAudioPreview: true, UsbVolumeButtons: true } &&
+                    Control<CheckBox>(floatingControls, "UsbVolumeCheckBox").IsChecked == true &&
                     Control<CheckBox>(mainControls, "LipSyncCheckBox").IsChecked == true,
                     "Timing controls must persist and synchronize between settings entrances.");
 
@@ -113,6 +181,15 @@ internal static partial class Program
                             $"OBS switch or status mismatch for {status}.");
                 }
                 CheckObs(false, "BluetoothObsOff");
+                foreach (var hidden in new[] { true, false })
+                {
+                    app.RefreshInterfaceDescriptionVisibility(hidden);
+                    foreach (var panel in new[] { mainControls, floatingControls })
+                        InteractionAssert(Control<TextBlock>(panel, "UsbVolumeHelp").Visibility ==
+                            (hidden ? Visibility.Collapsed : Visibility.Visible) &&
+                            Control<CheckBox>(panel, "UsbVolumeCheckBox").IsVisible,
+                            "Hiding descriptions must preserve the USB volume switch in both windows.");
+                }
                 app.RefreshInterfaceDescriptionVisibility(hidden: true);
                 route.SelectedIndex = 1;
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
@@ -192,6 +269,8 @@ internal static partial class Program
                 capture.IsStarting = false;
 
                 Select(wireless);
+                InteractionAssert(!buttons.IsVisible && !vm.UsbVolumeButtons,
+                    "AirPlay must not borrow a USB volume observer.");
                 InteractionAssert(!route.IsEnabled && volume.IsEnabled && buffer.IsEnabled &&
                     route.SelectedIndex == 0 && buffer.SelectedIndex == 0,
                     "AirPlay must keep Windows playback controls and use independent preferences.");

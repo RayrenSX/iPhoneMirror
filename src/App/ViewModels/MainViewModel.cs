@@ -1999,6 +1999,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         _virtualCamera.StatusChanged += OnMediaOutputStatusChanged;
         _sessions.SessionHandleChanged += (udid, handle) =>
         {
+            StopUsbVolumeMonitor(udid);
             CaptureEvents.SetStreaming(udid, false);
             ClearUsbOrientationNotice(udid);
             if (!_disposed) RefreshSourceCardMirroring(udid);
@@ -9246,6 +9247,10 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         _imageSettingsWindows.Clear();
         _disposed = true;
         _shutdownCancellation.Cancel();
+        var monitors = _usbVolumeMonitors.Values.ToArray();
+        foreach (var udid in _usbVolumeMonitors.Keys.ToArray()) StopUsbVolumeMonitor(udid);
+        await AwaitShutdownStageAsync("stop_usb_volume", Task.WhenAll(monitors.Select(m => m.Completion)),
+            TimeSpan.FromSeconds(3));
         // The independent settings adapter probe may also be in a non-cancellable
         // vendor SDK call. Cancellation only prevents the next call, not this one.
         var frameWork = Task.WhenAll(_frameLoadTask ?? Task.CompletedTask, _adapterProbe ?? Task.CompletedTask);

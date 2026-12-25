@@ -2503,6 +2503,9 @@ Pair, select and save.</system:String>
     <system:String x:Key="ProjectionAudioWindowsHint">Phone audio is sent to Windows. Adjust local playback below.</system:String>
     <system:String x:Key="ProjectionAudioDeviceRequested">Requested playback on the phone</system:String>
     <system:String x:Key="ProjectionAudioWindowsRequested">Requested playback on Windows</system:String>
+    <system:String x:Key="UsbVolumeButtons">Use device volume buttons (experimental)</system:String>
+    <system:String x:Key="UsbVolumeButtonsDescription">During USB mirroring, read the trusted device’s system log to adjust its playback volume on this PC. Logs are not saved. Some system versions may be unsupported.</system:String>
+    <system:String x:Key="UsbVolumeUnavailable">Volume buttons are unavailable. Use the volume slider on the PC.</system:String>
     <system:String x:Key="ProjectionAudioSync">Lip sync</system:String>
     <system:String x:Key="ProjectionAudioBuffer">Playback buffer</system:String>
     <system:String x:Key="ProjectionAudioBufferAuto">Automatic</system:String>

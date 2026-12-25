@@ -47,6 +47,40 @@ $headers = @{ 'X-API-Key' = $env:IPHONEMIRROR_API_KEY }
 (Invoke-RestMethod "$api/devices" -Headers $headers).devices
 ```
 
+## 按住并连续拖动
+
+确认设备状态中的 `capabilities.touchMove` 为 `true`。使用有 `device.control` 权限的密钥，向 `POST /api/v1/devices/{id}/control/acquire` 发送 `{"durationSeconds":30}`，将返回的 `sessionToken` 放入后续请求的 `X-Control-Session` 请求头，并继续携带 `X-API-Key`。
+
+以下路径均以 `/api/v1/devices/{id}/input/` 开头。按顺序发送 POST 请求，每次收到 HTTP 202 后再发下一条。将示例中的 `returned-id` 替换为按下时返回的 `touchId`。
+
+| 操作 | 路径末段 | JSON 请求体 |
+|---|---|---|
+| 按下 | `touch-down` | `{"x":500,"y":800}` |
+| 移动，可重复调用 | `touch-move` | `{"touchId":"returned-id","x":510,"y":500}` |
+| 在最后位置抬起 | `touch-up` | `{"touchId":"returned-id"}` |
+
+`x`、`y` 是以截图左上角为原点的绝对像素坐标。可附带 `geometryVersion` 校验画面版本。坐标越界返回 422，触点留在原位。无效或过期的 `touchId` 返回 400。
+
+按下后 10 秒没有成功移动会自动抬起。每次成功移动都会重新计时，控制租约仍需单独续期。租约到期或释放时也会抬起。结束时在 `finally` 中调用 `POST /api/v1/devices/{id}/control/release` 释放租约。
+
+## 多指触控
+
+通过 `GET /api/v1/devices/{id}/status` 读取 `capabilities.maxTouchPoints`。Universal HID 最多支持 5 指，Indigo 支持 1 指，0 表示当前无法使用绝对坐标触控。可连续调用 `touch-down`，每次都会得到独立的 `touchId`。使用对应的 ID 即可单独移动或抬起某一指。点击、滑动、按键或输入文字前，请先抬起所有手指。
+
+当 `capabilities.touchBatch` 为 `true` 时，使用 `POST /api/v1/devices/{id}/input/touch-batch` 一次提交 1 至 5 个动作。下面的双指放大示例共发送三次请求，每行是一个请求体。沿用同一组 `X-API-Key` 和 `X-Control-Session`，每次收到 HTTP 202 后再发下一条。
+
+```jsonl
+{"touches":[{"action":"down","x":300,"y":500},{"action":"down","x":500,"y":500}]}
+{"touches":[{"action":"move","touchId":"A","x":250,"y":500},{"action":"move","touchId":"B","x":550,"y":500}]}
+{"touches":[{"action":"up","touchId":"A"},{"action":"up","touchId":"B"}]}
+```
+
+返回示例为 `{"status":"dispatched","touchIds":["A","B"]}`。用第一条响应中的实际 ID 替换后续请求中的 A 和 B。`touchIds` 与请求动作顺序一一对应，按下时生成新 ID，移动和抬起时返回传入的 ID。可在 `touches` 同级附带 `geometryVersion`，也可以在一批中混合不同动作。多指移动会一起发送，换指时底层先抬起再按下。
+
+每个触点独立计算 10 秒空闲时间，未列出的手指保持原位，计时不变。租约结束时会释放全部触点。若发送失败且结果未知，服务会尝试抬起全部手指。
+
+整批动作通过校验后才会发送。无效、过期或同一批内重复的 ID 返回 400，坐标越界或通道不支持批量操作返回 422，超过同时按住的触点上限返回 409。批量请求使用普通限流额度，遇到限流时仍可使用单指 `touch-up` 或 `control/release` 的独立释放额度。
+
 ## 等待画面文字
 
 投屏期间，使用带有 `screen.capture` 权限的密钥调用 `POST /api/v1/devices/{id}/ocr`，请求体为 `{"text":"确认"}`。每次查询识别一帧。仅唯一匹配时 `matched` 为真，`x`、`y` 为归一化中心坐标。响应还包含 `geometryVersion`。此接口不会触发点击。

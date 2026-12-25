@@ -83,7 +83,17 @@ internal sealed partial class MainViewModel
 
     internal MappedTouchRoute? CaptureTouchRoute(string? targetUdid, Func<bool> isCurrent,
         Func<double, double, (double X, double Y)> transform, bool requireSelection = false,
-        bool automation = false, bool edgeSwipe = false)
+        bool edgeSwipe = false)
+    {
+        var route = CaptureTouchBatchRoute(targetUdid, isCurrent, transform, requireSelection);
+        if (route is null) return null;
+        var pointerId = route.NextPointerId();
+        return new(route.Target, route.IsCurrent, (action, x, y, token) =>
+            route.SendAsync([new TouchPoint(pointerId, action, x, y) { EdgeSwipe = edgeSwipe }], token), transform);
+    }
+
+    private TouchBatchRoute? CaptureTouchBatchRoute(string? targetUdid, Func<bool> isCurrent,
+        Func<double, double, (double X, double Y)> transform, bool requireSelection = false, bool automation = false)
     {
         if (targetUdid is null) return null;
         var humanGuard = automation ? (Func<bool>)(() => true) : AutomationHumanGuard(targetUdid);
@@ -103,18 +113,25 @@ internal sealed partial class MainViewModel
             (!requireSelection || DeviceViewModel.UdidEquals(SelectedDevice?.Udid, control.DeviceUdid)) &&
             (ReferenceEquals(control.WiredBridge, bridge) || ReferenceEquals(control.WirelessBridge, bridge)) && isCurrent();
         if (!Current()) return null;
-        var pointerId = Interlocked.Increment(ref _nextTouchPointerId);
-        return new(control.DeviceUdid, Current, async (action, x, y, token) =>
+        return new(control.DeviceUdid, Current, () => Interlocked.Increment(ref _nextTouchPointerId), async (points, token) =>
         {
+            var releasing = points.All(p => p.Action == "up");
             if (!SameSession()) throw new OperationCanceledException();
-            if (action != "up" && !Current()) throw new OperationCanceledException();
+            if (!releasing && !Current()) throw new OperationCanceledException();
             // Every gesture keeps its own ID, including cleanup after focus loss.
             // Recheck focus, selection and geometry inside the writer lock;
             // they can change while a down/move waits behind another packet.
             // The transport deliberately exempts cleanup releases from this guard.
-            await SendRoutedTouchAsync(bridge, action, x, y, pointerId, token,
-                () => Current() && !token.IsCancellationRequested, bridgeGeneration, edgeSwipe);
-            if (action != "up" && !Current()) throw new OperationCanceledException();
+            bool CanSend()
+            {
+                var allowed = Current() && !token.IsCancellationRequested;
+                // A dropped API frame cannot be acknowledged as dispatched.
+                if (automation && !allowed) throw new OperationCanceledException();
+                return allowed;
+            }
+            await bridge.SendTouchBatchAsync(points, DateTimeOffset.UtcNow.ToUnixTimeNanoseconds(),
+                Interlocked.Increment(ref _usbTouchSequence), token, CanSend, bridgeGeneration, requireAllContacts: automation);
+            if (!releasing && !Current()) throw new OperationCanceledException();
         }, transform);
     }
 }

@@ -37,6 +37,13 @@ internal sealed class AutomationOwnership
         private Action? _release = release;
         public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
     }
+    internal sealed class Contact(int pointerId)
+    {
+        internal string Id { get; } = Guid.NewGuid().ToString("N");
+        internal int PointerId { get; } = pointerId;
+        internal (double X, double Y) Position;
+        internal long Deadline;
+    }
     internal sealed class Lease(string physicalId, string principal, string token, AutomationTarget target)
     {
         internal string PhysicalId { get; } = physicalId;
@@ -49,10 +56,9 @@ internal sealed class AutomationOwnership
         internal long Deadline;
         internal DateTimeOffset ExpiresAt;
         internal bool Releasing;
-        internal MappedTouchRoute? Touch;
-        internal string? TouchId;
-        internal (double X, double Y) Position;
-        internal long TouchDeadline;
+        // Only access Contacts while holding Operation. Retain the original route through cleanup.
+        internal TouchBatchRoute? Touch;
+        internal Dictionary<string, Contact> Contacts { get; } = new(StringComparer.Ordinal);
         internal Task? KeyboardRelease;
     }
 

@@ -2503,6 +2503,9 @@
     <system:String x:Key="ProjectionAudioWindowsHint">手机声音传到 Windows。在下方调节电脑播放。</system:String>
     <system:String x:Key="ProjectionAudioDeviceRequested">已请求切换到手机播放</system:String>
     <system:String x:Key="ProjectionAudioWindowsRequested">已请求切换到 Windows 播放</system:String>
+    <system:String x:Key="UsbVolumeButtons">用设备音量键调节投屏音量（实验性）</system:String>
+    <system:String x:Key="UsbVolumeButtonsDescription">USB 投屏时，从已信任设备的系统日志中识别音量按键，仅调节这台设备在电脑上的播放音量。不会保存日志。部分系统版本可能不支持。</system:String>
+    <system:String x:Key="UsbVolumeUnavailable">暂时无法监听音量键，请使用电脑上的音量滑块。</system:String>
     <system:String x:Key="ProjectionAudioSync">音画同步</system:String>
     <system:String x:Key="ProjectionAudioBuffer">播放缓冲</system:String>
     <system:String x:Key="ProjectionAudioBufferAuto">自动</system:String>

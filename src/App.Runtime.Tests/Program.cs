@@ -50,6 +50,7 @@ internal static partial class Program
             if (args is ["--wired-readiness-review", var wiredReadinessOutput])
                 return RunWiredReadinessReview(wiredReadinessOutput);
             if (args is ["--projection-audio", var audioOutput]) return RunProjectionAudioTests(audioOutput);
+            if (args is ["--usb-volume-live"]) return RunUsbVolumeLive();
             if (Environment.GetEnvironmentVariable("IPHONE_MIRROR_TEST_RECEIVER") is { } fixture)
             {
                 if (args is ["--check-runtime"]) return fixture == "probe-failure" ? 42 : 0;

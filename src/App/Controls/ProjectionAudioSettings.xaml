@@ -58,6 +58,20 @@
                                    TextAlignment="Right" FontWeight="SemiBold" VerticalAlignment="Center"
                                    Foreground="{DynamicResource AccentBrush}"/>
                     </Grid>
+                    <StackPanel x:Name="UsbVolumeOptions" Visibility="{Binding ShowUsbVolumeButtons, Converter={StaticResource VisibleWhen}}">
+                        <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
+                        <CheckBox x:Name="UsbVolumeCheckBox" Style="{DynamicResource SettingsSwitchRow}"
+                                  AutomationProperties.AutomationId="UsbVolumeButtons"
+                                  IsEnabled="{Binding CanConfigureProjectionAudio}"
+                                  IsChecked="{Binding UsbVolumeButtons, Mode=TwoWay}">
+                            <TextBlock Text="{DynamicResource UsbVolumeButtons}" TextWrapping="Wrap"/>
+                        </CheckBox>
+                        <TextBlock x:Name="UsbVolumeHelp" Text="{DynamicResource UsbVolumeButtonsDescription}"
+                                   Style="{StaticResource SettingsDescription}" Margin="12,0,12,10"/>
+                        <TextBlock Text="{DynamicResource UsbVolumeUnavailable}" TextWrapping="Wrap"
+                                   Visibility="{Binding UsbVolumeUnavailable, Converter={StaticResource VisibleWhen}}"
+                                   Margin="12,0,12,10"/>
+                    </StackPanel>
                     <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
                     <CheckBox x:Name="LipSyncCheckBox" Style="{DynamicResource SettingsSwitchRow}"
                               AutomationProperties.AutomationId="ProjectionAudioSync"

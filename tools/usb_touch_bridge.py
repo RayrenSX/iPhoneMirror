@@ -7183,7 +7183,18 @@ def main() -> int:
                         help='Read-only LAN inventory using existing pairing records; JSON request on stdin')
     parser.add_argument('--usb-health', action='store_true',
                         help='Read one battery sample from a trusted USB device; JSON request on stdin')
+    parser.add_argument('--observe-usb-volume', metavar='UDID',
+                        help='Watch volume steps on an existing wired mirror until stdin closes')
     args = parser.parse_args()
+    if args.observe_usb_volume is not None:
+        if len(sys.argv) != 3 or sys.argv[1] != '--observe-usb-volume' or not args.observe_usb_volume:
+            parser.error('--observe-usb-volume requires a device ID and no other operation')
+        from iostouch.usb_volume import observe
+        try:
+            asyncio.run(observe(args.observe_usb_volume, BridgeChannel()))
+        except Exception:
+            return 1
+        return 0
     if args.usb_health:
         if len(sys.argv) != 2:
             parser.error('--usb-health is a standalone operation')

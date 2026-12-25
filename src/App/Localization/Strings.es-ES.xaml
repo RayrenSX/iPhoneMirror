@@ -2484,6 +2484,9 @@
     <system:String x:Key="ProjectionAudioWindowsHint">El audio del teléfono se envía a Windows. Ajusta la reproducción local abajo.</system:String>
     <system:String x:Key="ProjectionAudioDeviceRequested">Se solicitó la reproducción en el teléfono</system:String>
     <system:String x:Key="ProjectionAudioWindowsRequested">Se solicitó la reproducción en Windows</system:String>
+    <system:String x:Key="UsbVolumeButtons">Usar los botones de volumen del dispositivo (experimental)</system:String>
+    <system:String x:Key="UsbVolumeButtonsDescription">Durante la duplicación USB, se lee el registro del sistema del dispositivo de confianza para ajustar su volumen en el PC. No se guarda el registro. Algunas versiones del sistema podrían no ser compatibles.</system:String>
+    <system:String x:Key="UsbVolumeUnavailable">Los botones de volumen no están disponibles. Usa el control de volumen del PC.</system:String>
     <system:String x:Key="ProjectionAudioSync">Sincronización de audio y vídeo</system:String>
     <system:String x:Key="ProjectionAudioBuffer">Búfer de reproducción</system:String>
     <system:String x:Key="ProjectionAudioBufferAuto">Automático</system:String>

@@ -10,6 +10,7 @@ internal sealed partial class MainViewModel
 
     private void ObserveCaptureSession(DeviceCaptureState state, NativeCaptureStatus status)
     {
+        ObserveUsbVolumeButtons(state, status);
         if (state.IsStopping || !state.HasSession || DeviceViewModel.IsMediaCastUdid(state.Udid)) return;
         // Match the API's capturing flag, independent of preview size and foreground selection.
         CaptureEvents.SetStreaming(state.Udid, status.State == CaptureState.Streaming);

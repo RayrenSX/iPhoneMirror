@@ -4,8 +4,12 @@
         <h1 id="headline">{{heroFirst}} <span>{{heroSecond}}</span></h1>
         <p class="hero-description">{{heroBody}}</p>
         <div class="hero-actions">
-          <a class="button button-primary" href="{{repository}}/releases">{{downloadIcon}} {{heroDownload}}</a>
+          <a class="button button-primary" href="{{repository}}/releases/latest">{{downloadIcon}} {{heroDownload}}</a>
           <a class="button button-outline" href="{{guideUrl}}">{{bookIcon}} {{guide}}</a>
+        </div>
+        <div class="release-links">
+          <a href="{{repository}}/releases">{{githubReleases}} {{externalIcon}}</a>
+          <a hidden data-cn href="{{gitee}}/releases">{{giteeReleases}} {{externalIcon}}</a>
         </div>
       </div>
       <a class="product-shot" href="{{base}}assets/mirract-usb-live.png">
@@ -48,7 +52,11 @@
           <h2 id="download-title">{{downloadTitle}}</h2>
           <p class="download-platform">{{platform}}</p>
           <p>{{downloadBody}}</p>
+          <div class="release-links">
+            <a href="{{repository}}/releases">{{githubReleases}} {{externalIcon}}</a>
+            <a hidden data-cn href="{{gitee}}/releases">{{giteeReleases}} {{externalIcon}}</a>
+          </div>
         </div>
-        <a class="button button-white" href="{{repository}}/releases">{{releases}} {{externalIcon}}</a>
+        <a class="button button-white" href="{{repository}}/releases/latest">GitHub · {{releases}} {{externalIcon}}</a>
       </div>
     </section>

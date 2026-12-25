@@ -1,17 +1,17 @@
 <UserControl x:Class="IPhoneMirror.App.Controls.FrameInterpolationSettings"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             IsEnabled="{Binding CanChangeDecoderPipeline}">
+             xmlns:controls="clr-namespace:IPhoneMirror.App.Controls">
     <StackPanel>
-        <Border Height="1" Background="{DynamicResource BorderSoftBrush}" Margin="0,0,0,10"/>
         <CheckBox x:Name="EnableInterpolation" MinHeight="30" Padding="0"
+                  IsEnabled="{Binding CanChangeDecoderPipeline}"
                   AutomationProperties.AutomationId="EnableInterpolation"
                   AutomationProperties.Name="{DynamicResource FrameInterpolationLabel}"
                   IsChecked="{Binding InterpolationEnabled, Mode=TwoWay}">
             <TextBlock Text="{DynamicResource FrameInterpolationLabel}" Style="{DynamicResource ControlSectionTitle}"
                        VerticalAlignment="Center"/>
         </CheckBox>
-        <StackPanel x:Name="InterpolationOptions">
+        <StackPanel x:Name="InterpolationOptions" IsEnabled="{Binding CanChangeDecoderPipeline}">
             <StackPanel.Style>
                 <Style TargetType="StackPanel">
                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -202,5 +202,7 @@
                 </TextBlock.Style>
             </TextBlock>
         </StackPanel>
+        <!-- Compatibility is global. Keep recovery and disable available without a selected device. -->
+        <controls:DlssCompatibilitySettings x:Name="DlssCompatibilityPanel" Margin="0,12,0,0"/>
     </StackPanel>
 </UserControl>

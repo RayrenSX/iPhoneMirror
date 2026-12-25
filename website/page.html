@@ -16,6 +16,7 @@
   <script src="{{base}}site.js?v={{jsVersion}}" defer></script>
 </head>
 <body>
+  {{icons}}
   <a class="skip" href="#main">{{skip}}</a>
   <header class="header">
     <div class="wrap header-inner">
@@ -43,9 +44,11 @@
     <a class="brand" href="{{homeUrl}}"><img src="{{base}}assets/mirract.png" alt="" width="32" height="32" loading="lazy">Mirract</a>
     <nav aria-label="{{footerNav}}">
       <a href="{{repository}}">GitHub</a>
+      <a hidden data-cn href="{{gitee}}">Gitee</a>
       <a href="{{guideUrl}}">{{guide}}</a>
       <a href="{{supportUrl}}">{{support}}</a>
       <a href="{{repository}}/blob/main/LICENSE">{{license}}</a>
+      <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">浙ICP备2026115059号-1</a>
     </nav>
   </footer>
 </body>

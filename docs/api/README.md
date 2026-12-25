@@ -104,7 +104,31 @@ and [application management](../../src/App/MainWindow.AutomationManagement.cs).
 
 Manual held input/in-flight writes prevent acquisition. During an API lease, conflicting UI, mapping and shortcut device input is rejected through shared admission. Other devices have independent leases. Concurrent API input to a busy device gets 409 instead of an unbounded queue. Release/cancellation uses a separate path so it can cancel a long gesture.
 
-`touch-down` returns a `touchId`. Release with `touch-up { "touchId": "..." }`. A held touch blocks other gestures and expires after 10 seconds or earlier lease expiry. Cancellation/revocation cleans the captured session; it never releases contacts on a replacement transport. Failed cleanup leaves ownership closed until cleanup/recovery, rather than granting conflicting control.
+### Interactive drag
+
+Check `capabilities.touchMove` on the device. With `device.control`, send these requests sequentially under the same lease. Wait for each `202` response before sending the next point.
+
+1. POST `input/touch-down` with `{"x":500,"y":800}` and save the returned `touchId`.
+2. POST `input/touch-move` with `{"touchId":"returned-id","x":510,"y":500}` for each new absolute position in capture pixels. Each call moves the same contact once without lifting. You can include the leased `geometryVersion`.
+3. POST `input/touch-up` with `{"touchId":"returned-id"}` to lift at the last position.
+
+### Multiple fingers
+
+Read `capabilities.maxTouchPoints` from device status. The limit is 5 on Universal HID, 1 on Indigo and 0 when absolute touch is unavailable. Each `touch-down` returns a separate ID. You can move or release any one of them with the single-contact endpoints above. Finish all contacts before taps, swipes, paths, key or text input.
+
+When `capabilities.touchBatch` is true, send 1–5 changes per POST to `/api/v1/devices/{id}/input/touch-batch`. Here is a two-finger spread. Send each line as a separate JSON body with the same `X-API-Key` and `X-Control-Session`. Wait for HTTP 202 before sending the next line.
+
+```jsonl
+{"touches":[{"action":"down","x":300,"y":500},{"action":"down","x":500,"y":500}]}
+{"touches":[{"action":"move","touchId":"A","x":250,"y":500},{"action":"move","touchId":"B","x":550,"y":500}]}
+{"touches":[{"action":"up","touchId":"A"},{"action":"up","touchId":"B"}]}
+```
+
+The response is `{"status":"dispatched","touchIds":["A","B"]}`. Substitute the actual IDs from the first response. Each result corresponds to the action at the same index. A down allocates a new ID. Move and up echo the supplied ID. You can mix actions in one request and include `geometryVersion` alongside `touches`. The bridge sends simultaneous moves together. When replacing fingers it applies releases before new presses.
+
+Each contact expires after 10 seconds without a successful move. Omitted contacts keep their position and deadline. Renew the lease separately. Expiry or release of the lease lifts all fingers on the original transport. On an uncertain write the service attempts to lift all contacts. Failed cleanup keeps ownership locked until recovery.
+
+The service validates the whole request before dispatch. Invalid, expired or repeated IDs return 400. Out-of-bounds coordinates and unsupported batch input return 422. Exceeding the active contact limit returns 409. Batch calls use the general request budget. Individual `touch-up` and `control/release` retain a separate cleanup budget.
 
 ## Endpoints
 
@@ -122,7 +146,9 @@ Manual held input/in-flight writes prevent acquisition. During an API lease, con
 | POST | `/devices/{id}/input/tap` | `{x:500,y:800}` |
 | POST | `/devices/{id}/input/long-press` | `{x:500,y:800,duration:1.5}` |
 | POST | `/devices/{id}/input/touch-down` | `{x:500,y:800}` → touchId |
+| POST | `/devices/{id}/input/touch-move` | `{touchId:"...",x:510,y:500}` → 202 dispatched |
 | POST | `/devices/{id}/input/touch-up` | `{touchId:"..."}` |
+| POST | `/devices/{id}/input/touch-batch` | [1–5 changes](#multiple-fingers) → `{status:"dispatched",touchIds:[...]}` |
 | POST | `/devices/{id}/input/swipe` | `{x1:500,y1:800,x2:500,y2:200,duration:0.5}` |
 | POST | `/devices/{id}/input/touch-path` | `{points:[{x:500,y:800},{x:510,y:500}],duration:0.8}` |
 | POST | `/devices/{id}/input/key` | `{key:"ENTER"}` |

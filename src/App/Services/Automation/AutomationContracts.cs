@@ -2,9 +2,12 @@ using IPhoneMirror.App.Interop;
 
 namespace IPhoneMirror.App.Services.Automation;
 
-internal sealed record AutomationCapabilities(bool Tap, bool LongPress, bool TouchDown, bool TouchUp,
+internal sealed record AutomationCapabilities(bool Tap, bool LongPress, bool TouchDown, bool TouchMove, bool TouchUp,
     bool Swipe, bool TouchPath, bool Keyboard, bool TextInput, bool ClipboardRead, bool ClipboardWrite,
-    bool Screenshot);
+    bool Screenshot, int MaxTouchPoints)
+{
+    public bool TouchBatch => MaxTouchPoints > 1;
+}
 internal sealed record AutomationGeometry(uint Width, uint Height, string Version,
     string CoordinateSpace = "capturePixels");
 internal sealed record AutomationScreenshot(byte[] Png, AutomationGeometry Geometry)
@@ -18,8 +21,7 @@ internal sealed record AutomationDevice(string Id, string Name, string? Model, s
     string Connection, bool Online, bool ControlAvailable, Guid? BindingProfileId,
     string? ControlTransport, bool Capturing, AutomationGeometry Geometry, AutomationCapabilities Capabilities);
 internal sealed record AutomationTarget(AutomationDevice Device, string SourceId, string PhysicalId,
-    Func<bool?> CheckCurrent, Func<(double X, double Y), (double X, double Y)> Transform,
-    Func<Func<bool>, MappedTouchRoute?> TouchRoute, DirectKeyboardRoute? KeyboardRoute,
+    Func<bool?> CheckCurrent, Func<Func<bool>, TouchBatchRoute?> TouchRoute, DirectKeyboardRoute? KeyboardRoute,
     Func<string, string?, CancellationToken, Task<string?>>? Clipboard)
 {
     // A busy capture can temporarily withhold geometry. Input requires a verified match.
@@ -41,6 +43,8 @@ internal interface IAutomationBackend
 }
 
 internal sealed record AutomationPoint(double? X, double? Y);
+internal sealed record AutomationTouch(string? Action, string? TouchId = null, double? X = null, double? Y = null);
+internal sealed record AutomationTouchBatch(AutomationTouch[]? Touches, string? GeometryVersion);
 internal sealed record AutomationInput
 {
     public double? X { get; init; }
@@ -54,6 +58,7 @@ internal sealed record AutomationInput
     public string? Key { get; init; }
     public string? Text { get; init; }
     public string? TouchId { get; init; }
+    internal AutomationTouch[]? Touches { get; init; }
     public string? GeometryVersion { get; init; }
 }
 

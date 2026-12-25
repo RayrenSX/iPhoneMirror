@@ -2503,6 +2503,9 @@
     <system:String x:Key="ProjectionAudioWindowsHint">手機聲音傳到 Windows。可在下方調校電腦播放。</system:String>
     <system:String x:Key="ProjectionAudioDeviceRequested">已要求切換至手機播放</system:String>
     <system:String x:Key="ProjectionAudioWindowsRequested">已要求切換至 Windows 播放</system:String>
+    <system:String x:Key="UsbVolumeButtons">用裝置音量鍵調校投影音量（實驗性）</system:String>
+    <system:String x:Key="UsbVolumeButtonsDescription">USB 投影時，從已信任裝置的系統記錄辨識音量鍵，只調校此裝置在電腦上的播放音量。不會儲存記錄。部分系統版本可能不支援。</system:String>
+    <system:String x:Key="UsbVolumeUnavailable">暫時無法接收音量鍵操作，請使用電腦上的音量滑桿。</system:String>
     <system:String x:Key="ProjectionAudioSync">聲畫同步</system:String>
     <system:String x:Key="ProjectionAudioBuffer">播放緩衝</system:String>
     <system:String x:Key="ProjectionAudioBufferAuto">自動</system:String>

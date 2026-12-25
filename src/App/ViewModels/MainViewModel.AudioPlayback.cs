@@ -1,6 +1,7 @@
 using IPhoneMirror.App.Interop;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Models;
+using IPhoneMirror.App.Services;
 
 namespace IPhoneMirror.App.ViewModels;
 
@@ -66,8 +67,74 @@ internal sealed partial class MainViewModel
             var state = GetOrCreateDeviceState(device);
             if (!ApplyProjectionAudio(state, (uint)state.AudioBuffer, state.SyncAudioPreview, value)) return;
             state.AudioOnDevice = value;
+            if (value) StopUsbVolumeMonitor(state.Udid);
             NotifyProjectionAudio();
         }
+    }
+
+    private readonly Dictionary<string, UsbVolumeMonitor> _usbVolumeMonitors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _usbVolumeUnavailable = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool ShowUsbVolumeButtons => SelectedDevice is { IsWireless: false, IsMediaCast: false } &&
+        !SelectedUsesCoreDeviceAudio;
+    public bool UsbVolumeUnavailable => SelectedDevice is { } device && _usbVolumeUnavailable.Contains(device.Udid);
+
+    public bool UsbVolumeButtons
+    {
+        get => ShowUsbVolumeButtons && CurrentDeviceSession?.UsbVolumeButtons == true;
+        set
+        {
+            if (!ShowUsbVolumeButtons || !CanConfigureProjectionAudio || value == UsbVolumeButtons ||
+                SelectedDevice is not { } device) return;
+            var state = GetOrCreateDeviceState(device);
+            state.UsbVolumeButtons = value;
+            if (!value) StopUsbVolumeMonitor(state.Udid);
+            if (!PersistDeviceVideoPreferences(state) && value) state.UsbVolumeButtons = false;
+            OnPropertyChanged();
+        }
+    }
+
+    private void StopUsbVolumeMonitor(string udid)
+    {
+        if (_usbVolumeMonitors.Remove(udid, out var monitor)) monitor.Dispose();
+        if (_usbVolumeUnavailable.Remove(udid)) OnPropertyChanged(nameof(UsbVolumeUnavailable));
+    }
+
+    private void ObserveUsbVolumeButtons(DeviceCaptureState state, NativeCaptureStatus status)
+    {
+        if (!state.UsbVolumeButtons || _disposed || state.IsStopping || !state.HasSession || state.AudioOnDevice ||
+            state.ExternalCapture is not null || DeviceViewModel.IsWirelessUdid(state.Udid) ||
+            DeviceViewModel.IsMediaCastUdid(state.Udid) ||
+            status.State != CaptureState.Streaming || status.AudioPackets == 0 ||
+            state.Handle is not { } handle)
+        {
+            if (_usbVolumeMonitors.Count != 0) StopUsbVolumeMonitor(state.Udid);
+            return;
+        }
+        if (_usbVolumeMonitors.ContainsKey(state.Udid)) return;
+        var dispatcher = System.Windows.Application.Current.Dispatcher;
+        UsbVolumeMonitor? monitor = null;
+        bool Current() => IsCurrentSession(state, handle) && state.UsbVolumeButtons &&
+            !state.AudioOnDevice && state.ExternalCapture is null &&
+            _usbVolumeMonitors.TryGetValue(state.Udid, out var active) && ReferenceEquals(active, monitor);
+        monitor = new UsbVolumeMonitor(state.Udid, step => dispatcher.InvokeAsync(() =>
+        {
+            if (!Current()) return;
+            var volume = Math.Clamp(state.Volume + step * 6.25, 0, 100);
+            if (volume == state.Volume) return;
+            var result = InvokeDeviceSetting(() => _core.SetDeviceAudioVolume(handle, volume / 100));
+            if (!result.Success) return;
+            state.Volume = volume;
+            if (!ReferenceEquals(CurrentDeviceSession, state)) return;
+            _playbackVolume = volume;
+            OnPropertyChanged(nameof(PlaybackVolume));
+        }), unavailable => dispatcher.InvokeAsync(() =>
+        {
+            if (!Current()) return;
+            if (unavailable ? _usbVolumeUnavailable.Add(state.Udid) : _usbVolumeUnavailable.Remove(state.Udid))
+                OnPropertyChanged(nameof(UsbVolumeUnavailable));
+        }));
+        _usbVolumeMonitors.Add(state.Udid, monitor);
     }
 
     public bool ProjectionAudioSync
@@ -122,6 +189,9 @@ internal sealed partial class MainViewModel
         OnPropertyChanged(nameof(CanConfigureProjectionAudio));
         OnPropertyChanged(nameof(CanSelectDeviceAudio));
         OnPropertyChanged(nameof(ShowWindowsAudioControls));
+        OnPropertyChanged(nameof(ShowUsbVolumeButtons));
+        OnPropertyChanged(nameof(UsbVolumeButtons));
+        OnPropertyChanged(nameof(UsbVolumeUnavailable));
         OnPropertyChanged(nameof(ProjectionAudioRouteIndex));
         OnPropertyChanged(nameof(ProjectionAudioSync));
         OnPropertyChanged(nameof(ProjectionAudioBufferIndex));

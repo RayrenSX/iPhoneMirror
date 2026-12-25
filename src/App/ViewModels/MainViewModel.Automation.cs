@@ -109,18 +109,17 @@ internal sealed partial class MainViewModel : IAutomationBackend
             var dto = new AutomationDevice(id, device.Name, device.ProductType, device.OsVersion,
                 device.AutomationConnection, online, keyboard is not null && binding is not null,
                 profile?.Id, keyboard?.Transport, capturing, geometry,
-                new(touching, touching, touching, touching, touching, touching, keyboardAvailable,
+                new(touching, touching, touching, touching, touching, touching, touching, keyboardAvailable,
                     clipboard && keyboard?.PasteTextAsync is not null, clipboard, clipboard,
-                    capturing && width > 0 && height > 0 && status?.IsVideoFramePending != true));
+                    capturing && width > 0 && height > 0 && status?.IsVideoFramePending != true,
+                    !touching ? 0 : bridge!.AuthMode == "indigo" ? 1 : CoreDeviceTouchProtocol.MaxSlots));
             // Capture the route on its owner thread. Workers use only the guarded
             // delegates, never enumerate WPF collections to choose a target.
             Func<bool>? admitted = null;
-            var route = CaptureTouchRoute(device.Udid, () => Current() && admitted?.Invoke() != false,
+            var route = CaptureTouchBatchRoute(device.Udid, () => Current() && admitted?.Invoke() != false,
                 (x, y) => BluetoothMouseOrientationMapper.MapNormalized(x, y, width, height, 0,
                     portrait, landscape, reverseX, reverseY), automation: true);
             return new AutomationTarget(dto, device.Udid, physical, CheckCurrent,
-                p => BluetoothMouseOrientationMapper.MapNormalized(p.X, p.Y, width, height, 0,
-                    portrait, landscape, reverseX, reverseY),
                 guard => { admitted = guard; return route; }, keyboard,
                 bridge is null || !clipboard ? null : (kind, text, token) =>
                     bridge.AutomationClipboardAsync(kind, text, Current, token)) {

@@ -6,6 +6,8 @@ export const topics = [
 
 export const handbook = {
   'zh-CN': {
+    guideTitle: '如何把 iPhone、iPad 投屏到 Windows 并用键鼠反控 | Mirract 教程',
+    guideDescription: '在 Windows 10 或 11 上安装 Mirract，用 USB 数据线或 AirPlay 投屏，设置键鼠反控和 OBS 录屏。找不到设备、屏幕镜像没有接收端或画面点不动时，可按症状排查。',
     home: '首页', contents: '本页目录', intro: '从第一次安装到开始录屏，按你正在做的事查找步骤。',
     support: '赞赏投喂', supportTitle: '请作者喝杯咖啡',
     supportIntro: '如果 Mirract 帮你完成了一次演示、一场直播，或让日常使用方便了一点，欢迎请作者喝杯咖啡。赞赏完全自愿，用于支持开发与维护。',
@@ -39,6 +41,8 @@ export const handbook = {
     },
   },
   'zh-Hant': {
+    guideTitle: '如何將 iPhone、iPad 鏡像到 Windows 並用鍵盤滑鼠操作 | Mirract 教學',
+    guideDescription: '在 Windows 10 或 11 安裝 Mirract，透過 USB 或 AirPlay 鏡像畫面，設定鍵盤滑鼠操作與 OBS 錄影。了解找不到裝置、無法連線或無法操作時的排解步驟。',
     home: '首頁', contents: '本頁目錄', intro: '從第一次安裝到開始錄影，依你目前的任務查找步驟。',
     support: '贊助作者', supportTitle: '請作者喝杯咖啡',
     supportIntro: '如果 Mirract 幫你完成了一次簡報、一場直播，或讓日常使用方便了一點，歡迎請作者喝杯咖啡。贊助完全自願，用於支持開發與維護。',
@@ -72,6 +76,8 @@ export const handbook = {
     },
   },
   en: {
+    guideTitle: 'How to mirror and control an iPhone or iPad on Windows | Mirract',
+    guideDescription: 'Set up Mirract on Windows 10 or 11, mirror over USB or AirPlay, enable mouse and keyboard control, and record with OBS. Troubleshoot device detection and input.',
     home: 'Home', contents: 'On this page', intro: 'Set up your first mirror, control your device, or capture a recording.',
     support: 'Support the author', supportTitle: 'Buy the author a coffee',
     supportIntro: 'If Mirract helped you give a demo, run a stream, or make a little more room on your desk, you can buy the author a coffee. Donations are optional and help fund development and maintenance.',
@@ -105,6 +111,8 @@ export const handbook = {
     },
   },
   ja: {
+    guideTitle: 'iPhone・iPad を Windows にミラーリングして操作する方法 | Mirract',
+    guideDescription: 'Windows 10・11 での Mirract のインストールから、USB・AirPlay 接続、マウスとキーボードでの操作、OBS での録画までを解説します。端末が見つからないときや操作できないときの対処法も紹介します。',
     home: 'ホーム', contents: 'このページの目次', intro: '初回のセットアップから端末の操作、録画まで、目的に合わせて手順を確認できます。',
     support: '開発者を支援', supportTitle: '開発者にコーヒーを贈る',
     supportIntro: '発表や配信、日々の作業で Mirract が役に立ったら、コーヒー代で開発者を応援できます。寄付は任意で、開発と保守に使われます。',

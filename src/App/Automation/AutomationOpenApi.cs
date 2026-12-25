@@ -8,7 +8,7 @@ namespace IPhoneMirror.App.Automation;
 
 internal static class AutomationOpenApi
 {
-    internal static readonly string[] InputActions = ["tap", "long-press", "touch-down", "touch-up", "swipe", "touch-path", "key", "text"];
+    internal static readonly string[] InputActions = ["tap", "long-press", "touch-down", "touch-move", "touch-up", "touch-batch", "swipe", "touch-path", "key", "text"];
     internal static JsonObject Document()
     {
         var schemas = new JsonObject();
@@ -100,10 +100,30 @@ internal static class AutomationOpenApi
         Add("/api/v1/devices/{id}/control/release", "post", "Cancel input and release control", "device.control", null, null, 204, true);
         foreach (var action in InputActions)
         {
+            if (action == "touch-batch")
+            {
+                schemas[action] = JsonNode.Parse("""
+                    {"type":"object","required":["touches"],"additionalProperties":false,
+                     "description":"Send one change per finger. Coordinates are absolute capture pixels. Omitted contacts stay held. Check capabilities.maxTouchPoints.",
+                     "properties":{"geometryVersion":{"type":"string"},"touches":{"type":"array","minItems":1,"maxItems":5,"items":{"oneOf":[
+                       {"type":"object","required":["action","x","y"],"additionalProperties":false,"properties":{"action":{"const":"down"},"x":{"type":"number","minimum":0},"y":{"type":"number","minimum":0}}},
+                       {"type":"object","required":["action","touchId","x","y"],"additionalProperties":false,"properties":{"action":{"const":"move"},"touchId":{"type":"string"},"x":{"type":"number","minimum":0},"y":{"type":"number","minimum":0}}},
+                       {"type":"object","required":["action","touchId"],"additionalProperties":false,"properties":{"action":{"const":"up"},"touchId":{"type":"string"}}}
+                     ]}}}}
+                    """);
+                schemas["TouchBatchResult"] = JsonNode.Parse("""
+                    {"type":"object","required":["status","touchIds"],"properties":{"status":{"const":"dispatched"},
+                     "touchIds":{"type":"array","minItems":1,"maxItems":5,"items":{"type":"string"},
+                     "description":"One ID per action in request order. Down generates a new ID. Move and up echo their ID."}}}
+                    """);
+                Add("/api/v1/devices/{id}/input/touch-batch", "post", action, "device.control", action, "TouchBatchResult", 202, true);
+                continue;
+            }
             var input = schemas["Input"]!.DeepClone();
             string[] required = action switch
             {
                 "tap" or "touch-down" => ["x", "y"], "long-press" => ["x", "y", "duration"],
+                "touch-move" => ["touchId", "x", "y"],
                 "touch-up" => ["touchId"], "swipe" => ["x1", "y1", "x2", "y2", "duration"],
                 "touch-path" => ["points", "duration"], "key" => ["key"], _ => ["text"]
             };
@@ -118,8 +138,15 @@ internal static class AutomationOpenApi
                 properties[name] = new JsonObject { ["type"] = "string" };
             properties["text"]!["description"] = "Maximum 64 KiB when encoded as UTF-8.";
             input["additionalProperties"] = false;
-            input["description"] = "Coordinates are capture pixels, duration is seconds (0.05..10). " +
-                (action == "text" ? "Uses the existing paste operation and changes the phone clipboard." : "touch-path contains 2..256 points, evenly timed over duration.");
+            input["description"] = action switch
+            {
+                "touch-down" => "Press at (x, y) in capture pixels. Use the returned touchId for moves and release.",
+                "touch-move" => "Move the held touch to (x, y) in capture pixels without lifting. Resets the 10-second idle timeout but does not renew the control lease.",
+                "touch-up" => "Release the held touch at its last position.",
+                "text" => "Uses the existing paste operation and changes the phone clipboard.",
+                "touch-path" => "2..256 points in capture pixels, evenly timed over duration in seconds (0.05..10).",
+                _ => "Coordinates are capture pixels, duration is seconds (0.05..10)."
+            };
             schemas[action] = input;
             Add("/api/v1/devices/{id}/input/" + action, "post", action,
                 action == "text" ? "device.control, keyboard.input, clipboard.write" : action == "key" ? "device.control, keyboard.input" : "device.control",
@@ -142,7 +169,7 @@ internal static class AutomationOpenApi
         "Use returned opaque device IDs and inspect capabilities. BLE supports keyboard, not absolute touch or clipboard. " +
         "Coordinates use the current native screenshot frame: origin top-left, 0 <= x < width, 0 <= y < height; not iOS logical points or preview pixels. " +
         "Resolution/orientation/calibration changes invalidate geometry. Acquire leases for 5..300 seconds (default 30), renew explicitly, release in finally. " +
-        "A held touch expires after 10 seconds. Input responses mean dispatched, not a device UI acknowledgement. Do not automatically retry input. " +
+        "A held touch expires after 10 seconds of inactivity or when the lease ends. Input responses mean dispatched, not a device UI acknowledgement. Do not automatically retry input. " +
         "Tap example: {\"x\":500,\"y\":800}. First verify those coordinates fit status.geometry. Read the local docs page for examples.";
     private const string Errors = "INVALID_REQUEST / UNAUTHORIZED / FORBIDDEN / DEVICE_NOT_FOUND / DEVICE_NOT_CONNECTED / CONTROL_NOT_AVAILABLE / CONTROL_LOCKED / CAPABILITY_NOT_SUPPORTED / INVALID_COORDINATE / INVALID_DURATION / GEOMETRY_CHANGED / INPUT_FAILED / CLIPBOARD_UNAVAILABLE / SCREENSHOT_UNAVAILABLE / RATE_LIMITED / INTERNAL_ERROR. 429 includes Retry-After.";
     internal static string Docs => """
@@ -161,10 +188,18 @@ internal static class AutomationOpenApi
         swipe       {"x1":500,"y1":800,"x2":500,"y2":200,"duration":0.5}
         touch-path  {"points":[{"x":500,"y":800},{"x":510,"y":500}],"duration":0.8}
         touch-down  {"x":500,"y":800}       → touchId
+        touch-move  {"touchId":"returned-id","x":510,"y":500}
         touch-up    {"touchId":"returned-id"}
         key         {"key":"ENTER"}
         text        {"text":"Hello"}</pre>
-        <p>Coordinates are pixels of the device's native screenshot, with top-left origin and exclusive width/height bounds. They are not WPF coordinates or iOS logical points. Check dimensions before using the examples. Duration is seconds, 0.05–10. Paths contain 2–256 evenly timed points. Only one API gesture or held contact per lease. Held contacts expire after 10 seconds. Refresh status and reacquire on geometry changes.</p>
+        <p>Coordinates are pixels of the device's native screenshot, with top-left origin and exclusive width/height bounds. They are not WPF coordinates or iOS logical points. Check dimensions before using the examples. Duration is seconds, 0.05–10. Paths contain 2–256 evenly timed points. Refresh status and reacquire on geometry changes.</p>
+        <p>When <code>capabilities.touchMove</code> is true, send successive <code>touch-move</code> requests one at a time with the same <code>touchId</code>. Each successful move resets the 10-second idle timeout. Renew the control lease separately. <code>touch-up</code> lifts at the last position.</p>
+        <h2>Multiple fingers</h2>
+        <p>Each <code>touch-down</code> creates an independent contact up to <code>capabilities.maxTouchPoints</code> (0, 1 or 5). When <code>capabilities.touchBatch</code> is true, POST 1–5 changes to <code>/api/v1/devices/{id}/input/touch-batch</code>. Use the returned <code>touchIds</code> in request order in place of A and B below. Send one request at a time.</p>
+        <pre>{"touches":[{"action":"down","x":300,"y":500},{"action":"down","x":500,"y":500}]}
+        {"touches":[{"action":"move","touchId":"A","x":250,"y":500},{"action":"move","touchId":"B","x":550,"y":500}]}
+        {"touches":[{"action":"up","touchId":"A"},{"action":"up","touchId":"B"}]}</pre>
+        <p>Each finger has its own 10-second idle timeout. Omitted fingers stay in place. Use each ID once per request. Release all fingers before sending other gestures, keys or text. Ending the lease lifts all fingers.</p>
         <p>Key names: A–Z, 0–9, ENTER, ESCAPE, TAB, SPACE, BACKSPACE, DELETE, INSERT, LEFT, UP, RIGHT, DOWN, HOME, END, PAGEUP, PAGEDOWN, SHIFT, CTRL, ALT, F3–F12. Text input uses the existing paste operation and changes the phone clipboard.</p>
         <h2>Clipboard and screenshots</h2><p><code>GET /api/v1/devices/{id}/clipboard</code> returns <code>{"text":"..."}</code>. <code>PUT</code> with that body writes without pasting. Reads use the phone, not Windows. These operations require a bridge with clipboard RPC support.</p><p><code>GET /api/v1/devices/{id}/screenshot</code> returns image/png from existing capture. Start mirroring and wait for a frame first. BLE keyboard availability does not imply absolute touch or clipboard support.</p>
         <h2>Permissions, errors and limits</h2><p>Scopes: device.read, device.control, screen.capture, keyboard.input, clipboard.read, clipboard.write. Text needs keyboard.input, clipboard.write and device.control. Error responses contain <code>error.code</code>, <code>error.message</code> and requestId. See OpenAPI for all status codes.</p>

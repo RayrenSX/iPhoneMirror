@@ -19,6 +19,7 @@ internal sealed record DeviceVideoPreferences(uint Width, uint Height, int Frame
     public int InterpolationMode { get; init; }
     public uint InterpolationAdapter { get; init; }
     public bool SyncAudioPreview { get; init; }
+    public bool UsbVolumeButtons { get; init; }
     public ProjectionAudioBuffer AudioBuffer { get; init; }
     internal bool IsValid => Width <= 8192 && Height <= 8192 && (Width == 0) == (Height == 0) &&
         FrameRate is 24 or 30 or 60 or 120 && Enum.IsDefined(Decoder) && Enum.IsDefined(UsbProjectionMode);
@@ -26,6 +27,7 @@ internal sealed record DeviceVideoPreferences(uint Width, uint Height, int Frame
         new(state.RenderWidth, state.RenderHeight, state.FrameRate, state.DecoderPreference)
         {
             UsbProjectionMode = state.UsbProjectionMode, SyncAudioPreview = state.SyncAudioPreview,
+            UsbVolumeButtons = state.UsbVolumeButtons,
             AudioBuffer = state.AudioBuffer, InterpolationEnabled = state.InterpolationEnabled,
             InterpolationFps = state.InterpolationFps, InterpolationMode = state.InterpolationMode,
             InterpolationMultiplier = state.InterpolationMultiplier, InterpolationAdapter = state.InterpolationAdapter,
@@ -43,6 +45,7 @@ internal sealed record DeviceVideoPreferences(uint Width, uint Height, int Frame
         state.DlssMultiplier = DlssMultiplier is 0 or (>= 2 and <= 6) ? DlssMultiplier : 2;
         state.InterpolationAdapter = InterpolationAdapter;
         state.SyncAudioPreview = SyncAudioPreview;
+        state.UsbVolumeButtons = UsbVolumeButtons;
         state.AudioBuffer = Enum.IsDefined(AudioBuffer) ? AudioBuffer : default;
     }
 }

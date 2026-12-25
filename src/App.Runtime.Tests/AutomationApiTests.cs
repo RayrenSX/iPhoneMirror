@@ -239,6 +239,7 @@ internal static partial class Program
         _ = AutomationOpenApi.Document();
         await TestCaptureSubscriberLimitsAsync();
         await TestAutomationTransportAdmissionAsync();
+        await TestAutomationTouchFramesAsync();
         await TestDeviceHubApiAsync();
         await TestDeviceHubCorrelationAsync();
         await TestAutomationClipboardCorrelationAsync();
@@ -273,7 +274,8 @@ internal static partial class Program
         await TestCaptureStreamAsync(http, events);
         Expect((await Json(await http.GetAsync("/api/v1/devices"))).GetProperty("devices").GetArrayLength() == 3, "Device list lost sources.");
         Expect((await Json(await http.GetAsync("/api/v1/devices/a"))).GetProperty("id").GetString() == "a", "Wrong device detail.");
-        Expect((await Json(await http.GetAsync("/api/v1/devices/a/status"))).GetProperty("capabilities").GetProperty("tap").GetBoolean(), "Capabilities missing.");
+        var capabilities = (await Json(await http.GetAsync("/api/v1/devices/a/status"))).GetProperty("capabilities");
+        Expect(capabilities.GetProperty("tap").GetBoolean() && capabilities.GetProperty("touchMove").GetBoolean(), "Capabilities missing.");
         await Error(await http.GetAsync("/api/v1/devices/missing"), 404, "DEVICE_NOT_FOUND");
         backend.Online = false;
         await Error(await http.PostAsJsonAsync("/api/v1/devices/a/control/acquire", new { }), 503, "DEVICE_NOT_CONNECTED");
@@ -307,9 +309,39 @@ internal static partial class Program
         }
         Expect(backend.Events.Count(x => x == "down") == backend.Events.Count(x => x == "up"), "Gestures left held contacts.");
         Expect(backend.Events.Contains("move") && backend.Events.Contains("key:40"), "Existing routes were not used.");
+        const string move = "/api/v1/devices/a/input/touch-move";
+        var contacts = new ConcurrentQueue<(string Phase, double X, double Y)>();
+        backend.TouchSent = (phase, x, y) => contacts.Enqueue((phase, x, y));
+        backend.TouchTransform = (x, y) => (y, 1 - x);
         var held = await Json(await http.PostAsJsonAsync("/api/v1/devices/a/input/touch-down", new { x = 10, y = 20 }));
+        var touchId = held.GetProperty("touchId").GetString();
+        backend.TouchTransform = null; // A newly resolved route would now have a different transform.
+        var contactLease = owner.Snapshot().Single(l => l.Token == session);
+        var leaseDeadline = contactLease.Deadline;
+        var contact = contactLease.Contacts[touchId!];
+        contact.Deadline -= 3 * System.Diagnostics.Stopwatch.Frequency;
+        var idleDeadline = contact.Deadline;
         await Error(await http.PostAsJsonAsync("/api/v1/devices/a/input/tap", new { x = 10, y = 20 }), 409, "CONTROL_LOCKED");
-        Expect((await http.PostAsJsonAsync("/api/v1/devices/a/input/touch-up", new { touchId = held.GetProperty("touchId").GetString() })).StatusCode == HttpStatusCode.Accepted, "Touch release failed.");
+        await Error(await http.PostAsJsonAsync(move, new { x = 25, y = 100 }), 400, "INVALID_REQUEST");
+        await Error(await http.PostAsJsonAsync(move, new { touchId = "wrong", x = 25, y = 100 }), 400, "INVALID_REQUEST");
+        await Error(await http.PostAsJsonAsync(move, new { touchId, x = 25, y = 200 }), 422, "INVALID_COORDINATE");
+        await Error(await http.PostAsJsonAsync(move, new { touchId, x = 25 }), 422, "INVALID_COORDINATE");
+        await Error(await http.PostAsJsonAsync(move, new { touchId, x = 25, y = 100, geometryVersion = "old" }), 409, "GEOMETRY_CHANGED");
+        await Error(await http.PostAsJsonAsync("/api/v1/devices/b/input/touch-move", new { touchId, x = 25, y = 100 }), 409, "CONTROL_LOCKED");
+        Expect(contact.Deadline == idleDeadline, "Rejected moves extended the held contact.");
+        foreach (var (x, y) in new[] { (25, 100), (75, 50) })
+        {
+            using var response = await http.PostAsJsonAsync(move, new { touchId, x, y, geometryVersion = "1:1" });
+            Expect(response.StatusCode == HttpStatusCode.Accepted && (await Json(response)).GetProperty("status").GetString() == "dispatched",
+                "Held touch move failed.");
+        }
+        Expect(contact.Deadline > idleDeadline && contactLease.Deadline == leaseDeadline, "Move should renew only the contact timeout.");
+        Expect((await http.PostAsJsonAsync("/api/v1/devices/a/input/touch-up", new { touchId })).StatusCode == HttpStatusCode.Accepted, "Touch release failed.");
+        await Error(await http.PostAsJsonAsync(move, new { touchId, x = 25, y = 100 }), 400, "INVALID_REQUEST");
+        Expect(contacts.SequenceEqual([("down", .1, .9), ("move", .5, .75), ("move", .25, .25), ("up", .25, .25)]),
+            "Drag lost its captured transform, touch sequence or final position.");
+        backend.TouchSent = null;
+        await TestMultiTouchApiAsync(http, backend, contactLease);
         await Error(await http.PostAsJsonAsync("/api/v1/devices/a/input/tap", new { x = 100, y = 20 }), 422, "INVALID_COORDINATE");
         await Error(await http.PostAsJsonAsync("/api/v1/devices/a/input/long-press", new { x = 10, y = 20, duration = 0 }), 422, "INVALID_DURATION");
         await Error(await http.PostAsJsonAsync("/api/v1/devices/a/input/touch-path", new { points = new[] { new { x = 10, y = 20 } }, duration = .1 }), 400, "INVALID_REQUEST");
@@ -337,7 +369,14 @@ internal static partial class Program
         await Error(await http.GetAsync("/api/v1/devices/a/clipboard"), 422, "CAPABILITY_NOT_SUPPORTED");
         backend.Supported = true;
         var spec = await Json(await http.GetAsync("/api/v1/openapi.json"));
-        Expect(spec.GetProperty("openapi").GetString() == "3.1.0" && spec.GetProperty("paths").EnumerateObject().Count() == 23 &&
+        Expect(spec.GetProperty("openapi").GetString() == "3.1.0" && spec.GetProperty("paths").EnumerateObject().Count() == 25 &&
+            spec.GetProperty("paths").GetProperty("/api/v1/devices/{id}/input/touch-batch").GetProperty("post")
+                .GetProperty("responses").TryGetProperty("202", out _) &&
+            spec.GetProperty("components").GetProperty("schemas").GetProperty("touch-batch").GetProperty("properties")
+                .GetProperty("touches").GetProperty("maxItems").GetInt32() == 5 &&
+            spec.GetProperty("paths").GetProperty("/api/v1/devices/{id}/input/touch-move").TryGetProperty("post", out _) &&
+            spec.GetProperty("components").GetProperty("schemas").GetProperty("touch-move").GetProperty("required")
+                .EnumerateArray().Select(p => p.GetString()).SequenceEqual(["touchId", "x", "y"]) &&
             !spec.GetProperty("paths").TryGetProperty("/api/v1/devices/{id}/audio", out _) &&
             !spec.GetProperty("paths").TryGetProperty("/api/v1/devices/{id}/preview", out _) &&
             spec.GetProperty("paths").GetProperty("/api/v1/events").GetProperty("get").GetProperty("responses")
@@ -346,6 +385,7 @@ internal static partial class Program
             spec.GetProperty("paths").TryGetProperty("/api/v1/devices/{id}/apps/launch", out _) &&
             !spec.GetProperty("paths").TryGetProperty("/api/v1/devices/{id}/coredevice/start", out _), "Incomplete OpenAPI document.");
         var docs = await http.GetStringAsync("/api/docs");
+        Expect(docs.Contains("touch-move") && docs.Contains("touch-batch"), "Local docs missing touch-move.");
         Expect(docs.Contains("GET /api/v1/events") && docs.Contains("capture.snapshot") &&
             docs.Contains("capture.started") && docs.Contains("capture.stopped") && docs.Contains("device.read"),
             "Local docs missing the capture subscription contract.");
@@ -364,6 +404,8 @@ internal static partial class Program
         settings.Permissions = ["screen.capture"];
         await host.StartAsync(settings, key);
         await Error(await http.GetAsync("/api/v1/events", HttpCompletionOption.ResponseHeadersRead), 403, "FORBIDDEN");
+        await Error(await http.PostAsJsonAsync(move, new { touchId, x = 25, y = 100 }), 403, "FORBIDDEN");
+        await Error(await http.PostAsJsonAsync("/api/v1/devices/a/input/touch-batch", new { }), 403, "FORBIDDEN");
         await host.StopAsync();
         settings.Permissions = ["device.read"];
         await host.StartAsync(settings, key);
@@ -400,6 +442,111 @@ internal static partial class Program
         catch (ObjectDisposedException) { }
     }
 
+    private static async Task TestMultiTouchApiAsync(HttpClient http, AutomationTestBackend backend, AutomationOwnership.Lease lease)
+    {
+        const string device = "/api/v1/devices/a/";
+        var frames = new ConcurrentQueue<IReadOnlyList<TouchPoint>>();
+        backend.FrameSent = frames.Enqueue;
+        static void Check(bool ok, string message)
+        { if (!ok) throw new InvalidOperationException(message); }
+        async Task<JsonElement> Send(string path, object body, int status = 202)
+        {
+            using var reply = await http.PostAsJsonAsync(device + "input/touch-" + path, body);
+            var result = await reply.Content.ReadFromJsonAsync<JsonElement>();
+            Check((int)reply.StatusCode == status, $"touch-{path} expected {status}, got {reply.StatusCode}: {result}");
+            return result;
+        }
+        async Task CheckLimit(int count)
+        {
+            backend.MaxTouchPoints = count;
+            var status = await http.GetFromJsonAsync<JsonElement>(device + "status");
+            var caps = status.GetProperty("capabilities");
+            Check(caps.GetProperty("maxTouchPoints").GetInt32() == count &&
+                caps.GetProperty("touchBatch").GetBoolean() == (count > 1), "Incorrect transport touch capability.");
+        }
+        await CheckLimit(1);
+        var down = new { action = "down", x = 20, y = 40 };
+        await Send("batch", new { touches = new[] { down, down } }, 422);
+        var single = (await Send("down", new { x = 10, y = 20 })).GetProperty("touchId").GetString();
+        await Send("down", new { x = 20, y = 40 }, 409);
+        await Send("up", new { touchId = single });
+        await CheckLimit(5);
+        frames.Clear();
+        var first = (await Send("down", new { x = 10, y = 20 })).GetProperty("touchId").GetString()!;
+        var second = (await Send("down", new { x = 30, y = 60 })).GetProperty("touchId").GetString()!;
+        var other = await Send("batch", new { touches = Enumerable.Range(4, 3).Select(i => new { action = "down", x = i * 10, y = 60 }) });
+        var ids = new[] { first, second }.Concat(other.GetProperty("touchIds").EnumerateArray().Select(e => e.GetString()!)).ToArray();
+        var pointers = frames.SelectMany(frame => frame).Select(p => p.PointerId).ToArray();
+        Check(frames.Count == 3 && ids.Distinct().Count() == 5 && pointers.Distinct().Count() == 5,
+            "Individual and batched downs did not share five distinct slots.");
+        var move = new { action = "move", touchId = first, x = 25, y = 50 };
+        await Send("down", new { x = 80, y = 50 }, 409);
+        await Send("batch", new { touches = Array.Empty<object>() }, 400);
+        await Send("batch", new { touches = new object?[] { null } }, 400);
+        await Send("batch", new { touches = new[] { move }, x = 30 }, 400);
+        await Send("batch", new { touches = Enumerable.Repeat(down, 6) }, 400);
+        await Send("batch", new { touches = new[] { move, move } }, 400);
+        await Send("batch", new { touches = new object[] { move, new { action = "up", touchId = "foreign" } } }, 400);
+        await Send("batch", new { touches = new object[] { move, new { action = "move", touchId = second, x = 100, y = 50 } } }, 422);
+        await Send("batch", new { touches = new[] { move }, geometryVersion = "stale" }, 409);
+        Check(frames.Count == 3 && lease.Contacts[first].Position == (.1, .1), "A rejected batch partially dispatched.");
+        await Send("batch", new { touches = ids.Select((touchId, i) => new { action = "move", touchId, x = 15 + i * 10, y = 80 }) });
+        Check(frames.Count == 4 && frames.Last().Select(p => p.PointerId).SequenceEqual(pointers) &&
+            frames.Last().All(p => p.Action == "move" && p.NormalizedY == .4), "Five moves did not share one frame.");
+        var replacement = await Send("batch", new { touches = new object[] { down, new { action = "up", touchId = second }, move } });
+        var replaced = replacement.GetProperty("touchIds");
+        Check(replaced[1].GetString() == second && replaced[2].GetString() == first &&
+            frames.Last()[0].Action == "up" && frames.Last()[0].PointerId == pointers[1],
+            "Full-capacity replacement lost request order or failed to free the slot first.");
+        ids[1] = replaced[0].GetString()!;
+        await Send("move", new { touchId = second, x = 40, y = 60 }, 400);
+        await Send("up", new { touchId = ids[1] });
+        var deadline = lease.Contacts[ids[3]].Deadline;
+        lease.Contacts[ids[2]].Deadline = 0;
+        await Send("move", new { touchId = first, x = 50, y = 100 });
+        Check(lease.Contacts.Count == 3 && !lease.Contacts.ContainsKey(ids[2]) && lease.Contacts[ids[3]].Deadline == deadline,
+            "Independent expiry or movement affected another contact.");
+        await Send("batch", new { touches = new[] { first, ids[3], ids[4] }.Select(touchId => new { action = "up", touchId }) });
+        Check(frames.Last().Count == 3 && frames.Last()[0].NormalizedX == .5 && lease.Touch is null, "Batch release lost position or ownership.");
+        backend.FrameSent = null;
+        Console.WriteLine("Multi-touch: transport limits, mixed actions, five-point frames, atomic validation, replacement and independent expiry passed.");
+    }
+
+    private static async Task TestAutomationTouchFramesAsync()
+    {
+        var owner = new AutomationOwnership();
+        using var packets = new System.IO.MemoryStream();
+        using var writer = new System.IO.StreamWriter(packets, leaveOpen: true);
+        var bridge = new DirectUsbInputBridge { InputAdmission = () => owner.EnterInput("phone-a") };
+        SetKeyboardField(bridge, "_stdin", writer);
+        SetKeyboardField(bridge, "<IsReady>k__BackingField", true);
+        var backend = new AutomationTestBackend(owner) { TouchBridge = bridge };
+        await using var service = new AutomationService(backend, owner, new DeviceInputService());
+        service.Start();
+        await service.AcquireAsync("a", "client", null, 30, default);
+        var lease = owner.Snapshot().Single();
+        Task<object> Batch(AutomationTouch[] touches) =>
+            service.InputAsync("a", "client", lease.Token, "touch-batch", new() { Touches = touches }, default);
+        var result = JsonSerializer.SerializeToElement(await Batch(Enumerable.Range(1, 5)
+            .Select(i => new AutomationTouch("down", X: 10 * i, Y: 40)).ToArray()));
+        var ids = result.GetProperty("touchIds").EnumerateArray().Select(id => id.GetString()!).ToArray();
+        var replacement = JsonSerializer.SerializeToElement(await Batch([new("down", X: 80, Y: 90), new("up", ids[0])]));
+        ids[0] = replacement.GetProperty("touchIds")[0].GetString()!;
+        await Batch(ids.Select((id, i) => new AutomationTouch("move", id, 5 + i * 10, 80)).ToArray());
+        await service.ReleaseAsync("a", "client", lease.Token, default);
+        var frames = MappingFrames(packets).Select(f => f.GetProperty("points").EnumerateArray().ToArray()).ToArray();
+        if (!frames.Select(f => f.Length).SequenceEqual([5, 2, 5, 5]) ||
+            frames[1][0].GetProperty("action").GetString() != "up" ||
+            frames[2].Any(p => p.GetProperty("action").GetString() != "move") ||
+            frames[3].Any(p => p.GetProperty("action").GetString() != "up") ||
+            !frames[2].All(move => frames[3].Any(up =>
+                move.GetProperty("pointerId").GetInt32() == up.GetProperty("pointerId").GetInt32() &&
+                move.GetProperty("normalizedX").GetDouble() == up.GetProperty("normalizedX").GetDouble())) ||
+            !owner.HumanAllowed("phone-a"))
+            throw new InvalidOperationException("USB batches lost a contact, a final position or lease cleanup.");
+        Console.WriteLine("Five-finger USB frames: press, full replacement, move and lease release passed.");
+    }
+
     private static async Task TestAutomationLeaseRecoveryAsync()
     {
         var owner = new AutomationOwnership();
@@ -420,9 +567,12 @@ internal static partial class Program
             return lease;
         }
         var expired = await Hold();
+        await service.InputAsync("a", "client", expired.Token, "touch-move", new() { TouchId = expired.Contacts.Keys.Single(), X = 40, Y = 60 }, default);
+        var expiredContact = expired.Contacts.Values.Single();
         expired.Deadline = 0;
         await WaitReleased();
-        if (backend.Events.Count(x => x == "up") != 1) throw new InvalidOperationException("Expiry lost touch-up.");
+        if (backend.Events.Count(x => x == "up") != 1 || expiredContact.Position != (.4, .3))
+            throw new InvalidOperationException("Lease expiry lost the dragged contact or its position.");
         try
         {
             await service.AcquireAsync("a", "client", expired.Token, 30, default);
@@ -439,7 +589,7 @@ internal static partial class Program
         await geometryRechecked.Task.WaitAsync(TimeSpan.FromSeconds(3));
         try
         {
-            await service.InputAsync("a", "client", held.Token, "touch-up", new() { TouchId = held.TouchId }, default);
+            await service.InputAsync("a", "client", held.Token, "touch-up", new() { TouchId = held.Contacts.Keys.Single() }, default);
             throw new InvalidOperationException("Unverified geometry admitted input.");
         }
         catch (AutomationException error) when (error.Code == "CONTROL_LOCKED") { }
@@ -452,6 +602,30 @@ internal static partial class Program
         backend.Generation++;
         await WaitReleased();
         if (backend.Events.Count(x => x == "up") != 2) throw new InvalidOperationException("Old touch-up reached a replacement session.");
+
+        var idle = await Hold();
+        var staleId = idle.Contacts.Keys.Single();
+        idle.Contacts[staleId].Deadline = 0;
+        try
+        {
+            await service.InputAsync("a", "client", idle.Token, "touch-move", new() { TouchId = staleId, X = 50, Y = 50 }, default);
+            throw new InvalidOperationException("Move revived an expired touch.");
+        }
+        catch (AutomationException e) when (e.Code == "INVALID_REQUEST") { }
+        if (idle.Touch is not null || backend.Events.Last() != "up") throw new InvalidOperationException("Idle touch was not released.");
+        await service.InputAsync("a", "client", idle.Token, "touch-down", new() { X = 20, Y = 50 }, default);
+        var failed = idle.Contacts.Values.Single();
+        backend.TouchSent = (phase, _, _) => { if (phase == "move") throw new System.IO.IOException("simulated move failure"); };
+        try
+        {
+            await service.InputAsync("a", "client", idle.Token, "touch-move", new() { TouchId = idle.Contacts.Keys.Single(), X = 50, Y = 50 }, default);
+            throw new InvalidOperationException("Failed move reported success.");
+        }
+        catch (AutomationException e) when (e.Code == "INPUT_FAILED") { }
+        finally { backend.TouchSent = null; }
+        if (idle.Touch is not null || failed.Position != (.2, .25) || backend.Events.Last() != "up")
+            throw new InvalidOperationException("Failed move did not release at the last dispatched position.");
+        await service.RevokeAllAsync();
 
         var attempts = await Task.WhenAll(Enumerable.Range(0, 8).Select(async i =>
         {
@@ -766,6 +940,12 @@ internal static partial class Program
         internal Action? ResolvingScreenshot;
         internal Action? BeforeResolveScreenshot;
         internal Func<Task>? KeyboardRelease;
+        private int _pointer;
+        internal int MaxTouchPoints = CoreDeviceTouchProtocol.MaxSlots;
+        internal Action<IReadOnlyList<TouchPoint>>? FrameSent;
+        internal DirectUsbInputBridge? TouchBridge;
+        internal Action<string, double, double>? TouchSent;
+        internal Func<double, double, (double X, double Y)>? TouchTransform;
         internal Func<string, object?, Func<bool>, CancellationToken, Task<JsonElement>>? Hub;
         internal Func<Task>? BeforeReserve;
         internal string ClipboardText = "initial";
@@ -790,12 +970,21 @@ internal static partial class Program
                 unavailable();
                 return null;
             }
-            Task Send(string action, double x, double y, CancellationToken token)
+            Task Send(IReadOnlyList<TouchPoint> points, CancellationToken token)
             {
+                if (TouchBridge is { } bridge)
+                    return bridge.SendTouchBatchAsync(points, 0, 0, token, requireAllContacts: true);
                 using var admission = ownership.EnterInput(physical);
                 if (!SessionCurrent()) throw new OperationCanceledException();
-                if (action == "up" && FailUp) throw new System.IO.IOException("simulated release failure");
-                token.ThrowIfCancellationRequested(); Events.Enqueue(action); return Task.CompletedTask;
+                if (FailUp && points.Any(p => p.Action == "up")) throw new System.IO.IOException("simulated release failure");
+                token.ThrowIfCancellationRequested();
+                FrameSent?.Invoke(points);
+                foreach (var point in points)
+                {
+                    TouchSent?.Invoke(point.Action, point.NormalizedX, point.NormalizedY);
+                    Events.Enqueue(point.Action);
+                }
+                return Task.CompletedTask;
             }
             var keyboard = new DirectKeyboardRoute(id, "WiredDirect", _keyboardSession, 1, () => Online,
                 (modifiers, usages, guard) =>
@@ -807,9 +996,9 @@ internal static partial class Program
                 });
             var device = new AutomationDevice(id, "Test phone", "iPhone", "26", "usb", Online, true, null,
                 "WiredDirect", true, new(CaptureSize.Width, CaptureSize.Height, GeometryVersion(id, geometry, generation)), new(Supported, Supported, Supported, Supported,
-                    Supported, Supported, Supported, Supported, Supported, Supported, Supported && ScreenshotReady));
-            return Task.FromResult(new AutomationTarget(device, id, physical, CheckCurrent, p => p,
-                guard => new(id, guard, Send, (x, y) => (x, y)), keyboard,
+                    Supported, Supported, Supported, Supported, Supported, Supported, Supported, Supported && ScreenshotReady, Supported ? MaxTouchPoints : 0));
+            return Task.FromResult(new AutomationTarget(device, id, physical, CheckCurrent,
+                guard => new(id, guard, () => Interlocked.Increment(ref _pointer), Send, TouchTransform ?? ((x, y) => (x, y))), keyboard,
                 (kind, text, token) =>
                 {
                     token.ThrowIfCancellationRequested();

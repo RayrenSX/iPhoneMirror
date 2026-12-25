@@ -2503,6 +2503,9 @@ BluetoothとAssistiveTouchが必要です。
     <system:String x:Key="ProjectionAudioWindowsHint">iPhone の音声を Windows に送ります。下の項目で再生を調整できます。</system:String>
     <system:String x:Key="ProjectionAudioDeviceRequested">iPhone での再生への切り替えを要求しました</system:String>
     <system:String x:Key="ProjectionAudioWindowsRequested">Windows での再生への切り替えを要求しました</system:String>
+    <system:String x:Key="UsbVolumeButtons">デバイスの音量ボタンを使う（試験機能）</system:String>
+    <system:String x:Key="UsbVolumeButtonsDescription">USB ミラーリング中に信頼済みデバイスのシステムログから音量操作を検出し、このデバイスの PC での再生音量だけを調整します。ログは保存しません。一部の OS バージョンでは動作しない場合があります。</system:String>
+    <system:String x:Key="UsbVolumeUnavailable">音量ボタンを使用できません。PC の音量スライダーをお使いください。</system:String>
     <system:String x:Key="ProjectionAudioSync">音声と映像を同期</system:String>
     <system:String x:Key="ProjectionAudioBuffer">再生バッファー</system:String>
     <system:String x:Key="ProjectionAudioBufferAuto">自動</system:String>

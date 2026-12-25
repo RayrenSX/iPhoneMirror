@@ -102,6 +102,7 @@ internal static partial class Program
                             Pair(ById<Button>("NekoDropAutoButton"), ById<Button>("NekoDropBrowseButton"), "files", 130);
                         break;
                     case "Projection":
+                        Pair(ById<Button>("MfgRelease"), ById<Button>("MfgImport"), "gpu", 110);
                         Pair(ByPath("SelectedResolutionPreset"), ByPath("SelectedFrameRate"), "render", 105);
                         Pair(ById<ComboBox>("WirelessResolutionComboBox"), ById<ComboBox>("WirelessFrameRateComboBox"), "wireless", 160);
                         Pair(ById<TextBox>("WirelessReceiverNameTextBox"), ById<TextBox>("WirelessRaopPortTextBox"), "receiver", 200);

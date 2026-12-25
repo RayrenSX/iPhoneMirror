@@ -10,12 +10,13 @@ public partial class FrameInterpolationSettings : UserControl
     {
         InitializeComponent();
         IsVisibleChanged += (_, _) => ProbeIfVisible();
+        EnableInterpolation.IsEnabledChanged += (_, _) => ProbeIfVisible();
         DataContextChanged += (_, _) => ProbeIfVisible();
     }
 
     private async void ProbeIfVisible()
     {
-        if (IsVisible && DataContext is MainViewModel model)
+        if (IsVisible && EnableInterpolation.IsEnabled && DataContext is MainViewModel model)
             await model.ProbeInterpolationAdaptersAsync();
     }
 
