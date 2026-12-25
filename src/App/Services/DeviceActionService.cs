@@ -59,13 +59,9 @@ internal static class DeviceActionService
                     var root = report.RootElement;
                     if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("event", out var type) ||
                         type.ValueKind != JsonValueKind.String || type.GetString() != "device_action_result") continue;
-                    if (process.Process.ExitCode == 0 && root.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.True &&
-                        root.TryGetProperty("udid", out var target) && target.ValueKind == JsonValueKind.String &&
-                        AppleDeviceIdentity.Matches(target.GetString(), udid) &&
-                        root.TryGetProperty("action", out var reportedAction) && reportedAction.ValueKind == JsonValueKind.String &&
-                        reportedAction.GetString() == ActionName(action)) return;
-                    var detail = root.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String ? message.GetString() : null;
-                    throw new InvalidOperationException(detail ?? LocalizationService.Get("DeviceActionNoAcknowledgement"));
+                    var failure = GetResultFailure(root, udid, action, process.Process.ExitCode);
+                    if (failure is null) return;
+                    throw new InvalidOperationException(failure);
                 }
             }
             DiagnosticLogger.Warning("device_action", "unacknowledged", ("exit_code", process.Process.ExitCode),
@@ -80,6 +76,30 @@ internal static class DeviceActionService
             await process.RetireAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
             await Task.WhenAll(output, errors).ConfigureAwait(false);
         }
+    }
+
+    internal static string? GetResultFailure(JsonElement report, string udid, DeviceAction action, int exitCode)
+    {
+        string? Text(string name) => report.TryGetProperty(name, out var field) &&
+            field.ValueKind == JsonValueKind.String ? field.GetString() : null;
+
+        // Correlate failures too, so an unrelated report cannot explain this device's failure.
+        if (!AppleDeviceIdentity.Matches(Text("udid"), udid) || Text("action") != ActionName(action) ||
+            !report.TryGetProperty("success", out var success))
+            return LocalizationService.Get("DeviceActionNoAcknowledgement");
+        if (exitCode == 0 && success.ValueKind == JsonValueKind.True) return null;
+        if (success.ValueKind != JsonValueKind.False)
+            return LocalizationService.Get("DeviceActionNoAcknowledgement");
+        var detail = Text("message");
+        if (string.IsNullOrWhiteSpace(detail)) detail = LocalizationService.Get("DeviceActionNoAcknowledgement");
+        if (action == DeviceAction.RecoverWiredProjection &&
+            Text("stage") is { } stage && Text("code") is { } code &&
+            ValidIdentifier(stage) && ValidIdentifier(code))
+            return $"stage={stage} code={code} {detail}";
+        return detail;
+
+        static bool ValidIdentifier(string value) => value.Length is > 0 and <= 64 &&
+            value.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
     }
 
     private static string ActionName(DeviceAction action) => action == DeviceAction.RecoverWiredProjection

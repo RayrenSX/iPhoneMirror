@@ -54,6 +54,8 @@ int open_error{};
 int serial_error{};
 bool has_serial_descriptor{true};
 bool missing_quicktime_out{};
+bool other_descriptor_disappears{};
+int other_descriptor_reads{};
 
 void require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
@@ -123,7 +125,9 @@ int LIBUSB_CALL libusb_get_port_numbers(libusb_device* value, std::uint8_t* port
     if (count < 1) return LIBUSB_ERROR_OVERFLOW;
     ports[0] = value == &other_device ? 1 : port; return 1;
 }
-int LIBUSB_CALL libusb_get_device_descriptor(libusb_device*, libusb_device_descriptor* result) {
+int LIBUSB_CALL libusb_get_device_descriptor(libusb_device* value, libusb_device_descriptor* result) {
+    if (value == &other_device && other_descriptor_disappears && ++other_descriptor_reads > 1)
+        return LIBUSB_ERROR_NO_DEVICE;
     *result = {};
     result->idVendor = 0x05ac;
     result->idProduct = 0x1234;
@@ -296,6 +300,28 @@ void test_usbdk_reenumeration() {
     auto ready = usb.find_apple_device(id, true);
     require(ready && ready->quicktime_active() && open_calls == opens + 4 && !open_handles,
         "the returning phone must use one verified handle per probe");
+
+    // CaptureSession waits after observing readiness. The endpoints may
+    // disappear again before the separate stream open.
+    missing_quicktime_out = true;
+    bool rejected{};
+    try { (void)QtUsbConnection::open_quicktime(usb, id); }
+    catch (const std::runtime_error& error) {
+        rejected = std::string_view(error.what()).find("QuickTime endpoints") != std::string_view::npos;
+    }
+    require(rejected && open_calls == opens + 4 && !open_handles && !claims,
+        "strict UsbDk stream open must reject a vanished endpoint pair before opening");
+    missing_quicktime_out = false;
+
+    // The old port now belongs to a phone that disconnects during probing.
+    two_devices = other_descriptor_disappears = true;
+    port = 2;
+    auto moved = usb.find_apple_device(id, true);
+    require(other_descriptor_reads > 1 && moved && moved->topology_id == "1:2" &&
+        moved->quicktime_active() && !open_handles,
+        "a disappearing candidate must not hide a verified phone on another port");
+    two_devices = other_descriptor_disappears = false;
+    port = 1;
 }
 
 void test_stale_activation_state() {

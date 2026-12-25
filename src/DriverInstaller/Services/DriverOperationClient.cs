@@ -204,7 +204,7 @@ internal sealed class DriverOperationClient
             DriverLogger.WriteException("driver-operation", "client_failed", error,
                 ("operation", operationId), ("kind", kind),
                 ("elapsed_ms", timer.ElapsedMilliseconds));
-            return Failure(error.Message, File.Exists(paths.LogPath) ? paths.LogPath : DriverLogger.Path);
+            return Failure(error.Message, paths.LogPath);
         }
     }
 
@@ -227,8 +227,10 @@ internal sealed class DriverOperationClient
         return Failure(message, DriverLogger.Path);
     }
 
-    private static DriverOperationResult Failure(string message, string? logPath) =>
-        new(false, false, message, null, null, logPath ?? string.Empty);
+    // The host may exit before it creates its operation directory or log.
+    internal static DriverOperationResult Failure(string message, string? logPath) =>
+        new(false, false, message, null, null,
+            logPath is null ? string.Empty : File.Exists(logPath) ? logPath : DriverLogger.Path);
 
     internal static bool IsResultConsistentWithExitCode(int exitCode,
         DriverOperationResult result) => (exitCode == 0) == result.Success;

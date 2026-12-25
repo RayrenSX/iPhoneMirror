@@ -197,7 +197,7 @@ void populate_active_configuration(libusb_device* device, AppleUsbDevice& info) 
     read_active_configuration(handle, info);
 }
 
-enum class LookupPurpose { Inspect, InspectQuickTime, Stream, Activate, Restore };
+enum class LookupPurpose { Inspect, InspectQuickTime, Stream, StreamWithFallback, Activate, Restore };
 
 struct MatchedDevice {
     AppleUsbDevice info;
@@ -209,9 +209,10 @@ struct MatchedDevice {
 std::optional<MatchedDevice> find_device(const QtUsbContext& context,
     const AppleUsbIdentity& identity, LookupPurpose purpose,
     ActivationLookup* lookup = nullptr, std::stop_token stop = {}) {
-    const bool require_quicktime = purpose == LookupPurpose::InspectQuickTime;
-    if (identity.serial.empty() && purpose != LookupPurpose::Inspect && !require_quicktime)
+    if (identity.serial.empty() && purpose != LookupPurpose::Inspect && purpose != LookupPurpose::InspectQuickTime)
         return std::nullopt;
+    const bool probe_endpoints_first = context.using_usbdk() &&
+        (purpose == LookupPurpose::InspectQuickTime || purpose == LookupPurpose::Stream);
     const auto check_pending = [&] {
         if (stop.stop_requested()) throw std::runtime_error("USB activation cancelled");
         if (lookup) lookup->check_deadline();
@@ -279,9 +280,15 @@ std::optional<MatchedDevice> find_device(const QtUsbContext& context,
             // while the phone still lacks a QuickTime endpoint pair (#140).
             // Reject those candidates before even opening to read the serial.
             // A descriptor never substitutes for serial and live config checks.
-            if (require_quicktime && context.using_usbdk()) {
-                if (!endpoints_for(candidate_devices[index], QuickTimeSubclass).configuration)
+            if (probe_endpoints_first) {
+                try {
+                    if (!endpoints_for(candidate_devices[index], QuickTimeSubclass).configuration)
+                        continue;
+                } catch (const UsbError&) {
+                    // This candidate may be gone. The phone we want can be
+                    // on another port, so keep checking the remaining list.
                     continue;
+                }
                 check_pending();
             }
             UsbHandle probe(nullptr, &libusb_close);
@@ -315,7 +322,7 @@ std::optional<MatchedDevice> find_device(const QtUsbContext& context,
     info.quicktime_endpoints = endpoints_for(device, QuickTimeSubclass);
     info.mux_configuration = info.mux_endpoints.configuration != 0;
     info.quicktime_configuration = info.quicktime_endpoints.configuration != 0;
-    if (require_quicktime && !info.quicktime_configuration) return std::nullopt;
+    if (purpose == LookupPurpose::InspectQuickTime && !info.quicktime_configuration) return std::nullopt;
     if (match.handle) read_active_configuration(match.handle.get(), info);
     else populate_active_configuration(device, info);
     return match;
@@ -507,8 +514,13 @@ QtUsbConnection QtUsbConnection::open_quicktime(QtUsbContext& context, const std
 
 QtUsbConnection QtUsbConnection::open_quicktime(QtUsbContext& context,
     const AppleUsbIdentity& identity, bool allow_conventional_fallback, std::stop_token stop) {
-    auto match = find_device(context, identity, LookupPurpose::Stream, nullptr, stop);
-    if (!match) throw std::runtime_error("QuickTime interface device serial could not be verified");
+    auto match = find_device(context, identity,
+        allow_conventional_fallback ? LookupPurpose::StreamWithFallback : LookupPurpose::Stream, nullptr, stop);
+    if (!match) {
+        if (context.using_usbdk() && !allow_conventional_fallback)
+            throw std::runtime_error("UsbDk found no device with both QuickTime endpoints and a verified serial");
+        throw std::runtime_error("QuickTime interface device serial could not be verified");
+    }
     auto& info = match->info;
     const bool descriptor_quicktime = info.quicktime_configuration;
     if (!info.quicktime_configuration && allow_conventional_fallback) {

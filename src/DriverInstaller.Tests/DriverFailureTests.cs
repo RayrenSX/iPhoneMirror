@@ -17,6 +17,15 @@ internal static class DriverFailureTests
 
     internal static void Run()
     {
+        var log = Path.GetTempFileName();
+        try
+        {
+            Check(DriverOperationClient.Failure("no result", log).LogPath == log,
+                "keep the operation log when the host wrote one");
+        }
+        finally { File.Delete(log); }
+        Check(DriverOperationClient.Failure("no result", log).LogPath == DriverLogger.Path,
+            "host exited before creating the operation log");
         foreach (var (code, expected) in new[]
         {
             (1223, "UacCancelled"), (5, "ElevatedProcessDenied (Win32 5)"),

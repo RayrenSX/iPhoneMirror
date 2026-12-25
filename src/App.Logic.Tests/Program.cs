@@ -302,6 +302,29 @@ static void Throws<TException>(Action action, string name)
     throw new InvalidOperationException($"{name}: expected {typeof(TException).Name}");
 }
 
+VerifyDeviceActionResults();
+
+static void VerifyDeviceActionResults()
+{
+    const string udid = "00008101-0000000000000001";
+    const string compact = "000081010000000000000001";
+    string? Read(object report, int exitCode = 1) => DeviceActionService.GetResultFailure(
+        JsonSerializer.SerializeToElement(report), udid, DeviceAction.RecoverWiredProjection, exitCode);
+    const string action = "recover-wired-projection";
+    const string message = "Service unavailable";
+    var failed = new { udid = compact, action, success = false, stage = "projection_recovery",
+        code = "projection_process_unverified", message };
+    Equal("stage=projection_recovery code=projection_process_unverified Service unavailable",
+        Read(failed), "wired recovery diagnostics reach the application log");
+    Equal(message, Read(new { udid, action, success = false, message }), "legacy bridge failure");
+    Equal(message, Read(failed with { code = "unexpected\nfield" }), "invalid diagnostic identifier");
+    var unknown = LocalizationService.Get("DeviceActionNoAcknowledgement");
+    Equal(unknown, Read(failed with { udid = "00008101-0000000000000002" }), "different device");
+    Equal(unknown, Read(failed with { action = "restart" }), "different action");
+    Equal(unknown, Read(failed with { success = true }), "nonzero exit overrides success");
+    Equal<string?>(null, Read(new { udid = compact, action, success = true }, 0), "verified success");
+}
+
 static async Task VerifyStreamingModesAsync()
 {
     var order = new MediaOutputService.StreamContentOrder();
