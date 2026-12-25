@@ -153,6 +153,7 @@ internal sealed class DlssCompatibility
     private FileStream? _instanceSessionLock;
     private InitializationAttempt? _firstGenerationAttempt;
     private bool _firstGenerationLifecycleAttached;
+    private bool _firstGenerationLifecycleClosed;
     private bool _firstGenerationCompleted;
 
     private static readonly object ProcessGate = new();
@@ -994,6 +995,7 @@ internal sealed class DlssCompatibility
         NativeCore.NativeDlssLifecycleCallback? callbackToRegister = null;
         lock (_stateGate)
         {
+            if (_firstGenerationLifecycleClosed) return false;
             if (_firstGenerationLifecycleAttached || _firstGenerationCompleted) return true;
             _firstGenerationLifecycleAttached = true;
             if (_useProcessGlobalLoaded)
@@ -1034,14 +1036,30 @@ internal sealed class DlssCompatibility
         return true;
     }
 
-    internal void DetachFirstGenerationLifecycle()
+    internal async Task DisposeCoreAndDetachFirstGenerationAsync(Func<Task> disposeCore)
+    {
+        var coreStopped = false;
+        try
+        {
+            await disposeCore();
+            coreStopped = true;
+        }
+        finally
+        {
+            DetachFirstGenerationLifecycle(coreStopped);
+        }
+    }
+
+    internal void DetachFirstGenerationLifecycle(bool coreStopped = true)
     {
         bool shouldClearNative = false;
+        InitializationAttempt? pending = null;
         lock (_stateGate)
         {
             var wasAttached = _firstGenerationLifecycleAttached;
             _firstGenerationLifecycleAttached = false;
-            if (wasAttached && _useProcessGlobalLoaded)
+            _firstGenerationLifecycleClosed = true;
+            if (_useProcessGlobalLoaded)
             {
                 lock (ProcessGate)
                 {
@@ -1052,6 +1070,13 @@ internal sealed class DlssCompatibility
                     }
                 }
             }
+            // On failed native shutdown, keep the marker and its lock alive until
+            // process exit. A repeated detach must not consume that crash evidence.
+            if (coreStopped && wasAttached)
+            {
+                pending = _firstGenerationAttempt;
+                _firstGenerationAttempt = null;
+            }
         }
         // Call into native without holding any managed lock so any in-flight native
         // callback can finish cleanly without lock-order inversion.
@@ -1060,7 +1085,6 @@ internal sealed class DlssCompatibility
             try { NativeCore.im_set_dlss_lifecycle_callback(null); }
             catch (Exception) { }
         }
-        var pending = Interlocked.Exchange(ref _firstGenerationAttempt, null);
         pending?.Complete("shutdown");
     }
 
@@ -1073,13 +1097,15 @@ internal sealed class DlssCompatibility
 
     internal int HandleFirstGenerationEvent(uint lifecycleEvent)
     {
-        if (!IsLoaded) return 0;
-        switch (lifecycleEvent)
+        lock (_stateGate)
         {
-            case 1: // Begin
-                lock (_stateGate)
-                {
-                    if (!_firstGenerationLifecycleAttached) return 0;
+            // A native callback may have captured the owner before detachment.
+            // Serialize all event completion with detachment so no late event
+            // can remove a marker preserved for recovery after a failed shutdown.
+            if (!_firstGenerationLifecycleAttached || !IsLoaded) return 0;
+            switch (lifecycleEvent)
+            {
+                case 1: // Begin
                     if (_firstGenerationCompleted || _firstGenerationAttempt is not null) return 1;
                     try
                     {
@@ -1091,16 +1117,16 @@ internal sealed class DlssCompatibility
                             ("error", error.GetType().Name));
                         return 0;
                     }
-                }
-                break;
-            case 2: // First output ready
-                lock (_stateGate) { _firstGenerationCompleted = true; }
-                Interlocked.Exchange(ref _firstGenerationAttempt, null)?.Complete("first_output_ready");
-                break;
-            case 3: // Aborted before first output (error or orderly stop)
-                Interlocked.Exchange(ref _firstGenerationAttempt, null)?.Complete("first_gen_aborted");
-                break;
+                    break;
+                case 2: // First output ready
+                case 3: // Aborted before first output (error or orderly stop)
+                    if (lifecycleEvent == 2) _firstGenerationCompleted = true;
+                    var pending = _firstGenerationAttempt;
+                    _firstGenerationAttempt = null;
+                    pending?.Complete(lifecycleEvent == 2 ? "first_output_ready" : "first_gen_aborted");
+                    break;
+            }
+            return 1;
         }
-        return 1;
     }
 }

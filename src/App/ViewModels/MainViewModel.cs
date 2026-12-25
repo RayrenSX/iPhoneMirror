@@ -9320,10 +9320,9 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                 {
                     AddDiagnosticLog(AppLog.Event("app_shutdown_core_dispose_begin",
                         ("elapsed_ms", shutdownTimer.ElapsedMilliseconds)));
-                    await Task.Run(_core.Dispose);
-                    // Native shutdown has joined preview workers and pending initializers.
-                    // On timeout/failure leave the persisted guard for the next startup.
-                    _mfg.DetachFirstGenerationLifecycle();
+                    // Detach even if native shutdown fails; only a successful join
+                    // of the preview workers and initializers permits guard cleanup.
+                    await _mfg.DisposeCoreAndDetachFirstGenerationAsync(() => Task.Run(_core.Dispose));
                 });
         }
         catch (Exception error)
