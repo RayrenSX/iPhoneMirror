@@ -207,11 +207,11 @@ jobs:
           }
 
       - name: Preflight fallback release manifest
-        if: steps.manifest.outputs.changed == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          MANIFEST_CHANGED: ${{ steps.manifest.outputs.changed }}
           MANIFEST_BRANCH: ${{ steps.manifest.outputs.branch }}
           MANIFEST_SHA: ${{ steps.manifest.outputs.sha }}
           VALIDATION_RUN_URL: ${{ steps.validation.outputs.run_url }}
@@ -222,9 +222,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Failed to refresh $env:DEFAULT_BRANCH before publishing the manifest."
           }
-          $parentSha = (git rev-parse HEAD^).Trim()
           $defaultBranchSha = (git rev-parse `
             "refs/remotes/origin/$env:DEFAULT_BRANCH").Trim()
+          if ($env:MANIFEST_CHANGED -eq 'false') {
+            if ((git rev-parse HEAD).Trim() -ne $defaultBranchSha) {
+              throw 'The default branch moved after checking the existing manifest.'
+            }
+            exit 0
+          }
+          $parentSha = (git rev-parse HEAD^).Trim()
           if ($parentSha -ne $defaultBranchSha) {
             throw "$env:DEFAULT_BRANCH advanced during manifest validation; rerun the release workflow."
           }
@@ -272,6 +278,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           RELEASE_NOTES: ${{ steps.source.outputs.path }}
+          RELEASE_ID: ${{ steps.source.outputs.release_id }}
           MANIFEST_CHANGED: ${{ steps.manifest.outputs.changed }}
           MANIFEST_SHA: ${{ steps.manifest.outputs.sha }}
         run: |
@@ -324,13 +331,14 @@ jobs:
 
           function Get-ReleaseState {
             $json = gh release view $env:RELEASE_TAG `
-              --repo $env:GITHUB_REPOSITORY --json body,isDraft,isPrerelease,assets
+              --repo $env:GITHUB_REPOSITORY --json databaseId,body,isDraft,isPrerelease,assets
             if ($LASTEXITCODE -ne 0) { return $null }
             return $json | ConvertFrom-Json
           }
 
           function Assert-ReleaseContent([object]$Release) {
             if ($null -eq $Release -or $Release.isDraft -or
+                $Release.databaseId -ne [long]$env:RELEASE_ID -or
                 $Release.isPrerelease -ne $env:RELEASE_TAG.Contains('-')) {
               throw "Release $env:RELEASE_TAG is not public."
             }
@@ -364,11 +372,12 @@ jobs:
             if ($env:MANIFEST_CHANGED -ne 'true') {
               throw "$Reason The manifest is already public, so the Release was not returned to draft."
             }
-            gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
-              --draft=true
+            gh api --method PATCH "repos/$env:GITHUB_REPOSITORY/releases/$env:RELEASE_ID" `
+              -F draft=true --silent
             $redraftExit = $LASTEXITCODE
             $release = Get-ReleaseState
-            if ($redraftExit -eq 0 -and $null -ne $release -and $release.isDraft) {
+            if ($redraftExit -eq 0 -and $null -ne $release -and $release.isDraft -and
+                $release.databaseId -eq [long]$env:RELEASE_ID) {
               "cleanup_branch=true" >> $env:GITHUB_OUTPUT
               throw "$Reason Release $env:RELEASE_TAG was returned to draft state."
             }
@@ -408,8 +417,8 @@ jobs:
           }
 
           "started=true" >> $env:GITHUB_OUTPUT
-          gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
-            --draft=false
+          gh api --method PATCH "repos/$env:GITHUB_REPOSITORY/releases/$env:RELEASE_ID" `
+            -F draft=false --silent
           $releaseEditExit = $LASTEXITCODE
           $release = Get-ReleaseState
           if ($releaseEditExit -ne 0 -and ($null -eq $release -or $release.isDraft)) {
@@ -428,7 +437,8 @@ jobs:
                   'X-GitHub-Api-Version' = '2022-11-28'
                   'User-Agent' = 'mirract-release-workflow'
                 }
-                if (-not $candidate.draft -and $candidate.prerelease -eq $env:RELEASE_TAG.Contains('-') -and
+                if ($candidate.id -eq [long]$env:RELEASE_ID -and
+                    -not $candidate.draft -and $candidate.prerelease -eq $env:RELEASE_TAG.Contains('-') -and
                     @($candidate.assets).Count -eq $expectedNames.Count) {
                   $publicRelease = $candidate
                   break
@@ -509,6 +519,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.source.outputs.release_id }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           MANIFEST_CHANGED: ${{ steps.manifest.outputs.changed }}
           MANIFEST_SHA: ${{ steps.manifest.outputs.sha }}
@@ -577,12 +588,17 @@ jobs:
             }
           }
 
-          $releaseJson = gh release view $env:RELEASE_TAG `
-            --repo $env:GITHUB_REPOSITORY --json isDraft
-          if ($LASTEXITCODE -ne 0) {
-            throw "Unable to inspect release $env:RELEASE_TAG during reconciliation."
+          function Get-ReviewedRelease {
+            $json = gh release view $env:RELEASE_TAG `
+              --repo $env:GITHUB_REPOSITORY --json databaseId,isDraft
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect the reviewed release.' }
+            $state = $json | ConvertFrom-Json
+            if ($state.databaseId -ne [long]$env:RELEASE_ID) {
+              throw 'Release identity changed. Recovery stopped.'
+            }
+            return $state
           }
-          $release = $releaseJson | ConvertFrom-Json
+          $release = Get-ReviewedRelease
 
           $refJson = gh api `
             "repos/$env:GITHUB_REPOSITORY/git/ref/heads/$env:DEFAULT_BRANCH"
@@ -605,26 +621,22 @@ jobs:
           if ($manifestPublished -and $release.isDraft) {
             python scripts/release_draft.py recheck
             if ($LASTEXITCODE) { throw 'Cannot recover a modified draft.' }
-            gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
-              --draft=false
+            gh api --method PATCH "repos/$env:GITHUB_REPOSITORY/releases/$env:RELEASE_ID" `
+              -F draft=false --silent
             if ($LASTEXITCODE -ne 0) {
               throw 'The manifest is public, but the Release could not be republished.'
             }
-            $releaseJson = gh release view $env:RELEASE_TAG `
-              --repo $env:GITHUB_REPOSITORY --json isDraft
-            if ($LASTEXITCODE -ne 0 -or ($releaseJson | ConvertFrom-Json).isDraft) {
+            if ((Get-ReviewedRelease).isDraft) {
               throw 'The manifest is public, but the Release remains a draft.'
             }
           }
           elseif (-not $manifestPublished -and -not $release.isDraft) {
-            gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
-              --draft=true
+            gh api --method PATCH "repos/$env:GITHUB_REPOSITORY/releases/$env:RELEASE_ID" `
+              -F draft=true --silent
             if ($LASTEXITCODE -ne 0) {
               throw 'The manifest is not public, but the Release could not be returned to draft.'
             }
-            $releaseJson = gh release view $env:RELEASE_TAG `
-              --repo $env:GITHUB_REPOSITORY --json isDraft
-            if ($LASTEXITCODE -ne 0 -or -not ($releaseJson | ConvertFrom-Json).isDraft) {
+            if (-not (Get-ReviewedRelease).isDraft) {
               throw 'The manifest is not public, but the Release remains public.'
             }
           }

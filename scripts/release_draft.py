@@ -11,14 +11,21 @@ from ci_scope import validate_manifest
 
 
 def gh(*args, optional=False):
-    result = subprocess.run(["gh", *args], stdout=subprocess.PIPE, check=not optional)
-    return result.stdout.decode("utf-8") if result.returncode == 0 else None
+    result = subprocess.run(["gh", *args], stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE if optional else None)
+    if result.returncode:
+        if optional and result.stderr.strip() == b"release not found":
+            return None
+        if result.stderr:
+            print(result.stderr.decode("utf-8", errors="replace"), file=sys.stderr)
+        result.check_returncode()
+    return result.stdout.decode("utf-8")
 
 
 def view(tag, optional=False):
     response = gh("release", "view", tag, "--json",
                   "databaseId,tagName,isDraft,isPrerelease,body,assets", optional=optional)
-    return json.loads(response) if response else None
+    return json.loads(response) if response is not None else None
 
 
 def normalized(body):
@@ -29,7 +36,8 @@ def check_draft(draft, receipt, partial=False):
     entry = receipt["entry"]
     tag = entry["tag_name"]
     validate_manifest([], [entry], tag)
-    if (draft["databaseId"] != receipt["release_id"] or draft["tagName"] != tag
+    if (type(receipt["release_id"]) is not int or receipt["release_id"] <= 0
+            or draft["databaseId"] != receipt["release_id"] or draft["tagName"] != tag
             or not draft["isDraft"] or draft["isPrerelease"] != entry["prerelease"]):
         raise ValueError("Release identity, draft state or channel changed")
     expected = {a["name"]: a for a in entry["assets"]}
@@ -38,7 +46,7 @@ def check_draft(draft, receipt, partial=False):
         if (not item or asset["state"] != "uploaded" or item["size"] != asset["size"]
                 or item["digest"] != asset["digest"]):
             raise ValueError(f"Unexpected or modified attachment: {asset['name']}")
-    if not partial and (expected or normalized(draft["body"]) != normalized(receipt["notes"])):
+    if (expected and not partial) or normalized(draft["body"] or "") != normalized(receipt["notes"]):
         raise ValueError("Draft attachments or notes differ from the verified build")
     return list(expected)
 
@@ -56,13 +64,15 @@ def prepare(tag, temp):
         draft = view(tag)
     receipt = dict(source=source, release_id=draft["databaseId"], entry=entry,
                    notes=notes.read_text(encoding="utf-8"))
-    # A component may already have been staged on its hosting draft.
-    if (draft["isDraft"] and draft["assets"]
+    # Initialize an empty staging draft (possibly with the pinned GPU package).
+    # Never replace existing notes or add files to a draft with different notes.
+    if (not (draft["body"] or "").strip()
             and all(a["name"].startswith("Mirract-FrameGeneration-") for a in draft["assets"])):
-        draft = dict(draft, isPrerelease=entry["prerelease"])
-        check_draft(draft, receipt, partial=True)
-        gh("release", "edit", tag, "--notes-file", str(notes),
-           f"--prerelease={str(entry['prerelease']).lower()}")
+        check_draft(dict(draft, body=receipt["notes"], isPrerelease=entry["prerelease"]),
+                    receipt, partial=True)
+        gh("api", "--method", "PATCH", f"repos/{{owner}}/{{repo}}/releases/{receipt['release_id']}",
+           "-F", f"body=@{notes}", "-F", f"prerelease={str(entry['prerelease']).lower()}", "--silent")
+        draft = view(tag)
     missing = check_draft(draft, receipt, partial=True)
     if missing:
         gh("release", "upload", tag, *(f"outputs/releases/{name}" for name in missing))
@@ -100,7 +110,7 @@ def restore(tag, temp):
     notes = temp / "verified-notes.md"
     notes.write_text(receipt["notes"], encoding="utf-8")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        print(f"sha={source}\npath={notes}", file=output)
+        print(f"sha={source}\npath={notes}\nrelease_id={receipt['release_id']}", file=output)
 
 
 def merge(tag, temp):

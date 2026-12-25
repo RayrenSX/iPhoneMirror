@@ -90,6 +90,49 @@ class ReleaseWorkflowTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.check_draft(changed, self.receipt, partial=True)
 
+    def test_only_missing_release_allows_creation(self):
+        for error in (b"release not found\n", b"timeout", b"HTTP 403"):
+            failure = subprocess.CompletedProcess(["gh"], 1, stdout=b"", stderr=error)
+            with patch.object(subprocess, "run", return_value=failure), patch("builtins.print"):
+                if error.startswith(b"release not found"):
+                    self.assertIsNone(release.view(TAG, optional=True))
+                else:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        release.view(TAG, optional=True)
+
+    def test_changed_notes_stop_partial_upload_before_writing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            notes = root / "notes.md"
+            notes.write_text(self.receipt["notes"], encoding="utf-8")
+            (root / "entry.json").write_text(json.dumps(self.entry), encoding="utf-8")
+            for assets in ([], self.draft["assets"][:1], self.draft["assets"][:-1]):
+                changed = dict(self.draft, body="manual change", assets=assets)
+                with patch.dict(os.environ, GITHUB_SHA=SOURCE, RELEASE_NOTES=str(notes)), \
+                        patch.object(release, "view", return_value=changed), patch.object(release, "gh") as client:
+                    with self.assertRaises(ValueError):
+                        release.prepare(TAG, root)
+                    client.assert_not_called()
+
+    def test_staged_gpu_is_verified_and_not_reuploaded(self):
+        gpu = next(a for a in self.draft["assets"] if "FrameGeneration" in a["name"])
+        staged = dict(self.draft, assets=[gpu])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            notes = root / "notes.md"
+            notes.write_text(self.receipt["notes"], encoding="utf-8")
+            (root / "entry.json").write_text(json.dumps(self.entry), encoding="utf-8")
+            with patch.dict(os.environ, GITHUB_SHA=SOURCE, RELEASE_NOTES=str(notes)), \
+                    patch.object(release, "view", side_effect=[
+                        dict(staged, body="", isPrerelease=False), staged, self.draft]), \
+                    patch.object(release, "gh") as client:
+                release.prepare(TAG, root)
+                edit, upload = client.call_args_list
+                self.assertIn("repos/{owner}/{repo}/releases/7", edit.args)
+                self.assertIn("prerelease=true", edit.args)
+                self.assertEqual(len(upload.args[3:]), 5)
+                self.assertNotIn("outputs/releases/" + gpu["name"], upload.args)
+
     def test_wrong_build_cannot_publish(self):
         release.verify_run(self.run, TAG)
         for key, value in (("event", "pull_request"), ("head_branch", "main"),
@@ -137,6 +180,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
                     if sha == SOURCE:
                         release.restore(TAG, Path(tmp))
                         self.assertEqual(client.call_args.args[0:5], ("run", "download", "42", "--name", "reviewed-1"))
+                        self.assertIn("release_id=7", (Path(tmp) / "out").read_text(encoding="utf-8").splitlines())
                     else:
                         with self.assertRaises(ValueError):
                             release.restore(TAG, Path(tmp))
@@ -174,6 +218,16 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 gitee.sync(TAG)
                 self.assertEqual(api.call_args_list[2].args[1], method)
                 self.assertEqual(api.call_args_list[2].args[2]["prerelease"], "true")
+
+    def test_conflicting_gitee_release_stops_before_push(self):
+        with chdir(ROOT), patch.dict(os.environ, GITEE_TOKEN="fixture"), \
+                patch.object(gitee, "mirror_commit", return_value="target"), \
+                patch.object(gitee, "git", side_effect=["main", SOURCE, "", "", "mirror", ""]) as git, \
+                patch.object(gitee, "request", side_effect=[self.entry, dict(target_commitish="other")]) as api:
+            with self.assertRaisesRegex(ValueError, "targets another source"):
+                gitee.sync(TAG)
+            self.assertFalse(any(call.args[0] == "push" for call in git.call_args_list))
+            self.assertTrue(all(len(call.args) == 1 for call in api.call_args_list))
 
 
 if __name__ == "__main__":

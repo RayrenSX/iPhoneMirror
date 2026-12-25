@@ -90,6 +90,10 @@ def sync(tag):
     existing = git("ls-remote", GITEE, ref)
     if existing and existing.split()[0] != git("rev-parse", ref):
         raise ValueError("Gitee already has a different source tag")
+    url = f"{API}/tags/{tag}"
+    current = request(url)
+    if current is not None and current["target_commitish"] != sha:
+        raise ValueError("Existing Gitee release targets another source")
     auth = base64.b64encode(f"RayrenSX:{token}".encode()).decode()
     env = dict(os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.https://gitee.com/.extraheader",
                GIT_CONFIG_VALUE_0="Authorization: Basic " + auth, GIT_TERMINAL_PROMPT="0")
@@ -97,14 +101,10 @@ def sync(tag):
     if (git("ls-remote", GITEE, ref).split()[0] != git("rev-parse", ref)
             or git("ls-remote", GITEE, "refs/heads/main").split()[0] != target):
         raise ValueError("Gitee tag or main verification failed")
-    url = f"{API}/tags/{tag}"
-    current = request(url)
     body = release_body(entry)
     fields = dict(access_token=token, name=public["name"], tag_name=tag, target_commitish=sha,
                   prerelease=str(entry["prerelease"]).lower(), body=body)
     if current:
-        if current["target_commitish"] != sha:
-            raise ValueError("Existing Gitee release targets another source")
         request(f"{API}/{current['id']}", "PATCH", fields)
     else:
         request(API, "POST", fields)
