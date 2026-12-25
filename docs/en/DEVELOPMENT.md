@@ -52,4 +52,13 @@ Verify the final ZIP by extracting it to a separate folder and checking the file
 
 Each release tag contains five files in `docs/releases`. Put the English body in `v<version>.md` and use `.zh-CN`, `.zh-HK`, `.zh-TW`, and `.ja-JP` before `.md` for translations. GitHub Releases displays the English body and asset table with a link to the Simplified Chinese notes. The release metadata carries the authored notes for all five interface languages. The updater selects the current language directly from that response. Older releases use the available original notes when localized notes are unavailable.
 
+## GitHub Actions builds and releases
+
+The required `build-test` check validates links for README and documentation-only changes. Changes to the packaged `docs/DRIVER_DEPENDENCIES.md` or an unavailable base commit trigger a full build. Manual runs can omit the installer. CI installers use fast compression and include the source and short commit ID in the filename. The embedded project version stays unchanged. Release installers keep the original compression settings and 200 MiB limit.
+
+1. Merge the version commit into `main` and finish the translated notes before pushing a version tag. The [draft build](../../.github/workflows/release.yml) runs on tag pushes and marks versions with suffixes as prereleases. Review the attachments and save the run ID from the summary.
+2. Run [Publish reviewed Windows release](../../.github/workflows/publish.yml) on `main` with `tag` and `draft_run_id`. The build record lasts up to 90 days. Publication checks the source commit, draft identity, channel, notes and all six attachment digests. Changing the draft stops publication. Publishing through the web editor skips the manifest and mirror steps.
+3. The generated validation branch may use `manifest_tag` only for a commit that changes the selected release entry in `updates/releases.json` alone. If main advances during validation, retry with the same draft run ID. Check the recovery result first if publication already started.
+4. Configure the GitHub Actions secret `GITEE_TOKEN` with repository push and release write access on Gitee. After publication, the mirror job syncs main, the source tag, Chinese notes and GitHub download links. It uses `README.zh-CN.md` as the Gitee homepage. A missing secret, conflicting tag or unmerged Gitee changes fail the mirror job while preserving the GitHub release. Resolve the issue and rerun only [Gitee sync](../../.github/workflows/gitee-release.yml) for the public tag.
+
 [Architecture](ARCHITECTURE.md) · [Contribution guide](../../CONTRIBUTING.md)

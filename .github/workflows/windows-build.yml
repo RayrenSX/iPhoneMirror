@@ -1,8 +1,8 @@
 name: Windows x64 build validation
 run-name: >-
   ${{ github.event_name == 'pull_request'
-      && format('Windows x64: verify localization, build, test and publish | PR #{0} | {1} -> {2}', github.event.pull_request.number, github.head_ref, github.base_ref)
-      || format('Windows x64: verify localization, build, test and publish | {0} | {1}', github.event_name, github.ref_name) }}
+      && format('Windows x64 | PR #{0} | {1} -> {2}', github.event.pull_request.number, github.head_ref, github.base_ref)
+      || format('Windows x64 | {0} | {1}', github.event_name, github.ref_name) }}
 
 on:
   push:
@@ -14,6 +14,10 @@ on:
         description: Build and upload the EXE installer
         type: boolean
         default: true
+      manifest_tag:
+        description: Validate only the generated update entry on a release-manifest branch
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -35,98 +39,65 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
-      - name: Verify all App and Driver localization dictionaries
+      - name: Determine the validation scope from the actual diff
+        id: changes
         shell: pwsh
-        run: ./scripts/verify_localization.ps1
+        run: |
+          python scripts/ci_scope.py
+          if ($LASTEXITCODE) { throw 'Unable to determine validation scope.' }
 
-      - name: Set up .NET 10 SDK
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: 10.0.x
-
-      - name: Cache NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', '**/packages.lock.json', '**/[Nn]u[Gg]et.[Cc]onfig', 'global.json') }}
-          restore-keys: |
-            nuget-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Set up Python for USB touch bridge
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: scripts/usb-bridge-recipe/requirements.txt
-
-      - name: Set up Node.js for browser localization tests
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
-
-      - name: Verify installer, cleanup, browser and fallback localization
+      - name: Require an explicit validation decision
+        if: steps.changes.outputs.scope != 'full' && steps.changes.outputs.scope != 'docs' && steps.changes.outputs.scope != 'manifest'
         shell: pwsh
-        run: ./scripts/verify_localization_surfaces.ps1
+        run: throw 'Invalid validation scope.'
 
       - name: Verify documentation links and anchors
         shell: pwsh
         run: python scripts/verify_docs.py
 
+      - name: Prepare Windows build
+        if: steps.changes.outputs.scope == 'full'
+        uses: ./.github/actions/windows-setup
+
       - name: Verify SRS lab HTTP error handling
+        if: steps.changes.outputs.scope == 'full'
         shell: pwsh
         run: node --test scripts/test_srs_lab_server.mjs
 
-      - name: Set up MSYS2 UCRT64 for UxPlay and the CoreDevice decoder
-        id: msys2
-        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
-        with:
-          msystem: UCRT64
-          # Avoid a full MSYS2 mirror upgrade on every run. The action still
-          # installs the required build dependencies below, while avoiding
-          # unrelated mirror timeouts during database refresh.
-          update: false
-          install: >-
-            make
-            patch
-            mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-nasm
-            mingw-w64-ucrt-x86_64-toolchain
-            mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-gstreamer
-            mingw-w64-ucrt-x86_64-gst-plugins-base
-            mingw-w64-ucrt-x86_64-gst-plugins-good
-            mingw-w64-ucrt-x86_64-gst-plugins-bad
-            mingw-w64-ucrt-x86_64-gst-libav
-            mingw-w64-ucrt-x86_64-libplist
-            mingw-w64-ucrt-x86_64-openssl
-
       - name: Build Release, run tests, and publish Windows x64 output
+        if: steps.changes.outputs.scope == 'full'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
-        run: |
-          ./scripts/build_coredevice_decoder.ps1 -MsysRoot $env:MSYS2_ROOT
-          ./build.ps1 -Configuration Release
+        run: ./build.ps1 -Configuration Release
 
       - name: Verify control handshake and process lifecycle without a phone
+        if: steps.changes.outputs.scope == 'full'
         shell: pwsh
         run: ./scripts/test_control_lifecycle.ps1
 
       - name: Build Bluetooth HID stress tool
+        if: steps.changes.outputs.scope == 'full'
         shell: pwsh
         run: dotnet build tools/BluetoothHidStress/BluetoothHidStress.csproj --configuration Release
 
       - name: Build Windows x64 EXE installer
-        if: github.event_name != 'workflow_dispatch' || inputs.build_installer
+        if: steps.changes.outputs.scope == 'full' && (github.event_name != 'workflow_dispatch' || inputs.build_installer)
         shell: pwsh
-        run: ./scripts/build_installer.ps1 -SkipAppBuild
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $path = ./scripts/build_installer.ps1 -SkipAppBuild -FastCompression | Select-Object -Last 1
+          $source = if ($env:PR_NUMBER) { "pr$env:PR_NUMBER" } elseif ($env:GITHUB_EVENT_NAME -eq 'push') { 'main' } else { 'manual' }
+          $suffix = "$source-$($env:SOURCE_SHA.Substring(0, 8))-x64.exe"
+          Rename-Item -LiteralPath $path -NewName ((Split-Path $path -Leaf) -replace 'x64\.exe$', $suffix)
 
       - name: Upload Windows x64 EXE installer
         id: installer
-        if: github.event_name != 'workflow_dispatch' || inputs.build_installer
+        if: steps.changes.outputs.scope == 'full' && (github.event_name != 'workflow_dispatch' || inputs.build_installer)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: outputs/releases/Mirract-Setup-v*-x64.exe
@@ -135,7 +106,7 @@ jobs:
           retention-days: 14
 
       - name: Add installer download to summary
-        if: github.event_name != 'workflow_dispatch' || inputs.build_installer
+        if: steps.changes.outputs.scope == 'full' && (github.event_name != 'workflow_dispatch' || inputs.build_installer)
         shell: pwsh
         env:
           INSTALLER_URL: ${{ steps.installer.outputs.artifact-url }}

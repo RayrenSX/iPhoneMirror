@@ -1,56 +1,30 @@
-name: Publish Windows Release
-
-run-name: >-
-  Publish Windows x64 release ${{ inputs.tag || github.ref_name }}
+name: Prepare Windows release draft
+run-name: Prepare reviewed Windows assets for ${{ github.ref_name }}
 
 on:
   push:
-    tags:
-      - 'v*'
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing version tag to build and publish
-        required: true
-        type: string
-      expected_source_sha:
-        description: Expected tag commit; defaults to the selected workflow ref
-        required: false
-        type: string
-      publish_release:
-        description: Publish publicly and update the fallback manifest (disabled creates a draft only)
-        required: false
-        type: boolean
-        default: false
+    tags: ['v*']
 
 permissions:
-  actions: write
-  checks: read
   contents: write
-  statuses: write
 
 concurrency:
-  # Every release updates the same default-branch manifest.
-  group: windows-release
+  group: draft-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build and publish Windows x64 release
+  draft:
+    if: github.event.deleted == false
     runs-on: windows-latest
-    # Includes waiting for a separate Windows validation run (up to 60 minutes).
-    timeout-minutes: 180
-
+    timeout-minutes: 90
     steps:
       - name: Resolve release tag
         id: version
         shell: pwsh
         env:
           PUSH_TAG: ${{ github.ref_name }}
-          MANUAL_TAG: ${{ inputs.tag }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
-          $tag = if ($env:EVENT_NAME -eq 'workflow_dispatch') { $env:MANUAL_TAG } else { $env:PUSH_TAG }
+          $tag = $env:PUSH_TAG
           if ($tag -notmatch '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
             throw "Release tag must match v<major>.<minor>.<patch>[-suffix]: $tag"
           }
@@ -60,14 +34,14 @@ jobs:
       - name: Checkout release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.version.outputs.tag }}
-          fetch-depth: 0
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Verify release source commit
         id: source
         shell: pwsh
         env:
-          EXPECTED_SOURCE_SHA: ${{ inputs.expected_source_sha || github.sha }}
+          EXPECTED_SOURCE_SHA: ${{ github.sha }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           if ($env:EXPECTED_SOURCE_SHA -notmatch '^[0-9a-fA-F]{40}$') {
@@ -94,65 +68,15 @@ jobs:
           $sources = Read-ReleaseNoteSources $env:GITHUB_WORKSPACE $env:RELEASE_TAG -RequireTranslations
           Format-PublicReleaseNotes $sources $env:GITHUB_REPOSITORY $env:RELEASE_TAG | Out-Null
 
-      - name: Verify all App and Driver localization dictionaries
+      - name: Prepare Windows build
+        uses: ./.github/actions/windows-setup
+
+      - name: Check documentation and SRS lab
         shell: pwsh
-        run: ./scripts/verify_localization.ps1
-
-      - name: Set up .NET for the build and SBOM tool
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
-
-      - name: Cache NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', '**/packages.lock.json', '**/[Nn]u[Gg]et.[Cc]onfig', 'global.json') }}
-          restore-keys: |
-            nuget-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Set up Python for USB touch bridge
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: scripts/usb-bridge-recipe/requirements.txt
-
-      - name: Set up Node.js for browser localization tests
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
-
-      - name: Verify installer, cleanup, browser and fallback localization
-        shell: pwsh
-        run: ./scripts/verify_localization_surfaces.ps1
-
-      - name: Set up MSYS2 UCRT64 for UxPlay and the CoreDevice decoder
-        id: msys2
-        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
-        with:
-          msystem: UCRT64
-          # Avoid a full MSYS2 mirror upgrade on every run. The action still
-          # installs the required build dependencies below, while avoiding
-          # unrelated mirror timeouts during database refresh.
-          update: false
-          install: >-
-            make
-            patch
-            mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-nasm
-            mingw-w64-ucrt-x86_64-toolchain
-            mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-gstreamer
-            mingw-w64-ucrt-x86_64-gst-plugins-base
-            mingw-w64-ucrt-x86_64-gst-plugins-good
-            mingw-w64-ucrt-x86_64-gst-plugins-bad
-            mingw-w64-ucrt-x86_64-gst-libav
-            mingw-w64-ucrt-x86_64-libplist
-            mingw-w64-ucrt-x86_64-openssl
+        run: |
+          python scripts/verify_docs.py
+          if ($LASTEXITCODE) { throw 'Documentation check failed.' }
+          node --test scripts/test_srs_lab_server.mjs
 
       - name: Install Microsoft SBOM Tool
         shell: pwsh
@@ -169,10 +93,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
-          MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
         run: |
-          ./scripts/build_coredevice_decoder.ps1 -MsysRoot $env:MSYS2_ROOT
           ./build.ps1 -Configuration Release -Version $env:RELEASE_VERSION -PrepareUxPlayComponent
+
+      - name: Verify control lifecycle
+        shell: pwsh
+        run: ./scripts/test_control_lifecycle.ps1
 
       - name: Reuse the verified GPU package for each app release
         shell: pwsh
@@ -200,15 +126,6 @@ jobs:
           -RequireCoreDeviceDecoder
           -MaximumInstallerBytes 209715200
           -EnforceInstallerSizeLimit
-
-      - name: Preserve packaged release assets
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Mirract-release-${{ steps.version.outputs.tag }}-${{ github.run_attempt }}
-          path: outputs/releases/*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
 
       - name: Prepare release notes
         id: notes
@@ -313,6 +230,7 @@ jobs:
           . ./scripts/ReleaseNotes.ps1
           $sources = Read-ReleaseNoteSources $env:GITHUB_WORKSPACE $env:RELEASE_TAG -RequireTranslations
           $manifestEntry = $manifestMatches[0]
+          $manifestEntry | ConvertTo-Json -Depth 100 | Set-Content -Encoding utf8NoBOM -LiteralPath "$env:RUNNER_TEMP/entry.json"
           if ([string]$manifestEntry.body -cne $sources.English) {
             throw "The fallback manifest English notes do not match $env:RELEASE_TAG."
           }
@@ -347,340 +265,6 @@ jobs:
             [Text.UTF8Encoding]::new($false))
           "path=$notesPath" >> $env:GITHUB_OUTPUT
 
-      - name: Create draft release when needed
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          RELEASE_NOTES: ${{ steps.notes.outputs.path }}
-          PUBLISH_RELEASE: ${{ inputs.publish_release == true }}
-        run: |
-          $isPrerelease = $env:PUBLISH_RELEASE -eq 'true' -and $env:RELEASE_TAG.Contains('-')
-          $releaseFlags = @("--prerelease=$($isPrerelease.ToString().ToLowerInvariant())", '--latest=false')
-          $releaseJson = gh release view $env:RELEASE_TAG `
-            --repo $env:GITHUB_REPOSITORY --json isDraft 2> $null
-          if ($LASTEXITCODE -eq 0) {
-            $release = $releaseJson | ConvertFrom-Json
-            if (-not $release.isDraft) {
-              throw "Release $env:RELEASE_TAG is already public; refusing to overwrite its assets."
-            }
-            gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY @releaseFlags
-            if ($LASTEXITCODE -ne 0) { throw "Failed to set release channel for $env:RELEASE_TAG" }
-            exit 0
-          }
-          gh release create $env:RELEASE_TAG `
-            --repo $env:GITHUB_REPOSITORY `
-            --draft @releaseFlags `
-            --notes-file $env:RELEASE_NOTES `
-            --verify-tag `
-            --title "Mirract $env:RELEASE_TAG"
-          if ($LASTEXITCODE -ne 0) { throw "Failed to create draft release $env:RELEASE_TAG" }
-
-      - name: Upload release assets directly
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          RELEASE_VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          $expectedNames = @(
-            "Mirract-Setup-v$env:RELEASE_VERSION-x64.exe",
-            "Mirract-v$env:RELEASE_VERSION-win-x64.zip",
-            "Mirract-v$env:RELEASE_VERSION-win-x64-sbom.spdx.json",
-            "SHA256SUMS.txt"
-            "Mirract-UxPlay-v$env:RELEASE_VERSION-win-x64.zip"
-          )
-          $frames = Get-Content config/frame-components.json -Raw | ConvertFrom-Json
-          $expectedNames += $frames.Name
-          $assets = @($expectedNames | ForEach-Object {
-            $path = Join-Path outputs/releases $_
-            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-              throw "Expected release asset is missing: $_"
-            }
-            Get-Item -LiteralPath $path
-          })
-          $unexpected = @(Get-ChildItem -LiteralPath outputs/releases -File |
-            Where-Object { $_.Name -notin $expectedNames })
-          if ($unexpected.Count -ne 0) {
-            throw "Unexpected release assets: $($unexpected.Name -join ', ')"
-          }
-          $assetPaths = @($assets.FullName)
-          gh release upload $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
-            @assetPaths --clobber
-          if ($LASTEXITCODE -ne 0) { throw "Failed to upload release assets for $env:RELEASE_TAG" }
-
-      - name: Verify uploaded assets and update release notes
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          RELEASE_VERSION: ${{ steps.version.outputs.version }}
-          RELEASE_NOTES: ${{ steps.notes.outputs.path }}
-        run: |
-          $expectedNames = @(
-            "Mirract-Setup-v$env:RELEASE_VERSION-x64.exe",
-            "Mirract-v$env:RELEASE_VERSION-win-x64.zip",
-            "Mirract-v$env:RELEASE_VERSION-win-x64-sbom.spdx.json",
-            "SHA256SUMS.txt"
-            "Mirract-UxPlay-v$env:RELEASE_VERSION-win-x64.zip"
-          )
-          $frames = Get-Content config/frame-components.json -Raw | ConvertFrom-Json
-          $expectedNames += $frames.Name
-          $localAssets = @($expectedNames | ForEach-Object {
-            $path = Join-Path $env:GITHUB_WORKSPACE "outputs/releases/$_"
-            $item = Get-Item -LiteralPath $path
-            [PSCustomObject]@{
-              Name = $_
-              Size = [long]$item.Length
-              Digest = 'sha256:' + (Get-FileHash -LiteralPath $path `
-                -Algorithm SHA256).Hash.ToLowerInvariant()
-            }
-          })
-
-          function Get-ReleaseState {
-            $json = gh release view $env:RELEASE_TAG `
-              --repo $env:GITHUB_REPOSITORY --json body,isDraft,assets
-            if ($LASTEXITCODE -ne 0) {
-              throw "Failed to inspect release $env:RELEASE_TAG."
-            }
-            return $json | ConvertFrom-Json
-          }
-
-          function Assert-ReleaseAssets([object]$Release) {
-            if (-not $Release.isDraft) {
-              throw "Release $env:RELEASE_TAG became public before validation completed."
-            }
-            $remoteAssets = @($Release.assets)
-            if ($remoteAssets.Count -ne $localAssets.Count) {
-              throw "Release $env:RELEASE_TAG has an unexpected asset count."
-            }
-            foreach ($local in $localAssets) {
-              $matches = @($remoteAssets | Where-Object {
-                [string]::Equals([string]$_.name, $local.Name,
-                  [StringComparison]::Ordinal)
-              })
-              if ($matches.Count -ne 1 -or
-                  [string]$matches[0].state -ne 'uploaded' -or
-                  [long]$matches[0].size -ne $local.Size -or
-                  -not [string]::Equals([string]$matches[0].digest,
-                    $local.Digest, [StringComparison]::OrdinalIgnoreCase)) {
-                throw "Uploaded release asset does not match the build output: $($local.Name)"
-              }
-            }
-          }
-
-          $release = Get-ReleaseState
-          Assert-ReleaseAssets $release
-          gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
-            --notes-file $env:RELEASE_NOTES
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to update release notes for $env:RELEASE_TAG."
-          }
-
-          $updatedRelease = Get-ReleaseState
-          Assert-ReleaseAssets $updatedRelease
-          $expectedBody = [IO.File]::ReadAllText(
-            $env:RELEASE_NOTES, [Text.Encoding]::UTF8) -replace "`r`n", "`n"
-          $actualBody = ([string]$updatedRelease.body) -replace "`r`n", "`n"
-          if (-not [string]::Equals($actualBody.TrimEnd(),
-              $expectedBody.TrimEnd(), [StringComparison]::Ordinal)) {
-            throw "Published release notes do not match the generated notes for $env:RELEASE_TAG."
-          }
-
-      - name: Prepare fallback release manifest commit
-        if: inputs.publish_release == true
-        id: manifest
-        shell: pwsh
-        env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          git diff --quiet -- updates/releases.json
-          $packageDiffExit = $LASTEXITCODE
-          if ($packageDiffExit -eq 0) {
-            throw "Packaging did not update updates/releases.json for $env:RELEASE_TAG."
-          }
-          if ($packageDiffExit -ne 1) {
-            throw "Failed to inspect the generated release manifest."
-          }
-
-          $generatedManifest = Join-Path $env:RUNNER_TEMP `
-            "releases-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT.json"
-          Copy-Item -LiteralPath updates/releases.json `
-            -Destination $generatedManifest -Force
-
-          git fetch origin `
-            "refs/heads/$env:DEFAULT_BRANCH`:refs/remotes/origin/$env:DEFAULT_BRANCH"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to fetch $env:DEFAULT_BRANCH before publishing the release manifest."
-          }
-          git checkout --force --detach "refs/remotes/origin/$env:DEFAULT_BRANCH"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to check out the latest $env:DEFAULT_BRANCH commit."
-          }
-
-          function Read-ReleaseManifest([string]$Path) {
-            $parsed = [IO.File]::ReadAllText(
-              $Path, [Text.Encoding]::UTF8) | ConvertFrom-Json
-            if ($parsed -is [array]) { return @($parsed) }
-            if ($parsed.PSObject.Properties.Name -contains 'value') {
-              return @($parsed.value)
-            }
-            return @($parsed)
-          }
-
-          $generatedReleases = @(Read-ReleaseManifest $generatedManifest)
-          $generatedMatches = @($generatedReleases | Where-Object {
-            [string]::Equals([string]$_.tag_name, $env:RELEASE_TAG,
-              [StringComparison]::OrdinalIgnoreCase)
-          })
-          if ($generatedMatches.Count -ne 1) {
-            throw "Generated manifest must contain exactly one $env:RELEASE_TAG entry."
-          }
-
-          $manifestPath = Join-Path $env:GITHUB_WORKSPACE 'updates/releases.json'
-          $currentReleases = @(Read-ReleaseManifest $manifestPath)
-          $currentMatches = @($currentReleases | Where-Object {
-            [string]::Equals([string]$_.tag_name, $env:RELEASE_TAG,
-              [StringComparison]::OrdinalIgnoreCase)
-          })
-          if ($currentMatches.Count -gt 1) {
-            throw "Current manifest contains duplicate $env:RELEASE_TAG entries."
-          }
-          if ($currentMatches.Count -eq 1) {
-            $generatedMatches[0].published_at = $currentMatches[0].published_at
-          }
-
-          $mergedReleases = @($generatedMatches[0]) + @($currentReleases |
-            Where-Object {
-              -not [string]::Equals([string]$_.tag_name, $env:RELEASE_TAG,
-                [StringComparison]::OrdinalIgnoreCase)
-            })
-          $mergedJson = ConvertTo-Json -InputObject $mergedReleases -Depth 100
-          [IO.File]::WriteAllText($manifestPath, $mergedJson + "`n",
-            [Text.UTF8Encoding]::new($false))
-
-          git diff --quiet -- updates/releases.json
-          $mergedDiffExit = $LASTEXITCODE
-          if ($mergedDiffExit -eq 0) {
-            Write-Host "Release manifest already contains $env:RELEASE_TAG."
-            "changed=false" >> $env:GITHUB_OUTPUT
-            exit 0
-          }
-          if ($mergedDiffExit -ne 1) {
-            throw "Failed to inspect the merged release manifest."
-          }
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- updates/releases.json
-          git commit -m "Update $env:RELEASE_TAG release manifest"
-          if ($LASTEXITCODE -ne 0) { throw "Failed to commit the release manifest." }
-
-          $changedPaths = @(git diff-tree --no-commit-id --name-only -r HEAD |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-          if ($changedPaths.Count -ne 1 -or
-              $changedPaths[0] -ne 'updates/releases.json') {
-            throw "Release manifest commit contains unexpected paths: $($changedPaths -join ', ')"
-          }
-          $manifestSha = (git rev-parse HEAD).Trim()
-          $parentSha = (git rev-parse HEAD^).Trim()
-          $defaultBranchSha = (git rev-parse `
-            "refs/remotes/origin/$env:DEFAULT_BRANCH").Trim()
-          if ($parentSha -ne $defaultBranchSha) {
-            throw "Release manifest commit is not based on the latest $env:DEFAULT_BRANCH."
-          }
-
-          $safeTag = $env:RELEASE_TAG -replace '[^0-9A-Za-z.-]', '-'
-          $manifestBranch = "automation/release-manifest-$safeTag-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-          "changed=true" >> $env:GITHUB_OUTPUT
-          "branch=$manifestBranch" >> $env:GITHUB_OUTPUT
-          "sha=$manifestSha" >> $env:GITHUB_OUTPUT
-          git push origin "HEAD:refs/heads/$manifestBranch"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to push temporary manifest branch $manifestBranch."
-          }
-
-      - name: Validate fallback release manifest commit
-        id: validation
-        if: steps.manifest.outputs.changed == 'true'
-        timeout-minutes: 75
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MANIFEST_BRANCH: ${{ steps.manifest.outputs.branch }}
-          MANIFEST_SHA: ${{ steps.manifest.outputs.sha }}
-        run: |
-          gh workflow run windows-build.yml --repo $env:GITHUB_REPOSITORY `
-            --ref $env:MANIFEST_BRANCH -f build_installer=false
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to dispatch manifest validation for $env:MANIFEST_BRANCH."
-          }
-
-          $validationRun = $null
-          for ($attempt = 0; $attempt -lt 60 -and $null -eq $validationRun; ++$attempt) {
-            $runsJson = gh run list --repo $env:GITHUB_REPOSITORY `
-              --workflow windows-build.yml `
-              --branch $env:MANIFEST_BRANCH `
-              --event workflow_dispatch `
-              --limit 10 `
-              --json databaseId,headSha,createdAt
-            if ($LASTEXITCODE -ne 0) {
-              throw "Failed to query the manifest validation run."
-            }
-            $validationRun = @($runsJson | ConvertFrom-Json |
-              Where-Object { $_.headSha -eq $env:MANIFEST_SHA } |
-              Sort-Object createdAt -Descending |
-              Select-Object -First 1)[0]
-            if ($null -eq $validationRun) { Start-Sleep -Seconds 2 }
-          }
-          if ($null -eq $validationRun) {
-            throw "Timed out waiting for manifest validation to start."
-          }
-          "run_id=$($validationRun.databaseId)" >> $env:GITHUB_OUTPUT
-          "run_url=$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$($validationRun.databaseId)" >> `
-            $env:GITHUB_OUTPUT
-
-          gh run watch $validationRun.databaseId --repo $env:GITHUB_REPOSITORY `
-            --exit-status --interval 15
-          if ($LASTEXITCODE -ne 0) {
-            throw "Manifest validation failed: $($validationRun.databaseId)."
-          }
-
-          $checksJson = gh api `
-            "repos/$env:GITHUB_REPOSITORY/commits/$env:MANIFEST_SHA/check-runs"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to inspect manifest validation checks."
-          }
-          $matchingChecks = @(($checksJson | ConvertFrom-Json).check_runs |
-            Where-Object {
-              $_.name -eq 'build-test' -and
-              $_.app.slug -eq 'github-actions' -and
-              $_.conclusion -eq 'success'
-            })
-          if ($matchingChecks.Count -eq 0) {
-            throw "The manifest commit has no successful GitHub Actions build-test check."
-          }
-
-          $validationUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$($validationRun.databaseId)"
-          $statusJson = gh api --method POST `
-            "repos/$env:GITHUB_REPOSITORY/statuses/$env:MANIFEST_SHA" `
-            -f state=success `
-            -f context=build-test `
-            -f target_url=$validationUrl `
-            -f description="Validated by Windows build run $($validationRun.databaseId)"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to relay the successful manifest validation status."
-          }
-          $status = $statusJson | ConvertFrom-Json
-          if ($status.state -ne 'success' -or
-              $status.context -ne 'build-test' -or
-              $status.target_url -ne $validationUrl -or
-              $status.creator.login -ne 'github-actions[bot]') {
-            throw "Relayed manifest validation status is invalid."
-          }
-          "status_id=$($status.id)" >> $env:GITHUB_OUTPUT
-
       - name: Verify release tag before publication
         shell: pwsh
         env:
@@ -709,487 +293,33 @@ jobs:
             throw "Release tag $env:RELEASE_TAG moved during the release workflow."
           }
 
-      - name: Preflight fallback release manifest
-        if: steps.manifest.outputs.changed == 'true'
+      - name: Upload and verify draft without replacing reviewed files
+        id: upload
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          MANIFEST_BRANCH: ${{ steps.manifest.outputs.branch }}
-          MANIFEST_SHA: ${{ steps.manifest.outputs.sha }}
-          VALIDATION_RUN_URL: ${{ steps.validation.outputs.run_url }}
-          VALIDATION_STATUS_ID: ${{ steps.validation.outputs.status_id }}
-        run: |
-          git fetch origin `
-            "refs/heads/$env:DEFAULT_BRANCH`:refs/remotes/origin/$env:DEFAULT_BRANCH"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to refresh $env:DEFAULT_BRANCH before publishing the manifest."
-          }
-          $parentSha = (git rev-parse HEAD^).Trim()
-          $defaultBranchSha = (git rev-parse `
-            "refs/remotes/origin/$env:DEFAULT_BRANCH").Trim()
-          if ($parentSha -ne $defaultBranchSha) {
-            throw "$env:DEFAULT_BRANCH advanced during manifest validation; rerun the release workflow."
-          }
-
-          $statusesJson = gh api `
-            "repos/$env:GITHUB_REPOSITORY/commits/$env:MANIFEST_SHA/statuses"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to inspect the relayed manifest validation status."
-          }
-          $statusId = [long]$env:VALIDATION_STATUS_ID
-          if ($statusId -le 0) {
-            throw "The relayed manifest validation status ID is invalid."
-          }
-          $statuses = @($statusesJson | ConvertFrom-Json)
-          $matchingStatuses = @($statuses |
-            Where-Object {
-              [long]$_.id -eq $statusId -and
-              $_.context -eq 'build-test' -and
-              $_.state -eq 'success' -and
-              $_.target_url -eq $env:VALIDATION_RUN_URL -and
-              $_.creator.login -eq 'github-actions[bot]'
-            })
-          if ($matchingStatuses.Count -eq 0) {
-            throw "The manifest commit has no valid relayed build-test status."
-          }
-
-          $headSha = (git rev-parse HEAD).Trim()
-          if ($LASTEXITCODE -ne 0 -or $headSha -ne $env:MANIFEST_SHA) {
-            throw 'The checked-out manifest commit does not match the validated SHA.'
-          }
-          $branchJson = gh api `
-            "repos/$env:GITHUB_REPOSITORY/git/ref/heads/$env:MANIFEST_BRANCH"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to inspect temporary branch $env:MANIFEST_BRANCH."
-          }
-          $branchSha = [string](($branchJson | ConvertFrom-Json).object.sha)
-          if ($branchSha -ne $env:MANIFEST_SHA) {
-            throw "Temporary branch $env:MANIFEST_BRANCH no longer points to the validated commit."
-          }
-
-      - name: Publish release and fallback manifest
-        if: inputs.publish_release == true
-        id: transaction
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          RELEASE_VERSION: ${{ steps.version.outputs.version }}
           RELEASE_NOTES: ${{ steps.notes.outputs.path }}
-          MANIFEST_CHANGED: ${{ steps.manifest.outputs.changed }}
-          MANIFEST_SHA: ${{ steps.manifest.outputs.sha }}
-        run: |
-          $expectedNames = @(
-            "Mirract-Setup-v$env:RELEASE_VERSION-x64.exe",
-            "Mirract-v$env:RELEASE_VERSION-win-x64.zip",
-            "Mirract-v$env:RELEASE_VERSION-win-x64-sbom.spdx.json",
-            "SHA256SUMS.txt"
-            "Mirract-UxPlay-v$env:RELEASE_VERSION-win-x64.zip"
-          )
-          $frames = Get-Content config/frame-components.json -Raw | ConvertFrom-Json
-          $expectedNames += $frames.Name
-          $localAssets = @($expectedNames | ForEach-Object {
-            $path = Join-Path $env:GITHUB_WORKSPACE "outputs/releases/$_"
-            $item = Get-Item -LiteralPath $path
-            [PSCustomObject]@{
-              Name = $_
-              Size = [long]$item.Length
-              Digest = 'sha256:' + (Get-FileHash -LiteralPath $path `
-                -Algorithm SHA256).Hash.ToLowerInvariant()
-            }
-          })
+        run: python scripts/release_draft.py prepare
 
-          function Read-ManifestReleases([string]$Json) {
-            $parsed = $Json | ConvertFrom-Json
-            if ($parsed -is [array]) { return $parsed }
-            if ($parsed.PSObject.Properties.Name -contains 'value') {
-              return $parsed.value
-            }
-            return $parsed
-          }
+      - name: Retain local packages for recovery if draft upload fails
+        if: failure() && steps.upload.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recovery-${{ github.ref_name }}-${{ github.run_attempt }}
+          path: outputs/releases/*
+          compression-level: 0
+          retention-days: 14
 
-          function ConvertTo-CanonicalRelease([object]$Release) {
-            $assets = @($Release.assets | Sort-Object { [string]$_.name } |
-              ForEach-Object {
-                [ordered]@{
-                  name = [string]$_.name
-                  size = [long]$_.size
-                  digest = [string]$_.digest
-                  browser_download_url = [string]$_.browser_download_url
-                }
-              })
-            return ([ordered]@{
-              tag_name = [string]$Release.tag_name
-              name = [string]$Release.name
-              body = [string]$Release.body
-              localized_notes = $Release.localized_notes
-              published_at = [string]$Release.published_at
-              draft = [bool]$Release.draft
-              prerelease = [bool]$Release.prerelease
-              assets = $assets
-            } | ConvertTo-Json -Depth 10 -Compress)
-          }
+      - name: Preserve source and hashes for publication
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reviewed-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reviewed/receipt.json
+          if-no-files-found: error
+          retention-days: 90
 
-          $localManifest = [IO.File]::ReadAllText(
-            (Join-Path $env:GITHUB_WORKSPACE 'updates/releases.json'),
-            [Text.Encoding]::UTF8)
-          $expectedManifestMatches = @(Read-ManifestReleases $localManifest |
-            Where-Object { $_.tag_name -eq $env:RELEASE_TAG })
-          if ($expectedManifestMatches.Count -ne 1) {
-            throw "Local manifest must contain exactly one $env:RELEASE_TAG entry."
-          }
-          $expectedManifestEntry = ConvertTo-CanonicalRelease `
-            $expectedManifestMatches[0]
-
-          function Get-ReleaseState {
-            $json = gh release view $env:RELEASE_TAG `
-              --repo $env:GITHUB_REPOSITORY --json body,isDraft,assets
-            if ($LASTEXITCODE -ne 0) { return $null }
-            return $json | ConvertFrom-Json
-          }
-
-          function Assert-ReleaseContent([object]$Release) {
-            if ($null -eq $Release -or $Release.isDraft) {
-              throw "Release $env:RELEASE_TAG is not public."
-            }
-            $remoteAssets = @($Release.assets)
-            if ($remoteAssets.Count -ne $localAssets.Count) {
-              throw "Public release $env:RELEASE_TAG has an unexpected asset count."
-            }
-            foreach ($local in $localAssets) {
-              $matches = @($remoteAssets | Where-Object {
-                [string]::Equals([string]$_.name, $local.Name,
-                  [StringComparison]::Ordinal)
-              })
-              if ($matches.Count -ne 1 -or
-                  [string]$matches[0].state -ne 'uploaded' -or
-                  [long]$matches[0].size -ne $local.Size -or
-                  -not [string]::Equals([string]$matches[0].digest,
-                    $local.Digest, [StringComparison]::OrdinalIgnoreCase)) {
-                throw "Public release asset does not match the build output: $($local.Name)"
-              }
-            }
-            $expectedBody = [IO.File]::ReadAllText(
-              $env:RELEASE_NOTES, [Text.Encoding]::UTF8) -replace "`r`n", "`n"
-            $actualBody = ([string]$Release.body) -replace "`r`n", "`n"
-            if (-not [string]::Equals($actualBody.TrimEnd(),
-                $expectedBody.TrimEnd(), [StringComparison]::Ordinal)) {
-              throw "Public release notes do not match the generated notes for $env:RELEASE_TAG."
-            }
-          }
-
-          function Restore-Draft([string]$Reason) {
-            if ($env:MANIFEST_CHANGED -ne 'true') {
-              throw "$Reason The manifest is already public, so the Release was not returned to draft."
-            }
-            gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
-              --draft=true
-            $redraftExit = $LASTEXITCODE
-            $release = Get-ReleaseState
-            if ($redraftExit -eq 0 -and $null -ne $release -and $release.isDraft) {
-              "cleanup_branch=true" >> $env:GITHUB_OUTPUT
-              throw "$Reason Release $env:RELEASE_TAG was returned to draft state."
-            }
-            throw "$Reason Failed to restore draft state; manual recovery is required."
-          }
-
-          function Get-DefaultBranchSha {
-            $refJson = gh api `
-              "repos/$env:GITHUB_REPOSITORY/git/ref/heads/$env:DEFAULT_BRANCH"
-            if ($LASTEXITCODE -ne 0) { return $null }
-            return [string](($refJson | ConvertFrom-Json).object.sha)
-          }
-
-          function Get-ManifestPublication([string]$RemoteSha) {
-            if ([string]::IsNullOrWhiteSpace($RemoteSha)) { return 'unknown' }
-            if ($RemoteSha -eq $env:MANIFEST_SHA) { return 'published' }
-            $contentJson = gh api `
-              "repos/$env:GITHUB_REPOSITORY/contents/updates/releases.json?ref=$RemoteSha"
-            if ($LASTEXITCODE -ne 0) { return 'unknown' }
-            try {
-              $contentResponse = $contentJson | ConvertFrom-Json
-              $bytes = [Convert]::FromBase64String([string]$contentResponse.content)
-              $remoteManifest = [Text.Encoding]::UTF8.GetString($bytes)
-              $matches = @(Read-ManifestReleases $remoteManifest |
-                Where-Object { $_.tag_name -eq $env:RELEASE_TAG })
-              if ($matches.Count -ne 1) { return 'not-published' }
-              $actualEntry = ConvertTo-CanonicalRelease $matches[0]
-              if ([string]::Equals($actualEntry, $expectedManifestEntry,
-                  [StringComparison]::Ordinal)) {
-                return 'published'
-              }
-              return 'not-published'
-            }
-            catch {
-              return 'unknown'
-            }
-          }
-
-          gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
-            --draft=false
-          $releaseEditExit = $LASTEXITCODE
-          $release = Get-ReleaseState
-          if ($releaseEditExit -ne 0 -and ($null -eq $release -or $release.isDraft)) {
-            Restore-Draft "Failed to publish release $env:RELEASE_TAG."
-          }
-          try {
-            Assert-ReleaseContent $release
-            $publicUri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/releases/tags/" +
-              [Uri]::EscapeDataString($env:RELEASE_TAG)
-            $publicRelease = $null
-            $publicError = $null
-            for ($attempt = 0; $attempt -lt 6 -and $null -eq $publicRelease; ++$attempt) {
-              try {
-                $candidate = Invoke-RestMethod -Uri $publicUri -Headers @{
-                  Accept = 'application/vnd.github+json'
-                  'X-GitHub-Api-Version' = '2022-11-28'
-                  'User-Agent' = 'mirract-release-workflow'
-                }
-                if (-not $candidate.draft -and
-                    @($candidate.assets).Count -eq $expectedNames.Count) {
-                  $publicRelease = $candidate
-                  break
-                }
-                $publicError = 'The public release is incomplete.'
-              }
-              catch {
-                $statusCode = if ($null -ne $_.Exception.Response) {
-                  [int]$_.Exception.Response.StatusCode
-                }
-                else { 0 }
-                $publicError = "Public Release API request failed with HTTP $statusCode."
-              }
-              if ($attempt -lt 5) {
-                $delay = [Math]::Min([Math]::Pow(2, $attempt), 10)
-                Start-Sleep -Seconds $delay
-              }
-            }
-            if ($null -eq $publicRelease) {
-              throw $publicError
-            }
-            if ($publicRelease.draft -or
-                @($publicRelease.assets).Count -ne $expectedNames.Count) {
-              throw 'The unauthenticated Release API does not expose the complete release.'
-            }
-            foreach ($name in $expectedNames) {
-              if (@($publicRelease.assets | Where-Object { $_.name -eq $name }).Count -ne 1) {
-                throw "The unauthenticated Release API does not expose asset $name."
-              }
-            }
-          }
-          catch {
-            Restore-Draft "Release publication verification failed: $($_.Exception.Message)"
-          }
-
-          if ($env:MANIFEST_CHANGED -ne 'true') {
-            "cleanup_branch=true" >> $env:GITHUB_OUTPUT
-            exit 0
-          }
-
-          git push origin "HEAD:refs/heads/$env:DEFAULT_BRANCH"
-          $pushExit = $LASTEXITCODE
-          $publication = 'unknown'
-          for ($attempt = 0; $attempt -lt 6; ++$attempt) {
-            $remoteSha = Get-DefaultBranchSha
-            $publication = Get-ManifestPublication $remoteSha
-            if ($publication -eq 'published') { break }
-            if ($attempt -lt 5) {
-              $delay = [Math]::Min([Math]::Pow(2, $attempt), 10)
-              Write-Host "Release manifest is $publication; retrying in $delay seconds."
-              Start-Sleep -Seconds $delay
-            }
-          }
-          if ($publication -eq 'not-published') {
-            Restore-Draft "Failed to publish the release manifest to $env:DEFAULT_BRANCH."
-          }
-          if ($publication -eq 'unknown') {
-            throw "Unable to determine whether the release manifest reached $env:DEFAULT_BRANCH; the public Release was left unchanged."
-          }
-          if ($pushExit -ne 0) {
-            Write-Warning 'git push reported an error, but the validated manifest is present on the default branch.'
-          }
-          "cleanup_branch=true" >> $env:GITHUB_OUTPUT
-
-      - name: Confirm draft is ready for manual editing
-        if: inputs.publish_release != true
+      - name: Show confirmation command
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          $json = gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
-            --json isDraft,isPrerelease,url,assets
-          if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect the completed draft.' }
-          $release = $json | ConvertFrom-Json
-          if (-not $release.isDraft -or $release.isPrerelease -or @($release.assets).Count -ne 6) {
-            throw 'Release must remain a draft with all verified assets.'
-          }
-          "Draft ready for manual editing: $($release.url)" >> $env:GITHUB_STEP_SUMMARY
-
-      - name: Reconcile interrupted release transaction
-        id: reconcile
-        # Never publish through recovery when tag/preflight checks skipped publication.
-        if: >-
-          always() &&
-          inputs.publish_release == true &&
-          steps.manifest.outcome == 'success' &&
-          steps.transaction.outcome != 'skipped' &&
-          steps.transaction.outcome != 'success' &&
-          ((steps.manifest.outputs.changed == 'true' &&
-            steps.validation.outcome == 'success') ||
-           steps.manifest.outputs.changed == 'false')
-        continue-on-error: true
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          MANIFEST_CHANGED: ${{ steps.manifest.outputs.changed }}
-          MANIFEST_SHA: ${{ steps.manifest.outputs.sha }}
-        run: |
-          function Read-ManifestReleases([string]$Json) {
-            $parsed = $Json | ConvertFrom-Json
-            if ($parsed -is [array]) { return $parsed }
-            if ($parsed.PSObject.Properties.Name -contains 'value') {
-              return $parsed.value
-            }
-            return $parsed
-          }
-
-          function ConvertTo-CanonicalRelease([object]$Release) {
-            $assets = @($Release.assets | Sort-Object { [string]$_.name } |
-              ForEach-Object {
-                [ordered]@{
-                  name = [string]$_.name
-                  size = [long]$_.size
-                  digest = [string]$_.digest
-                  browser_download_url = [string]$_.browser_download_url
-                }
-              })
-            return ([ordered]@{
-              tag_name = [string]$Release.tag_name
-              name = [string]$Release.name
-              body = [string]$Release.body
-              localized_notes = $Release.localized_notes
-              published_at = [string]$Release.published_at
-              draft = [bool]$Release.draft
-              prerelease = [bool]$Release.prerelease
-              assets = $assets
-            } | ConvertTo-Json -Depth 10 -Compress)
-          }
-
-          $localManifest = [IO.File]::ReadAllText(
-            (Join-Path $env:GITHUB_WORKSPACE 'updates/releases.json'),
-            [Text.Encoding]::UTF8)
-          $expectedMatches = @(Read-ManifestReleases $localManifest |
-            Where-Object { $_.tag_name -eq $env:RELEASE_TAG })
-          if ($expectedMatches.Count -ne 1) {
-            throw "Local manifest must contain exactly one $env:RELEASE_TAG entry."
-          }
-          $expectedEntry = ConvertTo-CanonicalRelease $expectedMatches[0]
-
-          function Get-RemoteManifestState([string]$RemoteSha) {
-            $contentJson = gh api `
-              "repos/$env:GITHUB_REPOSITORY/contents/updates/releases.json?ref=$RemoteSha"
-            if ($LASTEXITCODE -ne 0) { return 'unknown' }
-            try {
-              $contentResponse = $contentJson | ConvertFrom-Json
-              $bytes = [Convert]::FromBase64String([string]$contentResponse.content)
-              $remoteManifest = [Text.Encoding]::UTF8.GetString($bytes)
-              $matches = @(Read-ManifestReleases $remoteManifest |
-                Where-Object { $_.tag_name -eq $env:RELEASE_TAG })
-              if ($matches.Count -ne 1) { return 'invalid' }
-              $actualEntry = ConvertTo-CanonicalRelease $matches[0]
-              if ([string]::Equals($actualEntry, $expectedEntry,
-                  [StringComparison]::Ordinal)) {
-                return 'valid'
-              }
-              return 'invalid'
-            }
-            catch {
-              return 'unknown'
-            }
-          }
-
-          $releaseJson = gh release view $env:RELEASE_TAG `
-            --repo $env:GITHUB_REPOSITORY --json isDraft
-          if ($LASTEXITCODE -ne 0) {
-            throw "Unable to inspect release $env:RELEASE_TAG during reconciliation."
-          }
-          $release = $releaseJson | ConvertFrom-Json
-
-          $refJson = gh api `
-            "repos/$env:GITHUB_REPOSITORY/git/ref/heads/$env:DEFAULT_BRANCH"
-          if ($LASTEXITCODE -ne 0) {
-            throw "Unable to inspect $env:DEFAULT_BRANCH during reconciliation."
-          }
-          $remoteSha = [string](($refJson | ConvertFrom-Json).object.sha)
-          $manifestState = if ($env:MANIFEST_CHANGED -eq 'true' -and
-              $remoteSha -eq $env:MANIFEST_SHA) {
-            'valid'
-          }
-          else {
-            Get-RemoteManifestState $remoteSha
-          }
-          if ($manifestState -eq 'unknown') {
-            throw 'Unable to validate the current remote release manifest.'
-          }
-          $manifestPublished = $manifestState -eq 'valid'
-
-          if ($manifestPublished -and $release.isDraft) {
-            gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
-              --draft=false
-            if ($LASTEXITCODE -ne 0) {
-              throw 'The manifest is public, but the Release could not be republished.'
-            }
-            $releaseJson = gh release view $env:RELEASE_TAG `
-              --repo $env:GITHUB_REPOSITORY --json isDraft
-            if ($LASTEXITCODE -ne 0 -or ($releaseJson | ConvertFrom-Json).isDraft) {
-              throw 'The manifest is public, but the Release remains a draft.'
-            }
-          }
-          elseif (-not $manifestPublished -and -not $release.isDraft) {
-            gh release edit $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY `
-              --draft=true
-            if ($LASTEXITCODE -ne 0) {
-              throw 'The manifest is not public, but the Release could not be returned to draft.'
-            }
-            $releaseJson = gh release view $env:RELEASE_TAG `
-              --repo $env:GITHUB_REPOSITORY --json isDraft
-            if ($LASTEXITCODE -ne 0 -or -not ($releaseJson | ConvertFrom-Json).isDraft) {
-              throw 'The manifest is not public, but the Release remains public.'
-            }
-          }
-
-          "cleanup_branch=true" >> $env:GITHUB_OUTPUT
-
-      - name: Delete manifest validation branch
-        if: >-
-          always() &&
-          steps.manifest.outputs.changed == 'true' &&
-          (steps.validation.outcome != 'success' ||
-           steps.transaction.outcome == 'skipped' ||
-           steps.transaction.outputs.cleanup_branch == 'true' ||
-           steps.reconcile.outputs.cleanup_branch == 'true')
-        continue-on-error: true
-        shell: pwsh
-        env:
-          MANIFEST_BRANCH: ${{ steps.manifest.outputs.branch }}
-        run: |
-          git ls-remote --exit-code --heads origin `
-            "refs/heads/$env:MANIFEST_BRANCH" *> $null
-          $branchExit = $LASTEXITCODE
-          if ($branchExit -eq 2) {
-            Write-Host "Temporary branch $env:MANIFEST_BRANCH is already deleted."
-            exit 0
-          }
-          if ($branchExit -ne 0) {
-            Write-Warning "Failed to inspect temporary branch $env:MANIFEST_BRANCH."
-            exit 0
-          }
-          git push origin --delete $env:MANIFEST_BRANCH
-          if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Failed to delete temporary branch $env:MANIFEST_BRANCH."
-          }
+          "Review the draft and run **Publish reviewed Windows release** on main with draft_run_id **$env:GITHUB_RUN_ID** and tag **$env:GITHUB_REF_NAME**." >> $env:GITHUB_STEP_SUMMARY

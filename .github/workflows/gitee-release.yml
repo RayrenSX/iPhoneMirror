@@ -1,0 +1,46 @@
+name: Sync published release to Gitee
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      GITEE_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published tag to synchronize or retry
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitee-release
+  queue: max
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require main and the upstream repository
+        if: github.ref != 'refs/heads/main' || github.repository != 'RayrenSX/iPhoneMirror'
+        run: exit 1
+
+      - name: Checkout the published manifest and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Synchronize and verify Gitee
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: python3 scripts/sync_gitee_release.py "$RELEASE_TAG"

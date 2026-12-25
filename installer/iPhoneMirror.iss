@@ -76,11 +76,13 @@ WizardStyle=modern
 WizardSizePercent=110
 Compression={#MyCompression}
 SolidCompression={#MySolidCompression}
+#ifndef FastCiCompression
 ; Keep the driver self-contained, but let the solid stream reuse its .NET
 ; assemblies across the main application's runtime (roughly 170 MB apart).
 LZMAUseSeparateProcess=yes
 LZMADictionarySize=262144
 LZMANumFastBytes=273
+#endif
 CloseApplications=yes
 CloseApplicationsFilter=iPhoneMirror.exe,iPhoneMirror.Driver.exe
 RestartApplications=no

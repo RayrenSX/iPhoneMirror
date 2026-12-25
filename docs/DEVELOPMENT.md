@@ -256,6 +256,15 @@ DDI 是另一项载荷，当前标准包按 `config/ddi-bundles.json` 内置并�
 其分发状态见[组件来源说明](USB_TOUCH_THIRD_PARTY_LICENSES.md#apple-ddi-载荷)。
 每个发布标签在 `docs/releases` 下保存五份说明。英文用 `v<version>.md`，其余四份在版本名后加 `.zh-CN`、`.zh-HK`、`.zh-TW`、`.ja-JP`。发布流程使用标签中的英文正文和资产表，另提供简体中文链接。应用随检查更新一次取得各语言的现成更新说明，切换界面语言时直接显示对应正文。旧版本缺少对应说明时使用可用的原始说明。根目录变更记录汇总版本，实机结果按实际验证范围记录。
 
+## GitHub Actions 构建与发布
+
+PR 和 `main` 共用 `build-test` 检查。只改 README 或普通文档时只检查文档链接，安装包内的 `docs/DRIVER_DEPENDENCIES.md` 仍触发完整构建。无法确定差异时会完整构建。手动运行 Windows 工作流可以关闭安装包生成。普通 CI 使用快速压缩，文件名附带来源和提交短码，安装包内部仍使用项目版本。发布构建保留原压缩参数与 200 MiB 上限。
+
+1. 将版本提交合入 `main`，完成各语言文档和发布说明，再推送版本标签。仅推送标签会启动 [草稿构建](../.github/workflows/release.yml)。带后缀的版本自动标为预发布。草稿生成后，从运行摘要记下运行 ID，下载并验收附件。
+2. 在 `main` 手动运行 [Publish reviewed Windows release](../.github/workflows/publish.yml)，填写 `tag` 和 `draft_run_id`。工作流从原构建的记录中核对提交、草稿、渠道、说明和六个附件。在记录有效期内完成发布，最长为 90 天。附件或说明变化会中止发布。不要从网页直接公开草稿，否则会跳过更新清单和镜像同步。
+3. 仅自动创建的清单分支可用 `manifest_tag` 做专项检查。该提交只能修改 `updates/releases.json` 中对应版本的条目。验证期间若主分支前进，使用同一个草稿运行 ID 重新确认。清单已公开时先检查工作流的恢复结果。
+4. 首次发布前，在 GitHub 仓库 Actions secrets 中配置有 Gitee 仓库推送和发行版写入权限的 `GITEE_TOKEN`。GitHub 发布成功后会同步 Gitee 的 `main`、同一源码标签、中文说明和 GitHub 下载链接，首页使用 `README.zh-CN.md`。缺少密钥、标签冲突或 Gitee 有未合入的代码时，同步任务失败并保留 GitHub 发布。修复后只重跑 [Gitee 同步](../.github/workflows/gitee-release.yml)，填写已发布标签。
+
 ## 配置、诊断与维护
 
 - 文档检查：`python scripts/verify_docs.py` 离线检查本地链接、图片、锚点、围栏及索引覆盖；

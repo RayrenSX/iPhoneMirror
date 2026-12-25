@@ -4,6 +4,7 @@ param(
     [string]$Version,
     [switch]$AllowVersionOverride,
     [switch]$SkipAppBuild,
+    [switch]$FastCompression,
     [switch]$OmitUxPlayRuntime,
     [switch]$IncludeUxPlayRuntime,
     [string]$SourceDirectory,
@@ -151,7 +152,11 @@ try {
     if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
         throw "Inno Setup compiler is missing: $compiler"
     }
-    & $compiler "/DMyAppVersion=$Version" "/DMyNumericVersion=$numericVersion" `
+    $compression = @()
+    if ($FastCompression) {
+        $compression = @('/DMyCompression=lzma2/fast', '/DFastCiCompression')
+    }
+    & $compiler @compression "/DMyAppVersion=$Version" "/DMyNumericVersion=$numericVersion" `
         "/DMySourceDir=$SourceDirectory" "/DMyOutputDir=$OutputDirectory" `
         (Join-Path $Root 'installer\iPhoneMirror.iss')
     if ($LASTEXITCODE -ne 0) { throw "Inno Setup build failed: $LASTEXITCODE" }

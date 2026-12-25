@@ -1,0 +1,91 @@
+name: Prepare Windows build
+description: Install shared SDKs, check localization and build the pinned decoder
+runs:
+  using: composite
+  steps:
+    - name: Verify all App and Driver localization dictionaries
+      shell: pwsh
+      run: ./scripts/verify_localization.ps1
+
+    - name: Set up .NET for the build and SBOM tool
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: |
+          8.0.x
+          10.0.x
+
+    - name: Cache NuGet packages
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.nuget/packages
+        key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', '**/packages.lock.json', '**/[Nn]u[Gg]et.[Cc]onfig', 'global.json') }}
+        restore-keys: |
+          nuget-${{ runner.os }}-${{ runner.arch }}-
+
+    - name: Set up Python for USB touch bridge
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.13'
+        cache: pip
+        cache-dependency-path: |
+          scripts/usb-bridge-recipe/requirements.txt
+          tests/requirements.txt
+
+    - name: Set up Node.js for browser localization tests
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: '24'
+
+    - name: Verify installer, cleanup, browser and fallback localization
+      shell: pwsh
+      run: ./scripts/verify_localization_surfaces.ps1
+
+    - name: Set up MSYS2 UCRT64 for UxPlay and the CoreDevice decoder
+      id: msys2
+      uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+      with:
+        msystem: UCRT64
+        # Avoid a full MSYS2 mirror upgrade on every run. The action still
+        # installs the required build dependencies below, while avoiding
+        # unrelated mirror timeouts during database refresh.
+        update: false
+        install: >-
+          make
+          diffutils
+          patch
+          mingw-w64-ucrt-x86_64-cmake
+          mingw-w64-ucrt-x86_64-ninja
+          mingw-w64-ucrt-x86_64-nasm
+          mingw-w64-ucrt-x86_64-toolchain
+          mingw-w64-ucrt-x86_64-pkgconf
+          mingw-w64-ucrt-x86_64-gstreamer
+          mingw-w64-ucrt-x86_64-gst-plugins-base
+          mingw-w64-ucrt-x86_64-gst-plugins-good
+          mingw-w64-ucrt-x86_64-gst-plugins-bad
+          mingw-w64-ucrt-x86_64-gst-libav
+          mingw-w64-ucrt-x86_64-libplist
+          mingw-w64-ucrt-x86_64-openssl
+
+    - name: Cache the CoreDevice decoder by its complete source and build recipe
+      id: decoder
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: dist/CoreDevice
+        key: decoder-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build_coredevice_decoder.*', 'scripts/patch_coredevice_ffmpeg.py', 'tools/coredevice_decoder.c', 'third_party/rplayhub/ffmpeg-rvra.patch', 'third_party/rplayhub/LICENSE', '.github/actions/windows-setup/action.yml') }}
+
+    - name: Build CoreDevice decoder
+      if: steps.decoder.outputs.cache-hit != 'true'
+      shell: pwsh
+      env:
+        MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+      run: ./scripts/build_coredevice_decoder.ps1 -MsysRoot $env:MSYS2_ROOT
+
+    - name: Check decoder payload
+      shell: pwsh
+      env:
+        MSYS_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+      run: |
+        "IPHONE_MIRROR_MSYS2_ROOT=$env:MSYS_ROOT" >> $env:GITHUB_ENV
+        foreach ($file in 'iPhoneMirror.MediaDecoder.exe', 'LICENSE.FFmpeg', 'LICENSE.rplayhub') {
+          if ((Get-Item -LiteralPath "dist/CoreDevice/$file").Length -le 0) { throw "Empty decoder file $file" }
+        }
