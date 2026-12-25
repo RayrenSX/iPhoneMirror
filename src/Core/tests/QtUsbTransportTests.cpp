@@ -53,6 +53,7 @@ bool allow_activation{};
 int open_error{};
 int serial_error{};
 bool has_serial_descriptor{true};
+bool missing_quicktime_out{};
 
 void require(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
@@ -72,7 +73,7 @@ libusb_config_descriptor* descriptor() {
     alternate.bInterfaceNumber = 3;
     alternate.bInterfaceClass = 0xff;
     alternate.bInterfaceSubClass = 0x2a;
-    alternate.bNumEndpoints = static_cast<std::uint8_t>(endpoints.size());
+    alternate.bNumEndpoints = missing_quicktime_out ? 1 : static_cast<std::uint8_t>(endpoints.size());
     alternate.endpoint = endpoints.data();
     interface_group.altsetting = &alternate;
     interface_group.num_altsetting = 1;
@@ -268,6 +269,33 @@ void test_reenumerated_identity() {
     }
     different_serial = false;
     serial_error = 0;
+}
+
+void test_usbdk_reenumeration() {
+    using namespace iPhoneMirror::transport;
+    QtUsbContext usb(true);
+    AppleUsbIdentity id{.serial = "fixture", .topology_id = "1:1"};
+    const auto opens = open_calls;
+    const auto reads = serial_reads;
+    missing_quicktime_out = true;
+    for (int i = 0; i < 3; ++i)
+        require(!usb.find_apple_device(id, true), "partial interface must not be ready");
+    require(open_calls == opens && serial_reads == reads && !open_handles,
+        "UsbDk must not open a device still missing the QuickTime endpoint pair");
+    auto normal = usb.find_apple_device(id);
+    require(normal && !normal->quicktime_configuration && open_calls == opens + 1,
+        "normal preflight and restore must still identify a phone without QuickTime");
+    missing_quicktime_out = false;
+    active_configuration = 0;
+    auto pending = usb.find_apple_device(id, true);
+    require(pending && !pending->quicktime_active(), "descriptor alone must not authorize capture");
+    active_configuration = 5;
+    different_serial = true;
+    require(!usb.find_apple_device(id, true), "an unrelated phone must not match by port");
+    different_serial = false;
+    auto ready = usb.find_apple_device(id, true);
+    require(ready && ready->quicktime_active() && open_calls == opens + 4 && !open_handles,
+        "the returning phone must use one verified handle per probe");
 }
 
 void test_stale_activation_state() {
@@ -468,6 +496,7 @@ void test_partial_timeout_preserves_packet_framing() {
 int main() {
     try {
         test_reenumerated_identity();
+        test_usbdk_reenumeration();
         test_stale_activation_state();
         list_calls = open_calls = 0;
         test_activation_after_preflight();

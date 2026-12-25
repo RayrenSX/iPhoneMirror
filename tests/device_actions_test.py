@@ -85,9 +85,43 @@ class DeviceActionTests(unittest.IsolatedAsyncioTestCase):
             })
             lockdown.udid = '00008101-0000000000000002'
             self.assertFalse(await bridge.device_action_async(udid, action))
+            self.assertEqual(ipc.emit.await_args.args[0]['stage'], 'usb_connect')
+            self.assertEqual(ipc.emit.await_args.args[0]['code'], 'usb_connect_failed')
             lockdown.udid, lockdown.paired = udid, False
             self.assertFalse(await bridge.device_action_async(udid, action))
             self.assertEqual(recover.await_count, 1)
+            lockdown.paired = True
+            recover.side_effect = TimeoutError()
+            self.assertFalse(await bridge.device_action_async(udid, action))
+            self.assertEqual(ipc.emit.await_args.args[0]['code'], 'projection_timeout')
+
+    async def test_normal_usb_recovery_reports_unverified_service_without_restarting(self):
+        udid = '00008101-0000000000000001'
+        ipc = SimpleNamespace(emit=AsyncMock(), close=AsyncMock())
+        lockdown = SimpleNamespace(udid=udid, paired=True, product_version='16.5', close=AsyncMock())
+        info = AsyncMock()
+        info.__aenter__.return_value = info
+        info.proclist.return_value = [
+            dict(pid=41, name='sharingd', realAppName='/usr/libexec/sharingd', isApplication=False)]
+        prefix = 'pymobiledevice3.services.dvt.instruments.'
+        with (patch.object(bridge, 'BridgeChannel', return_value=ipc),
+              patch.object(bridge, 'published_capture_mux', return_value=None),
+              patch.object(bridge, '_get_usb_backend', return_value=Mock()),
+              patch.object(bridge, '_find_usb_devices', return_value=[SimpleNamespace(serial=udid, activated=False)]),
+              patch.object(bridge, 'create_using_usbmux', AsyncMock(return_value=lockdown)),
+              patch(prefix + 'dvt_provider.DvtProvider', return_value=AsyncMock()),
+              patch(prefix + 'device_info.DeviceInfo', return_value=info),
+              patch(prefix + 'process_control.ProcessControl') as control):
+            self.assertFalse(await bridge.device_action_async(udid, 'recover-wired-projection'))
+        warning, report = [item.args[0] for item in ipc.emit.await_args_list]
+        self.assertEqual(warning['code'], 'capture_mux_device_absent')
+        self.assertNotIn(udid, warning['message'])
+        self.assertEqual(report['stage'], 'projection_recovery')
+        self.assertEqual(report['code'], 'projection_process_unverified')
+        self.assertIn('mediaserverd', report['message'])
+        control.assert_not_called()
+        lockdown.close.assert_awaited_once()
+        ipc.close.assert_awaited_once()
 
     async def test_projection_recovery_checks_exact_processes_and_live_pids(self):
         sharing = '/usr/libexec/sharingd'

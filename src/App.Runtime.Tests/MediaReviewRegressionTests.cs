@@ -36,12 +36,12 @@ internal static partial class Program
             KeyboardTestMembers, null,
             [1UL, Enum.Parse(MediaReviewType("Interop.MediaCastCommand"), "Play"),
                 Enum.ToObject(MediaReviewType("Interop.MediaCastFlags"), 0),
-                $"http://127.0.0.1:0/review.{extension}", 120d, 0d, 1d], null)!;
+                fixture.Source(extension).AbsoluteUri, 120d, 0d, 1d], null)!;
         KeyboardCall(fixture.Window, "PlayMediaCast", request);
         fixture.AssertOldBridgeReleased();
         var replacement = KeyboardField(fixture.Window, "_mediaHlsBridge");
         InteractionAssert(extension == "m3u8" ? replacement is not null : replacement is null,
-            "Source replacement retained the wrong playback backend.");
+            $"Source replacement retained the wrong playback backend for {extension}.");
     }
 
     private static void TestExplicitHlsSeek(double target)
@@ -130,6 +130,11 @@ internal static partial class Program
         internal readonly MainWindow Window = new() { ShowInTaskbar = false };
         internal readonly object Bridge;
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        // Keep the upstream request pending until teardown. Port 0 fails
+        // immediately and races the backend assertions with error recovery.
+        private readonly TcpListener _upstream = new(IPAddress.Loopback, 0);
+        internal Uri Source(string extension) =>
+            new($"http://127.0.0.1:{((IPEndPoint)_upstream.LocalEndpoint).Port}/review.{extension}");
         private readonly Process _observer;
 
         internal MediaReviewFixture()
@@ -157,7 +162,8 @@ internal static partial class Program
             SetKeyboardField(Window, "_mediaWaitingForFirstFrame", false);
             SetKeyboardField(Window, "_mediaProgramDuration", 120d);
             SetKeyboardField(Window, "_mediaBridgeOffset", 60d);
-            SetKeyboardField(Window, "_mediaSource", new Uri("http://127.0.0.1:0/review.m3u8"));
+            _upstream.Start();
+            SetKeyboardField(Window, "_mediaSource", Source("m3u8"));
             SetKeyboardField(Window, "_mediaOpenedAtUtc", DateTime.UtcNow.AddMinutes(-1));
             KeyboardCall(Window, "SetMediaCastTimelinePosition", 60d, false);
             KeyboardCall(KeyboardField(Window, "_mediaCastEvents"), "BeginGeneration");
@@ -189,6 +195,7 @@ internal static partial class Program
                 }
                 _observer.Dispose();
                 _listener.Stop();
+                _upstream.Stop();
             }
         }
     }

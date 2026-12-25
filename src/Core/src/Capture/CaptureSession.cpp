@@ -2537,10 +2537,11 @@ void CaptureSession::run(std::stop_token stop_token) noexcept {
                         qt_context = std::make_unique<transport::QtUsbContext>(use_usbdk);
                         device = qt_context->find_apple_device(identity, true, stop_token);
                         const auto diagnostic = device
-                            ? std::format("target_ready={} config={} interface={}",
+                            ? std::format("target_ready={} config={} interface={} active_config={} active_config_known={}",
                                 device->quicktime_active(),
                                 device->quicktime_endpoints.configuration,
-                                device->quicktime_endpoints.interface_number)
+                                device->quicktime_endpoints.interface_number,
+                                device->active_configuration, device->active_configuration_known)
                             : std::string("target_ready=false");
                         if (diagnostic != last_usb_diagnostic) {
                             logging::write(std::format(

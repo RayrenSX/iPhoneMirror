@@ -138,6 +138,7 @@
     <system:String x:Key="InvalidDeviceTarget">選択したAppleデバイスの対象が正しくありません。</system:String>
     <system:String x:Key="DriverExecutableMissing">ドライバー管理の実行ファイルのパスを特定できませんでした。</system:String>
     <system:String x:Key="ElevatedProcessStartFailed">昇格したドライバープロセスを開始できませんでした。</system:String>
+    <system:String x:Key="ElevatedProcessDenied">Windows が管理者権限での起動を拒否しました。ドライバー操作は開始されていません。保護を有効にしたまま、セキュリティソフトの履歴と Windows ポリシーを確認してください。</system:String>
     <system:String x:Key="ElevatedProcessTimeout">昇格したドライバー操作がタイムアウトしました。再試行する前に操作ログを確認してください。</system:String>
     <system:String x:Key="ElevatedProcessNoResult">昇格したドライバープロセスが、結果を返さずにコード{0}で終了しました。</system:String>
     <system:String x:Key="ElevatedInvalidResult">昇格したドライバープロセスが正しくない結果を返しました。</system:String>

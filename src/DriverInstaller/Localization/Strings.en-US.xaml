@@ -138,6 +138,7 @@
     <system:String x:Key="InvalidDeviceTarget">The selected Apple device target is invalid.</system:String>
     <system:String x:Key="DriverExecutableMissing">The driver manager executable path could not be determined.</system:String>
     <system:String x:Key="ElevatedProcessStartFailed">The elevated driver process could not be started.</system:String>
+    <system:String x:Key="ElevatedProcessDenied">Windows denied the administrator request. The driver operation did not start. Check the security software event history and Windows policies. Keep protection enabled.</system:String>
     <system:String x:Key="ElevatedProcessTimeout">The elevated driver operation timed out. Review the operation log before retrying.</system:String>
     <system:String x:Key="ElevatedProcessNoResult">The elevated driver process exited with code {0} without returning a result.</system:String>
     <system:String x:Key="ElevatedInvalidResult">The elevated driver process returned an invalid result.</system:String>

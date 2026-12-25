@@ -17,6 +17,19 @@ internal static class DriverFailureTests
 
     internal static void Run()
     {
+        foreach (var (code, expected) in new[]
+        {
+            (1223, "UacCancelled"), (5, "ElevatedProcessDenied (Win32 5)"),
+            (225, "ElevatedProcessDenied (Win32 225)"), (226, "ElevatedProcessDenied (Win32 226)"),
+            (577, "ElevatedProcessDenied (Win32 577)"), (1260, "ElevatedProcessDenied (Win32 1260)"),
+            (2, "ElevatedProcessStartFailed (Win32 2)"),
+        })
+        {
+            // Without a WPF application the localization service returns the resource key.
+            var result = DriverOperationClient.LaunchFailure(code, "test", DriverOperationKind.Install, 10);
+            Check(!result.Success && !result.RequiresReplug && result.Message == expected &&
+                result.LogPath == DriverLogger.Path, $"elevation launch failure {code}");
+        }
         Check(!DriverOperationSafety.NeedsHealthCheck(DriverOperationKind.Uninstall, false), "offline uninstall");
         Check(DriverOperationSafety.NeedsHealthCheck(DriverOperationKind.Uninstall, true), "online uninstall");
         foreach (var problem in new uint[] { 10, 28, 31, 43 })

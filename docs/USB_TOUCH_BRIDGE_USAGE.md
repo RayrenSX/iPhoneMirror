@@ -45,6 +45,12 @@ iUsbBridge.exe --device-action recover-wired-projection --usb --udid UDID
 设备的 `sharingd` 和 `mediaserverd`，由 iOS 重启这些进程。设备须已信任此电脑，且
 Instruments 服务须可用。收到成功结果后，应用以原设置重试一次投屏。
 
+普通 USB 下的 `capture_mux_device_absent` 仅表示改用 Apple usbmuxd。投屏会话释放后通常会出现这条提示，恢复操作仍会继续。
+恢复失败时，`device_action_result` 的 `stage` 区分 USB 连接（`usb_connect`）和投屏服务恢复（`projection_recovery`）。
+`code` 为 `projection_process_unverified` 时，无法唯一确认所需服务，未重启任何服务。
+`projection_process_changed` 表示操作前进程身份发生变化，`projection_device_mismatch` 表示开发者隧道的设备不符。
+`projection_timeout` 表示超时，结果可能不确定。其他错误使用 `usb_connect_failed` 或 `projection_recovery_failed`，具体原因见 `message`。
+
 参数说明：
 
 | 参数 | 说明 |

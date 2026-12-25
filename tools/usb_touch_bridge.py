@@ -2988,16 +2988,11 @@ class TouchSession:
             # Apple's normal usbmuxd remains the correct transport in that case.
             if retained_server is None:
                 self._usb_mux_resume = None
-            overview = '; '.join(
-                f'serial={item.serial!r} activated={item.activated}'
-                for item in devices) or 'none'
-            log.info('no activated QuickTime configuration for %s; using Apple '
-                     'usbmuxd (enumeration: %s)', self.udid or 'any device', overview)
+            log.info('no matching active QuickTime interface; using Apple usbmuxd')
             await self.ipc.emit({
                 'event': 'warning', 'code': 'capture_mux_device_absent',
-                'message': (f'No device with an active QuickTime configuration is '
-                            f'enumerable over USB (enumeration: {overview}); '
-                            'continuing with the Apple usbmuxd path.'),
+                'message': ('No active QuickTime interface found for the selected device. '
+                            'Using Apple usbmuxd, as expected after stopping capture.'),
             })
             return
         for attempt in range(1, attempts + 1):
@@ -6893,6 +6888,12 @@ async def main_async(rate_hz: int, udid: Optional[str], transport: str,
                                 'state': session._mux_checkpoint.export_checkpoint()})
 
 
+class ProjectionRecoveryError(RuntimeError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
 async def _restart_projection_daemons(provider) -> None:
     from pymobiledevice3.services.dvt.instruments.device_info import DeviceInfo
     from pymobiledevice3.services.dvt.instruments.dvt_provider import DvtProvider
@@ -6911,12 +6912,16 @@ async def _restart_projection_daemons(provider) -> None:
                        and row.get('realAppName') == path and row.get('isApplication') is False
                        and type(row.get('pid')) is int and row['pid'] > 1]
             if len(matches) != 1:
-                raise RuntimeError(f'Cannot identify the device process {name}.')
+                raise ProjectionRecoveryError(
+                    'projection_process_unverified',
+                    f'Instruments could not uniquely verify {name}. No services were restarted. '
+                    'Unlock and reconnect the device, then check developer service availability.')
             targets.append((matches[0], path))
         async with ProcessControl(dvt) as control:
             for pid, path in targets:
                 if await info.execname_for_pid(pid) != path:
-                    raise RuntimeError(f'Device process changed before recovery: {path}.')
+                    raise ProjectionRecoveryError(
+                        'projection_process_changed', f'Device process changed before recovery: {path}.')
                 await control.kill(pid)
         async with asyncio.timeout(4):
             for pid, _ in targets:
@@ -6942,7 +6947,7 @@ async def _recover_wired_projection(session, lockdown, udid: str) -> None:
         stack.push_async_callback(session._close_remote_service, rsd, 'projection_recovery_rsd')
         await rsd.connect()
         if not _udid_matches(rsd.udid, udid):
-            raise ConnectionError('developer tunnel device identity mismatch')
+            raise ProjectionRecoveryError('projection_device_mismatch', 'developer tunnel device identity mismatch')
         await _restart_projection_daemons(rsd)
 
 
@@ -6959,6 +6964,7 @@ async def device_action_async(udid: str, action: str) -> bool:
     session = TouchSession(ipc, 120, udid, 'usb')
     lockdown = None
     diagnostics = None
+    stage = 'usb_connect'
     try:
         async with asyncio.timeout(20):
             await session._start_capture_mux(attempts=1)
@@ -6968,6 +6974,7 @@ async def device_action_async(udid: str, action: str) -> bool:
             if not lockdown.paired:
                 raise NotPairedError('Trust this computer on the device first.')
             if action == 'recover-wired-projection':
+                stage = 'projection_recovery'
                 await _recover_wired_projection(session, lockdown, udid)
             else:
                 diagnostics = DiagnosticsService(lockdown)
@@ -6977,9 +6984,19 @@ async def device_action_async(udid: str, action: str) -> bool:
                         'udid': udid, 'action': action})
         return True
     except Exception as error:
-        await ipc.emit({'event': 'device_action_result', 'success': False,
-                        'udid': udid, 'action': action,
-                        'message': str(error)[:300] or type(error).__name__})
+        report = {'event': 'device_action_result', 'success': False,
+                  'udid': udid, 'action': action,
+                  'message': str(error)[:300] or type(error).__name__}
+        if action == 'recover-wired-projection':
+            report['stage'] = stage
+            if isinstance(error, ProjectionRecoveryError):
+                report['code'] = error.code
+            elif isinstance(error, TimeoutError):
+                report['code'] = 'projection_timeout'
+                report['message'] = 'Wired projection recovery timed out. Check the device before retrying.'
+            else:
+                report['code'] = stage + '_failed'
+        await ipc.emit(report)
         return False
     finally:
         for resource in (diagnostics, lockdown):

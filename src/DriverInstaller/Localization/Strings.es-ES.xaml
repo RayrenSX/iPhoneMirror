@@ -138,6 +138,7 @@
     <system:String x:Key="InvalidDeviceTarget">El dispositivo Apple de destino seleccionado no es válido.</system:String>
     <system:String x:Key="DriverExecutableMissing">No se pudo determinar la ruta del ejecutable del administrador de drivers.</system:String>
     <system:String x:Key="ElevatedProcessStartFailed">No se pudo iniciar el proceso de drivers con privilegios elevados.</system:String>
+    <system:String x:Key="ElevatedProcessDenied">Windows denegó el inicio con privilegios de administrador. La operación del controlador no se inició. Mantén la protección activada y revisa el historial del software de seguridad y las directivas de Windows.</system:String>
     <system:String x:Key="ElevatedProcessTimeout">Se agotó el tiempo de la operación de drivers con privilegios elevados. Revisa el registro de la operación antes de reintentar.</system:String>
     <system:String x:Key="ElevatedProcessNoResult">El proceso de drivers con privilegios elevados terminó con el código {0} sin devolver un resultado.</system:String>
     <system:String x:Key="ElevatedInvalidResult">El proceso de drivers con privilegios elevados devolvió un resultado no válido.</system:String>

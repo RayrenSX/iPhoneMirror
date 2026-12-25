@@ -40,6 +40,18 @@ driver issues, `%LOCALAPPDATA%\iPhoneMirror.Driver\Logs\driver-ui.log`.
 Redact UDIDs, device names, user paths, account data and screen content before
 uploading.
 
+If Windows refuses to start a driver operation, keep protection enabled. Check
+the security software's event history at the same time. From `driver-ui.log`,
+share only the timestamp, `kind`, `process`, `win32_error`, `reason` and
+`elapsed_ms` from the matching `elevated_process_start` and
+`elevated_process_start_failed` events when available. Omit command lines,
+encoded scripts and device identifiers. A denial alone does not identify its cause.
+
+For USB error `-2102`, include the elapsed time after activation and the
+`target_ready`, `config`, `active_config` and `active_config_known` fields
+from `usb_reenumeration` in `capture.log` if present. When `active_config_known`
+is false, the active configuration could not be read.
+
 For reproducible bugs, use the repository's Bug Report form. For feature ideas,
 use the Feature Request form.
 

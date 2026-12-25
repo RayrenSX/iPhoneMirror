@@ -138,6 +138,7 @@
     <system:String x:Key="InvalidDeviceTarget">拒絕了無效的 Apple 裝置目標。</system:String>
     <system:String x:Key="DriverExecutableMissing">無法確定驅動程式管理員的可執行檔路徑。</system:String>
     <system:String x:Key="ElevatedProcessStartFailed">以系統管理員身分執行的驅動程式操作未能啟動。</system:String>
+    <system:String x:Key="ElevatedProcessDenied">Windows 拒絕了系統管理員啟動要求，驅動程式操作尚未開始。請保持防護開啟，查看安全軟件的攔截記錄及 Windows 原則。</system:String>
     <system:String x:Key="ElevatedProcessTimeout">以系統管理員身分執行的驅動程式操作已逾時，請查看操作記錄後重試。</system:String>
     <system:String x:Key="ElevatedProcessNoResult">以系統管理員身分執行的驅動程式工具以代碼 {0} 退出，但沒有傳回結果。</system:String>
     <system:String x:Key="ElevatedInvalidResult">以系統管理員身分執行的驅動程式工具傳回了無效結果。</system:String>

@@ -138,6 +138,7 @@
     <system:String x:Key="InvalidDeviceTarget">拒绝了无效的 Apple 设备目标。</system:String>
     <system:String x:Key="DriverExecutableMissing">无法确定驱动管理器的可执行文件路径。</system:String>
     <system:String x:Key="ElevatedProcessStartFailed">管理员驱动进程未能启动。</system:String>
+    <system:String x:Key="ElevatedProcessDenied">Windows 拒绝了管理员启动请求，驱动操作尚未开始。请保持防护开启，查看安全软件的拦截记录和 Windows 策略。</system:String>
     <system:String x:Key="ElevatedProcessTimeout">管理员驱动操作已超时，请查看操作日志后重试。</system:String>
     <system:String x:Key="ElevatedProcessNoResult">管理员驱动进程以代码 {0} 退出，但没有返回结果。</system:String>
     <system:String x:Key="ElevatedInvalidResult">管理员驱动进程返回了无效结果。</system:String>

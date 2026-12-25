@@ -101,7 +101,7 @@ internal sealed class DriverOperationClient
             DriverLogger.WriteException("driver-operation", "elevation_boundary_failed",
                 boundaryError!, ("operation", operationId), ("kind", kind),
                 ("device", deviceFingerprint));
-            return Failure(DriverLocalization.Get("ElevatedProcessStartFailed"), paths.LogPath);
+            return Failure(DriverLocalization.Get("ElevatedProcessStartFailed"), DriverLogger.Path);
         }
         var executable = Environment.ProcessPath ??
             Process.GetCurrentProcess().MainModule?.FileName;
@@ -109,7 +109,7 @@ internal sealed class DriverOperationClient
         {
             DriverLogger.WriteError("driver-operation", "executable_missing",
                 ("operation", operationId), ("kind", kind), ("device", deviceFingerprint));
-            return Failure(DriverLocalization.Get("DriverExecutableMissing"), paths.LogPath);
+            return Failure(DriverLocalization.Get("DriverExecutableMissing"), DriverLogger.Path);
         }
 
         var arguments = new List<string> { DriverConstants.ElevatedSwitch,
@@ -121,17 +121,25 @@ internal sealed class DriverOperationClient
             var start = BuildElevatedStartInfo(arguments);
             DriverLogger.WriteEvent("driver-operation", "elevated_process_start",
                 ("operation", operationId), ("kind", kind),
-                ("process", Path.GetFileName(executable)),
+                ("process", Path.GetFileName(start.FileName)), ("target", Path.GetFileName(executable)),
                 ("timeout_ms", OperationTimeout.TotalMilliseconds));
             using var cancellation = DriverOperationCancellation.Create(operationId);
             cancellationToken.ThrowIfCancellationRequested();
             using var cancelRegistration = cancellationToken.Register(cancellation.Request);
-            using var process = Process.Start(start);
+            Process? launched;
+            try { launched = Process.Start(start); }
+            catch (Win32Exception error)
+            {
+                // Only classify the launch itself. Later failures can have the
+                // same error code after the helper has already made changes.
+                return LaunchFailure(error.NativeErrorCode, operationId, kind, timer.ElapsedMilliseconds);
+            }
+            using var process = launched;
             if (process is null)
             {
                 DriverLogger.WriteError("driver-operation", "elevated_process_start_failed",
                     ("operation", operationId), ("kind", kind));
-                return Failure(DriverLocalization.Get("ElevatedProcessStartFailed"), paths.LogPath);
+                return Failure(DriverLocalization.Get("ElevatedProcessStartFailed"), DriverLogger.Path);
             }
             await DriverOperationSafety.WaitForExitAsync(process, OperationTimeout, () =>
             {
@@ -191,20 +199,32 @@ internal sealed class DriverOperationClient
                 ("operation_log", DriverLogger.DescribePath(completed.LogPath)));
             return completed with { Message = DriverLocalization.LocalizeOperationResult(completed.Message) };
         }
-        catch (Win32Exception error) when (error.NativeErrorCode == 1223)
-        {
-            DriverLogger.WriteWarning("driver-operation", "uac_cancelled",
-                ("operation", operationId), ("kind", kind),
-                ("elapsed_ms", timer.ElapsedMilliseconds), ("error", error.Message));
-            return Failure(DriverLocalization.Get("UacCancelled"), paths.LogPath);
-        }
         catch (Exception error)
         {
             DriverLogger.WriteException("driver-operation", "client_failed", error,
                 ("operation", operationId), ("kind", kind),
                 ("elapsed_ms", timer.ElapsedMilliseconds));
-            return Failure(error.Message, paths.LogPath);
+            return Failure(error.Message, File.Exists(paths.LogPath) ? paths.LogPath : DriverLogger.Path);
         }
+    }
+
+    internal static DriverOperationResult LaunchFailure(int code, string operationId,
+        DriverOperationKind kind, long elapsedMs)
+    {
+        // The operation log is created by the elevated helper. Before it starts,
+        // only driver-ui.log exists. Never log the bootstrap command line.
+        var key = code switch
+        {
+            1223 => "UacCancelled",
+            5 or 225 or 226 or 577 or 1260 => "ElevatedProcessDenied",
+            _ => "ElevatedProcessStartFailed",
+        };
+        DriverLogger.WriteWarning("driver-operation", code == 1223 ? "uac_cancelled" : "elevated_process_start_failed",
+            ("operation", operationId), ("kind", kind), ("elapsed_ms", elapsedMs),
+            ("win32_error", code), ("reason", key));
+        var message = DriverLocalization.Get(key);
+        if (code != 1223) message += $" (Win32 {code})";
+        return Failure(message, DriverLogger.Path);
     }
 
     private static DriverOperationResult Failure(string message, string? logPath) =>
