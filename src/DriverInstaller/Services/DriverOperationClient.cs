@@ -132,7 +132,12 @@ internal sealed class DriverOperationClient
             {
                 // Only classify the launch itself. Later failures can have the
                 // same error code after the helper has already made changes.
-                return LaunchFailure(error.NativeErrorCode, operationId, kind, timer.ElapsedMilliseconds);
+                var code = error.NativeErrorCode;
+                var failure = LaunchFailure(code, out var reason);
+                DriverLogger.WriteWarning("driver-operation", code == 1223 ? "uac_cancelled" : "elevated_process_start_failed",
+                    ("operation", operationId), ("kind", kind), ("elapsed_ms", timer.ElapsedMilliseconds),
+                    ("win32_error", code), ("reason", reason));
+                return failure;
             }
             using var process = launched;
             if (process is null)
@@ -168,7 +173,7 @@ internal sealed class DriverOperationClient
                 FileAccess.Read, FileShare.Read);
             var result = await JsonSerializer.DeserializeAsync<DriverOperationResult>(stream,
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            var completed = result ?? Failure(DriverLocalization.Get("ElevatedInvalidResult"), paths.LogPath);
+            var completed = ResolveHostResult(result, paths.LogPath);
             // Guard against the elevated host writing a result for a different device.
             if (result is not null && result.InstanceId is not null &&
                 !string.Equals(result.InstanceId, device.InstanceId,
@@ -208,29 +213,33 @@ internal sealed class DriverOperationClient
         }
     }
 
-    internal static DriverOperationResult LaunchFailure(int code, string operationId,
-        DriverOperationKind kind, long elapsedMs)
+    internal static DriverOperationResult LaunchFailure(int code, out string key)
     {
         // The operation log is created by the elevated helper. Before it starts,
         // only driver-ui.log exists. Never log the bootstrap command line.
-        var key = code switch
+        key = code switch
         {
             1223 => "UacCancelled",
             5 or 225 or 226 or 577 or 1260 => "ElevatedProcessDenied",
             _ => "ElevatedProcessStartFailed",
         };
-        DriverLogger.WriteWarning("driver-operation", code == 1223 ? "uac_cancelled" : "elevated_process_start_failed",
-            ("operation", operationId), ("kind", kind), ("elapsed_ms", elapsedMs),
-            ("win32_error", code), ("reason", key));
         var message = DriverLocalization.Get(key);
         if (code != 1223) message += $" (Win32 {code})";
         return Failure(message, DriverLogger.Path);
     }
 
-    // The host may exit before it creates its operation directory or log.
+    // Writing result.json can succeed even when the best-effort operation log
+    // failed. Use the path for this operation, preserving the host's result.
+    internal static DriverOperationResult ResolveHostResult(DriverOperationResult? result, string logPath) =>
+        result is null ? Failure(DriverLocalization.Get("ElevatedInvalidResult"), logPath)
+            : result with { LogPath = ExistingLogOrUiLog(logPath) };
+
+    private static string ExistingLogOrUiLog(string logPath) =>
+        File.Exists(logPath) ? logPath : DriverLogger.Path;
+
     internal static DriverOperationResult Failure(string message, string? logPath) =>
         new(false, false, message, null, null,
-            logPath is null ? string.Empty : File.Exists(logPath) ? logPath : DriverLogger.Path);
+            logPath is null ? string.Empty : ExistingLogOrUiLog(logPath));
 
     internal static bool IsResultConsistentWithExitCode(int exitCode,
         DriverOperationResult result) => (exitCode == 0) == result.Success;

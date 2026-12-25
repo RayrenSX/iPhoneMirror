@@ -18,14 +18,22 @@ internal static class DriverFailureTests
     internal static void Run()
     {
         var log = Path.GetTempFileName();
+        var hostResult = new DriverOperationResult(false, true, "repair failed", "device", "backup", log, true);
         try
         {
             Check(DriverOperationClient.Failure("no result", log).LogPath == log,
                 "keep the operation log when the host wrote one");
+            Check(DriverOperationClient.ResolveHostResult(hostResult, log) == hostResult,
+                "retain the host result when its operation log exists");
         }
         finally { File.Delete(log); }
         Check(DriverOperationClient.Failure("no result", log).LogPath == DriverLogger.Path,
             "host exited before creating the operation log");
+        Check(DriverOperationClient.ResolveHostResult(hostResult, log) ==
+            (hostResult with { LogPath = DriverLogger.Path }),
+            "a valid host result without an operation log must only change the diagnostic path");
+        Check(DriverOperationClient.ResolveHostResult(null, log) is { Success: false } invalid &&
+            invalid.LogPath == DriverLogger.Path, "invalid host result without an operation log");
         foreach (var (code, expected) in new[]
         {
             (1223, "UacCancelled"), (5, "ElevatedProcessDenied (Win32 5)"),
@@ -35,8 +43,8 @@ internal static class DriverFailureTests
         })
         {
             // Without a WPF application the localization service returns the resource key.
-            var result = DriverOperationClient.LaunchFailure(code, "test", DriverOperationKind.Install, 10);
-            Check(!result.Success && !result.RequiresReplug && result.Message == expected &&
+            var result = DriverOperationClient.LaunchFailure(code, out var reason);
+            Check(!result.Success && !result.RequiresReplug && result.Message == expected && reason == expected.Split(' ')[0] &&
                 result.LogPath == DriverLogger.Path, $"elevation launch failure {code}");
         }
         Check(!DriverOperationSafety.NeedsHealthCheck(DriverOperationKind.Uninstall, false), "offline uninstall");
