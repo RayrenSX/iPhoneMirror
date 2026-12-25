@@ -166,6 +166,7 @@ struct DlssSchedule {
     unsigned pending_ratio{}, pending_streak{}, last_device_max{2};
     std::uint64_t last_sample_gen{};
     bool auto_initialized{}, display_resampled{};
+    bool stream_generation_forced{};
     // Sample CPU-backed NV12 without a GPU readback. Ignore small local changes.
     std::array<unsigned char, 16*9> luma{};
     bool sampled{};
@@ -328,7 +329,20 @@ struct DlssSchedule {
         return ratio;
     }
     void require_stream_generation(bool active) noexcept {
-        if (active && ratio == 1U) ratio = 2U;
+        if (active) {
+            if (!stream_generation_forced) stream_generation_forced = true;
+            if (ratio == 1U) ratio = 2U;
+            return;
+        }
+        if (stream_generation_forced) {
+            stream_generation_forced = false;
+            // The stream floor is temporary. Re-evaluate auto matching on the
+            // next source sample so a bypassed display can return to ratio 1.
+            auto_initialized = false;
+            display_resampled = true;
+            pending_ratio = 0;
+            pending_streak = 0;
+        }
     }
     void begin(unsigned selected, std::int64_t pts) noexcept {
         ratio=selected;

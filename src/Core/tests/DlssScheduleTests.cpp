@@ -19,6 +19,20 @@ int main() {
     if (batch.ceiling!=4) return 6;
     for (int i=0;i<180;i++) batch.observe(false);
     if (batch.ceiling!=5) return 7;
+    // A temporary 90 FPS stream floor must not pin auto matching at 2x after
+    // the stream is closed on a display where source frames should be bypassed.
+    {
+        DlssSchedule stream_boundary;
+        for (std::uint64_t sample = 1; sample <= 20; ++sample)
+            stream_boundary.update_ratio(0, 90.0, true, 48.0, true, sample, 6);
+        if (stream_boundary.ratio != 1) return 12;
+        stream_boundary.require_stream_generation(true);
+        if (stream_boundary.ratio != 2) return 13;
+        stream_boundary.require_stream_generation(false);
+        for (std::uint64_t sample = 21; sample <= 25; ++sample)
+            stream_boundary.update_ratio(0, 90.0, true, 48.0, true, sample, 6);
+        if (stream_boundary.ratio != 1) return 14;
+    }
     std::array<unsigned char,16*9> image{};
     if (batch.scene_cut(image.data(),image.size(),16,9,16)) return 8;
     image[0]=255;

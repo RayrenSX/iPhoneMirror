@@ -96,9 +96,6 @@ internal sealed class DlssCompatibility
         public void Dispose() => Complete("disposed");
     }
 
-    internal static DlssCompatibility Default { get; } =
-        new(Path.Combine(UpdateSettingsStore.UserDataDirectory, "Components", "DlssMfg"));
-
     private static readonly string[] DefaultFiles =
     [
         "THIRD_PARTY_NOTICES.txt",
@@ -107,6 +104,9 @@ internal sealed class DlssCompatibility
         "dlssg_sm86/kernels/fg_kernels.dll",
         "dlssg_sm86/runtime/nvngx_dlssg.dll"
     ];
+
+    internal static DlssCompatibility Default { get; } =
+        new(Path.Combine(UpdateSettingsStore.UserDataDirectory, "Components", "DlssMfg"));
 
     // Do not import arbitrary paths or executable overrides from an INI.
     private const string Configuration = """
