@@ -88,19 +88,24 @@ internal sealed partial class AutomationService(IAutomationBackend backend, Auto
         try
         {
             if (!Current()) throw new OperationCanceledException();
-            if (lease.Touch is not null) await ReleaseContactsAsync(lease, expiredOnly: true);
+            if (action == "release-all")
+            {
+                try { await ReleaseContactsAsync(lease); }
+                finally { await ClearHeldKeysAsync(lease); }
+                return new { status = "dispatched" };
+            }
+            if (lease.Touch is not null && action != "key-up") await ReleaseContactsAsync(lease, expiredOnly: true);
             if (action is "touch-down" or "touch-move" or "touch-up" or "touch-batch")
                 return await DispatchContactsAsync(lease, target, Current, action, request, ct);
-            if (lease.Touch is not null)
+            if (lease.Touch is not null && action != "key-up")
                 throw new AutomationException("CONTROL_LOCKED", "Release all active touches before another operation.");
-            if (action == "key")
-            {
-                Supported(target.Device.Capabilities.Keyboard);
-                var (modifier, usage) = ParseKey(request.Key);
-                await input.KeyAsync(target.KeyboardRoute!, modifier, usage, Current, ct);
-            }
+            if (action is "key" or "key-down" or "key-up" or "hotkey" or "shortcut")
+                await KeyboardAsync(lease, target, action, request, Current, ct);
+            else if (action is "pinch" or "rotate")
+                await TwoFingerAsync(lease, target, action, request, Current, ct);
             else if (action == "text")
             {
+                RequireNoHeldKeys(lease);
                 Supported(target.Device.Capabilities.TextInput);
                 ValidateText(request.Text);
                 var gate = input.KeyboardGate(target.KeyboardRoute!);
@@ -111,21 +116,26 @@ internal sealed partial class AutomationService(IAutomationBackend backend, Auto
             else
             {
                 Supported(target.Device.Capabilities.Tap);
-                var route = GestureRoute(lease, RequireTouchRoute(target, Current));
+                var route = GestureRoute(lease, RequireTouchRoute(target, Current), action == "swipe-back");
+                var geometry = target.Device.Geometry;
                 var points = action switch
                 {
-                    "tap" or "long-press" => new[] { Point(request.X, request.Y) },
+                    "tap" or "double-tap" or "long-press" => new[] { Point(request.X, request.Y) },
+                    "swipe-back" => [Point(.002 * geometry.Width, .5 * geometry.Height), Point(.7 * geometry.Width, .5 * geometry.Height)],
+                    "scroll" when request.Dx is not null || request.Dy is not null =>
+                        [Point(request.X, request.Y), Point(request.X + (request.Dx ?? 0), request.Y + (request.Dy ?? 0))],
                     "swipe" => [Point(request.X1, request.Y1), Point(request.X2, request.Y2)],
                     "touch-path" when request.Points is { Length: >= 2 and <= 256 } => request.Points.Select(p => Point(p?.X, p?.Y)).ToArray(),
                     _ => throw new AutomationException("INVALID_REQUEST", "Unknown action or invalid path (2..256 points required).", 400)
                 };
-                var duration = action == "tap" ? 0.04 : request.Duration;
-                if (duration is null || !double.IsFinite(duration.Value) || (action != "tap" && duration is < .05 or > 10))
+                var tap = action is "tap" or "double-tap";
+                var duration = tap ? .04 : request.Duration ?? (action is "scroll" or "swipe-back" ? .24 : (double?)null);
+                if (duration is null || !double.IsFinite(duration.Value) || (!tap && duration is < .05 or > 10))
                     throw new AutomationException("INVALID_DURATION", "Duration must be 0.05..10 seconds.", 422);
-                if (action == "swipe" && points[0] == points[^1])
+                if (action is "swipe" or "scroll" && points[0] == points[^1])
                     throw new AutomationException("INVALID_COORDINATE", "A swipe must have different endpoints.", 422);
                 var gesture = new TouchGesture(Guid.NewGuid(), action == "tap" ? MappedTouchAction.Tap :
-                    action == "long-press" ? MappedTouchAction.LongPress : MappedTouchAction.Swipe,
+                    action == "double-tap" ? MappedTouchAction.DoubleTap : action == "long-press" ? MappedTouchAction.LongPress : MappedTouchAction.Swipe,
                     points[0].X, points[0].Y, points[^1].X, points[^1].Y, (int)Math.Round(duration.Value * 1000),
                     Path: action == "touch-path" ? points : null);
                 if (!await _gestures.ExecuteGestureAsync(gesture, route, ct))
@@ -140,18 +150,19 @@ internal sealed partial class AutomationService(IAutomationBackend backend, Auto
     }
 
     internal async Task<string> ClipboardAsync(string id, string principal, string? session,
-        bool write, string? text, CancellationToken cancellation)
+        bool write, string? text, CancellationToken cancellation, bool image = false)
     {
         var target = await backend.ResolveAsync(id, cancellation);
         Online(target);
         Supported(write ? target.Device.Capabilities.ClipboardWrite : target.Device.Capabilities.ClipboardRead);
-        if (!write) return await target.Clipboard!("read_clipboard", null, cancellation) ?? "";
-        ValidateText(text);
+        if (image) Supported(target.Device.Capabilities.ClipboardImage);
+        if (!write) return await target.Clipboard!(image ? "read_image" : "read_clipboard", null, cancellation) ?? "";
+        if (!image) ValidateText(text);
         var lease = ownership.Require(target, principal, session);
         using var inputOwner = ownership.Use(lease);
         if (!await lease.Operation.WaitAsync(0, cancellation)) throw new AutomationException("CONTROL_LOCKED", "An input operation is in progress.");
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lease.Cancellation.Token, _stop.Token);
-        try { return await target.Clipboard!("write_clipboard", text, linked.Token) ?? ""; }
+        try { return await target.Clipboard!(image ? "write_image" : "write_clipboard", text, linked.Token) ?? ""; }
         finally { lease.Operation.Release(); }
     }
 
@@ -244,26 +255,30 @@ internal sealed partial class AutomationService(IAutomationBackend backend, Auto
                 throw new AutomationException("CONTROL_NOT_AVAILABLE", "Input cleanup is still pending.", 503);
             try
             {
-                if ((lease.Target.SessionCurrent ?? lease.Target.IsCurrent)())
+                var sessionCurrent = lease.Target.SessionCurrent ?? lease.Target.IsCurrent;
+                try
                 {
-                    await ReleaseContactsAsync(lease);
-                    if (lease.Target.KeyboardRoute is { } keyboard)
-                        lease.KeyboardRelease ??= keyboard.SendAsync(0, [], null);
+                    if (sessionCurrent()) await ReleaseContactsAsync(lease);
                 }
-                if (lease.KeyboardRelease is { } pending)
+                finally
                 {
-                    // A timeout stops waiting while the bridge still owns the write.
-                    // Join it on the next pass, even if the route has since changed.
-                    try { await pending.WaitAsync(TimeSpan.FromSeconds(1)); }
-                    catch (TimeoutException)
+                    // A failed touch release must not strand a held key. Join the same
+                    // write on retries, even if the old transport has since disconnected.
+                    if (sessionCurrent() && lease.Target.KeyboardRoute is { } keyboard)
+                        lease.KeyboardRelease ??= keyboard.SendAsync(0, [], null);
+                    if (lease.KeyboardRelease is { } pending)
                     {
-                        if (!pending.IsCompleted)
-                            throw new AutomationException("CONTROL_NOT_AVAILABLE", "Keyboard cleanup is still pending.", 503);
-                        try { await pending; }
+                        try { await pending.WaitAsync(TimeSpan.FromSeconds(1)); }
+                        catch (TimeoutException)
+                        {
+                            if (!pending.IsCompleted)
+                                throw new AutomationException("CONTROL_NOT_AVAILABLE", "Keyboard cleanup is still pending.", 503);
+                            try { await pending; }
+                            catch { lease.KeyboardRelease = null; throw; }
+                        }
                         catch { lease.KeyboardRelease = null; throw; }
+                        lease.HeldKeys.Clear();
                     }
-                    catch { lease.KeyboardRelease = null; throw; }
-                    lease.KeyboardRelease = null;
                 }
                 ownership.FinishRelease(lease);
             }
@@ -297,6 +312,7 @@ internal sealed partial class AutomationService(IAutomationBackend backend, Auto
     private static (byte Modifier, byte Usage) ParseKey(string? name)
     {
         var key = name?.ToUpperInvariant();
+        if (key is "CMD" or "COMMAND" or "META") return (8, 0);
         var vk = key switch
         {
             "ENTER" => 0x0D, "ESCAPE" => 0x1B, "TAB" => 9, "SPACE" => 0x20,

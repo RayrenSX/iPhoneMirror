@@ -4,6 +4,14 @@ namespace IPhoneMirror.App.ViewModels;
 
 internal sealed partial class MainViewModel
 {
+    internal async Task StopAutomationControlAsync(string source)
+    {
+        var control = FindControl(source);
+        if (control?.WiredEnabled == true) await DisableDeviceControlAsync(source, false);
+        if (control?.WirelessEnabled == true) await DisableDeviceControlAsync(source, true);
+        if (IsBluetoothControlTarget(source)) await DisableBluetoothControlAsync();
+    }
+
     internal HashSet<string> AutomationControlStartup { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     internal async Task StartAutomationControlAsync(string source, bool wireless, CancellationToken cancellation,

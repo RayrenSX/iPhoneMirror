@@ -10,6 +10,22 @@ internal sealed partial class AutomationService
         => await DeviceHubRequestAsync(id, principal, token, action,
             action == "launch" ? JsonSerializer.SerializeToElement(new { bundleId }) : JsonSerializer.SerializeToElement(new { }), cancellation);
 
+    internal Task<JsonElement> ChangeAppAsync(string id, string principal, string? token, bool restart,
+        string? bundleId, CancellationToken cancellation)
+    {
+        ValidateBundle(bundleId);
+        var action = restart ? "restart_app" : "close_app";
+        return DeviceHubOperationAsync(id, principal, token, DeviceHubContract.Require(action),
+            (target, current, ct) => target.DeviceHub!(action, new { bundleId }, current, ct), cancellation);
+    }
+
+    private static void ValidateBundle(string? bundle)
+    {
+        if (bundle is null || bundle.Length > 512 ||
+            !Regex.IsMatch(bundle, @"\A[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+\z", RegexOptions.CultureInvariant))
+            throw new AutomationException("INVALID_REQUEST", "Pass an installed application's bundleId.", 422);
+    }
+
     internal Task<JsonElement> DeviceHubRequestAsync(string id, string principal, string? token,
         string action, JsonElement arguments, CancellationToken cancellation)
     {
@@ -21,9 +37,7 @@ internal sealed partial class AutomationService
         if (action is "launch" or "restart_with_metal_hud" or "uninstall_app" or "get_app_icon")
         {
             var bundle = arguments.TryGetProperty("bundleId", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-            if (bundle is null || bundle.Length > 512 ||
-                !Regex.IsMatch(bundle, @"\A[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+\z", RegexOptions.CultureInvariant))
-                throw new AutomationException("INVALID_REQUEST", "Pass an installed application's bundleId.", 422);
+            ValidateBundle(bundle);
         }
         return DeviceHubOperationAsync(id, principal, token, policy,
             (target, current, ct) => target.DeviceHub!(action, arguments, current, ct), cancellation);
@@ -51,7 +65,7 @@ internal sealed partial class AutomationService
         try
         {
             if (!Current()) throw new OperationCanceledException();
-            if (lease.Touch is not null) throw new AutomationException("CONTROL_LOCKED", "Release the active touch before a device operation.");
+            if (lease.Touch is not null || lease.HeldKeys.Count != 0) throw new AutomationException("CONTROL_LOCKED", "Release held inputs before a device operation.");
             return await execute(target, Current, linked.Token);
         }
         finally { lease.Operation.Release(); }

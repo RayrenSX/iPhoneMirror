@@ -57,7 +57,7 @@ internal sealed partial class MainViewModel
     }
 
     internal MappedTouchRoute? CaptureNavigationRoute(string? targetUdid, Func<bool> canSend, bool edgeSwipe = true,
-        bool useDuoPanel = false, bool requireOrientation = false)
+        bool useDuoPanel = false, bool requireOrientation = false, bool automation = false)
     {
         var current = CaptureNavigationGuard(targetUdid);
         var capture = _sessions.Get(targetUdid);
@@ -76,16 +76,16 @@ internal sealed partial class MainViewModel
                 (BluetoothMouseDirection)preferences.PortraitDirection,
                 (BluetoothMouseDirection)preferences.LandscapeDirection,
                 preferences.ReverseHorizontal, preferences.ReverseVertical),
-            edgeSwipe: edgeSwipe);
+            edgeSwipe: edgeSwipe, automation: automation);
     }
 
     private int _nextTouchPointerId = 1; // The mouse button contact retains ID 1.
 
     internal MappedTouchRoute? CaptureTouchRoute(string? targetUdid, Func<bool> isCurrent,
         Func<double, double, (double X, double Y)> transform, bool requireSelection = false,
-        bool edgeSwipe = false)
+        bool edgeSwipe = false, bool automation = false)
     {
-        var route = CaptureTouchBatchRoute(targetUdid, isCurrent, transform, requireSelection);
+        var route = CaptureTouchBatchRoute(targetUdid, isCurrent, transform, requireSelection, automation);
         if (route is null) return null;
         var pointerId = route.NextPointerId();
         return new(route.Target, route.IsCurrent, (action, x, y, token) =>

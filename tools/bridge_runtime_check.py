@@ -50,7 +50,8 @@ def check_runtime_functionality(build_touchscreen_report, contact, release, buil
         raise RuntimeError('CoreDevice feedback/bridge import failed')
     checks.append('replay_codec_and_hid_feedback')
     mapped_actions = ('stat_file', 'write_mapped_file', 'make_directory', 'move_file', 'delete_mapped_file', 'set_mapped_file_time')
-    if (len(ACTIONS) != 41 or
+    if (len(ACTIONS) != 42 or
+            ACTIONS.get('restart_app') != {'readOnly': False, 'public': False, 'timeout': 35} or
             ACTIONS.get('explorer_roots') != {'readOnly': True, 'public': False, 'timeout': 60} or
             ACTIONS.get('close_app') != {'readOnly': False, 'public': False, 'timeout': 35} or
             ACTIONS.get('mirror_start') != {'readOnly': False, 'public': False, 'timeout': 45} or

@@ -81,6 +81,65 @@ $headers = @{ 'X-API-Key' = $env:IPHONEMIRROR_API_KEY }
 
 整批动作通过校验后才会发送。无效、过期或同一批内重复的 ID 返回 400，坐标越界或通道不支持批量操作返回 422，超过同时按住的触点上限返回 409。批量请求使用普通限流额度，遇到限流时仍可使用单指 `touch-up` 或 `control/release` 的独立释放额度。
 
+## 按键、快捷操作和高级手势
+
+下表为 `POST /api/v1/devices/{id}/input/` 下的路径。请求带上密钥和控制租约。所有坐标均用截图像素，操作派发成功返回 202，实际界面结果需要再观察。
+
+| 路径末段 | JSON 示例 | 作用 |
+|---|---|---|
+| `key-down`、`key-up` | `{"key":"SHIFT"}` | 按住或松开指定键。按住期间使用 `key` 点按其他键后会恢复原按键状态。 |
+| `hotkey` | `{"keys":["CMD","C"]}` | 同时按下 2 至 10 个不同键，最多 6 个普通键，另可加 CTRL、SHIFT、ALT、CMD。 |
+| `shortcut` | `{"shortcut":"control_center"}` | 系统操作，需检查 `capabilities.shortcuts`。 |
+| `release-all` | `{}` | 释放所有触点与按键，保留控制租约。 |
+| `double-tap` | `{"x":300,"y":400}` | 双击。 |
+| `swipe-back` | `{}` | 从左边缘向内滑动返回，取决于目标应用是否响应。 |
+| `scroll` | `{"x":300,"y":600,"dy":-300}` | 手指从起点按 dx、dy 移动，负 dy 表示手指上移。 |
+| `pinch` | `{"x":400,"y":500,"radius":100,"scale":1.5}` | 双指从中心左右各 100 像素处开始，比例大于 1 向外展开，介于 0 与 1 之间向内捏合。 |
+| `rotate` | `{"x":400,"y":500,"radius":100,"degrees":90}` | 双指围绕中心旋转，正数顺时针，最多正反各 360 度。 |
+
+键盘和快捷操作另需 `keyboard.input` 权限。支持的系统动作有 `home`、`app_switcher`、`control_center`、`notification_center`、`dock`（仅 iPad）、`lock`、`siri`、`volume_up`、`volume_down`。按新键前先抬起触点。触点仍按住时可用 `key-up` 松开已按下的键。发送系统快捷操作或文本前先松开按键。
+
+缩放和旋转要求 `touchBatch` 为真。整条路径必须在画面内。可选的 `duration` 以秒为单位，范围为 0.05 至 10。滚动和边缘返回默认 0.24 秒，缩放和旋转默认 0.35 秒。
+
+## 画面识别和应用控制
+
+以下路径相对于 `/api/v1/devices/{id}/`。OCR 需要 `screen.capture` 权限和 Windows OCR 语言包，无需控制租约。返回的 `ocr.text` 为全文，`ocr.words` 中每个词含 `text`、`x`、`y`、`width`、`height`。即使裁剪识别，坐标也相对于完整截图。
+
+| 方法和路径 | 用法 |
+|---|---|
+| GET `orientation` | 需 `device.read`。返回画面尺寸、版本和 `orientation`（portrait、landscape 或 unknown）。`orientationTurns` 为原生方向的四分之一圈数，无法确定时为 null。输入坐标不需要二次旋转。 |
+| POST `ocr/full` | 发送 `{}` 识别整个画面。 |
+| POST `ocr/region` | 发送 `{"x":0,"y":100,"width":500,"height":200}`，注意裁剪可能截断文字。 |
+| POST `snapshot` | 另需 `device.read`。发送 `{}` 返回设备状态、几何版本、同一帧的 `imagePngBase64` 和 OCR。可用 `includeImage`、`includeOcr` 分别关闭。 |
+| POST `apps/close`、`apps/restart` | 使用控制租约发送 `{"bundleId":"com.example.app"}`。可能丢失未保存内容。普通重启不启用 Metal HUD。 |
+| GET、PUT `clipboard/image` | 需 `capabilities.clipboardImage`。读取需 `clipboard.read`，返回 PNG，无图片时返回 204。写入需 `clipboard.write`、`device.control` 和租约。直接发送 PNG 或 JPEG，指定对应的 Content-Type、Content-Length，最多 2,800,000 字节。写入时可能按 iOS 限制压缩。 |
+
+## 投屏、录屏与设备事件
+
+以下 POST 操作不需要请求体，需 `device.control` 和 `screen.capture` 权限，调用前先释放租约。
+
+- `capture/start` 只启动投屏。要同时准备反控，请用 `prepare` 并传入 `{"enableControl":true}`。
+- `capture/stop` 停止该设备的投屏及依赖它的输出。`control/stop` 关闭反控。`control/release` 仅归还控制权。
+- `recording/start` 按客户端录制偏好开始录屏。`recording/stop` 停止并留待客户端保存。用有 `device.read` 权限的 GET `recording/status` 查看 `recording` 和 `pendingSave`。录制自动化过程时先开始录制，再申请控制，完成操作后先释放控制，再结束录制。
+
+用 `device.read` 订阅 GET `/api/v1/events/devices`。首次收到 `device.snapshot`，后续事件包括 `device.added`、`device.connected`、`device.disconnected`、`device.removed`、`control.changed`、`geometry.changed`、`capture.changed`。移除事件返回 `deviceId`，其余变更返回设备对象。最多 4 路，每秒采样一次，可能漏掉短暂变化。要准确跟踪投屏会话开始和结束，请继续使用 `/api/v1/events`。
+
+## 设备文件
+
+以下操作用 POST 请求 `/api/v1/devices/{id}/files/` 下的路径。文件路径必须相对于设备根目录。默认 `root` 为 `media`。应用共享文档传 `"root":"documents"` 和 `bundleId`。应用容器 `container` 的可写性取决于 iOS。目录列表和分块读取继续使用 `hub/list_dir`、`hub/read_file`。
+
+| 路径末段 | 请求 |
+|---|---|
+| `apps`、`roots` | `{}` 获取共享文档应用或探测可用根目录。根目录按返回的 `nextOffset` 继续，`limit` 为 1 至 4。 |
+| `stat` | `{"path":"Reports/a.txt"}` 查询元数据。 |
+| `mkdir` | `{"path":"Reports"}` 在已有父目录下新建目录。 |
+| `write` | 正文为 `application/octet-stream`，需 Content-Length，最多 512 MiB。`X-File-Metadata` 请求头为 UTF-8 JSON 的 Base64，例如对 `{"path":"Reports/a.txt"}` 编码。省略 `expected` 时只能新建。 |
+| `move` | 传入 `path`、`destination` 和 `expected`。可在同一根目录内移动或改名，目标必须不存在。 |
+| `set-time` | 传入 `path`、`modifiedNs`（Unix 纳秒）和 `expected`。 |
+| `delete` | 传入 `path` 和 `expected`，只删除单个普通文件或空目录。 |
+
+读取需要 `device.read`。写入、改名和修改时间需要 `device.control`、`files.write` 和租约，删除需要 `device.control`、`files.delete` 和租约。覆盖、移动、改时间、删除前，把最近一次 `stat` 返回的完整对象作为 `expected` 传入。每次变更后重新查询。旧配置显式列出的权限保持不变，若返回 403，请核对 `AutomationApi.Permissions`。HTTP 不接受电脑上的源文件路径。
+
 ## 等待画面文字
 
 投屏期间，使用带有 `screen.capture` 权限的密钥调用 `POST /api/v1/devices/{id}/ocr`，请求体为 `{"text":"确认"}`。每次查询识别一帧。仅唯一匹配时 `matched` 为真，`x`、`y` 为归一化中心坐标。响应还包含 `geometryVersion`。此接口不会触发点击。

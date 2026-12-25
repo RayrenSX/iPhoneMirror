@@ -41,9 +41,33 @@ public partial class MainWindow
             var device = _viewModel.Devices.FirstOrDefault(d => AutomationDeviceId.Encode(d.Udid) == id)
                 ?? throw new AutomationException("DEVICE_NOT_FOUND", "Select a device returned by list_devices.", 404);
             var physical = _viewModel.AutomationPhysicalId(device.Udid);
-            if (_viewModel.AutomationOwnership.Snapshot().Any(l => l.PhysicalId == physical))
-                throw new AutomationException("CONTROL_LOCKED", "Release the device control lease before preparing or opening its window.");
+            object RecordingStatus() => new { recording = _viewModel.IsRecordingSource(device.Udid),
+                pendingSave = _viewModel.PendingRecordingFor(device.Udid) is not null };
+            if (action == "recording/status") return RecordingStatus();
             cancellation.ThrowIfCancellationRequested();
+            using var reservation = _viewModel.AutomationOwnership.ReserveManagement(physical);
+            if (action == "recording/start")
+            {
+                if (!_viewModel.IsRecordingSource(device.Udid))
+                {
+                    var result = await _viewModel.StartShortcutRecordingAsync(device.Udid);
+                    if (!result.Success) throw new AutomationException("DEVICE_NOT_READY", result.Message);
+                }
+                return RecordingStatus();
+            }
+            if (action == "recording/stop")
+            {
+                if (_viewModel.IsRecordingSource(device.Udid)) await _viewModel.StopRecordingAsync(device.Udid);
+                return RecordingStatus();
+            }
+            if (action is "capture/stop" or "control/stop")
+            {
+                if (action == "capture/stop")
+                    await _viewModel.StopDeviceSessionAsync(device.Udid, pauseWireless: true);
+                else await _viewModel.StopAutomationControlAsync(device.Udid);
+                var updated = await ((IAutomationBackend)_viewModel).ResolveAsync(id!, cancellation);
+                return new { capturing = updated.Device.Capturing, controlAvailable = updated.Device.ControlAvailable };
+            }
             if (action == "window")
             {
                 var result = await _secondaryMirrors.ShowAsync(device, cancellation);

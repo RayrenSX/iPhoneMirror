@@ -427,6 +427,14 @@ class DeviceManagement:
             result = await service.launch_application(bundle, kill_existing=False)
         return {"status": "launched", "bundleId": bundle, "process": json_value(result)}
 
+    async def _restart_app(self, args):
+        if set(args) != {"bundleId"}:
+            raise ValueError("Restart only accepts a bundleId")
+        bundle = bundle_id(args["bundleId"])
+        async with connected(AppServiceService, self.rsd) as service:
+            result = await service.launch_application(bundle, kill_existing=True, start_suspended=False)
+        return {"status": "launched", "bundleId": bundle, "process": json_value(result)}
+
     async def _restart_with_metal_hud(self, args):
         if set(args) - {"bundleId"}:
             raise ValueError("Metal HUD restart only accepts a bundleId")

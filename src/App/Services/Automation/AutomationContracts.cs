@@ -6,10 +6,23 @@ internal sealed record AutomationCapabilities(bool Tap, bool LongPress, bool Tou
     bool Swipe, bool TouchPath, bool Keyboard, bool TextInput, bool ClipboardRead, bool ClipboardWrite,
     bool Screenshot, int MaxTouchPoints)
 {
+    public bool Shortcuts { get; init; }
+    public bool ClipboardImage { get; init; }
     public bool TouchBatch => MaxTouchPoints > 1;
 }
 internal sealed record AutomationGeometry(uint Width, uint Height, string Version,
-    string CoordinateSpace = "capturePixels");
+    string CoordinateSpace = "capturePixels")
+{
+    public int? OrientationTurns { get; init; }
+    internal static int? ValidTurns(uint width, uint height, int? turns) =>
+        width > 0 && height > 0 && turns is >= 0 and <= 3 && width != height &&
+        ((turns & 1) != 0) == (width > height) ? turns : null;
+
+    internal bool Matches((uint Width, uint Height, int? Turns) frame) =>
+        Width == frame.Width && Height == frame.Height && OrientationTurns == ValidTurns(Width, Height, frame.Turns);
+    public string Orientation => Width == 0 || Height == 0 || Width == Height ? "unknown" :
+        Width > Height ? "landscape" : "portrait";
+}
 internal sealed record AutomationScreenshot(byte[] Png, AutomationGeometry Geometry)
 {
     internal const string GeometryHeader = "X-Screenshot-Geometry-Version";
@@ -55,6 +68,13 @@ internal sealed record AutomationInput
     public double? Y2 { get; init; }
     public double? Duration { get; init; }
     public AutomationPoint[]? Points { get; init; }
+    public string[]? Keys { get; init; }
+    public string? Shortcut { get; init; }
+    public double? Radius { get; init; }
+    public double? Scale { get; init; }
+    public double? Degrees { get; init; }
+    public double? Dx { get; init; }
+    public double? Dy { get; init; }
     public string? Key { get; init; }
     public string? Text { get; init; }
     public string? TouchId { get; init; }

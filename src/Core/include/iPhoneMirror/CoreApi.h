@@ -538,6 +538,10 @@ IM_API std::int32_t IM_CALL im_session_get_latest_video_timestamp(
 // An active session with no decoded frame returns zero dimensions.
 IM_API std::int32_t IM_CALL im_session_try_get_latest_video_size(
     iPhoneMirror::SessionHandle handle, std::uint32_t* width, std::uint32_t* height);
+// Same nonblocking read, with orientation from the very same frame (-1 if unknown).
+IM_API std::int32_t IM_CALL im_session_try_get_latest_video_geometry(
+    iPhoneMirror::SessionHandle handle, std::uint32_t* width, std::uint32_t* height,
+    std::int32_t* orientation_turns);
 IM_API std::int32_t IM_CALL im_session_copy_latest_video_frame(
     iPhoneMirror::SessionHandle handle, iPhoneMirror::VideoFrameInfo* info,
     std::uint8_t* buffer, std::uint32_t* buffer_size,

@@ -629,6 +629,8 @@ internal sealed partial class NativeCore : IDisposable
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int im_session_try_get_latest_video_size(ulong handle, out uint width, out uint height);
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int im_session_try_get_latest_video_geometry(ulong handle, out uint width, out uint height, out int orientationTurns);
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern int im_session_copy_latest_video_frame(ulong handle,
         ref NativeVideoFrameInfo info, [Out] byte[]? buffer, ref uint bufferSize,
         uint maxWidth, uint maxHeight);
@@ -1216,6 +1218,23 @@ internal sealed partial class NativeCore : IDisposable
             return 0;
         }
         finally { if (added) handle.DangerousRelease(); }
+    }
+
+    internal (uint Width, uint Height, int? Turns)? GetDeviceFrameGeometry(NativeSessionHandle handle)
+    {
+        var id = handle.RawHandle;
+        if (id == 0) return null;
+        try
+        {
+            return im_session_try_get_latest_video_geometry(id, out var w, out var h, out var turns) == (int)NativeResult.Ok
+                ? (w, h, turns >= 0 ? turns : null) : null;
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // Compatibility with the previous native library.
+            return GetDeviceFrameSize(handle) is { } size
+                ? (size.Width, size.Height, GetFrameOrientation(id)) : null;
+        }
     }
 
     internal (uint Width, uint Height)? GetDeviceFrameSize(NativeSessionHandle handle)

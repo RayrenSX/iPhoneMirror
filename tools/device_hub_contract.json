@@ -46,6 +46,11 @@
       "public": true,
       "timeout": 35
     },
+    "restart_app": {
+      "readOnly": false,
+      "public": false,
+      "timeout": 35
+    },
     "close_app": {
       "readOnly": false,
       "public": false,

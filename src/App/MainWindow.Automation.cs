@@ -44,7 +44,11 @@ public partial class MainWindow
     private void EnsureAutomationHost()
     {
         if (_automationHost is not null) return;
-        _automationService = new(_viewModel, _viewModel.AutomationOwnership, _viewModel.DeviceInput);
+        _automationService = new(_viewModel, _viewModel.AutomationOwnership, _viewModel.DeviceInput)
+        {
+            Shortcut = (action, route, current) => Dispatcher.InvokeAsync(() =>
+                DispatchSystemShortcutAsync(action, route, current, automation: true)).Task.Unwrap()
+        };
         _automationHost = new(_automationService, ManageAutomationAsync, _viewModel.CaptureEvents);
         _automationHost.StateChanged += () =>
         {

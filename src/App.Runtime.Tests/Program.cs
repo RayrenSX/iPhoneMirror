@@ -225,6 +225,13 @@ internal static partial class Program
                 return RunDdiStartupTests(ddiBridge);
             if (args is ["--control-error-presentation"])
                 return RunControlErrorPresentationTests();
+            if (args is ["--automation-openapi", var specFile])
+            {
+                var spec = IPhoneMirror.App.Automation.AutomationOpenApi.Document();
+                System.IO.File.WriteAllText(specFile, spec.ToJsonString(new System.Text.Json.JsonSerializerOptions
+                    { WriteIndented = true, TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() }));
+                return 0;
+            }
             if (args is ["--automation-api"])
                 return RunAutomationApiTests();
             if (args is ["--screenshot-benchmark", var screenshotFixture])

@@ -68,7 +68,7 @@ prepare the device in the desktop UI before starting automated MCP sessions.
 
 Neither SDK nor MCP starts a network listener or connects directly to the phone.
 
-The MCP server registers 38 tools across device selection, capture, input, and device management. Device Hub methods in the SDK include
+The development MCP server registers 85 tools across device selection, capture, input, and device management. Device Hub methods in the SDK include
 device_info, standby_state, capabilities, tunnel_info, list_apps (with include flags), app_icon,
 processes, terminate, install_app, uninstall_app, profiles, install_profile,
 remove_profile, settings, get_setting, set_setting, set_location, clear_location,
@@ -113,3 +113,32 @@ Offline protocol tests do not establish successful installation, removal, power
 or location changes on a real phone; verify those actions separately on the intended device.
 
 The experimental CoreDevice mirroring entry is available in the desktop app. The SDK and MCP continue to use the existing USB/AirPlay capture and recording APIs.
+
+## Extended automation
+
+Use the SDK and the bundled bridge from the same build. Check the running server's `/api/v1/openapi.json` for availability. The following example uses the selected `phone` from above. It reads the current screen, then performs a two-finger gesture if supported.
+
+```python
+state = phone.snapshot(include_image=False)
+print(state["ocr"]["text"])
+g = state["geometry"]
+if state["device"]["capabilities"]["touchBatch"]:
+    with phone:
+        phone.pinch(g["width"]/2, g["height"]/2, min(g["width"], g["height"])/8,
+                    scale=1.5, geometry_version=g["version"])
+```
+
+New coordinate-based methods use **capture pixels**. Existing MCP `tap` and `swipe` still use fractions. `long_press`, `double_tap`, `scroll`, `swipe_back`, `pinch`, `rotate` and `touch_path` accept durations in seconds where applicable. Use `touch_down`, `touch_move`, `touch_up` or `touch_batch` to track up to five fingers. A batch returns `touchIds` in action order.
+
+Use `phone.hotkey(["CMD", "C"])`, `key_down`, `key_up`, `shortcut("control_center")` and `release_all()` within a lease. MCP calls the shortcut tool `press_shortcut`. Use `close_app` or `restart_app` with a bundle ID. Read text with `read_clipboard()` or PNG bytes with `read_clipboard_image()`. Write with `write_clipboard(text)` or `write_clipboard_image(data)` inside a lease. MCP image writes take base64.
+
+Use `ocr_full()`, `ocr_region(x, y, width, height)` and `orientation()` without a lease. `client.events()` streams capture transitions and `client.events(devices=True)` streams sampled device changes. Close the iterator after use. The MCP tool `wait_for_event` waits for one event. Call `start_capture()`, `stop_capture()`, `stop_control()`, `start_recording()` and `stop_recording()` outside a lease. Check `recording_status()` for pending desktop saves.
+
+```python
+with phone:
+    phone.upload_file("local.txt", "report.txt")  # Create only
+    prior = phone.stat_file("report.txt")
+    phone.move_file("report.txt", "archive.txt", prior)
+```
+
+Use `shared_document_apps()`, `file_roots()`, `make_directory`, `set_file_time` and `delete_file` for other operations. For shared documents pass `root="documents", bundleId="com.example.app"` in Python, or `root="documents"` and `scope={"bundleId":"com.example.app"}` in MCP. See the [HTTP reference](../../docs/api/README.md#device-files) for permission and conflict rules.

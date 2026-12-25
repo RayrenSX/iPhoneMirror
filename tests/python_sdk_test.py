@@ -26,13 +26,28 @@ class Handler(BaseHTTPRequestHandler):
     screenshot_geometry = None
     def log_message(self, *args): pass
     def do_GET(self): self.handle_request()
+    def do_PUT(self): self.handle_request()
     def do_POST(self): self.handle_request()
     def handle_request(self):
         raw = self.rfile.read(int(self.headers.get('Content-Length', 0)))
-        body = raw if self.headers.get('Content-Type') == 'application/octet-stream' else json.loads(raw or b'null')
+        body = raw if self.headers.get('Content-Type') in ('application/octet-stream','image/png','image/jpeg') else json.loads(raw or b'null')
         type(self).requests.append((self.command, self.path, body, self.headers.get('X-Control-Session')))
         if self.headers.get('X-API-Key') != KEY:
             return self.reply({'error': {'code': 'UNAUTHORIZED', 'message': 'Invalid key'}}, 401)
+        if self.path in ('/api/v1/events', '/api/v1/events/devices'):
+            prefix = 'device' if self.path.endswith('devices') else 'capture'
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(('event: ' + prefix + '.snapshot\ndata: {}\n\n: keep-alive\n\nevent: geometry.changed\ndata: {"id":"phone-a"}\n\n').encode())
+            return
+        if self.path.endswith('/clipboard/image'):
+            return self.reply(PNG) if self.command == 'GET' else self.reply(None, 204)
+        if self.path.endswith('/clipboard'):
+            return self.reply({'text': 'test'}) if self.command == 'GET' else self.reply(None, 204)
+        if self.path.endswith('/files/write'):
+            import base64
+            return self.reply({'metadata': json.loads(base64.b64decode(self.headers['X-File-Metadata'])), 'bytes': len(raw)})
         if self.path == '/api/v1/devices':
             return self.reply({'devices': [{'id': 'phone-a'}]})
         if self.path == '/api/v1/hub/actions':
@@ -242,6 +257,46 @@ class SdkTests(unittest.TestCase):
             ('POST', '/devices/phone-a/control/release', TOKEN, None, False),
         ])
 
+    def test_extended_api(self):
+        phone = self.client.device("phone-a")
+        self.assertEqual([event["event"] for event in self.client.events(devices=True)], ["device.snapshot", "geometry.changed"])
+        self.assertEqual(list(self.client.events())[0]["event"], "capture.snapshot")
+        self.assertEqual(phone.read_clipboard_image(), PNG)
+        self.assertEqual(phone.read_clipboard(), "test")
+        phone.snapshot(False, True)
+        self.assertEqual(Handler.requests[-1][2], {"includeImage": False, "includeOcr": True})
+        phone.ocr_region(5, 10, 20, 30)
+        self.assertEqual(Handler.requests[-1][2]["width"], 20)
+        with self.assertRaises(MirrorError):
+            phone.hotkey(["CMD", "A"])
+        with phone:
+            phone.hotkey(["CMD", "A"])
+            self.assertEqual(Handler.requests[-1][2]["keys"], ["CMD", "A"])
+            phone.touch_batch([{"action": "down", "x": 25, "y": 30}])
+            self.assertEqual(Handler.requests[-1][2]["geometryVersion"], "1")
+            phone.touch_move("abc", 10, 20)
+            self.assertEqual(Handler.requests[-1][2]["touchId"], "abc")
+            phone.pinch(50, 80, 10, 2)
+            phone.rotate(50, 80, 10, 90)
+            phone.write_clipboard_image(PNG)
+            with self.assertRaises(ValueError):
+                phone.write_clipboard_image(b"not an image")
+            phone.write_clipboard("abc")
+            phone.restart_app("com.example.test")
+            self.assertEqual(Handler.requests[-1][3], TOKEN)
+            with tempfile.TemporaryDirectory() as folder:
+                local = Path(folder) / "source.bin"
+                local.write_bytes(b"hello")
+                result = phone.upload_file(local, "dest.bin")
+                self.assertEqual(result["bytes"], 5)
+                self.assertEqual(result["metadata"]["path"], "dest.bin")
+                self.assertNotIn("sourcePath", result["metadata"])
+            phone.release_all()
+        phone.start_capture()
+        phone.start_recording()
+        phone.stop_recording()
+        phone.stop_capture()
+
     def test_mcp_stdio_actual_handshake_tools_and_png(self):
         try:
             import mcp
@@ -256,7 +311,10 @@ class SdkTests(unittest.TestCase):
                 async with ClientSession(read, write) as session:
                     await session.initialize()
                     tools = await session.list_tools()
-                    self.assertEqual(len(tools.tools), 38)
+                    self.assertEqual(len(tools.tools), 85)
+                    self.assertTrue({"pinch", "rotate", "touch_batch", "key_down", "release_all", "snapshot",
+                        "ocr_region", "file_roots", "upload_file", "read_clipboard_image", "start_recording",
+                        "stop_capture", "restart_app", "wait_for_event"} <= {t.name for t in tools.tools})
                     self.assertTrue({'install_app', 'uninstall_app', 'set_phone_setting', 'set_simulated_location',
                         'export_crash_reports', 'poll_syslog', 'terminate_process', 'device_info', 'wait_for_text'} <= {t.name for t in tools.tools})
                     annotations = {t.name: t.annotations for t in tools.tools}
@@ -271,6 +329,11 @@ class SdkTests(unittest.TestCase):
                     self.assertFalse(found.isError)
                     result = await session.call_tool('acquire_control', {'device_id': 'phone-a'})
                     self.assertFalse(result.isError)
+                    for tool, args in [("hotkey", {"keys": ["CMD", "C"]}), ("touch_move", {"touch_id": "abc", "x": 1, "y": 2}),
+                                       ("pinch", {"x": 50, "y": 40, "radius": 10, "scale": 2}), ("read_clipboard_image", {}),
+                                       ("release_all", {}), ("restart_app", {"bundle_id": "com.example.test"})]:
+                        result = await session.call_tool(tool, {"device_id": "phone-a", **args})
+                        self.assertFalse(result.isError, str(result))
                     result = await session.call_tool('set_phone_setting', {'device_id': 'phone-a', 'key': 'appearance', 'value': 'dark'})
                     self.assertFalse(result.isError)
                     result = await session.call_tool('device_power', {'device_id': 'phone-a', 'action': 'sleep'})

@@ -97,8 +97,9 @@ internal sealed partial class AutomationApiHost(AutomationService service,
                             throw new AutomationException("UNAUTHORIZED", "A valid X-API-Key header is required.", 401);
                         }
                         var route = (context.GetEndpoint() as Microsoft.AspNetCore.Routing.RouteEndpoint)?.RoutePattern.RawText;
-                        var screenshot = route == OcrRoute || HttpMethods.IsGet(context.Request.Method) && route == ScreenshotRoute;
-                        var release = HttpMethods.IsPost(context.Request.Method) && route is ControlReleaseRoute or TouchUpRoute;
+                        var screenshot = route is OcrRoute or "/api/v1/devices/{id}/ocr/full" or "/api/v1/devices/{id}/ocr/region"
+                            or "/api/v1/devices/{id}/snapshot" || HttpMethods.IsGet(context.Request.Method) && route == ScreenshotRoute;
+                        var release = HttpMethods.IsPost(context.Request.Method) && route is ControlReleaseRoute or TouchUpRoute or "/api/v1/devices/{id}/input/key-up" or "/api/v1/devices/{id}/input/release-all";
                         // Cleanup has a separate small budget; ordinary traffic
                         // cannot prevent a client from releasing a held contact.
                         if (!(screenshot ? screenshots : release ? _cleanupRequests : requests).Take())
@@ -139,6 +140,9 @@ internal sealed partial class AutomationApiHost(AutomationService service,
                     throw new AutomationException("FORBIDDEN", "The credential does not have the required permission.", 403);
             }
             MapDeviceHub(app, principal, Permission);
+            MapObservation(app, principal, Permission);
+            MapManagement(app, principal, Permission);
+            MapFiles(app, principal, Permission);
             app.MapGet("/api/docs", () => Results.Content(AutomationOpenApi.Docs, "text/html; charset=utf-8"));
             app.MapGet("/api/v1/openapi.json", () => Results.Json(AutomationOpenApi.Document()));
             app.MapGet("/api/v1/events", async (HttpContext c) =>
@@ -199,7 +203,7 @@ internal sealed partial class AutomationApiHost(AutomationService service,
                 app.MapPost("/api/v1/devices/{id}/input/" + action, async (string id, HttpContext c) =>
                 {
                     Permission("device.control");
-                    if (action is "key" or "text") Permission("keyboard.input");
+                    if (action is "key" or "key-down" or "key-up" or "hotkey" or "shortcut" or "text") Permission("keyboard.input");
                     if (action == "text") Permission("clipboard.write");
                     AutomationInput body;
                     if (action == "touch-batch")

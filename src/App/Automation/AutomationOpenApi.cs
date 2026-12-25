@@ -6,9 +6,10 @@ using IPhoneMirror.App.Services.Automation;
 
 namespace IPhoneMirror.App.Automation;
 
-internal static class AutomationOpenApi
+internal static partial class AutomationOpenApi
 {
-    internal static readonly string[] InputActions = ["tap", "long-press", "touch-down", "touch-move", "touch-up", "touch-batch", "swipe", "touch-path", "key", "text"];
+    internal static readonly string[] InputActions = ["tap", "long-press", "touch-down", "touch-move", "touch-up", "touch-batch", "swipe", "touch-path", "key", "text",
+        "key-down", "key-up", "hotkey", "shortcut", "release-all", "double-tap", "swipe-back", "scroll", "pinch", "rotate"];
     internal static JsonObject Document()
     {
         var schemas = new JsonObject();
@@ -20,7 +21,7 @@ internal static class AutomationOpenApi
         schemas["Error"] = JsonNode.Parse("""{"type":"object","required":["error","requestId"],"properties":{"error":{"type":"object","required":["code","message"],"properties":{"code":{"type":"string"},"message":{"type":"string"}}},"requestId":{"type":"string"}}}""");
         schemas["Acquire"] = JsonNode.Parse("""{"type":"object","additionalProperties":false,"properties":{"durationSeconds":{"type":"integer","minimum":5,"maximum":300,"default":30}}}""");
         schemas["AppLaunch"] = JsonNode.Parse("""{"type":"object","additionalProperties":false,"required":["bundleId"],"properties":{"bundleId":{"type":"string","maxLength":512}}}""");
-        schemas["HubResult"] = JsonNode.Parse("""{"type":"object","description":"Normalized installed apps (bundleId, name, version)."}""");
+        schemas["HubResult"] = JsonNode.Parse("""{"type":"object","description":"Device operation result. Fields depend on the action."}""");
         schemas["Lease"] = JsonNode.Parse("""{"type":"object","required":["sessionToken","expiresAt","geometry"],"properties":{"sessionToken":{"type":"string"},"expiresAt":{"type":"string","format":"date-time"},"geometry":{"$ref":"#/components/schemas/Geometry"}}}""");
         schemas["OcrQuery"] = JsonNode.Parse("""{"type":"object","additionalProperties":false,"required":["text"],"properties":{"text":{"type":"string","minLength":1,"maxLength":100}}}""");
         schemas["OcrMatch"] = JsonNode.Parse("""{"type":"object","properties":{"matched":{"type":"boolean"},"x":{"type":["number","null"]},"y":{"type":["number","null"]},"geometryVersion":{"type":"string"}}}""");
@@ -29,6 +30,7 @@ internal static class AutomationOpenApi
         schemas["Devices"] = new JsonObject { ["type"] = "object", ["required"] = new JsonArray("devices"),
             ["properties"] = new JsonObject { ["devices"] = new JsonObject { ["type"] = "array", ["items"] = Ref("Device") } } };
         schemas["Status"] = JsonNode.Parse("""{"type":"object","properties":{"online":{"type":"boolean"},"connection":{"type":"string"},"capturing":{"type":"boolean"},"control":{"type":"object","properties":{"available":{"type":"boolean"},"transport":{"type":["string","null"]},"acquired":{"type":"boolean"},"expiresAt":{"type":["string","null"],"format":"date-time"}}}}}""");
+        schemas["Status"]!["properties"]!["connection"] = new JsonObject { ["type"] = "string" };
         schemas["Status"]!["properties"]!["geometry"] = Ref("Geometry");
         schemas["Status"]!["properties"]!["capabilities"] = options.GetJsonSchemaAsNode(typeof(AutomationCapabilities));
         var paths = new JsonObject();
@@ -54,7 +56,7 @@ internal static class AutomationOpenApi
                     ["schema"] = new JsonObject { ["type"] = "string" },
                 },
             };
-            foreach (var code in new[] { 400, 401, 403, 404, 409, 422, 429, 500, 503 })
+            foreach (var code in new[] { 400, 401, 403, 404, 409, 413, 422, 429, 500, 503 })
                 responses[code.ToString()] = new JsonObject { ["description"] = Errors, ["content"] = new JsonObject { ["application/json"] = new JsonObject { ["schema"] = Ref("Error") } } };
             var operation = new JsonObject { ["summary"] = description, ["description"] = "Required permissions: " + permission,
                 ["parameters"] = parameters, ["responses"] = responses,
@@ -78,7 +80,7 @@ internal static class AutomationOpenApi
         Add("/api/v1/devices/{id}/apps/launch", "post", "Launch an app once without killing its existing process", "device.control", "AppLaunch", "HubResult", 200, true);
         schemas["HubArguments"] = JsonNode.Parse("""{"type":"object","description":"Arguments for an allowlisted action from GET /api/v1/hub/actions. Paths are relative to the selected device media/crash service. Host paths are never accepted here."}""");
         Add("/api/v1/hub/actions", "get", "List published Device Hub actions and readOnly/timeout policy", "device.read", null, "HubResult");
-        Add("/api/v1/devices/{id}/hub/{action}", "post", "Invoke a Device Hub action; mutations require a current control lease, recordings also require screen.capture",
+        Add("/api/v1/devices/{id}/hub/{action}", "post", "Invoke a Device Hub action; mutations require a current control lease, use the recording endpoints for capture",
             "device.read for reads; device.control for mutations", "HubArguments", "HubResult");
         ((JsonArray)paths["/api/v1/devices/{id}/hub/{action}"]!["post"]!["parameters"]!).Add(new JsonObject {
             ["name"] = "action", ["in"] = "path", ["required"] = true,
@@ -122,10 +124,13 @@ internal static class AutomationOpenApi
             var input = schemas["Input"]!.DeepClone();
             string[] required = action switch
             {
-                "tap" or "touch-down" => ["x", "y"], "long-press" => ["x", "y", "duration"],
+                "tap" or "touch-down" or "double-tap" or "scroll" => ["x", "y"], "long-press" => ["x", "y", "duration"],
                 "touch-move" => ["touchId", "x", "y"],
                 "touch-up" => ["touchId"], "swipe" => ["x1", "y1", "x2", "y2", "duration"],
-                "touch-path" => ["points", "duration"], "key" => ["key"], _ => ["text"]
+                "touch-path" => ["points", "duration"], "key" or "key-down" or "key-up" => ["key"],
+                "hotkey" => ["keys"], "shortcut" => ["shortcut"], "text" => ["text"],
+                "pinch" => ["x", "y", "radius", "scale"], "rotate" => ["x", "y", "radius", "degrees"],
+                "release-all" or "swipe-back" => [], _ => throw new InvalidOperationException(action)
             };
             input["required"] = new JsonArray(required.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
             var properties = (JsonObject)input["properties"]!;
@@ -147,15 +152,17 @@ internal static class AutomationOpenApi
                 "touch-path" => "2..256 points in capture pixels, evenly timed over duration in seconds (0.05..10).",
                 _ => "Coordinates are capture pixels, duration is seconds (0.05..10)."
             };
+            DescribeInput(action, input, properties, required);
             schemas[action] = input;
             Add("/api/v1/devices/{id}/input/" + action, "post", action,
-                action == "text" ? "device.control, keyboard.input, clipboard.write" : action == "key" ? "device.control, keyboard.input" : "device.control",
+                action == "text" ? "device.control, keyboard.input, clipboard.write" : action is "key" or "key-up" or "key-down" or "hotkey" or "shortcut" ? "device.control, keyboard.input" : "device.control",
                 action, "Dispatched", 202, true);
         }
         Add("/api/v1/devices/{id}/clipboard", "get", "Read the device clipboard without copying into Windows", "clipboard.read", null, "Text");
         Add("/api/v1/devices/{id}/clipboard", "put", "Write the device clipboard without pasting", "device.control, clipboard.write", "Text", null, 204, true);
         Add("/api/v1/devices/{id}/ocr", "post", "Find one unique OCR phrase. Returns normalized center and geometry version, without input.", "screen.capture", "OcrQuery", "OcrMatch");
         Add("/api/v1/devices/{id}/screenshot", "get", "PNG from the existing capture session", "screen.capture", null, "png");
+        AddExtensions(schemas, paths, Add);
         return new JsonObject
         {
             ["openapi"] = "3.1.0", ["info"] = new JsonObject { ["title"] = "Mirract Automation API", ["version"] = "1.0.0", ["description"] = Overview },
@@ -201,6 +208,13 @@ internal static class AutomationOpenApi
         {"touches":[{"action":"up","touchId":"A"},{"action":"up","touchId":"B"}]}</pre>
         <p>Each finger has its own 10-second idle timeout. Omitted fingers stay in place. Use each ID once per request. Release all fingers before sending other gestures, keys or text. Ending the lease lifts all fingers.</p>
         <p>Key names: A–Z, 0–9, ENTER, ESCAPE, TAB, SPACE, BACKSPACE, DELETE, INSERT, LEFT, UP, RIGHT, DOWN, HOME, END, PAGEUP, PAGEDOWN, SHIFT, CTRL, ALT, F3–F12. Text input uses the existing paste operation and changes the phone clipboard.</p>
+        <h2>Additional controls</h2>
+        <p>Input actions include key-down, key-up, hotkey, shortcut, release-all, double-tap, swipe-back, scroll, pinch and rotate. Use capture pixels. A positive rotation is clockwise.</p>
+        <pre>hotkey  {"keys":["CMD","C"]}
+        shortcut {"shortcut":"control_center"}
+        pinch {"x":400,"y":600,"radius":100,"scale":1.5,"duration":0.4}
+        rotate {"x":400,"y":600,"radius":100,"degrees":90}</pre>
+        <p>Use POST ocr/full, ocr/region or snapshot for text and pixel bounds. GET orientation for frame direction. Subscribe to GET /api/v1/events/devices for status changes. See the OpenAPI document for apps/close, apps/restart, files, clipboard/image, capture, recording and control/stop.</p>
         <h2>Clipboard and screenshots</h2><p><code>GET /api/v1/devices/{id}/clipboard</code> returns <code>{"text":"..."}</code>. <code>PUT</code> with that body writes without pasting. Reads use the phone, not Windows. These operations require a bridge with clipboard RPC support.</p><p><code>GET /api/v1/devices/{id}/screenshot</code> returns image/png from existing capture. Start mirroring and wait for a frame first. BLE keyboard availability does not imply absolute touch or clipboard support.</p>
         <h2>Permissions, errors and limits</h2><p>Scopes: device.read, device.control, screen.capture, keyboard.input, clipboard.read, clipboard.write. Text needs keyboard.input, clipboard.write and device.control. Error responses contain <code>error.code</code>, <code>error.message</code> and requestId. See OpenAPI for all status codes.</p>
         <p>Default limits: 60 general requests/s (burst 120), a separate budget of 30 screenshots/s, two PNG encoders, 64 KiB UTF-8 text and 128 KiB JSON. Screenshot requests for the same source share pending work. The PNG response includes X-Screenshot-Geometry-Version for input based on that image. Busy devices return 409 and rate limits return 429 with Retry-After. A 202 response confirms dispatch only. UI can reclaim control in Developer tools.</p>

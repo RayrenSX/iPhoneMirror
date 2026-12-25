@@ -20,9 +20,9 @@ internal sealed partial class AutomationService
 
     // A composite gesture owns the operation gate for its entire lifetime. If its
     // final up fails, keep the same pointer available to background cleanup.
-    private static MappedTouchRoute GestureRoute(Lease lease, TouchBatchRoute route)
+    private static MappedTouchRoute GestureRoute(Lease lease, TouchBatchRoute route, bool edge = false)
     {
-        var contact = new Contact(route.NextPointerId());
+        var contact = new Contact(route.NextPointerId(), edge);
         return new(route.Target, route.IsCurrent, async (phase, x, y, ct) =>
         {
             if (phase == "down")
@@ -31,7 +31,7 @@ internal sealed partial class AutomationService
                 lease.Contacts.Add(contact.Id, contact);
             }
             contact.Position = (x, y);
-            await route.SendAsync([new(contact.PointerId, phase, x, y)], ct);
+            await route.SendAsync([new TouchPoint(contact.PointerId, phase, x, y) { EdgeSwipe = edge }], ct);
             if (phase == "up")
             {
                 lease.Contacts.Remove(contact.Id);
@@ -150,7 +150,7 @@ internal sealed partial class AutomationService
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             await route.SendAsync(group.Select(c => new TouchPoint(c.PointerId, "up",
-                c.Position.X, c.Position.Y)).ToArray(), timeout.Token);
+                c.Position.X, c.Position.Y) { EdgeSwipe = c.EdgeSwipe }).ToArray(), timeout.Token);
             foreach (var contact in group) lease.Contacts.Remove(contact.Id);
         }
         if (lease.Contacts.Count == 0) lease.Touch = null;

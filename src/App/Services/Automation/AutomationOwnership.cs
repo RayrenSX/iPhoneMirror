@@ -37,10 +37,11 @@ internal sealed class AutomationOwnership
         private Action? _release = release;
         public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
     }
-    internal sealed class Contact(int pointerId)
+    internal sealed class Contact(int pointerId, bool edgeSwipe = false)
     {
         internal string Id { get; } = Guid.NewGuid().ToString("N");
         internal int PointerId { get; } = pointerId;
+        internal bool EdgeSwipe { get; } = edgeSwipe;
         internal (double X, double Y) Position;
         internal long Deadline;
     }
@@ -59,9 +60,20 @@ internal sealed class AutomationOwnership
         // Only access Contacts while holding Operation. Retain the original route through cleanup.
         internal TouchBatchRoute? Touch;
         internal Dictionary<string, Contact> Contacts { get; } = new(StringComparer.Ordinal);
+        internal HashSet<(byte Modifier, byte Usage)> HeldKeys { get; } = [];
         internal Task? KeyboardRelease;
     }
 
+    internal IDisposable ReserveManagement(string identity)
+    {
+        lock (_sync)
+        {
+            if (_leases.ContainsKey(identity) || _inFlight.GetValueOrDefault(identity) != 0)
+                throw new AutomationException("CONTROL_LOCKED", "Release control and wait for input to finish first.");
+            _inFlight[identity] = 1;
+        }
+        return new Exit(() => { lock (_sync) _inFlight[identity]--; });
+    }
     internal bool HumanAllowed(string identity)
     { lock (_sync) return !_leases.ContainsKey(identity); }
     internal Func<bool> CaptureHumanGuard(string identity)

@@ -12,7 +12,7 @@ internal sealed record OcrWorkflow(string[] Steps, int Timeout, double X, double
         Timeout is >= 1 and <= 300 && X >= 0 && Y >= 0 && Width > 0 && Height > 0 &&
         X + Width <= 1.000001 && Y + Height <= 1.000001;
 
-    internal static async Task<Point?> LocatePngAsync(byte[] png, string query, CancellationToken cancellation)
+    internal static VideoFrame DecodePng(byte[] png)
     {
         using var stream = new System.IO.MemoryStream(png, false);
         var bitmap = new FormatConvertedBitmap(BitmapFrame.Create(stream,
@@ -20,7 +20,12 @@ internal sealed record OcrWorkflow(string[] Steps, int Timeout, double X, double
         var stride = checked(bitmap.PixelWidth * 4);
         var pixels = new byte[checked(stride * bitmap.PixelHeight)];
         bitmap.CopyPixels(pixels, stride, 0);
-        var frame = new VideoFrame((uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, (uint)stride, 0, pixels);
+        return new VideoFrame((uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, (uint)stride, 0, pixels);
+    }
+
+    internal static async Task<Point?> LocatePngAsync(byte[] png, string query, CancellationToken cancellation)
+    {
+        var frame = DecodePng(png);
         var page = await ScreenTextRecognition.ReadPageAsync(frame, cancellation, query);
         var flow = new OcrWorkflow([query], 10, 0, 0, 1, 1);
         return flow.FindUnique(page, query, frame.Width, frame.Height) is Rect r

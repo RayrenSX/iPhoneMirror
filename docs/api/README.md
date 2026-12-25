@@ -28,7 +28,7 @@ Send `POST /api/v1/devices/{id}/hub/standby_state` with `{}` and `device.read` p
 
 Send `X-API-Key` on every device request. Keys are protected with Windows DPAPI for the current user; regenerating a key stops the host, revokes control and restarts with the new credential. Never put a key in a URL. Device data and errors are not cached by HTTP clients. CORS is not enabled and foreign Origin/Host values are rejected.
 
-The initial credential has these scopes: `device.read`, `device.control`, `screen.capture`, `keyboard.input`, `clipboard.read`, `clipboard.write`. The `AutomationApi.Permissions` setting permits a restricted credential. Input requires `device.control`; key/text additionally require `keyboard.input`; text also requires `clipboard.write` because the existing text route uses the phone pasteboard. Pure clipboard writes require both `clipboard.write` and `device.control`. Screenshots and clipboard reads require their respective scopes and do not require a control lease.
+New configurations include `device.read`, `device.control`, `screen.capture`, `keyboard.input`, `clipboard.read`, `clipboard.write`, `files.write` and `files.delete`. Existing explicit permission lists stay unchanged. Restrict the key with `AutomationApi.Permissions`. Input requires `device.control`. Keyboard actions and shortcuts also require `keyboard.input`. Text input uses the phone pasteboard and requires `clipboard.write` too. Clipboard writes require both `clipboard.write` and `device.control`. Screenshots and clipboard reads require their respective scopes and no control lease.
 
 Ordinary settings are saved in the existing `%LOCALAPPDATA%/iPhoneMirror/settings.json`. The key is in `automation-key.bin` as DPAPI ciphertext, not plaintext in settings. Logs use `[AutomationAPI]` and omit credentials, text and clipboard values.
 
@@ -68,7 +68,7 @@ Match `deviceId` to the opaque ID from `GET /api/v1/devices`. Use `sessionId` to
 
 The rotation test build can remove verified black padding from a square mirroring canvas after the same session establishes a matching rectangular screen reference. The screenshot pixels and reported geometry change together; encoded canvas dimensions remain diagnostic data. Refresh geometry and reacquire control after such a change. This conservative pixel fallback is not an authoritative iOS aperture or direction source; see the [rotation investigation and test boundaries in Chinese](../diagnostics/original-quality-rotation-geometry-20261118.zh-CN.md).
 
-The application converts to normalized touch coordinates using its existing orientation/calibration mapper. Clients must use the returned capture frame and geometry rather than guess a device panel or crop. Some capture paths use internal system-direction observations, but the public geometry contract does not expose a separate iOS rotation angle. Correct unsupported orientation/calibration configurations in the existing UI, rather than applying guessed client-side transforms.
+The application maps capture pixels to touch coordinates using the current calibration. GET `/devices/{id}/orientation` with `device.read` returns the geometry, including `orientation` (portrait, landscape or unknown) and `orientationTurns` (native quarter turns from 0 to 3, or null when unavailable). Use the image coordinates directly. Applying rotation again would move the target.
 
 Read geometry before input. Optionally include `geometryVersion` in the request. Resolution, session or calibration changes revoke the old geometry; refresh status and reacquire. A `202` response means dispatch through the existing transport, not confirmation that the iPhone UI performed the action. Never automatically retry input after timeout/disconnection.
 
@@ -130,7 +130,60 @@ Each contact expires after 10 seconds without a successful move. Omitted contact
 
 The service validates the whole request before dispatch. Invalid, expired or repeated IDs return 400. Out-of-bounds coordinates and unsupported batch input return 422. Exceeding the active contact limit returns 409. Batch calls use the general request budget. Individual `touch-up` and `control/release` retain a separate cleanup budget.
 
-## Endpoints
+## Additional controls
+
+The following paths are relative to `/api/v1/devices/{id}/`. Use POST with JSON and the active lease unless a different method is shown. All input actions return 202 on dispatch. Check actual UI effects separately.
+
+| Input | Example body | Behavior |
+|---|---|---|
+| `input/key-down`, `input/key-up` | `{"key":"SHIFT"}` | Hold or release one key. `input/key` restores other held keys after its pulse. |
+| `input/hotkey` | `{"keys":["CMD","C"]}` | Press 2–10 distinct keys together. Up to six non-modifiers plus CTRL, SHIFT, ALT and CMD. |
+| `input/shortcut` | `{"shortcut":"control_center"}` | Phone actions include home, app_switcher, control_center, notification_center, dock (iPad), lock, siri, volume_up and volume_down. Check `capabilities.shortcuts`. |
+| `input/release-all` | `{}` | Lift contacts and release keys without ending the lease. |
+| `input/double-tap` | `{"x":300,"y":400}` | Two taps at one point. |
+| `input/swipe-back` | `{}` | Drag inward from the left edge. The app may ignore this gesture. |
+| `input/scroll` | `{"x":300,"y":600,"dy":-300}` | Move a finger by dx and/or dy, in pixels. |
+| `input/pinch` | `{"x":400,"y":500,"radius":100,"scale":1.5}` | Two fingers start at x ± radius. Scale above 1 spreads them, 0 to 1 pinches inward. |
+| `input/rotate` | `{"x":400,"y":500,"radius":100,"degrees":90}` | Positive degrees turn clockwise. Use up to one turn in either direction. |
+
+Release contacts before sending new key presses. You can still use `key-up` while a finger is down. Release held keys before shortcuts or text. Pinch and rotate require `touchBatch` and validate the entire path before pressing. Optional `duration` is 0.05–10 seconds. Scroll and back default to 0.24 seconds, pinch and rotation to 0.35. Always release control in a finally block.
+
+## Screens, apps and recording
+
+Use the same device prefix. OCR requires `screen.capture` and a Windows OCR language. No lease is needed. All word boxes use original screenshot pixels, including results from a crop.
+
+| Method and suffix | Request and result |
+|---|---|
+| POST `ocr/full` | Send `{}` to get `ocr.text`, `ocr.words[]` with text, x, y, width, height, and the frame geometry. |
+| POST `ocr/region` | Send `{"x":0,"y":100,"width":500,"height":200}`. A crop can cut off words. |
+| POST `snapshot` | Also requires `device.read`. `{}` returns device state, geometry, `imagePngBase64` and OCR from one frame. Set `includeImage` or `includeOcr` to false to omit that payload. |
+| POST `apps/close`, `apps/restart` | Send `{"bundleId":"com.example.app"}` with `device.control` and a lease. These operations can lose unsaved work. Close reports signal-sent or not-running. Restart uses CoreDevice without enabling Metal HUD. |
+| GET, PUT `clipboard/image` | With `capabilities.clipboardImage`, read PNG or 204 if empty. PUT a PNG or JPEG body with matching Content-Type, Content-Length and a lease. Maximum 2,800,000 bytes. The app may resize or recompress for iOS. |
+| POST `capture/start`, `capture/stop`, `control/stop` | No body. Start capture alone, stop that device session, or disable reverse control. Use `prepare` to start both. Stopping capture also ends dependent outputs. |
+| POST `recording/start`, `recording/stop` | No body. Uses desktop recording preferences. Save the pending recording in Mirract. No host path is accepted. |
+| GET `recording/status` | `device.read` returns `recording` and `pendingSave`. |
+
+Capture, recording and control start/stop operations require `device.control` and `screen.capture`. Release the control lease first. To record automated input, start recording, acquire control, perform the input, release control and then stop recording.
+
+GET `/api/v1/events/devices` with `device.read` opens an SSE stream. It starts with `device.snapshot` containing `devices`, then reports `device.added`, `device.connected`, `device.disconnected`, `device.removed`, `control.changed`, `geometry.changed` and `capture.changed`. Removal carries `deviceId`. Other changes carry the device object. Four subscriptions are allowed. Sampling is once per second, so brief transitions may be missed. Use `/api/v1/events` for capture session transitions.
+
+## Device files
+
+POST under `/api/v1/devices/{id}/files/`. Paths are relative to the selected device root. For shared app documents include `"root":"documents"` and `"bundleId":"com.example.app"`. Read operations use `device.read`. Use `hub/list_dir` and `hub/read_file` for listing and chunked reads.
+
+| Suffix | Body |
+|---|---|
+| `apps`, `roots` | `{}` lists sharing apps or discovers roots. For roots follow `nextOffset` with `{"offset":4,"limit":4}` using the returned offset. |
+| `stat` | `{"root":"media","path":"Reports/a.txt"}`. Keep the result for conditional changes. |
+| `mkdir` | `{"path":"Reports"}` under an existing parent. |
+| `write` | Stream `application/octet-stream` with Content-Length up to 512 MiB. Put base64-encoded UTF-8 JSON such as `{"path":"Reports/a.txt"}` in `X-File-Metadata`. Omit `expected` to create only. |
+| `move` | Supply `path`, `destination` and `expected`. Destination must be new and in the same root. |
+| `set-time` | Supply `path`, `modifiedNs` (Unix nanoseconds) and `expected`. |
+| `delete` | Supply `path` and `expected`. Removes one regular file or empty directory. |
+
+Writes require an active control lease, `device.control` and `files.write`. Deletion requires the lease, `device.control` and `files.delete`. For overwrite, move, time changes or deletion, pass the entire latest stat result as `expected`. Refresh it after any change. Writable roots are media, documents and container where iOS permits. The server chooses its own temporary upload file. Never send a Windows source path.
+
+## Core endpoints
 
 | Method | Path | Body / result |
 |---|---|---|
@@ -196,7 +249,7 @@ The v1.8.5 API includes `/devices/{id}/apps`, `/devices/{id}/apps/launch`, and t
 
 The expanded Device Hub publishes GET /api/v1/hub/actions and
 POST /api/v1/devices/{id}/hub/{action}. Reads require device.read; mutations require
-device.control and the current lease; recording also requires screen.capture.
+device.control and the current lease. Recording uses the separate management endpoints above.
 
 To restart an installed app with the Metal performance HUD, send
 `POST /api/v1/devices/{id}/hub/restart_with_metal_hud` with `{"bundleId":"com.example.game"}`

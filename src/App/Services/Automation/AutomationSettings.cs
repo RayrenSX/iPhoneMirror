@@ -12,7 +12,7 @@ internal sealed class AutomationSettings
     public int RequestBurst { get; set; } = 120;
     public int ScreenshotsPerSecond { get; set; } = 30;
     public string[] Permissions { get; set; } = ["device.read", "device.control", "screen.capture",
-        "keyboard.input", "clipboard.read", "clipboard.write"];
+        "keyboard.input", "clipboard.read", "clipboard.write", "files.write", "files.delete"];
     internal AutomationSettings Clone() => new()
     {
         Enabled = Enabled, Port = Port, RequestsPerSecond = RequestsPerSecond,

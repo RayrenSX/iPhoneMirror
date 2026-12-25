@@ -60,7 +60,7 @@ class Client:
         self._screenshot_has_geometry: bool | None = None
 
     def request(self, method: str, path: str, body=None, *, session=None, binary=False, timeout=None,
-                screenshot_geometry=False):
+                screenshot_geometry=False, content_type=None):
         if not path.startswith("/") or ".." in path.split("/") or "?" in path or "#" in path:
             raise ValueError("Invalid API path")
         headers = {"X-API-Key": self.key, "Accept": "image/png" if binary else "application/json"}
@@ -68,12 +68,14 @@ class Client:
             headers["X-Control-Session"] = session
         data = None
         if body is not None:
-            headers["Content-Type"] = "application/json"
-            data = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            headers["Content-Type"] = content_type or "application/json"
+            data = body if content_type else json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
         req = Request(self.address + "/api/v1" + path, data=data, headers=headers, method=method)
         try:
             with self._http.open(req, timeout=timeout or self.timeout) as response:
-                limit = 64 * 1024 * 1024 if binary else 4 * 1024 * 1024
+                if response.status == 204:
+                    return None
+                limit = 96 * 1024 * 1024 if path.endswith("/snapshot") else (64 if binary else 4) * 1024 * 1024
                 content = response.read(limit + 1)
                 if len(content) > limit:
                     raise MirrorError("INVALID_RESPONSE", "API response exceeds the client limit.")
@@ -142,18 +144,57 @@ class Client:
     def actions(self):
         return self.request("GET", "/hub/actions")["actions"]
 
-    def upload(self, path: str, source: Path, session: str):
+    def app_status(self):
+        return self.request("GET", "/app/status")
+
+    def events(self, devices=False, *, timeout=None):
+        """Yield parsed SSE messages, beginning with a fresh snapshot. Close the generator when done."""
+        if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+            raise ValueError("Use a positive event timeout.")
+        deadline = time.monotonic() + timeout if timeout is not None else None
+        path = "/events/devices" if devices else "/events"
+        request = Request(self.address + "/api/v1" + path,
+                          headers={"X-API-Key": self.key, "Accept": "text/event-stream"})
+        try:
+            with self._http.open(request, timeout=timeout or max(30, self.timeout)) as stream:
+                if stream.headers.get_content_type() != "text/event-stream":
+                    raise MirrorError("INVALID_RESPONSE", "Expected an event stream")
+                event = {}
+                for raw in stream:
+                    if deadline is not None and time.monotonic() >= deadline:
+                        return
+                    line = raw.decode("utf-8").rstrip("\r\n")
+                    if not line:
+                        if "data" in event:
+                            yield event
+                        event = {}
+                    elif line.startswith("data:"):
+                        event["data"] = json.loads(line[5:])
+                    elif line.startswith(("id:", "event:")):
+                        key, value = line.split(":", 1)
+                        event[key] = value.strip()
+        except HTTPError as exc:
+            raise MirrorError("HTTP_ERROR", "Event subscription rejected.", exc.code) from None
+        except TimeoutError:
+            if timeout is None:
+                raise MirrorError("CONNECTION_FAILED", "Event stream timed out.") from None
+        except (OSError, http.client.HTTPException):
+            raise MirrorError("CONNECTION_FAILED", "Event stream was interrupted.") from None
+
+    def upload(self, path: str, source: Path, session: str, *, metadata=None):
         url = urlsplit(self.address)
-        connection = http.client.HTTPConnection(url.hostname, url.port, timeout=max(420, self.timeout))
+        connection = http.client.HTTPConnection(url.hostname, url.port, timeout=max(720 if metadata is not None else 420, self.timeout))
         try:
             with source.open("rb") as file:
                 size = os.fstat(file.fileno()).st_size
-                maximum = 512 * 1024 * 1024 if source.suffix.lower() == ".ipa" else 8 * 1024 * 1024
-                if not 0 < size <= maximum:
-                    raise ValueError("The package exceeds the upload size limit.")
+                maximum = (512 if metadata is not None or source.suffix.lower() == ".ipa" else 8) * 1024 * 1024
+                if size > maximum or (size == 0 and metadata is None):
+                    raise ValueError("The upload size is invalid.")
+                extra = ({"X-File-Metadata": base64.b64encode(json.dumps(metadata, allow_nan=False).encode()).decode()}
+                         if metadata is not None else {"X-File-Name": "package" + source.suffix.lower()})
                 connection.putrequest("POST", "/api/v1" + path)
                 for name, value in {"X-API-Key": self.key, "X-Control-Session": session,
-                    "Content-Type": "application/octet-stream", "X-File-Name": "package" + source.suffix.lower(),
+                    "Content-Type": "application/octet-stream", **extra,
                     "Content-Length": str(size)}.items():
                     connection.putheader(name, value)
                 connection.endheaders()
@@ -351,6 +392,118 @@ class Device:
     def text(self, text: str):
         return self._input("text", text=text)
 
+    def long_press(self, x, y, duration=.6, *, geometry_version=None):
+        return self._input("long-press", x=x, y=y, duration=duration, geometry_version=geometry_version)
+
+    def double_tap(self, x, y, *, geometry_version=None):
+        return self._input("double-tap", x=x, y=y, geometry_version=geometry_version)
+
+    def touch_down(self, x, y, *, geometry_version=None):
+        return self._input("touch-down", x=x, y=y, geometry_version=geometry_version)
+
+    def touch_move(self, touch_id, x, y, *, geometry_version=None):
+        return self._input("touch-move", touchId=touch_id, x=x, y=y, geometry_version=geometry_version)
+
+    def touch_up(self, touch_id):
+        return self._input("touch-up", touchId=touch_id)
+
+    def touch_batch(self, touches, *, geometry_version=None):
+        return self._input("touch-batch", touches=list(touches), geometry_version=geometry_version)
+
+    def touch_path(self, points, duration=.4, *, geometry_version=None):
+        return self._input("touch-path", points=list(points), duration=duration, geometry_version=geometry_version)
+
+    def key_down(self, key): return self._input("key-down", key=key)
+    def key_up(self, key): return self._input("key-up", key=key)
+    def hotkey(self, keys):
+        if isinstance(keys, str):
+            raise ValueError("Pass separate key names, e.g. ['CMD', 'C'].")
+        return self._input("hotkey", keys=list(keys))
+    def shortcut(self, shortcut): return self._input("shortcut", shortcut=shortcut)
+    def release_all(self): return self._input("release-all")
+    def swipe_back(self, duration=.24): return self._input("swipe-back", duration=duration)
+
+    def scroll(self, x, y, dx=0, dy=0, duration=.24, *, geometry_version=None):
+        return self._input("scroll", x=x, y=y, dx=dx, dy=dy, duration=duration, geometry_version=geometry_version)
+
+    def pinch(self, x, y, radius, scale, duration=.35, *, geometry_version=None):
+        return self._input("pinch", x=x, y=y, radius=radius, scale=scale, duration=duration, geometry_version=geometry_version)
+
+    def rotate(self, x, y, radius, degrees, duration=.35, *, geometry_version=None):
+        return self._input("rotate", x=x, y=y, radius=radius, degrees=degrees, duration=duration, geometry_version=geometry_version)
+
+    def ocr_full(self): return self.client.request("POST", self.path + "/ocr/full", {})
+    def orientation(self): return self.client.request("GET", self.path + "/orientation")
+
+    def ocr_region(self, x, y, width, height):
+        return self.client.request("POST", self.path + "/ocr/region", dict(x=x, y=y, width=width, height=height))
+
+    def snapshot(self, include_image=True, include_ocr=True):
+        return self.client.request("POST", self.path + "/snapshot", dict(includeImage=include_image, includeOcr=include_ocr))
+
+    def _change(self, path, args):
+        with self._lock, self._keep_lease() as token:
+            return self.client.request("POST", self.path + path, args, session=token, timeout=max(60, self.client.timeout))
+
+    def close_app(self, bundle_id): return self._change("/apps/close", {"bundleId": bundle_id})
+    def restart_app(self, bundle_id): return self._change("/apps/restart", {"bundleId": bundle_id})
+    def restart_with_metal_hud(self, bundle_id): return self.hub("restart_with_metal_hud", bundleId=bundle_id)
+    def settings_probe(self): return self.hub("settings_probe")
+    def read_clipboard(self): return self.client.request("GET", self.path + "/clipboard")["text"]
+
+    def write_clipboard(self, text):
+        with self._lock:
+            return self.client.request("PUT", self.path + "/clipboard", {"text": text}, session=self._owned())
+
+    def read_clipboard_image(self):
+        return self.client.request("GET", self.path + "/clipboard/image", binary=True, timeout=max(self.client.timeout, 40))
+
+    def write_clipboard_image(self, data: bytes):
+        if not isinstance(data, bytes) or not 0 < len(data) <= 2_800_000:
+            raise ValueError("Use up to 2800000 bytes of PNG or JPEG data.")
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            mime = "image/png"
+        elif data.startswith(b"\xff\xd8\xff"):
+            mime = "image/jpeg"
+        else:
+            raise ValueError("Expected a PNG or JPEG image.")
+        with self._lock:
+            return self.client.request("PUT", self.path + "/clipboard/image", data, content_type=mime,
+                                       session=self._owned(), timeout=max(40, self.client.timeout))
+
+    def start_capture(self): return self.client.request("POST", self.path + "/capture/start", timeout=max(90, self.client.timeout))
+    def stop_capture(self): return self.client.request("POST", self.path + "/capture/stop")
+    def stop_control(self): return self.client.request("POST", self.path + "/control/stop")
+    def start_recording(self): return self.client.request("POST", self.path + "/recording/start")
+    def stop_recording(self): return self.client.request("POST", self.path + "/recording/stop")
+    def recording_status(self): return self.client.request("GET", self.path + "/recording/status")
+
+    def file_roots(self, offset=0, limit=4):
+        return self.client.request("POST", self.path + "/files/roots", dict(offset=offset, limit=limit), timeout=max(70, self.client.timeout))
+
+    def shared_document_apps(self):
+        return self.client.request("POST", self.path + "/files/apps", {})
+
+    def stat_file(self, path, root="media", **scope):
+        return self.client.request("POST", self.path + "/files/stat", dict(path=path, root=root, **scope))
+
+    def make_directory(self, path, root="media", **scope):
+        return self._change("/files/mkdir", dict(path=path, root=root, **scope))
+
+    def move_file(self, path, destination, expected, root="media", **scope):
+        return self._change("/files/move", dict(path=path, destination=destination, expected=expected, root=root, **scope))
+
+    def set_file_time(self, path, modified_ns, expected, root="media", **scope):
+        return self._change("/files/set-time", dict(path=path, modifiedNs=modified_ns, expected=expected, root=root, **scope))
+
+    def delete_file(self, path, expected, root="media", **scope):
+        return self._change("/files/delete", dict(path=path, expected=expected, root=root, **scope))
+
+    def upload_file(self, source, path, root="media", *, expected=None, **scope):
+        metadata = dict(path=path, root=root, expected=expected, **scope)
+        with self._lock, self._keep_lease() as token:
+            return self.client.upload(self.path + "/files/write", Path(source), token, metadata=metadata)
+
     def apps(self):
         return self.client.request("GET", self.path + "/apps")
 
@@ -424,10 +577,10 @@ class Device:
     def clear_location(self): return self.hub("clear_location")
     def device_action(self, action): return self.hub("device_action", action=action)
     def press_button(self, button): return self.hub("press_button", button=button)
-    def list_dir(self, path="", root="media", offset=0, limit=200, refresh=False):
-        return self.hub("list_dir", root=root, path=path, offset=offset, limit=limit, refresh=refresh)
-    def read_file(self, path, root="media", offset=0, length=192 * 1024):
-        return self.hub("read_file", root=root, path=path, offset=offset, length=length)
+    def list_dir(self, path="", root="media", offset=0, limit=200, refresh=False, **scope):
+        return self.hub("list_dir", root=root, path=path, offset=offset, limit=limit, refresh=refresh, **scope)
+    def read_file(self, path, root="media", offset=0, length=192 * 1024, **scope):
+        return self.hub("read_file", root=root, path=path, offset=offset, length=length, **scope)
     def start_logs(self): return self.hub("syslog_start")
     def poll_logs(self, stream_id, cursor=0, limit=200):
         return self.hub("syslog_poll", streamId=stream_id, cursor=cursor, limit=limit)
@@ -447,7 +600,7 @@ class Device:
         with self._lock, self._keep_lease() as token:
             return self.client.upload(self.path + "/profiles/install", source, token)
 
-    def download(self, remote_path, destination, root="media", max_bytes=1024**3):
+    def download(self, remote_path, destination, root="media", max_bytes=1024**3, **scope):
         """Download in bounded chunks; refuse replacement and detect a changing source."""
         target = Path(destination)
         initial = None
@@ -458,7 +611,7 @@ class Device:
             with target.open("xb") as file:
                 created = os.fstat(file.fileno())
                 while True:
-                    part = self.read_file(remote_path, root, offset)
+                    part = self.read_file(remote_path, root, offset, **scope)
                     if (not isinstance(part, dict) or type(part.get("size")) is not int or
                             type(part.get("offset")) is not int or type(part.get("eof")) is not bool or
                             not isinstance(part.get("data"), str) or part["size"] < 0):

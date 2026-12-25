@@ -2334,6 +2334,11 @@ std::int32_t IM_CALL im_session_get_latest_video_timestamp(iPhoneMirror::Session
 
 std::int32_t IM_CALL im_session_try_get_latest_video_size(iPhoneMirror::SessionHandle handle,
     std::uint32_t* width, std::uint32_t* height) {
+    return im_session_try_get_latest_video_geometry(handle, width, height, nullptr);
+}
+
+std::int32_t IM_CALL im_session_try_get_latest_video_geometry(iPhoneMirror::SessionHandle handle,
+    std::uint32_t* width, std::uint32_t* height, std::int32_t* orientation_turns) {
     if (!width || !height) return static_cast<std::int32_t>(iPhoneMirror::Result::InvalidArgument);
     const auto context = find_multi_session(handle);
     if (!context) return static_cast<std::int32_t>(iPhoneMirror::Result::InvalidArgument);
@@ -2343,6 +2348,9 @@ std::int32_t IM_CALL im_session_try_get_latest_video_size(iPhoneMirror::SessionH
     const auto frame = context->capture->latest_frame();
     *width = frame ? frame->width : 0;
     *height = frame ? frame->height : 0;
+    if (orientation_turns)
+        *orientation_turns = frame && frame->device_orientation_turns
+            ? static_cast<std::int32_t>(*frame->device_orientation_turns % 4U) : -1;
     return static_cast<std::int32_t>(iPhoneMirror::Result::Ok);
 }
 

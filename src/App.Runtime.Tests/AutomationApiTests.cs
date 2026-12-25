@@ -240,6 +240,7 @@ internal static partial class Program
         await TestCaptureSubscriberLimitsAsync();
         await TestAutomationTransportAdmissionAsync();
         await TestAutomationTouchFramesAsync();
+        await TestApiExtensionsAsync();
         await TestDeviceHubApiAsync();
         await TestDeviceHubCorrelationAsync();
         await TestAutomationClipboardCorrelationAsync();
@@ -369,7 +370,7 @@ internal static partial class Program
         await Error(await http.GetAsync("/api/v1/devices/a/clipboard"), 422, "CAPABILITY_NOT_SUPPORTED");
         backend.Supported = true;
         var spec = await Json(await http.GetAsync("/api/v1/openapi.json"));
-        Expect(spec.GetProperty("openapi").GetString() == "3.1.0" && spec.GetProperty("paths").EnumerateObject().Count() == 25 &&
+        Expect(spec.GetProperty("openapi").GetString() == "3.1.0" && spec.GetProperty("paths").EnumerateObject().Count() == 60 &&
             spec.GetProperty("paths").GetProperty("/api/v1/devices/{id}/input/touch-batch").GetProperty("post")
                 .GetProperty("responses").TryGetProperty("202", out _) &&
             spec.GetProperty("components").GetProperty("schemas").GetProperty("touch-batch").GetProperty("properties")
@@ -661,6 +662,24 @@ internal static partial class Program
         backend.FailUp = false;
         await service.RevokeAllAsync();
         if (!owner.HumanAllowed("phone-a") || active.Touch is not null) throw new InvalidOperationException("Touch cleanup did not recover.");
+        await service.AcquireAsync("a", "client", null, 30, default);
+        var mixed = owner.Snapshot().Single();
+        await service.InputAsync("a", "client", mixed.Token, "key-down", new() { Key = "CMD" }, default);
+        await service.InputAsync("a", "client", mixed.Token, "touch-down", new() { X = 40, Y = 60 }, default);
+        var previousKeyUps = backend.Events.Count(x => x == "key:");
+        backend.FailUp = true;
+        try
+        {
+            await service.ReleaseAsync("a", "client", mixed.Token, default);
+            throw new InvalidOperationException("Failed finger cleanup released the lease.");
+        }
+        catch (System.IO.IOException) { }
+        finally { backend.FailUp = false; }
+        if (mixed.HeldKeys.Count != 0 || backend.Events.Count(x => x == "key:") != previousKeyUps + 1)
+            throw new InvalidOperationException("Failed finger cleanup stranded the modifier.");
+        await service.ReleaseAsync("a", "client", mixed.Token, default);
+        if (!owner.HumanAllowed("phone-a") || backend.Events.Count(x => x == "key:") != previousKeyUps + 1)
+            throw new InvalidOperationException("Retry duplicated a keyboard release or leaked ownership.");
         var finishKeyboard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releases = 0;
         backend.KeyboardRelease = () =>
@@ -996,13 +1015,13 @@ internal static partial class Program
                 });
             var device = new AutomationDevice(id, "Test phone", "iPhone", "26", "usb", Online, true, null,
                 "WiredDirect", true, new(CaptureSize.Width, CaptureSize.Height, GeometryVersion(id, geometry, generation)), new(Supported, Supported, Supported, Supported,
-                    Supported, Supported, Supported, Supported, Supported, Supported, Supported, Supported && ScreenshotReady, Supported ? MaxTouchPoints : 0));
+                    Supported, Supported, Supported, Supported, Supported, Supported, Supported, Supported && ScreenshotReady, Supported ? MaxTouchPoints : 0) { Shortcuts = Supported, ClipboardImage = Supported });
             return Task.FromResult(new AutomationTarget(device, id, physical, CheckCurrent,
                 guard => new(id, guard, () => Interlocked.Increment(ref _pointer), Send, TouchTransform ?? ((x, y) => (x, y))), keyboard,
                 (kind, text, token) =>
                 {
                     token.ThrowIfCancellationRequested();
-                    if (kind != "read_clipboard") ClipboardText = text!;
+                    if (kind is not ("read_clipboard" or "read_image")) ClipboardText = text!;
                     if (kind == "paste_text") Events.Enqueue("paste");
                     return Task.FromResult<string?>(ClipboardText);
                 }) { SessionCurrent = SessionCurrent, DeviceHub = Hub });

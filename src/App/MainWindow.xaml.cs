@@ -8318,7 +8318,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     };
 
     private async Task<bool> DispatchSystemShortcutAsync(BluetoothShortcutAction action,
-        DirectKeyboardRoute route, Func<bool> canSend)
+        DirectKeyboardRoute route, Func<bool> canSend, bool automation = false)
     {
         bool Current() => route.IsCurrent() && canSend();
         if (!Current()) return false;
@@ -8350,7 +8350,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (duo || dock || action is BluetoothShortcutAction.ControlCenter or BluetoothShortcutAction.NotificationCenter)
             {
                 var touch = _viewModel.CaptureNavigationRoute(target, Current,
-                    edgeSwipe: duo || dock, useDuoPanel: duo, requireOrientation: dock);
+                    edgeSwipe: duo || dock, useDuoPanel: duo, requireOrientation: dock, automation: automation);
                 if (touch is null) return false;
                 var legacy = !duo && DeviceCornerProfileResolver.HasIPhoneHomeButton(device?.ProductType);
                 return await SendNavigationGestureAsync(touch, action, legacy, duo);

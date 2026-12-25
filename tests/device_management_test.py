@@ -168,6 +168,15 @@ class ManagementTests(unittest.IsolatedAsyncioTestCase):
         connection.close.assert_awaited_once()
         open_lockdown.assert_not_called()
 
+    async def test_restart_only_terminates_the_requested_app_without_hud(self):
+        await self.management.request("restart_app", {"bundleId": "com.example.game"})
+        payload = self.rsd.messages[-1][1]["CoreDevice.input"]
+        self.assertEqual(payload["applicationSpecifier"], {"bundleIdentifier": {"_0": "com.example.game"}})
+        self.assertTrue(payload["options"]["terminateExisting"])
+        self.assertFalse(payload["options"]["environmentVariables"])
+        with self.assertRaises(ValueError):
+            await self.management.request("restart_app", {"bundleId": "com.example.game", "environment": {}})
+
     async def test_metal_hud_restart_uses_fixed_launch_wire_options(self):
         await self.management.request("restart_with_metal_hud", {"bundleId": "com.example.game"})
         name, packet = self.rsd.messages[-1]
