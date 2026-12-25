@@ -80,7 +80,10 @@ def sync(tag):
     entry = next(r for r in json.loads(Path("updates/releases.json").read_bytes()) if r["tag_name"] == tag)
     validate_manifest([], [entry], tag)
     public = request(f"https://api.github.com/repos/RayrenSX/iPhoneMirror/releases/tags/{tag}")
-    if (public["draft"] or public["prerelease"] != entry["prerelease"]
+    if (not public or public["tag_name"] != tag or public["draft"]
+            or public["prerelease"] != entry["prerelease"]
+            or ("source_sha" in entry and (entry["source_sha"] != sha
+                or entry["github_release_id"] != public["id"]))
             or sorted((a["browser_download_url"], a["size"], a["digest"]) for a in public["assets"])
             != sorted((a["browser_download_url"], a["size"], a["digest"]) for a in entry["assets"])):
         raise ValueError("GitHub release and manifest disagree")

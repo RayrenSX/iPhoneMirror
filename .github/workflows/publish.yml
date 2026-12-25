@@ -91,13 +91,14 @@ jobs:
 
           $safeTag = $env:RELEASE_TAG -replace '[^0-9A-Za-z.-]', '-'
           $manifestBranch = "automation/release-manifest-$safeTag-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-          "changed=true" >> $env:GITHUB_OUTPUT
-          "branch=$manifestBranch" >> $env:GITHUB_OUTPUT
-          "sha=$manifestSha" >> $env:GITHUB_OUTPUT
-          git push origin "HEAD:refs/heads/$manifestBranch"
+          # Require an absent ref on creation. Never adopt an existing branch.
+          git push "--force-with-lease=refs/heads/${manifestBranch}:" origin "HEAD:refs/heads/$manifestBranch"
           if ($LASTEXITCODE -ne 0) {
             throw "Failed to push temporary manifest branch $manifestBranch."
           }
+          "branch=$manifestBranch" >> $env:GITHUB_OUTPUT
+          "sha=$manifestSha" >> $env:GITHUB_OUTPUT
+          "changed=true" >> $env:GITHUB_OUTPUT
 
       - name: Validate fallback release manifest commit
         id: validation
@@ -303,6 +304,8 @@ jobs:
               })
             return ([ordered]@{
               tag_name = [string]$Release.tag_name
+              source_sha = [string]$Release.source_sha
+              github_release_id = [long]$Release.github_release_id
               name = [string]$Release.name
               body = [string]$Release.body
               localized_notes = $Release.localized_notes
@@ -545,6 +548,8 @@ jobs:
               })
             return ([ordered]@{
               tag_name = [string]$Release.tag_name
+              source_sha = [string]$Release.source_sha
+              github_release_id = [long]$Release.github_release_id
               name = [string]$Release.name
               body = [string]$Release.body
               localized_notes = $Release.localized_notes
@@ -655,7 +660,12 @@ jobs:
         shell: pwsh
         env:
           MANIFEST_BRANCH: ${{ steps.manifest.outputs.branch }}
+          MANIFEST_SHA: ${{ steps.manifest.outputs.sha }}
         run: |
+          if ($env:MANIFEST_SHA -notmatch '^[0-9a-f]{40}$' -or
+              $env:MANIFEST_BRANCH -notlike 'automation/release-manifest-*') {
+            throw 'Missing or invalid temporary branch identity.'
+          }
           git ls-remote --exit-code --heads origin `
             "refs/heads/$env:MANIFEST_BRANCH" *> $null
           $branchExit = $LASTEXITCODE
@@ -667,9 +677,11 @@ jobs:
             Write-Warning "Failed to inspect temporary branch $env:MANIFEST_BRANCH."
             exit 0
           }
-          git push origin --delete $env:MANIFEST_BRANCH
+          # An intervening push must prevent deletion even after the existence check.
+          $ref = "refs/heads/$env:MANIFEST_BRANCH"
+          git push "--force-with-lease=${ref}:$env:MANIFEST_SHA" origin ":$ref"
           if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Failed to delete temporary branch $env:MANIFEST_BRANCH."
+            Write-Warning "Temporary branch $env:MANIFEST_BRANCH changed or cleanup failed. Inspect it manually."
           }
 
   gitee:

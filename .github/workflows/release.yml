@@ -127,6 +127,10 @@ jobs:
           -MaximumInstallerBytes 209715200
           -EnforceInstallerSizeLimit
 
+      - name: Verify packaged release with the application parser
+        shell: pwsh
+        run: dotnet run --project tests/ReleaseManifest.Tests -c Release
+
       - name: Prepare release notes
         id: notes
         shell: pwsh

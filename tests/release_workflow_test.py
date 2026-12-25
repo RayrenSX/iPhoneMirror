@@ -162,8 +162,15 @@ class ReleaseWorkflowTests(unittest.TestCase):
             release.merge(TAG, root)
             merged = json.loads(path.read_bytes())
             self.assertEqual(merged[0]["assets"], self.entry["assets"])
+            self.assertEqual(merged[0]["source_sha"], SOURCE)
+            self.assertEqual(merged[0]["github_release_id"], 7)
             self.assertEqual(merged[1:], [self.previous])
             release.merge(TAG, root)
+            self.assertEqual(merged, json.loads(path.read_bytes()))
+            merged[0]["github_release_id"] = 8
+            path.write_text(json.dumps(merged), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "different release"):
+                release.merge(TAG, root)
             self.assertEqual(merged, json.loads(path.read_bytes()))
 
     def test_restore_verifies_source_without_downloading_binaries(self):
@@ -228,6 +235,17 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 gitee.sync(TAG)
             self.assertFalse(any(call.args[0] == "push" for call in git.call_args_list))
             self.assertTrue(all(len(call.args) == 1 for call in api.call_args_list))
+
+    def test_mirror_retry_rejects_moved_tag_or_replaced_release(self):
+        pinned = dict(self.entry, source_sha=SOURCE, github_release_id=7)
+        for sha, release_id in (("b" * 40, 7), (SOURCE, 8)):
+            with patch.dict(os.environ, GITEE_TOKEN="fixture"), \
+                    patch.object(Path, "read_bytes", return_value=json.dumps([pinned]).encode()), \
+                    patch.object(gitee, "git", side_effect=["main", sha, ""]) as git, \
+                    patch.object(gitee, "request", return_value=dict(self.entry, id=release_id)):
+                with self.assertRaisesRegex(ValueError, "disagree"):
+                    gitee.sync(TAG)
+                self.assertEqual(git.call_count, 3)
 
 
 if __name__ == "__main__":

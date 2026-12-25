@@ -61,6 +61,17 @@ jobs:
         if: steps.changes.outputs.scope == 'full'
         uses: ./.github/actions/windows-setup
 
+      - name: Set up .NET for manifest-only validation
+        if: steps.changes.outputs.scope == 'manifest'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Verify update compatibility with the application parser
+        if: steps.changes.outputs.scope != 'docs'
+        shell: pwsh
+        run: dotnet run --project tests/ReleaseManifest.Tests -c Release
+
       - name: Verify SRS lab HTTP error handling
         if: steps.changes.outputs.scope == 'full'
         shell: pwsh

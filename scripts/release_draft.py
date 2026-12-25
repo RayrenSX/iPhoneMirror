@@ -119,6 +119,12 @@ def merge(tag, temp):
     before = json.loads(path.read_bytes())
     entry = receipt["entry"]
     previous = next((r for r in before if r["tag_name"] == tag), None)
+    # Keep the reviewed identity available to a later, independent Gitee retry.
+    entry["source_sha"] = receipt["source"]
+    entry["github_release_id"] = receipt["release_id"]
+    if previous and any(key in previous and previous[key] != entry[key]
+                        for key in ("source_sha", "github_release_id")):
+        raise ValueError("The manifest already pins a different release for this tag")
     entry["published_at"] = (previous["published_at"] if previous else
                              datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     after = [entry] + [r for r in before if r["tag_name"] != tag]

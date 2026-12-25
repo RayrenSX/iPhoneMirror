@@ -262,7 +262,7 @@ PR 和 `main` 共用 `build-test` 检查。只改 README 或普通文档时只�
 
 1. 将版本提交合入 `main`，完成各语言文档和发布说明，再推送版本标签。仅推送标签会启动 [草稿构建](../.github/workflows/release.yml)。带后缀的版本自动标为预发布。草稿生成后，从运行摘要记下运行 ID，下载并验收附件。
 2. 在 `main` 手动运行 [Publish reviewed Windows release](../.github/workflows/publish.yml)，填写 `tag` 和 `draft_run_id`。工作流从原构建的记录中核对提交、草稿、渠道、说明和六个附件。在记录有效期内完成发布，最长为 90 天。附件或说明变化会中止发布。不要从网页直接公开草稿，否则会跳过更新清单和镜像同步。
-3. 仅自动创建的清单分支可用 `manifest_tag` 做专项检查。该提交只能修改 `updates/releases.json` 中对应版本的条目。验证期间若主分支前进，使用同一个草稿运行 ID 重新确认。清单已公开时先检查工作流的恢复结果。
+3. 仅自动创建的清单分支可用 `manifest_tag` 做专项检查。该提交只能修改 `updates/releases.json` 中对应版本的条目。检查会用客户端解析器确认版本不高于主程序，并核对安装包和便携包的摘要。新条目记录源码提交和 GitHub 发行版 ID，供 Gitee 重试时核对。验证期间若主分支前进，使用同一个草稿运行 ID 重新确认。清单已公开时先检查工作流的恢复结果。
 4. 首次发布前，在 GitHub 仓库 Actions secrets 中配置有 Gitee 仓库推送和发行版写入权限的 `GITEE_TOKEN`。GitHub 发布成功后会同步 Gitee 的 `main`、同一源码标签、中文说明和 GitHub 下载链接，首页使用 `README.zh-CN.md`。缺少密钥、标签冲突或 Gitee 有未合入的代码时，同步任务失败并保留 GitHub 发布。修复后只重跑 [Gitee 同步](../.github/workflows/gitee-release.yml)，填写已发布标签。
 
 ## 配置、诊断与维护

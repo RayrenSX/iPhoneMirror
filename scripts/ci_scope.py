@@ -24,6 +24,10 @@ def validate_manifest(before, after, tag):
     if not after or after[0]["tag_name"] != tag or after[1:] != [r for r in before if r["tag_name"] != tag]:
         raise ValueError("Only the selected release may change")
     entry = after[0]
+    if "source_sha" in entry or "github_release_id" in entry:
+        if (not re.fullmatch("[0-9a-f]{40}", entry.get("source_sha", ""))
+                or type(entry.get("github_release_id")) is not int or entry["github_release_id"] <= 0):
+            raise ValueError("Invalid source or release identity")
     if entry["draft"] is not False or entry["prerelease"] is not ("-" in tag):
         raise ValueError("Incorrect release channel")
     if not entry["body"].strip() or not all(entry["localized_notes"][k].strip() for k in ("zh-CN", "zh-TW", "zh-HK", "ja-JP")):
