@@ -287,6 +287,8 @@ Choose **Preview window** to move the selected device's picture into a separate 
 
 With reverse control off and the window unlocked, drag the picture to move the window or drag an edge to resize it. With reverse control on, hold `Alt` and drag the picture. This also moves a locked window without resizing or unlocking it. Wired and wireless control still send gestures at the top of the picture to the phone.
 
+Choose **Window → Lock window** to keep the window size unchanged when the device rotates. With automatic placement or the last layout, unlocking resizes the window to match the current orientation. Wired and wireless touch control remain available after unlocking.
+
 The context menu includes rotation, mute, topmost, position locking, borders, opacity, and reverse control. `F11` or `Alt+Enter` toggles full screen. `Esc` exits.
 
 **Settings → Projection → Independent window startup layout** lets you restore the last per-device layout, place windows automatically, save the current layout as a preset, or enter a custom position and size. The selection applies when the window next opens.
