@@ -1,3 +1,5 @@
+> **セキュリティ警告**　`mirract[.]app` と `iphonemirror[.]cn` は本プロジェクトとは無関係です。両サイトからのダウンロードは避けてください。前者が配布する `Mirract.v1.8.5b.zip` 内の `Mirract.exe` にはマルウェアの疑いがあります。実行や管理者権限の付与はせず、[公式リリース](https://github.com/RayrenSX/iPhoneMirror/releases) をご利用ください。
+
 <p align="center">
   <img src="src/App/Assets/mirract.png" width="96" alt="Mirract アイコン">
 </p>
