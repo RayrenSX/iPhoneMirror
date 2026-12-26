@@ -6634,6 +6634,8 @@ ExplorerWebDavLocksTests.Run();
 await ExplorerWebDavTests.RunAsync();
 await ExplorerFileStoreTests.Run();
 await ExplorerRootStoreTests.Run();
+await ExplorerTreeCacheTests.Run();
+await ExplorerStorageTests.Run();
 await DiagnosticLogMaintenanceTests.RunAsync();
 Console.WriteLine("App logic tests passed.");
 if (Directory.Exists(diagnosticTestRoot))

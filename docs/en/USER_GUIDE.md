@@ -351,6 +351,8 @@ Use the file's **…** menu to save a copy to your PC. You can follow progress o
 
 **Map to Explorer** exposes an optional Windows drive with accessible media, crash logs, and app data or shared Documents. The drive can appear before all folders have been discovered. Read-only permissions carry over from the phone. Windows WebClient settings limit transfer sizes. Device or control disconnect and application exit remove the mapping.
 
+Each file or folder name can use up to 255 UTF-8 bytes. Explorer keeps unique Windows-compatible names intact and shows aliases for conflicting or unsupported names. If a recursive deletion is interrupted, refresh the folder to check which items remain before retrying.
+
 For system logs, profile management, and other advanced actions, click the version on **About** five times and choose **Developer tools → Device tools**.
 
 Open the **Info** tab to see whether StandBy or the Lock Screen is visible. The tab refreshes screen status while visible and connected. A failed device information request leaves screen status available. Use **Refresh** to retry loading device details. Temporary screen status failures are retried automatically. Support depends on the device and its developer disk image. Lock Screen visibility does not establish authentication.

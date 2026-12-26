@@ -116,7 +116,10 @@ internal static partial class Program
         catch (AutomationException error) when (error.Status == 429) { }
         stalled.SetResult([7]);
         try { await queue.DrainAsync(); } catch (OperationCanceledException) { }
-        await queue.CaptureAsync("stalled", _ => Task.FromResult<byte[]?>(new byte[] { 9 }), default);
+        // DrainAsync joins capture tasks. CancelAsync callbacks can still own
+        // their source slots. Verify actual admission before filling the queue.
+        foreach (var source in new[] { "warming-0", "warming-1", "stalled" })
+            await VerifyScreenshotSlotRecoveredAsync(queue, source);
 
         var blocked = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var capacityJobs = Enumerable.Range(0, AutomationScreenshotQueue<byte[]>.Capacity)
@@ -127,8 +130,8 @@ internal static partial class Program
             throw new InvalidOperationException("Screenshot queue grew beyond its bound.");
         }
         catch (AutomationException error) when (error.Status == 429) { }
-        blocked.SetResult([1]);
-        await Task.WhenAll(capacityJobs);
+        finally { blocked.SetResult([1]); }
+        await Task.WhenAll(capacityJobs).WaitAsync(TimeSpan.FromSeconds(5));
 
         var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var onStop = queue.CaptureAsync("stop", async token => { waiting.SetResult(); await Task.Delay(Timeout.Infinite, token); return []; }, default);
@@ -265,14 +268,23 @@ internal static partial class Program
         }
         finally { releaseCallback.Set(); }
         await callbackCompleted.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        using (var cleanupDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
-            while (true)
-            {
-                try { await queue.CaptureAsync("slow-callback", _ => Task.FromResult<byte[]?>(new byte[] { 2 }), cleanupDeadline.Token); break; }
-                catch (AutomationException error) when (error.Status == 429)
-                { await Task.Delay(10, cleanupDeadline.Token); }
-            }
+        await VerifyScreenshotSlotRecoveredAsync(queue, "slow-callback");
         Console.WriteLine("Screenshot cancellation: 200 completion races and slow callbacks preserve token lifetime and prompt client cancellation.");
+    }
+
+    private static async Task VerifyScreenshotSlotRecoveredAsync(AutomationScreenshotQueue<byte[]> queue, string source)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        while (true)
+        {
+            try
+            {
+                await queue.CaptureAsync(source, _ => Task.FromResult<byte[]?>([2]), deadline.Token);
+                return;
+            }
+            catch (AutomationException error) when (error.Status == 429)
+            { await Task.Delay(10, deadline.Token); }
+        }
     }
 
     private static async Task TestScreenshotDeadlinesAsync()

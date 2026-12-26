@@ -70,9 +70,12 @@ class NameViewTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises((ValueError, FileNotFoundError)): await self.view.stat(path)
 
     async def test_name_maps_bound_lengths_and_preserve_unicode(self):
-        names = ['中文😀.txt', 'x' * 240 + ':', 'CON.txt', 'LPT1', 'trailing.']
+        names = ['中文😀.txt', 'x' * 240 + ':', 'CON.txt', 'LPT1', 'trailing.',
+                 'a' * 255, 'A' * 255, '文' * 85, '字' * 86]
         aliases = list(name_map(names).values())
         self.assertIn(('中文😀.txt', '中文😀.txt'), aliases)
+        self.assertIn(('文' * 85, '文' * 85), aliases)
+        self.assertEqual(len(aliases), len(names))
         self.assertTrue(all(len(alias.encode('utf-8')) <= 255 for alias, _ in aliases))
         self.assertTrue(all(not any(char in alias for char in '<>:"/\\|?*') for alias, _ in aliases))
 

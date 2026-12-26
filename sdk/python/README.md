@@ -130,6 +130,8 @@ if state["device"]["capabilities"]["touchBatch"]:
 
 New coordinate-based methods use **capture pixels**. Existing MCP `tap` and `swipe` still use fractions. `long_press`, `double_tap`, `scroll`, `swipe_back`, `pinch`, `rotate` and `touch_path` accept durations in seconds where applicable. Use `touch_down`, `touch_move`, `touch_up` or `touch_batch` to track up to five fingers. A batch returns `touchIds` in action order.
 
+Timed gestures renew the existing lease while the request is running. A failed renewal does not replay the gesture. For event subscriptions, `client.events(timeout=10)` sets a total wait of ten seconds, including heartbeats.
+
 Use `phone.hotkey(["CMD", "C"])`, `key_down`, `key_up`, `shortcut("control_center")` and `release_all()` within a lease. MCP calls the shortcut tool `press_shortcut`. Use `close_app` or `restart_app` with a bundle ID. Read text with `read_clipboard()` or PNG bytes with `read_clipboard_image()`. Write with `write_clipboard(text)` or `write_clipboard_image(data)` inside a lease. MCP image writes take base64.
 
 Use `ocr_full()`, `ocr_region(x, y, width, height)` and `orientation()` without a lease. `client.events()` streams capture transitions and `client.events(devices=True)` streams sampled device changes. Close the iterator after use. The MCP tool `wait_for_event` waits for one event. Call `start_capture()`, `stop_capture()`, `stop_control()`, `start_recording()` and `stop_recording()` outside a lease. Check `recording_status()` for pending desktop saves.

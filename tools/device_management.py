@@ -860,7 +860,7 @@ class DeviceManagement:
             return HubError("FILE_NOT_FOUND")
         if isinstance(error, PermissionError) or isinstance(error, AfcException) and error.status == 10:
             return HubError("FILE_ACCESS_DENIED")
-        if isinstance(error, AfcException) and error.status in (9, 16, 33):
+        if isinstance(error, FileExistsError) or isinstance(error, AfcException) and error.status in (9, 16, 33):
             return HubError("FILE_MAPPING_CONFLICT")
         return HubError("FILE_OPERATION_FAILED")
 

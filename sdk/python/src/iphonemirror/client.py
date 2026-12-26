@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import base64
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import http.client
 import math
 import os
@@ -148,19 +148,30 @@ class Client:
         return self.request("GET", "/app/status")
 
     def events(self, devices=False, *, timeout=None):
-        """Yield parsed SSE messages, beginning with a fresh snapshot. Close the generator when done."""
+        """Yield SSE messages until the overall timeout expires. Close the generator when done."""
         if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
             raise ValueError("Use a positive event timeout.")
         deadline = time.monotonic() + timeout if timeout is not None else None
         path = "/events/devices" if devices else "/events"
-        request = Request(self.address + "/api/v1" + path,
-                          headers={"X-API-Key": self.key, "Accept": "text/event-stream"})
+        url = urlsplit(self.address)
+        connection = http.client.HTTPConnection(url.hostname, url.port, timeout=timeout or max(30, self.timeout))
         try:
-            with self._http.open(request, timeout=timeout or max(30, self.timeout)) as stream:
+            connection.request("GET", "/api/v1" + path,
+                               headers={"X-API-Key": self.key, "Accept": "text/event-stream"})
+            # A connection-close response hands the socket to the stream.
+            transport = connection.sock
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return
+                transport.settimeout(remaining)
+            with connection.getresponse() as stream:
+                if stream.status != 200:
+                    raise MirrorError("HTTP_ERROR", "Event subscription rejected.", stream.status)
                 if stream.headers.get_content_type() != "text/event-stream":
                     raise MirrorError("INVALID_RESPONSE", "Expected an event stream")
                 event = {}
-                for raw in stream:
+                for raw in _event_lines(stream, transport, deadline):
                     if deadline is not None and time.monotonic() >= deadline:
                         return
                     line = raw.decode("utf-8").rstrip("\r\n")
@@ -173,13 +184,15 @@ class Client:
                     elif line.startswith(("id:", "event:")):
                         key, value = line.split(":", 1)
                         event[key] = value.strip()
-        except HTTPError as exc:
-            raise MirrorError("HTTP_ERROR", "Event subscription rejected.", exc.code) from None
         except TimeoutError:
             if timeout is None:
                 raise MirrorError("CONNECTION_FAILED", "Event stream timed out.") from None
         except (OSError, http.client.HTTPException):
+            if deadline is not None and time.monotonic() >= deadline:
+                return
             raise MirrorError("CONNECTION_FAILED", "Event stream was interrupted.") from None
+        finally:
+            connection.close()
 
     def upload(self, path: str, source: Path, session: str, *, metadata=None):
         url = urlsplit(self.address)
@@ -218,6 +231,28 @@ class Client:
             raise MirrorError("CONNECTION_FAILED", f"Upload failed ({type(error).__name__}); do not retry automatically.") from None
         finally:
             connection.close()
+
+
+def _event_lines(stream, transport, deadline):
+    # Recompute the remaining budget on every read, even for a partial
+    # heartbeat or a UTF-8 character split between HTTP chunks.
+    pending = bytearray()
+    # read1 closes the response when the last Content-Length byte arrives.
+    while not stream.isclosed():
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            transport.settimeout(remaining)
+        chunk = stream.read1(65536)
+        if not chunk:
+            return
+        parts = chunk.split(b"\n")
+        pending.extend(parts[0])
+        if len(parts) > 1:
+            yield bytes(pending)
+            yield from parts[1:-1]
+            pending = bytearray(parts[-1])
 
 
 class Device:
@@ -350,8 +385,8 @@ class Device:
         return self.client.request("GET", self.path + "/screenshot", binary=True)
 
     def _input(self, action: str, *, geometry_version: str | None = None, **body):
-        with self._lock:
-            token = self._owned()
+        timed = action in ("long-press", "swipe", "touch-path", "scroll", "swipe-back", "pinch", "rotate")
+        with self._lock, (self._keep_lease() if timed else nullcontext(self._owned())) as token:
             lease_geometry = self._geometry["version"]
             if geometry_version is not None and geometry_version != lease_geometry:
                 raise MirrorError("GEOMETRY_CHANGED", "The screenshot geometry differs from the control lease.")
@@ -443,7 +478,8 @@ class Device:
 
     def _change(self, path, args):
         with self._lock, self._keep_lease() as token:
-            return self.client.request("POST", self.path + path, args, session=token, timeout=max(60, self.client.timeout))
+            timeout = 130 if path == "/files/delete" else 60
+            return self.client.request("POST", self.path + path, args, session=token, timeout=max(timeout, self.client.timeout))
 
     def close_app(self, bundle_id): return self._change("/apps/close", {"bundleId": bundle_id})
     def restart_app(self, bundle_id): return self._change("/apps/restart", {"bundleId": bundle_id})
@@ -521,15 +557,17 @@ class Device:
     @contextmanager
     def _keep_lease(self):
         token = self._owned()
+        seconds = self._seconds
         stop = threading.Event()
         errors = []
         def renew():
-            while not stop.wait(min(30, self._seconds / 3)):
+            while not stop.wait(min(30, seconds / 3)):
                 try:
                     # Renewal is read-only with respect to the cached capture geometry.
                     self.client.request("POST", self.path + "/control/acquire",
-                                        {"durationSeconds": self._seconds}, session=token)
-                    self._renew_at = time.monotonic() + self._seconds * .5
+                                        {"durationSeconds": seconds}, session=token)
+                    if not stop.is_set():
+                        self._renew_at = time.monotonic() + seconds * .5
                 except Exception as error:
                     errors.append(error)
                     return
@@ -537,11 +575,11 @@ class Device:
         worker.start()
         try:
             yield token
-            if errors:
-                raise MirrorError("CONTROL_LOCKED", "Lease renewal failed during the operation; inspect its result before retrying.")
         finally:
             stop.set()
             worker.join(timeout=self.client.timeout + 1)
+        if errors or worker.is_alive():
+            raise MirrorError("CONTROL_LOCKED", "Lease renewal failed during the operation; inspect its result before retrying.")
 
     def hub(self, operation: str, **arguments):
         """Invoke a published action. Mutations require an explicitly acquired lease."""

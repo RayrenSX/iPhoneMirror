@@ -207,4 +207,8 @@ if(IPHONEMIRROR_BUILD_TESTS)
         $<TARGET_FILE:iPhoneMirror.WirelessHost> --media-route)
     set_tests_properties(WirelessReceiverMediaRouteSmoke PROPERTIES
         SKIP_RETURN_CODE 77 TIMEOUT 35)
+    set_tests_properties(WirelessReceiverProtocolSmoke WirelessReceiverMusicSmoke
+        WirelessReceiverMediaRouteSmoke PROPERTIES
+        RESOURCE_LOCK wireless_receiver_7100
+        SKIP_REGULAR_EXPRESSION "Receiver smoke unavailable: TCP 7100 already in use")
 endif()

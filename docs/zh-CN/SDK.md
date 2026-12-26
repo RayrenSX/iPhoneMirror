@@ -56,6 +56,7 @@ if state["device"]["capabilities"]["touchBatch"]:
 - 在租约内使用 `phone.hotkey(["CMD", "C"])`、`key_down`、`key_up`、`shortcut("control_center")` 和 `release_all()`。MCP 中系统快捷操作名为 `press_shortcut`。使用 `close_app`、`restart_app` 按 Bundle ID 操作应用。
 - 使用 `read_clipboard()` 读文本，`read_clipboard_image()` 读 PNG 字节。租约内可用 `write_clipboard(text)`、`write_clipboard_image(data)` 写入。MCP 写入图片使用 Base64。
 - `ocr_full()`、`ocr_region(x, y, width, height)` 和 `orientation()` 不需要租约。`client.events()` 订阅投屏会话，`client.events(devices=True)` 订阅设备变化，用完关闭迭代器。MCP 的 `wait_for_event` 每次等待一个事件。
+- `client.events(timeout=10)` 的总等待时间为 10 秒，收到心跳不会延长等待。长按、滑动、滚动、路径、缩放和旋转手势执行期间会自动续用原租约。续租失败时请先检查设备状态，SDK 不会重放手势。
 - 在租约外使用 `start_capture()`、`stop_capture()`、`stop_control()`、`start_recording()`、`stop_recording()`。用 `recording_status()` 查看是否待保存。
 
 ```python

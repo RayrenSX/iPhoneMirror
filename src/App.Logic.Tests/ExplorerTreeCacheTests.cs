@@ -130,6 +130,11 @@ internal static class ExplorerTreeCacheTests
         Require(new ExplorerTreeCache(directory, "device-A", "iPhone\niOS-26").Roots.Length == 1, "A removed service survived on disk.");
 
         // Malformed or incompatible local files fail open to live discovery.
+        var legacy = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(saved))!;
+        legacy["Version"] = 1;
+        await File.WriteAllTextAsync(saved, legacy.ToJsonString());
+        Require(new ExplorerTreeCache(directory, "device-A", "iPhone\niOS-26").Roots.Length == 0,
+            "The legacy name mapping survived a cache version change.");
         await File.WriteAllTextAsync(saved, "{broken cache");
         var broken = new ExplorerTreeCache(directory, "device-A", "iPhone\niOS-26");
         Require(broken.Roots.Length == 0, "Malformed cache was accepted.");

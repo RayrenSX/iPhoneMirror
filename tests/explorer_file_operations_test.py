@@ -266,6 +266,64 @@ class ExplorerFilesTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(self.files.removed.index("/folder/nested/child"), self.files.removed.index("/folder/nested"))
         self.assertEqual(self.files.removed[-1], "/folder")
 
+    async def test_mapped_recursive_delete_pins_aliases_without_relisting_siblings(self):
+        self.files.entries["/folder/nested"] = self.files.directory()
+        for name in ["a:b", "a%3Ab", "Aa", "aa", *(f"file-{i}" for i in range(400))]:
+            self.files.entries["/folder/nested/" + name] = self.files.file(b"content")
+        original = self.files.listdir
+        listings = []
+
+        async def count_listing(path):
+            names = await original(path)
+            if names:
+                listings.append((path, len(names)))
+            return names
+
+        self.files.listdir = count_listing
+        await self.call("delete_mapped_file", path="folder", expected=await self.snapshot("folder"),
+                        recursive=True, mappedNames=True)
+        self.assertEqual(set(self.files.entries), {"/", "/other"})
+        self.assertEqual([size for path, size in listings if path == "/folder/nested"], [404])
+
+    async def test_mapped_create_and_move_keep_long_utf8_names_addressable(self):
+        folder = "文" * 70
+        name = "字" * 83 + ".png"
+        moved = "图" * 85
+        created = await self.call("make_directory", mappedNames=True, path=folder)
+        self.assertEqual(created["path"], folder)
+        written = await self.call("write_mapped_file", mappedNames=True, path=folder + "/" + name, sourcePath=str(self.source))
+        renamed = await self.call("move_file", mappedNames=True, path=written["path"], destination=moved, expected=written)
+        self.assertEqual(renamed, await self.call("stat_file", mappedNames=True, path=moved))
+        self.assertEqual(self.files.entries["/" + moved]["data"], self.source.read_bytes())
+        self.no_temporary_files()
+
+    async def test_unrepresentable_mapped_destinations_fail_before_commit(self):
+        self.files.entries.update({"/Aa": self.files.file(b"A"), "/aa": self.files.file(b"a")})
+        expected = await self.snapshot("other")
+        for destination in ["new.", "CON", "Aa", "图" * 86]:
+            with self.assertRaises(ValueError):
+                await self.call("move_file", mappedNames=True, path="other", destination=destination, expected=expected)
+        self.assertEqual(self.files.renamed, [])
+        self.assertIn("/other", self.files.entries)
+
+    async def test_move_rejects_disappearing_destination_alias_before_replacement(self):
+        self.files.entries.update({"/a:b": self.files.file(b"source"), "/a%3Ab": self.files.file(b"keep")})
+        page = await self.call("list_dir", path="", mappedNames=True)
+        source, target = sorted((item for item in page["entries"] if item["type"] == "file"),
+                                key=lambda item: -item["size"])
+        await self.assert_code("FILE_MAPPING_CONFLICT", "move_file", mappedNames=True, path=source["path"],
+                               destination=target["path"], expected=source, destinationExpected=target)
+        self.assertEqual(self.files.renamed, [])
+        self.assertEqual(self.files.entries["/a%3Ab"]["data"], b"keep")
+        self.assertEqual(self.files.entries["/a:b"]["data"], b"source")
+        self.files.entries["/a%3Ab"] = self.files.directory()
+        await self.assert_code("FILE_MAPPING_CONFLICT", "move_file", mappedNames=True, path=source["path"],
+                               destination=target["path"] + "/child", expected=source)
+        self.assertEqual(self.files.renamed, [])
+        moved = await self.call("move_file", mappedNames=True, path=source["path"],
+                                destination="separate.txt", expected=source)
+        self.assertEqual(moved["path"], "separate.txt")
+
     async def test_recursive_preflight_rejects_links_specials_and_limits_before_delete(self):
         for kind in ("S_IFLNK", "S_IFSOCK"):
             self.files.entries["/folder/unsafe"] = {"st_ifmt": kind, "st_size": 0, "st_mtime": 1}

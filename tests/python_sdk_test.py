@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import threading
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,7 +39,19 @@ class Handler(BaseHTTPRequestHandler):
             prefix = 'device' if self.path.endswith('devices') else 'capture'
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
+            if getattr(self.server, "finite_events", False):
+                payload = 'event: device.snapshot\r\ndata: {"name":"手机"}\r\n\r\n'.encode()
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
             self.end_headers()
+            if getattr(self.server, "late_heartbeat", False):
+                self.wfile.write(b'event: device.snapshot\ndata: {}\n\n')
+                time.sleep(.45)
+                self.wfile.write(b': keep-alive\n\n')
+                time.sleep(.55)
+                return
             self.wfile.write(('event: ' + prefix + '.snapshot\ndata: {}\n\n: keep-alive\n\nevent: geometry.changed\ndata: {"id":"phone-a"}\n\n').encode())
             return
         if self.path.endswith('/clipboard/image'):
@@ -167,6 +180,41 @@ class SdkTests(unittest.TestCase):
         device.tap(1, 2)
         self.assertEqual(Handler.requests[-1][2]['geometryVersion'], '2')
         device.release()
+
+    def test_event_timeout_bounds_total_wait_including_heartbeat(self):
+        self.server.late_heartbeat = True
+        self.addCleanup(delattr, self.server, 'late_heartbeat')
+        start = time.monotonic()
+        events = list(self.client.events(devices=True, timeout=.6))
+        elapsed = time.monotonic() - start
+        self.assertEqual([e['event'] for e in events], ['device.snapshot'])
+        self.assertGreaterEqual(elapsed, .55)
+        self.assertLess(elapsed, .9)
+
+    def test_event_timeout_accepts_clean_end_of_fixed_length_stream(self):
+        self.server.finite_events = True
+        self.addCleanup(delattr, self.server, 'finite_events')
+        self.assertEqual(list(self.client.events(devices=True, timeout=2)),
+                         [{'event': 'device.snapshot', 'data': {'name': '手机'}}])
+
+    def test_timed_gesture_renews_same_lease_without_replaying_input(self):
+        phone = self.client.device('phone-a').acquire(5)
+        self.addCleanup(phone.release)
+        request = self.client.request
+        renewed = threading.Event()
+
+        def slow_gesture(method, path, *args, **kwargs):
+            result = request(method, path, *args, **kwargs)
+            if path.endswith('/control/acquire'):
+                renewed.set()
+            if path.endswith('/input/long-press'):
+                self.assertTrue(renewed.wait(4))
+            return result
+
+        self.client.request = slow_gesture
+        phone.long_press(10, 20, duration=6)
+        self.assertEqual([r[3] for r in Handler.requests if r[1].endswith('/acquire')], [None, TOKEN])
+        self.assertEqual([r[3] for r in Handler.requests if '/input/' in r[1]], [TOKEN])
 
     def test_parallel_screenshots_fetch_pixels_and_geometry_in_one_request_each(self):
         Handler.screenshot_geometry = 'frame-geometry'

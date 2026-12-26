@@ -7,6 +7,13 @@ import hashlib
 import unicodedata
 
 
+def _short_alias(value, name, attempt=0):
+    # Keep the suffix even if a literal file already uses a generated alias.
+    prefix = value.encode('utf-8')[:180].decode('utf-8', 'ignore')
+    digest = hashlib.sha256(name.encode('utf-8')).hexdigest()[:12]
+    return f'{prefix}~{digest}' + (f'~{attempt}' if attempt else '')
+
+
 def windows_name(name):
     invalid = '<>:"/\\|?*'
     value = ''.join(''.join(f'%{byte:02X}' for byte in char.encode('utf-8'))
@@ -16,8 +23,8 @@ def windows_name(name):
     stem = value.split('.')[0].rstrip(' ').upper()
     if stem in ('CON', 'PRN', 'AUX', 'NUL') or len(stem) == 4 and stem[:3] in ('COM', 'LPT') and stem[3] in '0123456789¹²³':
         value = f'%{ord(value[0]):02X}' + value[1:]
-    if len(value.encode('utf-8')) > 200:
-        value = value.encode('utf-8')[:180].decode('utf-8', 'ignore') + '~' + hashlib.sha256(name.encode('utf-8')).hexdigest()[:12]
+    if len(value.encode('utf-8')) > 255:
+        return _short_alias(value, name)
     return value
 
 
@@ -30,10 +37,12 @@ def name_map(names):
         groups.setdefault(basis.casefold(), []).append((basis, name))
     for group in groups.values():
         for basis, name in group:
-            alias = basis if len(group) == 1 else basis + '~' + hashlib.sha256(name.encode('utf-8')).hexdigest()[:12]
+            alias = basis if len(group) == 1 else _short_alias(basis, name)
             # A literal device name may match another entry's generated suffix.
+            attempt = 0
             while alias.casefold() in result:
-                alias += '~'
+                attempt += 1
+                alias = _short_alias(basis, name, attempt)
             result[alias.casefold()] = (alias, name)
     return result
 
@@ -87,10 +96,17 @@ class ExplorerNameView:
             names = await self._names(parent)
             selected = names.get(part.casefold())
             if selected is None:
-                selected = (await self._names(parent, refresh=True)).get(part.casefold())
+                names = await self._names(parent, refresh=True)
+                selected = names.get(part.casefold())
             if selected is None:
                 if not create or index != len(parts) - 1:
                     raise FileNotFoundError(path)
+                # A new name must remain addressable after a directory refresh.
+                # A collision group can hide a literal name behind a suffix.
+                key = part.casefold()
+                if windows_name(part) != part or any(
+                        alias != raw and windows_name(raw).casefold() == key for alias, raw in names.values()):
+                    raise ValueError('Choose a unique Windows-compatible file name')
                 native.append(part)
                 break
             native.append(selected[1])
@@ -114,9 +130,23 @@ class ExplorerNameView:
         return await self.service.fopen(native, mode)
 
     async def rename(self, source, target):
-        source, _ = await self._resolve(source, write=True)
-        target, _ = await self._resolve(target, create=True, write=True)
-        result = await self.service.rename(source, target)
+        old, _ = await self._resolve(source, write=True)
+        new, _ = await self._resolve(target, create=True, write=True)
+        # Moving one member of a collision group can rename the other
+        # member's alias, including a directory along the destination path.
+        # A successful MOVE must still be addressable at the requested URL.
+        parent, _, leaf = old.rpartition('/')
+        source_alias = source.rstrip('/').rsplit('/', 1)[-1]
+        if new.startswith(parent + '/') and leaf != source_alias:
+            child = new[len(parent) + 1:].split('/', 1)[0]
+            alias = target.strip('/').split('/')[parent.count('/')]
+            siblings = {raw for _, raw in self.names[parent or '/'].values()}
+            siblings.discard(leaf)
+            siblings.add(child)
+            resolved = name_map(siblings).get(alias.casefold())
+            if resolved is None or resolved[1] != child:
+                raise FileExistsError('Move would change the destination alias')
+        result = await self.service.rename(old, new)
         self.names.clear()
         return result
 
@@ -129,7 +159,11 @@ class ExplorerNameView:
     async def rm_single(self, path, **kwargs):
         native, _ = await self._resolve(path, write=True)
         result = await self.service.rm_single(native, **kwargs)
-        self.names.clear()
+        # This view lives for one operation. Keep preflight aliases pinned for
+        # siblings until the next explicit listing, including collision groups.
+        parent = native.rpartition('/')[0] or '/'
+        self.names[parent].pop(path.rsplit('/', 1)[-1].casefold(), None)
+        self.names.pop(native, None)
         return result
 
     async def _do_operation(self, opcode, payload):

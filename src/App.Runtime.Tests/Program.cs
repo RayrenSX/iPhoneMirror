@@ -1566,11 +1566,18 @@ internal static partial class Program
                 "LeftWorkspacePanel");
         var none = Enum.Parse(panelType, "None");
         var devices = Enum.Parse(panelType, "Devices");
+        FinishWorkspaceReveal(window);
         var startLeft = window.Left;
         var expandedWidth = window.ActualWidth;
 
         setLeft.Invoke(window, [none]);
-        AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+        // A busy dispatcher may not produce a frame during a fixed 100 ms sample.
+        // Wait for motion, then verify the anchored edge both now and at rest.
+        var motion = Stopwatch.StartNew();
+        while (window.ActualWidth >= expandedWidth - 1 && WorkspaceRevealRunning(window) &&
+               motion.Elapsed < TimeSpan.FromSeconds(2))
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(16));
+        window.UpdateLayout();
         var closingWidth = window.ActualWidth;
         if (Math.Abs(window.Left - startLeft) > 1 ||
             closingWidth >= expandedWidth - 1)
@@ -1578,7 +1585,7 @@ internal static partial class Program
                 $"Lightweight workspace did not contract from the right with its left rail fixed: " +
                 $"left={window.Left:F1}/{startLeft:F1}, width={closingWidth:F1}/{expandedWidth:F1}.");
 
-        AdvanceDispatcher(TimeSpan.FromMilliseconds(360));
+        FinishWorkspaceReveal(window);
         var collapsedWidth = window.ActualWidth;
         if (Math.Abs(window.Left - startLeft) > 1 ||
             collapsedWidth >= expandedWidth - 8)
@@ -1586,7 +1593,7 @@ internal static partial class Program
                 "Lightweight workspace did not finish the right-side contraction.");
 
         setLeft.Invoke(window, [devices]);
-        AdvanceDispatcher(TimeSpan.FromMilliseconds(360));
+        FinishWorkspaceReveal(window);
         if (Math.Abs(window.Left - startLeft) > 1 ||
             window.ActualWidth <= collapsedWidth + 8)
             throw new InvalidOperationException(

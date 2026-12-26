@@ -87,13 +87,15 @@ internal sealed class KeyboardMappingExecutor : IDisposable
         }
         async Task Delay(int milliseconds)
         {
-            // Check the route during long presses, not just at their end.
-            var remaining = milliseconds;
-            while (remaining > 0)
+            // Timer wakeups can be late on Windows. Keep checking the route
+            // without accumulating that latency across an entire hold.
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            while (true)
             {
-                await Task.Delay(Math.Min(remaining, 16), token);
+                var remaining = milliseconds - System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                if (remaining <= 0) return;
+                await Task.Delay((int)Math.Ceiling(Math.Min(remaining, 16)), token);
                 if (!route.IsCurrent()) throw new OperationCanceledException();
-                remaining -= Math.Min(remaining, 16);
             }
         }
         try

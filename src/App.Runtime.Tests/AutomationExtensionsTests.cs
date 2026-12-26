@@ -94,6 +94,12 @@ internal static partial class Program
         await Post("input/shortcut", new { shortcut = "invalid" }, 400);
         await Post("input/pinch", new { x = 20, y = 80, radius = 10, scale = 3 }, 422);
         Check(frames.Count == 0, "Invalid gesture pressed a finger.");
+        var hold = System.Diagnostics.Stopwatch.StartNew();
+        await Post("input/long-press", new { x = 50, y = 80, duration = 1.0 }, 202);
+        Check(hold.ElapsedMilliseconds is >= 990 and < 1450 &&
+              frames.Count == 2 && frames[0].Single().Action == "down" && frames[1].Single().Action == "up",
+            $"Unexpected long press timing or contacts ({hold.ElapsedMilliseconds} ms).");
+        frames.Clear();
         await Post("input/pinch", new { x = 50, y = 80, radius = 10, scale = 2, duration = .05 }, 202);
         Check(frames.All(f => f.Length == 2) && frames.Last().All(p => p.Action == "up") &&
             frames.Last()[0].NormalizedX == .3 && frames.Last()[1].NormalizedX == .7, "Pinch positions");

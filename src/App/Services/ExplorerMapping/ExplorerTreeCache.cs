@@ -12,6 +12,8 @@ internal sealed class ExplorerTreeCache
     internal sealed record DirectorySnapshot(string Scope, string Path, DateTimeOffset Saved,
         JsonElement? Self, JsonElement[]? Entries);
     private sealed record Envelope(int Version, string DeviceKey, JsonElement[] Roots, DirectorySnapshot[] Directories);
+    // Version 1 stored shortened aliases for valid 201–255 byte names.
+    private const int CacheVersion = 2;
     private const int MaximumDirectories = 1024;
     private const int MaximumEntries = 50_000;
     private const int MaximumBytes = 16 * 1024 * 1024;
@@ -208,7 +210,7 @@ internal sealed class ExplorerTreeCache
             lock (_sync)
             {
                 if (_version == _savedVersion || !force && DateTimeOffset.UtcNow - _lastSave < TimeSpan.FromSeconds(1)) return;
-                envelope = new(1, _deviceKey, _roots.Values.ToArray(), _directories.Values.ToArray());
+                envelope = new(CacheVersion, _deviceKey, _roots.Values.ToArray(), _directories.Values.ToArray());
                 version = _version;
             }
             var data = JsonSerializer.SerializeToUtf8Bytes(envelope);
@@ -220,7 +222,7 @@ internal sealed class ExplorerTreeCache
                         _directories.Remove(Key(oldest.Scope, oldest.Path));
                     _version++;
                     version = _version;
-                    envelope = new(1, _deviceKey, _roots.Values.ToArray(), _directories.Values.ToArray());
+                    envelope = new(CacheVersion, _deviceKey, _roots.Values.ToArray(), _directories.Values.ToArray());
                 }
                 data = JsonSerializer.SerializeToUtf8Bytes(envelope);
             }
@@ -246,7 +248,7 @@ internal sealed class ExplorerTreeCache
             using var input = File.OpenRead(_path);
             if (input.Length > MaximumBytes) return;
             var saved = JsonSerializer.Deserialize<Envelope>(input);
-            if (saved is not { Version: 1 } || saved.DeviceKey != _deviceKey || saved.Roots is null || saved.Roots.Length > 10_000 ||
+            if (saved is not { Version: CacheVersion } || saved.DeviceKey != _deviceKey || saved.Roots is null || saved.Roots.Length > 10_000 ||
                 saved.Directories is null || saved.Directories.Length > MaximumDirectories) return;
             foreach (var root in saved.Roots) _roots[ScopeKey(root)] = root.Clone();
             foreach (var directory in saved.Directories)

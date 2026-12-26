@@ -72,6 +72,7 @@ bool read_exact(HANDLE pipe, void* destination, std::size_t size) {
 
 struct PipeCapture {
     bool protocol_valid{true};
+    std::string startup_failure;
     bool environment_sync_failed{};
     bool runtime_device_id_invalid{};
     std::atomic_uint pauses{}, resumes{}, reconnects{}, geometries{}, disconnects{}, configured_keepalives{};
@@ -126,6 +127,7 @@ void drain_pipe(HANDLE pipe, PipeCapture& capture) {
         if (header.type != iPhoneMirror::wireless::MessageType::Log) continue;
         const std::string_view log(reinterpret_cast<const char*>(payload.data()),
             payload.size());
+        if (log.starts_with("wireless_host startup_failed ")) capture.startup_failure = log;
         if (log.find("video_diag event=40") != std::string_view::npos ||
             log.find("audio_discovery withdraw=") != std::string_view::npos)
             std::cout << log << '\n';
@@ -261,10 +263,11 @@ std::size_t response_size(std::string_view response) {
     }
 }
 
-std::vector<std::uint8_t> tcp_request(unsigned short port,
+std::vector<std::uint8_t> tcp_request(HANDLE host, unsigned short port,
     std::string_view request) {
     SOCKET socket{INVALID_SOCKET};
     for (int attempt = 0; attempt < 100; ++attempt) {
+        if (WaitForSingleObject(host, 0) != WAIT_TIMEOUT) return {};
         socket = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP,
             nullptr, 0, WSA_FLAG_NO_HANDLE_INHERIT);
         if (socket == INVALID_SOCKET) return {};
@@ -275,7 +278,7 @@ std::vector<std::uint8_t> tcp_request(unsigned short port,
             break;
         closesocket(socket);
         socket = INVALID_SOCKET;
-        Sleep(50);
+        if (WaitForSingleObject(host, 50) != WAIT_TIMEOUT) return {};
     }
     if (socket == INVALID_SOCKET || !send_all(socket, request)) {
         if (socket != INVALID_SOCKET) closesocket(socket);
@@ -1145,10 +1148,10 @@ bool probe_mode(const std::filesystem::path& host, std::wstring_view mode,
     std::thread pipe_reader;
     if (connected) pipe_reader = std::thread([&] { drain_pipe(pipe, pipe_capture); });
 
-    const auto server_info_response = tcp_request(airplay_port,
+    const auto server_info_response = tcp_request(process.hProcess, airplay_port,
         "GET /server-info HTTP/1.1\r\nHost: 127.0.0.1\r\n"
         "Connection: close\r\n\r\n");
-    const auto info_response = tcp_request(raop_port,
+    const auto info_response = tcp_request(process.hProcess, raop_port,
         "GET /info RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: AirPlay/550.10\r\n"
         "Content-Length: 0\r\nConnection: close\r\n\r\n");
     const auto server_info_body = response_body(server_info_response);
@@ -1195,9 +1198,10 @@ bool probe_mode(const std::filesystem::path& host, std::wstring_view mode,
         plist_integer(info_plist, *display, "refreshRate") == fps;
     in_addr loopback{};
     loopback.s_addr = htonl(INADDR_LOOPBACK);
-    const auto media_route_passed = (!route_address && !event_mode && audio_setup == AudioSetup::None) ||
+    const auto media_route_passed = server_status && info_status &&
+        ((!route_address && !event_mode && audio_setup == AudioSetup::None) ||
         probe_media_route(process.dwProcessId, raop_port, route_address.value_or(loopback), pipe_capture,
-            event_mode, full_features, video_only, audio_setup, pipe);
+            event_mode, full_features, video_only, audio_setup, pipe));
     auto passed = connected && server_status && info_status && server_features &&
         device_valid && info_plist.valid() && info_features && info_device &&
         info_name && info_display && audio_fields_absent && media_route_passed;
@@ -1211,6 +1215,15 @@ bool probe_mode(const std::filesystem::path& host, std::wstring_view mode,
     if (pipe_reader.joinable()) pipe_reader.join();
     DWORD exit_code{STILL_ACTIVE};
     GetExitCodeProcess(process.hProcess, &exit_code);
+    if (!pipe_capture.startup_failure.empty()) {
+        std::cerr << pipe_capture.startup_failure << '\n';
+        // The production receiver has a fixed third HTTP port. Distinguish
+        // an existing listener from a failure to start on our dynamic ports.
+        if (exit_code == 6 && pipe_capture.startup_failure.starts_with(
+                "wireless_host startup_failed stage=port_preflight tcp_port=7100 ") &&
+            pipe_capture.startup_failure.ends_with(" reason=in_use"))
+            std::cerr << "Receiver smoke unavailable: TCP 7100 already in use\n";
+    }
     passed = passed && pipe_capture.protocol_valid &&
         !pipe_capture.environment_sync_failed &&
         !pipe_capture.runtime_device_id_invalid && exited && exit_code == 0;

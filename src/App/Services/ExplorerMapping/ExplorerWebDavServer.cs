@@ -311,7 +311,8 @@ internal sealed class ExplorerWebDavServer : IAsyncDisposable
                     if (request.Length != 0) throw new HttpFailure(400);
                     if (entry is null) throw new HttpFailure(404);
                     if (entry.IsDirectory && request.Headers.GetValueOrDefault("Depth", "infinity") != "infinity") throw new HttpFailure(400);
-                    await DeviceMutationAsync(token => _store.DeleteAsync(entry, token), cancellation).ConfigureAwait(false);
+                    // Recursive deletion has a 120 s bridge deadline plus queue and response time.
+                    await DeviceMutationAsync(token => _store.DeleteAsync(entry, token), cancellation, 150).ConfigureAwait(false);
                     _locks.RemoveSubtree(path);
                     await EmptyAsync(stream, 204, cancellation).ConfigureAwait(false);
                     return;
