@@ -203,7 +203,7 @@ internal sealed class NativePreviewWindow : IDisposable
     private const double ClickThroughOpacityLimit = 0.8;
     private bool CanEnableClickThrough => !_isFullScreen && _windowOpacity < ClickThroughOpacityLimit;
     private bool _isFixed;
-    private bool _controlInputSuspended;
+    private bool _bluetoothMouseSuspended;
     private bool _freezeFixedBounds;
     private bool _fitFirstFixedSource;
     private bool _cornersEnabled = true;
@@ -321,10 +321,11 @@ internal sealed class NativePreviewWindow : IDisposable
 
     internal bool IsFullScreen => _isFullScreen;
     private bool UsesWindowPointerControl => IsUsbControlEnabledForWindow || UsesBluetoothWindowMouse;
-    // Explicit unfixing pauses the current window's position-based control.
-    // New windows can immediately use an already connected control route.
-    internal bool AllowsControlInput => !IsClickThrough && (!UsesWindowPointerControl ||
-        (!_isMovingOrSizing && (!_controlInputSuspended || _isFullScreen)));
+    // Unlocking pauses absolute Bluetooth mouse input for caption dragging.
+    // Wired and wireless touch use Alt to drag, even with unlocked bounds.
+    internal bool AllowsControlInput => !IsClickThrough &&
+        (!_isMovingOrSizing || !UsesWindowPointerControl) &&
+        (!_bluetoothMouseSuspended || _isFullScreen || !UsesBluetoothWindowMouse);
     internal event Action<bool>? FullScreenChanged;
     internal Func<bool?>? ReadAltKeyFromHook { get; set; }
     internal event Action<bool>? AltPointerModeChanged;
@@ -1114,7 +1115,8 @@ internal sealed class NativePreviewWindow : IDisposable
         if (_isFullScreen)
         {
             _isFullScreen = false;
-            if (_controlInputSuspended && UsesWindowPointerControl) ResetTouchControlInput();
+            if ((!_freezeFixedBounds && IsUsbControlEnabledForWindow) ||
+                (_bluetoothMouseSuspended && UsesBluetoothWindowMouse)) ResetTouchControlInput();
             _ = RemovePropW(_handle, "iPhoneMirrorFullScreen");
             _ = SetWindowLongPtrW(_handle, GwlStyle, _restoreStyle);
             _ = SetWindowPos(_handle, 0, _restoreRectangle.Left, _restoreRectangle.Top,
@@ -2095,14 +2097,15 @@ internal sealed class NativePreviewWindow : IDisposable
         _topMostItem.IsEnabled = !IsClickThrough && TemporaryValue(PreviewShortcutSetting.Topmost) is null;
     }
 
-    internal void ToggleFixedWindow() => SetFixedWindow(!_isFixed);
+    internal void ToggleFixedWindow() =>
+        SetFixedWindow(UsesBluetoothWindowMouse ? !_isFixed : !_freezeFixedBounds);
 
     private void SetFixedWindow(bool enabled, bool freezeBounds = true)
     {
         var freeze = enabled && freezeBounds;
         if (_disposed || _handle == 0 || _isFullScreen || (_isFixed == enabled && _freezeFixedBounds == freeze)) return;
         _isFixed = enabled;
-        _controlInputSuspended = !enabled;
+        _bluetoothMouseSuspended = !enabled && UsesBluetoothWindowMouse;
         _freezeFixedBounds = freeze;
         if (!_isFixed) _fitFirstFixedSource = false;
         if (!_isFixed && UsesWindowPointerControl)
@@ -2211,7 +2214,6 @@ internal sealed class NativePreviewWindow : IDisposable
     internal void PrepareForUsbControl()
     {
         if (_disposed || _handle == 0 || IsClickThrough) return;
-        if (!_isFixed) SetFixedWindow(true, freezeBounds: false);
         if (!_isTopMost) ToggleTopMost();
         _ = SetForegroundWindow(_handle);
         UpdateContextMenuLabels();
