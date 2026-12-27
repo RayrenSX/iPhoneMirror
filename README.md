@@ -22,7 +22,7 @@
   <a href="#download">Download</a> · <a href="#quick-start">Quick start</a> · <a href="#control-methods-and-requirements">Control requirements</a> · <a href="#build-from-source">Build</a> · <a href="docs/en/USER_GUIDE.md">User guide</a> · <a href="docs/en/DONATE.md">Support</a>
 </p>
 
-<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a></p>
+<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.es.md">Español</a></p>
 
 ![Mirract main window](docs/images/user-guide/mirract-main.jpg)
 
