@@ -134,6 +134,7 @@ public partial class MainWindow
     }
 
     private bool IsMainKeyboardEditorFocused() =>
+        _imeHost?.HasFocus != true &&
         (MainPreviewHost.WindowHandle == 0 || _keyboardFocusedWindow() != MainPreviewHost.WindowHandle) &&
         (IsRightWorkspacePanelVisible || Keyboard.FocusedElement is TextBoxBase or PasswordBox or ComboBox or ButtonBase or Slider);
 
@@ -151,6 +152,7 @@ public partial class MainWindow
 
     private void DisposeKeyboardInputSubscriptions()
     {
+        CloseImeHost();
         MainPreviewHost.KeyboardInput -= OnControlKeyboardInput;
         _secondaryMirrors.KeyboardInput -= OnIndependentKeyboardInput;
         _secondaryMirrors.KeyboardFocusChanged -= OnIndependentKeyboardFocusChanged;
@@ -173,6 +175,7 @@ public partial class MainWindow
 
     private void OnMainKeyboardDeactivated(object? sender, EventArgs e)
     {
+        if (_activeControlWindow == 0) CancelImeSwitch();
         _mouseShortcutButtons.Clear();
         _viewModel.SetControlInputDevice(null);
         UnregisterDeviceHotkeys();
@@ -194,6 +197,7 @@ public partial class MainWindow
     {
         if (!active)
         {
+            if (_activeControlWindow == hwnd) CancelImeSwitch();
             ReleaseSettingShortcutOverrides(hwnd, holdsOnly: true);
             if (_activeControlWindow != hwnd ||
                 !DeviceViewModel.UdidEquals(_activeControlUdid, udid)) return;

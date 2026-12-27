@@ -4,7 +4,7 @@ public enum PreviewShortcutSetting
 {
     Opacity = 0, Topmost = 1, OpaqueOnHover = 2, PhoneFrame = 3,
     Recording = 4, Screenshot = 5, FullScreen = 6, MuteWindow = 7, RotateLeft = 8, RotateRight = 9,
-    FixWindow = 10, AutoSyncDeviceClipboard = 11, ImageClipboard = 12,
+    FixWindow = 10, AutoSyncDeviceClipboard = 11, ImageClipboard = 12, ToggleComputerIme = 13,
 }
 public enum SettingShortcutTrigger { Hold, Toggle }
 
@@ -19,10 +19,10 @@ public sealed record SettingShortcutBinding
     public int VirtualKey { get; init; }
     public double Value { get; init; } = 100;
     internal bool IsClipboard => Setting is PreviewShortcutSetting.AutoSyncDeviceClipboard or PreviewShortcutSetting.ImageClipboard;
-    internal bool IsAction => IsClipboard || Setting is PreviewShortcutSetting.Recording or PreviewShortcutSetting.Screenshot or
-        PreviewShortcutSetting.FullScreen or PreviewShortcutSetting.MuteWindow or
+    internal bool UsesMainPreview => IsClipboard || Setting is PreviewShortcutSetting.Recording or
+        PreviewShortcutSetting.Screenshot or PreviewShortcutSetting.FullScreen or PreviewShortcutSetting.ToggleComputerIme;
+    internal bool IsAction => UsesMainPreview || Setting is PreviewShortcutSetting.MuteWindow or
         PreviewShortcutSetting.RotateLeft or PreviewShortcutSetting.RotateRight or PreviewShortcutSetting.FixWindow;
-    internal bool UsesMainPreview => IsClipboard || Setting is PreviewShortcutSetting.Recording or PreviewShortcutSetting.Screenshot or PreviewShortcutSetting.FullScreen;
     internal KeyboardShortcut Shortcut => new((uint)Modifiers, (uint)VirtualKey);
     internal bool IsValid => Id != Guid.Empty && Enum.IsDefined(Setting) && Enum.IsDefined(Trigger) &&
         KeyboardShortcut.IsValid(Modifiers, VirtualKey) && double.IsFinite(Value) &&

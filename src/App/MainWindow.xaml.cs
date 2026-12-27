@@ -1703,6 +1703,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         try
         {
+            if (_viewModel.ProjectionManagesWirelessControl(udid)) return;
             ShowReverseControlStatus(ControlStatusMode.Wireless, udid, window);
             if (_viewModel.IsWirelessControlTarget(udid))
             {
@@ -1827,6 +1828,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         var keyboardWindow = sourceWindow ?? _windowSource?.Handle ?? 0;
         if (e.Kind == Controls.PreviewKeyboardKind.Reset)
         {
+            if (_focusingIme) return; // Focus moved to our own child EDIT.
             // A late blur from an old preview cannot reset the new owner.
             if (DeviceViewModel.UdidEquals(routeUdid, _keyboardStateUdid) ||
                 DeviceViewModel.UdidEquals(routeUdid, ActiveInputDeviceUdid))
@@ -6656,6 +6658,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
             if (!_viewModel.NeedsMediaCastAudioDecode) _mediaCastAudioDecoder.Stop();
             else if (!_mediaCastAudioDecoder.IsRunning) RestartMediaCastAudioAtCurrentPosition();
         }
+        ImeContextChanged(e.PropertyName);
         OnMappingContextChanged(e.PropertyName);
         if (e.PropertyName is nameof(MainViewModel.SelectedDevice) or nameof(MainViewModel.CurrentSessionHandle)
             or nameof(MainViewModel.BluetoothControlIsInputEnabled)) ResetVisualPointer();

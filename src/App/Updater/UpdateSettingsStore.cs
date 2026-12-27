@@ -77,6 +77,7 @@ internal sealed class UpdateSettings
     public Dictionary<string, ControlInputMode> ControlInputModes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, int> ControlPrerequisiteShows { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool ShowNativeKeyboard { get; set; } = true;
+    public bool UseComputerIme { get; set; }
     public bool FrameButtonsEnabled { get; set; } = true;
     public bool BackgroundPreviewInput { get; set; }
     public uint TwoFingerModifiers { get; set; } = KeyboardShortcut.Shift;
@@ -214,6 +215,7 @@ internal sealed class UpdateSettings
         ControlInputModes = CopyDeviceSettings(ControlInputModes),
         ControlPrerequisiteShows = CopyDeviceSettings(ControlPrerequisiteShows),
         ShowNativeKeyboard = ShowNativeKeyboard,
+        UseComputerIme = UseComputerIme,
         FrameButtonsEnabled = FrameButtonsEnabled,
         BackgroundPreviewInput = BackgroundPreviewInput,
         TwoFingerModifiers = TwoFingerModifiers,

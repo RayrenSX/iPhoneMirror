@@ -58,6 +58,7 @@ public partial class MainWindow
         var held = Enumerable.Range(8, 248)
             .Where(key => key is not (0x10 or 0x11 or 0x12) && _isPhysicalKeyboardKeyDown(key))
             .ToHashSet();
+        _imeHeldGameKeys.IntersectWith(held);
         if (healthy)
         {
             // A live hook can also miss a key-up. Renewing it alone leaves

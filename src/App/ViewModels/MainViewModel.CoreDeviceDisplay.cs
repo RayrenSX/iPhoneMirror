@@ -15,6 +15,13 @@ internal sealed partial class MainViewModel
     private bool UsesCoreDeviceProjection(string udid) =>
         _sessions.Get(udid) is { IsStopping: false, ExternalCapture: CoreDeviceCaptureFeed };
 
+    // This bridge carries both input and video. Its lifetime belongs to the mirror,
+    // including the interval before the decoder feed has been attached.
+    internal bool ProjectionManagesWirelessControl(string? udid) => udid is not null &&
+        (_sessions.Get(udid)?.ExternalCapture is CoreDeviceCaptureFeed ||
+         (IsSessionLifecycleOperationInProgress(udid) && Devices.Any(device =>
+             device.IsPairedNetwork && DeviceViewModel.UdidEquals(device.Udid, udid))));
+
     private async Task<bool> StartPairedNetworkSessionAsync(DeviceViewModel device, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();

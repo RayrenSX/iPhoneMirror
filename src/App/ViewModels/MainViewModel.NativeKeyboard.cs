@@ -10,6 +10,12 @@ internal sealed partial class MainViewModel
     private string? _nativeKeyboardStatusKey;
     private RelayCommand? _toggleNativeKeyboardCommand;
 
+    public bool UseComputerIme
+    {
+        get => (Application.Current as App)?.UpdateSettings.UseComputerIme ?? false;
+        set => SaveInteraction(s => s.UseComputerIme, (s, v) => s.UseComputerIme = v, value);
+    }
+
     public bool ShowNativeKeyboard => (Application.Current as App)?.UpdateSettings.ShowNativeKeyboard ?? true;
     private bool SelectedInputIsIndigo => SelectedDevice is { } device &&
         GetReadyUsbControlBridge(device.Udid)?.AuthMode == "indigo";

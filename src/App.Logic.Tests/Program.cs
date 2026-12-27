@@ -858,6 +858,7 @@ const string deviceFullScreenException = "!(_isFullScreen && !_viewModel.IsMedia
 Equal(true,
     keyboardFocusSource.Contains(
         "private bool IsMainKeyboardEditorFocused() =>\n" +
+        "        _imeHost?.HasFocus != true &&\n" +
         "        (MainPreviewHost.WindowHandle == 0 || _keyboardFocusedWindow() != MainPreviewHost.WindowHandle) &&\n" +
         "        (IsRightWorkspacePanelVisible || Keyboard.FocusedElement is TextBoxBase or PasswordBox or ComboBox or ButtonBase or Slider);",
         StringComparison.Ordinal) &&
@@ -870,7 +871,7 @@ Equal(true,
     keyboardRoutingSource.Contains(
         "(_keyboardForegroundWindow() == _windowSource?.Handle && !IsMainKeyboardEditorFocused())",
         StringComparison.Ordinal),
-    "text entries keep blocking ordinary local shortcuts, device typing and ownership reset");
+    "ordinary text entries still block local shortcuts and device typing, and reset ownership; the IME host is exempt");
 Equal(true,
     keyboardFocusSource.Split(deviceFullScreenException).Length == 2 &&
     keyboardFocusSource.IndexOf(deviceFullScreenException, StringComparison.Ordinal) >

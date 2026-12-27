@@ -117,6 +117,10 @@ Target the window directly with left-button down, move and up messages or native
 
 Select the device and start **Wired control** or **Wireless control**. Follow the status-window prompts and wait for the ready state. The first DDI preparation can take minutes. Universal HID supports the mouse, keyboard, key mapping, and up to five concurrent touch contacts. On supported devices, reverse-control settings can show or hide the phone's keyboard.
 
+For local composition, enable **Settings → Control → Keyboard and shortcuts → Use the PC input method** (off by default). With wired or wireless Universal HID that supports paste, click a text field on the device and choose a candidate on the PC. Only committed text is pasted. This may replace the device clipboard. Avoid typing passwords.
+
+Under **Configure shortcuts → More settings shortcuts → Add setting shortcut**, choose **Toggle PC input method**, press a keyboard shortcut or mouse side button in the capture field and save. Key mapping takes priority by default. Press the shortcut to pause mapping and release the camera, then press it again to restore mapping and the previous camera lock. Leaving the preview cancels temporary typing. Press `F2` to lock the camera again after returning.
+
 Mirract shows the preparation prompt up to three times per device across manual wired and wireless starts. The count survives restarts. Cancelling stops that attempt and counts as one display. Automatic connections and recovery skip the prompt without using a turn. Binding, trust and Developer Mode checks still apply after the third prompt.
 
 On iOS or iPadOS 27 and later, select a bound device and open **Settings → Control → Wired and wireless input**. **Automatic** is the default. Click **!** next to the heading to compare camera behavior, auto-lock, gestures, keyboard, clipboard and fallback behavior. The table highlights your selection without switching modes. Mirract saves one preference per device across USB and Wi-Fi. Select **Reconnect control** to apply it during an active session or wait until the next start. Automatic recovery retains the current session's choice.
@@ -286,6 +290,8 @@ Maximizing the main window uses the current monitor’s work area and keeps the 
 Choose **Preview window** to move the selected device's picture into a separate window. The same button changes to **Back to main window**. Click it again or use the button in the main preview area to bring the picture back while mirroring continues. `Ctrl+Shift+P` also switches between the two windows.
 
 With reverse control off and the window unlocked, drag the picture to move the window or drag an edge to resize it. With reverse control on, hold `Alt` and drag the picture. This also moves a locked window without resizing or unlocking it. Wired and wireless control still send gestures at the top of the picture to the phone.
+
+Choose **Window → Lock window** to keep the window size unchanged when the device rotates. With automatic placement or the last layout, unlocking resizes the window to match the current orientation. Wired and wireless touch control remain available after unlocking.
 
 The context menu includes rotation, mute, topmost, position locking, borders, opacity, and reverse control. `F11` or `Alt+Enter` toggles full screen. `Esc` exits.
 

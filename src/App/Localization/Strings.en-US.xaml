@@ -2019,7 +2019,7 @@ Pair, select and save.</system:String>
     <system:String x:Key="SettingsApplyBluetoothSensitivity">Apply sensitivity</system:String>
     <system:String x:Key="SettingsGroupPendingHint">This group has unapplied changes.</system:String>
     <system:String x:Key="SettingShortcutsTitle">More settings shortcuts</system:String>
-    <system:String x:Key="SettingShortcutsDescription">Set shortcuts for independent previews. Recording, screenshots, full screen and clipboard switches also work in the main window. Clipboard preferences apply to all devices.</system:String>
+    <system:String x:Key="SettingShortcutsDescription">Set shortcuts for independent previews. Recording, screenshots, full screen, PC input and clipboard switches also work in the main window. Clipboard preferences apply to all devices.</system:String>
     <system:String x:Key="SettingShortcutsRecording">Start or stop recording</system:String>
     <system:String x:Key="SettingShortcutsMuteWindow">Toggle window mute</system:String>
     <system:String x:Key="SettingShortcutsSetting">Setting</system:String>
@@ -2403,6 +2403,13 @@ Pair, select and save.</system:String>
     <sys:String x:Key="ControlCapabilitiesBluetoothFormat">The Bluetooth pointer and keyboard are available for {0}. This connection does not support touch gestures or a shared clipboard.</sys:String>
     <sys:String x:Key="ControlCapabilitiesPointerFormat">The Bluetooth pointer is available for {0}. The phone has not connected its keyboard input. Touch gestures and clipboard sharing are unavailable over Bluetooth.</sys:String>
     <sys:String x:Key="ControlCapabilitiesPausedFormat">Bluetooth input is paused for {0}. Resume to use its connected pointer or keyboard. Bluetooth does not support touch gestures or a shared clipboard.</sys:String>
+    <sys:String x:Key="UseComputerIme">Use the PC input method</sys:String>
+    <sys:String x:Key="ComputerImeDescription">Compose on the PC and paste via the device clipboard. Avoid typing passwords. Key mapping pauses this mode. Assign a shortcut to switch temporarily.</sys:String>
+    <sys:String x:Key="ComputerImeShortcut">Toggle PC input method</sys:String>
+    <sys:String x:Key="ComputerImeOn">PC input method</sys:String>
+    <sys:String x:Key="ComputerImeOff">Direct device keyboard</sys:String>
+    <sys:String x:Key="ComputerImeMappingRestored">Key mapping restored</sys:String>
+    <sys:String x:Key="ComputerImeUnavailable">Text paste requires wired or wireless control with clipboard support.</sys:String>
     <sys:String x:Key="NativeKeyboardDescription">Show or hide the phone keyboard on wired or wireless control connections that support computer keyboard input.</sys:String>
     <sys:String x:Key="ClipboardAutoSyncToWindows">Sync copied phone text to Windows automatically</sys:String>
     <sys:String x:Key="ClipboardManualSyncHint">When off, focus the preview and press Ctrl+C to copy from a device with keyboard control.</sys:String>
