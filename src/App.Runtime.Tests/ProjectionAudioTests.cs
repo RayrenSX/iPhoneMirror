@@ -281,6 +281,8 @@ internal static partial class Program
                 app.RefreshInterfaceDescriptionVisibility(hidden: false);
                 AssertRouteHint("ProjectionAudioAirPlayHint", Visibility.Visible);
                 app.RefreshInterfaceDescriptionVisibility(hidden: true);
+                CheckPreviewAudioPersistence(app, store, vm, wired, wireless, volume,
+                    Control<Slider>(mainControls, "VolumeSlider"));
                 Select(null);
                 AssertRouteHint("StatusWaitingDevice", Visibility.Visible);
                 InteractionAssert(!route.IsEnabled && !buffer.IsEnabled && obsPanel.IsVisible && floatingObsPanel.IsVisible,
@@ -302,6 +304,62 @@ internal static partial class Program
             CloseWorkspaceTestWindow(main);
             app.Shutdown();
         }
+    }
+
+    private static void CheckPreviewAudioPersistence(App app, UpdateSettingsStore store, MainViewModel vm,
+        DeviceViewModel wired, DeviceViewModel wireless, Slider floating, Slider main)
+    {
+        var sessions = (DeviceSessionManager)KeyboardField(vm, "_sessions");
+        var legacy = new DeviceCaptureState { Udid = wired.Udid, PlayAudio = false };
+        new DeviceVideoPreferences(0, 0, 60, DecoderPreference.Auto).Apply(legacy);
+        InteractionAssert(legacy.Volume == 100 && !legacy.PlayAudio,
+            "Old preferences must retain the default volume and secondary-window mute policy.");
+        app.IsUiPreviewMode = false;
+        try
+        {
+            KeyboardCall(vm, "SetSelectedDevice", wired, false);
+            floating.Value = 33;
+            floating.Value = 12.5;
+            vm.PlayAudio = false;
+            InteractionAssert(main.Value == 12.5, "Both settings windows must reflect the last slider value.");
+            KeyboardCall(vm, "SetSelectedDevice", wireless, false);
+            InteractionAssert(vm.PlaybackVolume == 100 && vm.PlayAudio,
+                "A new sender must not inherit another device's low volume or mute.");
+            main.Value = 0;
+            vm.PlayAudio = false;
+            vm.PlayAudio = true;
+            var immediate = MainViewModel.CreateWirelessDeviceState(wireless, true);
+            InteractionAssert(immediate.Volume == 0 && immediate.PlayAudio,
+                "An immediate reconnect must retain zero volume independently of mute.");
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(600));
+            var saved = store.Load();
+            InteractionAssert(saved.DeviceVideoPreferences[wired.Udid] is
+                { PlaybackVolume: 12.5, PlayAudio: false, AudioBuffer: ProjectionAudioBuffer.Low, UsbVolumeButtons: true } &&
+                saved.DeviceVideoPreferences[wireless.Udid] is { PlaybackVolume: 0, PlayAudio: true },
+                "Changing devices during a slider save must preserve both devices and unrelated settings.");
+
+            main.Value = 18.75;
+            vm.PlayAudio = false;
+            KeyboardCall(vm, "FlushPreviewAudioSettings");
+            app.RestoreUpdateSettings(store.Load());
+            sessions.Remove(wireless.Udid);
+            sessions.Remove(wired.Udid);
+            KeyboardCall(vm, "SetSelectedDevice", wired, false);
+            InteractionAssert(vm.PlaybackVolume == 12.5 && !vm.PlayAudio &&
+                main.Value == 12.5 && floating.Value == 12.5, "USB preferences did not survive reload.");
+            sessions.Remove(wired.Udid);
+            var independent = (DeviceCaptureState)KeyboardCall(vm, "GetOrCreateIndependentDeviceState", wired)!;
+            InteractionAssert(independent.Volume == 12.5 && !independent.PlayAudio,
+                "Independent and CoreDevice starts must restore the device's playback preferences.");
+            var reconnect = MainViewModel.CreateWirelessDeviceState(wireless, true);
+            InteractionAssert(reconnect.Volume == 18.75 && !reconnect.PlayAudio,
+                "AirPlay must restore the final slider and mute changes on shutdown.");
+            app.RestoreUpdateSettings(saved);
+            var second = MainViewModel.CreateWirelessDeviceState(wireless, false);
+            InteractionAssert(!second.PlayAudio && DeviceVideoPreferences.From(second).PlayAudio == true,
+                "Muting a secondary sender automatically must not overwrite its explicit preference.");
+        }
+        finally { app.IsUiPreviewMode = true; }
     }
 
     private static void PlaceOnReviewScreen(Window window, string title)

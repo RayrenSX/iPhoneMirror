@@ -2,11 +2,40 @@ using IPhoneMirror.App.Interop;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
+using System.Windows.Threading;
 
 namespace IPhoneMirror.App.ViewModels;
 
 internal sealed partial class MainViewModel
 {
+    private DispatcherTimer? _previewAudioSaveTimer;
+
+    private void RememberPreviewAudio(DeviceCaptureState state, bool? playAudio = null)
+    {
+        if (_disposed || System.Windows.Application.Current is not App app) return;
+        state.PreferredPlayAudio = playAudio ?? state.PreferredPlayAudio;
+        // Make reconnects see the latest value immediately, but coalesce slider writes.
+        var preferences = app.UpdateSettings.DeviceVideoPreferences;
+        preferences[state.Udid] = preferences.TryGetValue(state.Udid, out var saved)
+            ? saved with { PlaybackVolume = state.Volume, PlayAudio = state.PreferredPlayAudio }
+            : DeviceVideoPreferences.From(state);
+        if (_previewAudioSaveTimer is null)
+        {
+            _previewAudioSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            _previewAudioSaveTimer.Tick += (_, _) => FlushPreviewAudioSettings();
+        }
+        _previewAudioSaveTimer.Stop();
+        _previewAudioSaveTimer.Start();
+    }
+
+    private void FlushPreviewAudioSettings()
+    {
+        if (_previewAudioSaveTimer is not { IsEnabled: true }) return;
+        _previewAudioSaveTimer.Stop();
+        if (System.Windows.Application.Current is App app && !app.SaveUpdateSettings())
+            SetSettingsStatus("SetupSaveFailed");
+    }
+
     public bool CanConfigureProjectionAudio => SelectedDevice is { IsMediaCast: false } &&
         CurrentDeviceSession is not ({ IsStarting: true } or { IsStopping: true });
 
@@ -125,6 +154,7 @@ internal sealed partial class MainViewModel
             var result = InvokeDeviceSetting(() => _core.SetDeviceAudioVolume(handle, volume / 100));
             if (!result.Success) return;
             state.Volume = volume;
+            RememberPreviewAudio(state);
             if (!ReferenceEquals(CurrentDeviceSession, state)) return;
             _playbackVolume = volume;
             OnPropertyChanged(nameof(PlaybackVolume));

@@ -208,6 +208,8 @@ Settings are grouped under **App**, **Projection**, and **Control**. Projection 
 
 **Settings → Projection → Mirroring audio output** offers **Windows** for PC playback. Eligible USB sessions can select **Phone only**. Stop recording or streaming first when it uses the phone's audio. For wireless AirPlay, choose the audio destination on the phone.
 
+On `main`, Mirract remembers the preview volume and mute setting across reconnects and app restarts. USB and CoreDevice share these settings when they use the same device ID. AirPlay saves them separately for each sender ID. The initial volume is 100%. Additional AirPlay senders start muted when another sender is playing.
+
 Choose a lower **Playback buffer** to reduce latency or a higher one if sound breaks up. **Lip sync** can delay the preview briefly to align it with audio.
 
 **USB volume buttons (`main`).** For a trusted USB device, select **Windows** under **Mirroring audio output** and turn on **Use device volume buttons (experimental)**. The switch defaults to off and is saved per device. Each step moves that device’s preview slider by 6.25 percentage points. The iPhone or iPad may show no volume indicator. Mute, Windows master volume, recordings and streams are unaffected.

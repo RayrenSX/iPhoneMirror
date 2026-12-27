@@ -44,6 +44,8 @@ internal sealed class DeviceCaptureState
         ? new((uint)InterpolationFps, (uint)InterpolationMode, InterpolationAdapter,
             InterpolationMode switch { 11 => (uint)DlssMultiplier, 12 => 2U, _ => (uint)InterpolationMultiplier }) : default;
     internal bool PlayAudio { get; set; } = true;
+    // Automatic muting of a secondary preview must not become a user preference.
+    internal bool? PreferredPlayAudio { get; set; }
     internal bool AudioOnDevice { get; set; }
     internal bool SyncAudioPreview { get; set; }
     internal bool UsbVolumeButtons { get; set; }

@@ -1526,7 +1526,11 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                 return;
             }
             _playbackVolume = clamped;
-            if (session is not null) session.Volume = clamped;
+            if (session is not null)
+            {
+                session.Volume = clamped;
+                RememberPreviewAudio(session);
+            }
             OnPropertyChanged();
             AddDiagnosticLog(AppLog.Event("audio_volume_changed",
                 ("source", AppLog.Device(SelectedDevice?.Udid)),
@@ -1582,7 +1586,11 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                 return;
             }
             _playAudio = value;
-            if (session is not null) session.PlayAudio = value;
+            if (session is not null)
+            {
+                session.PlayAudio = value;
+                RememberPreviewAudio(session, value);
+            }
             OnPropertyChanged();
             AddDiagnosticLog(AppLog.Event("audio_enabled_changed",
                 ("source", AppLog.Device(SelectedDevice?.Udid)),
@@ -5031,18 +5039,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             var playAudio = !_sessions.Entries.Any(pair =>
                 DeviceViewModel.IsWirelessUdid(pair.Key) && pair.Value.HasSession &&
                 pair.Value.PlayAudio);
-            var state = existing ?? new DeviceCaptureState
-            {
-                Udid = device.Udid,
-                RenderWidth = 0,
-                RenderHeight = 0,
-                FrameRate = 60,
-                PlayAudio = playAudio,
-                Volume = PlaybackVolume,
-            };
-            if (existing is null && Application.Current is App app &&
-                app.UpdateSettings.DeviceVideoPreferences?.TryGetValue(device.Udid, out var saved) == true)
-                saved?.Apply(state);
+            var state = existing ?? CreateWirelessDeviceState(device, playAudio);
             _sessions.Set(state);
             AddDiagnosticLog(AppLog.Event("wireless_session_create_begin",
                 ("device", AppLog.Device(device.Udid)),
@@ -6837,6 +6834,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         if (!result.Success) return result;
 
         state.PlayAudio = enabled;
+        RememberPreviewAudio(state, enabled);
         if (DeviceViewModel.UdidEquals(SelectedDevice?.Udid, udid))
         {
             Set(ref _playAudio, enabled, nameof(PlayAudio));
@@ -7887,6 +7885,16 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             adjustments.Message);
     }
 
+    internal static DeviceCaptureState CreateWirelessDeviceState(DeviceViewModel device, bool playAudio)
+    {
+        var state = new DeviceCaptureState { Udid = device.Udid };
+        if (Application.Current is App app && app.UpdateSettings.DeviceVideoPreferences?.TryGetValue(device.Udid, out var saved) == true)
+            saved?.Apply(state);
+        // A second sender starts silent even if it normally plays on its own.
+        if (!playAudio) state.PlayAudio = false;
+        return state;
+    }
+
     private DeviceCaptureState GetOrCreateIndependentDeviceState(DeviceViewModel device)
     {
         if (_sessions.TryGet(device.Udid, out var state)) return state;
@@ -7918,8 +7926,6 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             RenderWidth = SelectedResolutionPreset.Width,
             RenderHeight = SelectedResolutionPreset.Height,
             FrameRate = SelectedFrameRate,
-            PlayAudio = PlayAudio,
-            Volume = PlaybackVolume,
         };
         if (Application.Current is App app && app.UpdateSettings.DeviceVideoPreferences?.TryGetValue(device.Udid, out var saved) == true)
             saved?.Apply(state);
@@ -9259,6 +9265,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         foreach (var window in _imageSettingsWindows.Values.ToArray())
             window.CloseForShutdown();
         _imageSettingsWindows.Clear();
+        FlushPreviewAudioSettings();
         _disposed = true;
         _shutdownCancellation.Cancel();
         var monitors = _usbVolumeMonitors.Values.ToArray();
