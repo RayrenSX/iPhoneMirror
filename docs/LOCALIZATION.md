@@ -1,6 +1,12 @@
 # 本地化维护
 
-当前界面支持简体中文、繁体中文（香港）、繁體中文（台灣）、English 和日本語；在「设置 → 应用」选择语言，也可跟随系统。用户操作见[使用指南](USER_GUIDE.md)。
+主程序和驱动管理器支持简体中文、繁體中文（香港）、繁體中文（台灣）、English、日本語和 Español。在「设置 → 应用」选择语言，也可跟随系统。用户操作见[使用指南](USER_GUIDE.md)。
+
+## 语言范围
+
+- 主程序、驱动管理器、安装器和[推流验证页面](../tools/srs-lab/README.md)覆盖 `zh-CN`、`zh-HK`、`zh-TW`、`en-US`、`ja-JP`、`es-ES`。界面测试的语言列表见 [SupportedUiCultures](../src/SharedUI/Services/SupportedUiCultures.cs)。
+- [项目网站](../website/README.md)使用简体中文、通用繁体中文、英语和日语。网站的 `zh-Hant` 与应用中独立维护的香港和台灣资源分开管理。
+- [发布说明](releases/README.md)使用英文正文和四份译文。西班牙语界面目前显示英文更新说明。文件名和回退规则见[开发指南](DEVELOPMENT.md)。
 
 ## 修改入口
 
@@ -23,7 +29,10 @@
 ```powershell
 ./scripts/verify_localization.ps1
 python -X utf8 scripts/audit_localization.py --summary
+./scripts/verify_localization_surfaces.ps1
 ```
+
+`verify_localization_surfaces.ps1` 还会测试清理工具和验证网页，准备 Inno Setup 并检查安装器语言文件。首次运行需要联网下载缺少的依赖。
 
 需要逐键对照表时再生成，报告位于忽略的 `work/diagnostics/localization/LOCALIZATION-AUDIT.md`，不作为现行说明提交：
 
@@ -31,4 +40,4 @@ python -X utf8 scripts/audit_localization.py --summary
 python -X utf8 scripts/audit_localization.py --write-report --summary
 ```
 
-静态校验覆盖资源完整性、格式和引用，不能证明翻译自然或页面可读。修改界面文字后，还需按[开发指南](DEVELOPMENT.md#测试入口与覆盖范围)执行相关运行时检查，在五种语言、浅深主题和长文本场景查看截断、重叠与键盘访问。
+静态校验覆盖资源完整性、格式和引用，不能证明翻译自然或页面可读。修改界面文字后，还需按[开发指南](DEVELOPMENT.md#测试入口与覆盖范围)执行相关运行时检查，在六种语言、浅深主题和长文本场景查看截断、重叠与键盘访问。

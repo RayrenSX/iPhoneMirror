@@ -77,7 +77,9 @@ installation, registry filter mutation and rollback behavior live in
   thread.
 - Preserve low-latency behavior: do not add unbounded frame or audio queues.
 - Keep Simplified Chinese, Traditional Chinese (Hong Kong), Traditional
-  Chinese (Taiwan), English, and Japanese resource keys in sync.
+  Chinese (Taiwan), English, Japanese, and Spanish resource keys in sync.
+  Check the [localization guide](docs/LOCALIZATION.md) for regional terms and the
+  separate language sets used by the updater and the website.
 - Update the README, user guide, architecture/protocol notes, or release notes
   when a user-visible workflow, dependency, port, or output format changes.
 - Link new documentation from the [index](docs/en/README.md), its archive, or the

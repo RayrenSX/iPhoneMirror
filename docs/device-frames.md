@@ -75,7 +75,7 @@ GPU rendering uses the original premultiplied artwork plus a separate screen mas
 
 - `dotnet build src/App.Runtime.Tests -c Release`
 - Run the built runtime test executable with `--phone-frame work/phone-frame-review` for color/model matching, metadata preservation, fallback behavior, screen/pointer geometry in four rotations, mask hit testing, and switch rollback.
-- Run it with `--settings-categories work/phone-frame-settings-review` for actual main/floating color synchronization, persisted manual/automatic selection, failed-save rollback, live language refresh and the five-language/two-theme settings review.
+- Run it with `--settings-categories work/phone-frame-settings-review` for actual main/floating color synchronization, persisted manual/automatic selection, failed-save rollback, live language refresh and the settings review across six languages and two themes.
 - Set `IPHONE_MIRROR_FRAME_FIXTURES` to the absolute `work/phone-frame-review` directory, then run `iPhoneMirror.Core.Tests.exe --preview-static-frame-only` for real GPU rendering of 39 device/display profiles (Home button, notch, island, iPad and Duo's two panels), direct/limited passes, cutout pixels, four window rotations, native landscape sources, fullscreen restoration, paused-image redraw and artwork release with paused/empty sources. The test writes portrait/landscape review screenshots of synthetic content; it does not access a phone.
 
 Physical-device comparison is still required before claiming pixel-for-pixel equivalence to a particular phone's live orientation, color and display mode.

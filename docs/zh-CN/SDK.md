@@ -2,7 +2,7 @@
 
 [文档索引](../README.md) · [English SDK guide](../../sdk/python/README.md)
 
-需要 Python 3.10 或更新版本。在 Mirract 中启用本地自动化 API，把地址和密钥传给 SDK 或 MCP 客户端。 [本地自动化 API](AUTOMATION.md)
+需要 Python 3.10 或更新版本。[开发版扩展](#开发版扩展)对应 `main`，使用发布版时可先在运行中的应用上查看 `/api/v1/openapi.json`。在 Mirract 中启用本地自动化 API，把地址和密钥传给 SDK 或 MCP 客户端。 [本地自动化 API](AUTOMATION.md)
 
 ```powershell
 python -m pip install -e ./sdk/python

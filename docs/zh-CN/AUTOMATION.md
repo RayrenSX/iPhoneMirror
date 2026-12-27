@@ -6,6 +6,8 @@
 
 ## 访问接口
 
+[PowerShell 与 curl 请求示例](../api/curl-example.md) · [Python 请求示例](../api/python-example.py) · [Python SDK 与 MCP](SDK.md)
+
 - 在浏览器打开 `http://127.0.0.1:17890/api/docs`，查看当前运行版本的接口说明。
 - OpenAPI 地址为 `http://127.0.0.1:17890/api/v1/openapi.json`。
 - 设备接口请求通过 `X-API-Key` 发送密钥。不要把密钥放入网址或公开日志。
@@ -19,10 +21,10 @@
 
 使用 `X-API-Key` 请求头订阅 `GET /api/v1/events`。密钥需要 `device.read` 权限，无需取得控制租约。若当前版本的 OpenAPI 未列出此接口，可查询设备状态中的 `capturing` 字段。
 
-将密钥放在本机环境变量 `MIRRACT_API_KEY` 中，在 PowerShell 运行以下命令。
+将密钥放在 SDK 和请求示例共用的环境变量 `IPHONEMIRROR_API_KEY` 中，在 PowerShell 运行以下命令。
 
 ```powershell
-curl.exe -N -H "X-API-Key: $env:MIRRACT_API_KEY" http://127.0.0.1:17890/api/v1/events
+curl.exe -N -H "X-API-Key: $env:IPHONEMIRROR_API_KEY" http://127.0.0.1:17890/api/v1/events
 ```
 
 服务以 SSE（`text/event-stream`）持续发送事件。每条包含编号、事件名和 JSON 数据，时间使用 UTC。

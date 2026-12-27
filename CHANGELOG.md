@@ -7,6 +7,9 @@ All notable changes to Mirract, formerly iPhoneMirror, are documented here. The 
 
 ### Added
 
+- Compose text with the Windows input method when using wired or wireless Universal HID with paste support. This option is off by default. A configurable keyboard shortcut or mouse side button temporarily pauses key mapping and releases mouse look. Toggle again in the same preview to restore both. Pasting can overwrite the device clipboard.
+- With USB mirroring and Windows playback, you can optionally use the device volume buttons to adjust preview volume on compatible devices.
+- Expanded the local Automation API, Python SDK and MCP tools with additional gestures, screen queries, session events and device file operations.
 - Experimental local ZIP import for an optional third-party DLSS frame generation proxy. It is disabled by default, requires confirmation and a restart, and is not bundled with Mirract.
 
 ### Changed
@@ -15,6 +18,9 @@ All notable changes to Mirract, formerly iPhoneMirror, are documented here. The 
 
 ### Fixed
 
+- Keep CoreDevice mirroring active when toggling wireless control on the same device.
+- Restore wired and wireless touch input after unlocking an independent preview window.
+- Keep DLSS from lowering its multiplier solely because a newer source frame arrived. Recovery after sustained overload now raises the multiplier in steps.
 - If initialization of the optional third-party DLSS proxy is interrupted unexpectedly, the next launch skips the proxy and restores native mode without removing the imported ZIP. Re-enabling it requires an explicit action and restart.
 - DLSS automatic display refresh matching now selects a whole multiplier for the current monitor and bypasses generation when the input already meets or nears its refresh rate, except when opt-in 90 FPS streaming needs generated frames. Manual multipliers and preview-following recording are retained.
 

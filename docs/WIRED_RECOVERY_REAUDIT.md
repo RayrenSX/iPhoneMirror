@@ -14,7 +14,7 @@
 
 用户已澄清：**看到错误之后才插拔设备**。后续插拔不能解释最初故障。
 
-历史最早明确错误：2026-09-29 13:00:18.352 UTC，`send_failed / ConnectionResetError`；检测和 Recovering 转换存在。9 月 30 日的旧实现刷新后清除了已发现的键盘服务 512，随后重复注册失败，又复用了失效 Lockdown/RSD。完整历史证据及调用图见 `docs/WIRED_RECOVERY_FIX.md`，该文的通过结论仅属于第一轮测试。
+历史最早明确错误：2026-09-29 13:00:18.352 UTC，`send_failed / ConnectionResetError`；检测和 Recovering 转换存在。9 月 30 日的旧实现刷新后清除了已发现的键盘服务 512，随后重复注册失败，又复用了失效 Lockdown/RSD。完整历史证据及调用图见[当时的首轮报告](https://github.com/RayrenSX/iPhoneMirror/blob/7380f80acd42955b6e62e974a65288b1d5f5d45d/docs/WIRED_RECOVERY_FIX.md)，该文的通过结论仅属于第一轮测试。
 
 本轮失败时间（北京时间）：
 

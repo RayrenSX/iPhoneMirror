@@ -2,7 +2,7 @@
 
 [文档索引](README.md) · [English architecture guide](en/ARCHITECTURE.md)
 
-本页描述本地 main 的 v1.8.5 实现。构建与测试见[开发指南](DEVELOPMENT.md)。版本范围见[1.8.5 发布说明](releases/v1.8.5.zh-CN.md)。
+本页描述 `main` 的模块边界。构建与测试见[开发指南](DEVELOPMENT.md)。安装包的功能范围见[正式版与预览版说明](zh-CN/RELEASE_NOTES.md)。
 
 ## 数据流
 
@@ -171,7 +171,7 @@ src/DriverInstaller (独立 WPF/.NET EXE)
 | 桥接 stdin | `iphoneMirror.touch.v2` | 4 字节 LE 长度（不含前缀）+ UTF-8 JSON；当前 Python 上限 4 MiB |
 | 桥接 stdout | JSON Lines，`ready.protocol=2` | 生命周期、能力、设备身份与恢复事件；不是二进制长度前缀 |
 | 桥接运行时清单 | schema `1` | `iUsbBridge.runtime.json`，用于文件布局/完整性校验，与输入协议版本不同 |
-| 本地 Automation API | HTTP `/api/v1` | 默认关闭，启用后只监听 `127.0.0.1:17890`；鉴权、控制租约和设备管理见[接口文档](api/README.md) |
+| 本地 Automation API | HTTP `/api/v1` | 默认关闭，启用后只监听 `127.0.0.1`，端口可配置，默认为 `17890`；鉴权、控制租约和设备管理见[接口文档](api/README.md) |
 
 修改契约时同步发送端、接收端、版本检查和回归测试，详见[桥接协议](USB_TOUCH_BRIDGE_USAGE.md)。
 
@@ -190,6 +190,8 @@ src/DriverInstaller (独立 WPF/.NET EXE)
   不共享设备会话或播放界面状态；
 - 无线停止事件和父进程句柄用于在退出时回收后台宿主。
 
+在 `main` 中，[已配对无线投屏](PAIRED_WIRELESS_DISCOVERY.md)和同一设备的无线反控可以共用 CoreDevice 连接。投屏会话管理连接的生命周期。投屏启动和运行期间，窗口和快捷键均不能单独切换这条共享连接。AirPlay 镜像和独立反控各自建立连接。
+
 ## OBS 与输出路线
 
 1. Window Capture：当前最简单的本地方案，使用按设备命名的干净独立窗口；
@@ -198,7 +200,7 @@ src/DriverInstaller (独立 WPF/.NET EXE)
    普通用户随后即可启动；摄像头只提供视频；
 4. 共享纹理/Spout 或 OBS source plugin：仍是可评估的低拷贝优化，不属于当前公开接口。
 
-当前直播页允许显式选择麦克风，与来源 PCM 混音；默认关闭。录制页没有麦克风选择入口。
+录制和直播可分别选择电脑麦克风，默认关闭。启用后，FFmpeg 将麦克风音频和设备 PCM 混入对应的输出。此设置不会将电脑麦克风传给设备上的 App。
 缺少可用音频管线时不能启用麦克风混音，虚拟摄像头仍只发布视频。
 
 ## 安全与发布

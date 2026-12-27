@@ -4,10 +4,10 @@ This folder provides a loopback media server and an operational browser page
 for verifying Mirract recording, RTMP, SRT, WHIP/WebRTC, WHEP playback,
 and the Windows virtual camera.
 
-The dashboard follows the browser language (English, Simplified Chinese, or
-Traditional Chinese) and the system light/dark or high-contrast appearance.
-For a language preview, append `?lang=en-US`, `?lang=zh-CN`, or `?lang=zh-HK`
-to the dashboard URL. Protocol names, device names, and raw server errors remain
+The dashboard follows the browser language and the system light/dark or
+high-contrast appearance. To preview a translation, append `?lang=` and one of
+`en-US`, `zh-CN`, `zh-HK`, `zh-TW`, `ja-JP`, or `es-ES` to the dashboard URL.
+For example, `?lang=zh-TW` selects the Taiwan translation. Protocol names, device names, and raw server errors remain
 unchanged.
 
 Prerequisites:

@@ -22,7 +22,7 @@
   <a href="#download">Download</a> · <a href="#quick-start">Quick start</a> · <a href="#control-methods-and-requirements">Control requirements</a> · <a href="#build-from-source">Build</a> · <a href="docs/en/USER_GUIDE.md">User guide</a> · <a href="docs/en/DONATE.md">Support</a>
 </p>
 
-<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.es.md">Español</a></p>
+<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ja.md">日本語</a> · <a href="README.es.md">Español</a></p>
 
 ![Mirract main window](docs/images/user-guide/mirract-main.jpg)
 
@@ -53,11 +53,11 @@ Join our QQ group to share your experience, ask questions, and discuss feature i
 
 ## Quick start
 
-The steps below cover [Mirract 1.8.5](docs/en/RELEASE_NOTES.md).
+The steps below cover [Mirract 1.8.5](docs/releases/v1.8.5.md).
 
 ### First launch: complete the setup wizard
 
-On your first launch, follow the setup wizard to choose your preferences and connection method, complete the prompted driver checks and device binding, and save your display settings. Configure the control method you intend to use. If you skip a step, reopen the wizard from Settings to finish it later. [Setup guide](docs/en/USER_GUIDE.md#first-launch-and-setup)
+On your first launch, follow the setup wizard to choose your preferences and connection method, complete the prompted driver checks and device binding, and save your display settings. Configure the control method you intend to use. To finish a skipped step, stop active mirroring and control sessions, then choose **Settings → App → First run setup · Run again**. [Setup guide](docs/en/USER_GUIDE.md#first-launch-and-setup)
 
 After setup, use one of the connection methods below.
 
@@ -90,8 +90,10 @@ Mirroring and control are configured separately. **A working mirror does not gua
 ### Bluetooth control
 
 - **Computer**: Windows 10 1809 or later, with a Bluetooth adapter and driver supporting BLE Peripheral role. Ordinary Bluetooth connectivity alone is not sufficient.
-- **Phone or tablet**: A system supporting AssistiveTouch mouse / keyboard input. Enable **Settings → Accessibility → Touch → AssistiveTouch**, then complete HID pairing and device binding as prompted.
+- On **iPhone**, turn on **Settings → Accessibility → Touch → AssistiveTouch**. On **iPad**, you can skip this step. Follow the prompts on either device to complete HID pairing and device binding.
 - **How it differs**: Does not depend on the 17.4 threshold above, Developer Mode, or a DDI; no extra phone app or jailbreak is needed. It provides pointer and keyboard input, without true multi-touch or key mapping. [Bluetooth setup and compatibility](docs/en/USER_GUIDE.md#bluetooth-control)
+
+> **Development builds only.** On `main`, you can [use the PC input method](docs/en/USER_GUIDE.md#reverse-control) with wired or wireless Universal HID and assign a keyboard shortcut or mouse side button to switch temporarily.
 
 ## What you can do
 

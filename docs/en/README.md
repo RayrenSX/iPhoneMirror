@@ -2,10 +2,11 @@
 
 [English README](../../README.en.md) · [简体中文文档](../README.md)
 
-These guides cover Mirract 1.8.5 and the 1.8.6-pre3 preview. [Release notes](RELEASE_NOTES.md)
+See the [release notes](RELEASE_NOTES.md) for Mirract 1.8.5 stable and 1.8.6-pre3 preview. Features marked `main` require a development build that includes the corresponding [unreleased changes](../../CHANGELOG.md#unreleased).
 
 | Topic | Guide |
 | --- | --- |
+| Download and quick start | [English](../../README.en.md) · [简体中文](../../README.zh-CN.md) · [繁體中文（香港）](../../README.zh-HK.md) · [繁體中文（台灣）](../../README.zh-TW.md) · [日本語](../../README.ja.md) · [Español](../../README.es.md) |
 | Install, connect, and start mirroring | [User guide](USER_GUIDE.md) · [First launch](USER_GUIDE.md#first-launch-and-setup) |
 | Control a phone or configure key mapping | [Reverse control](USER_GUIDE.md#reverse-control) · [Key mapping](USER_GUIDE.md#key-mapping) |
 | Manage windows, record, stream, or use OBS | [Independent windows](USER_GUIDE.md#independent-windows-and-full-screen) · [Recording, streaming, and OBS](USER_GUIDE.md#recording-streaming-and-obs) |

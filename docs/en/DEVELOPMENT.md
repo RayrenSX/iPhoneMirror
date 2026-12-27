@@ -50,7 +50,7 @@ When packaging an isolated local build, pass its `build.ps1 -OutputRoot` directo
 
 Verify the final ZIP by extracting it to a separate folder and checking the files, versions, and startup. Verify the final Setup with installation, startup, upgrade, removal, and reinstall in an isolated test environment. Check USB, AirPlay, control and reconnection on suitable devices when those behaviors change. Report the scope of each result without treating a successful build as a device test.
 
-Each release tag contains five files in `docs/releases`. Put the English body in `v<version>.md` and use `.zh-CN`, `.zh-HK`, `.zh-TW`, and `.ja-JP` before `.md` for translations. GitHub Releases displays the English body and asset table with a link to the Simplified Chinese notes. The release metadata carries the authored notes for all five interface languages. The updater selects the current language directly from that response. Older releases use the available original notes when localized notes are unavailable.
+Prepare five files in `docs/releases` for each new tag. Use `v<version>.md` for English and insert `.zh-CN`, `.zh-HK`, `.zh-TW`, or `.ja-JP` before `.md` for translations. GitHub Releases displays the English body and asset table with a link to the Simplified Chinese notes. The [updater](../../src/App/Updater/LocalizedReleaseNotes.cs) selects notes independently of the six UI languages. Spanish uses the English body by default. If Taiwan notes are missing, the updater checks the [embedded Taiwan changelog](../../CHANGELOG.zh-TW.md) before falling back to the available release text.
 
 ## GitHub Actions builds and releases
 

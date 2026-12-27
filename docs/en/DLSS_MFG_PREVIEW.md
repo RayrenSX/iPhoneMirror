@@ -1,6 +1,14 @@
 # DLSS multi-frame generation preview
 
-DLSS uses the decoded source dimensions for inference. Generated preview frames use a static-edge correction to reduce flicker. **Match display refresh rate** selects a whole multiplier and bypasses generation to present source frames directly when the input already meets or nears the display refresh rate; manual ratios go from 2× to 6×. The device, display and GPU load limit the actual rate. Older DLSS components without multi-frame support use at most 2×. FSR remains 2×.
+DLSS uses the decoded source dimensions for inference. Generated preview frames use a static-edge correction to reduce flicker. Components with multi-frame support offer manual targets from 2× to 6×. Older DLSS components and FSR support up to 2×. The device, display and GPU load limit the actual rate.
+
+## Refresh matching and recovery on `main`
+
+**Match display refresh rate** chooses a whole multiplier for the current display. When the input rate approaches or reaches the display refresh rate, Mirract can show the original frames directly. An active **90 FPS streaming with DLSS frames** session keeps a minimum 2× generation target even on a lower-refresh display.
+
+If a new source frame arrives before the preview has shown all intermediate frames, Mirract can skip the remaining ones. Early arrival alone leaves the multiplier ceiling and recovery progress unchanged. Repeated GPU or presentation delays can lower the ceiling. Once the load subsides, the scheduler raises it one step at a time. The [preview scheduler](../../src/Core/src/Renderer/FrameInterpolation.h) defines the thresholds.
+
+For optional third-party ZIP import and recovery after an interrupted initialization, see [GPU frame interpolation](USER_GUIDE.md#gpu-frame-interpolation).
 
 ## Optional preview recording
 
@@ -8,7 +16,7 @@ In **Recording and streaming → Recording**, enable **Follow the DLSS preview**
 
 When the source stays still, the visible preview redraws once a second during recording. The last frame stays on screen until the recording stops, including in video-only files.
 
-The option is off by default. Ordinary recording, streaming and the virtual camera continue to use decoded source frames and keep their existing frame-rate settings.
+The option is off by default. Ordinary recording, streaming and the virtual camera use decoded source frames. The separate [90 FPS streaming option](USER_GUIDE.md#recording-streaming-and-obs) can use time-matched frames from the same device’s DLSS preview. Missing frames fall back to decoded originals or the previous picture. Enabling one option leaves the other unchanged.
 
 ## Offline experimental components
 

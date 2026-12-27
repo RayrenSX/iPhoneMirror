@@ -22,7 +22,7 @@
   <a href="#descarga">Descarga</a> · <a href="#inicio-rápido">Inicio rápido</a> · <a href="#métodos-de-control-y-requisitos">Requisitos de control</a> · <a href="#compilar-desde-el-código-fuente">Compilar</a> · <a href="docs/en/USER_GUIDE.md">Guía de uso</a> · <a href="docs/en/DONATE.md">Apoyar</a>
 </p>
 
-<p align="center"><a href="README.en.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <strong>Español</strong></p>
+<p align="center"><a href="README.en.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ja.md">日本語</a> · <strong>Español</strong></p>
 
 ![Ventana principal de Mirract](docs/images/user-guide/mirract-main.jpg)
 
@@ -53,17 +53,19 @@ Mirract es una herramienta de código abierto para duplicar la pantalla del iPho
 
 ## Inicio rápido
 
-Los siguientes pasos corresponden a [Mirract 1.8.5](docs/en/RELEASE_NOTES.md).
+Los siguientes pasos corresponden a [Mirract 1.8.5](docs/releases/v1.8.5.md).
 
 ### Primer inicio: completa el asistente de configuración
 
-La primera vez que abras la aplicación, sigue el asistente para elegir tus preferencias y el método de conexión, completar las comprobaciones de drivers y la vinculación del dispositivo que se te indiquen, y guardar los ajustes de pantalla. Configura el método de control que vayas a usar. Si omites un paso, vuelve a abrir el asistente desde Ajustes para terminarlo más tarde. [Guía de configuración](docs/en/USER_GUIDE.md#first-launch-and-setup)
+Al iniciar Mirract por primera vez, elige **Español** y el método de conexión en el asistente. Sigue las indicaciones para comprobar los drivers, vincular el dispositivo y guardar los ajustes de pantalla. Configura el método de control que vayas a usar.
+
+Si omites algún paso, detén la duplicación y el control antes de volver a abrir el asistente en **Ajustes → Aplicación → Configuración inicial · Volver a ejecutar**. [Guía de configuración](docs/en/USER_GUIDE.md#first-launch-and-setup)
 
 Después de la configuración, usa uno de los métodos de conexión siguientes.
 
 ### Conectar por USB
 
-1. Abre Mirract, conecta tu iPhone / iPad por USB, desbloquéalo y elige **Confiar en esta computadora**.
+1. Abre Mirract, conecta tu iPhone / iPad por USB, desbloquéalo y toca **Confiar** cuando te pregunte si confías en la computadora.
 2. Si el asistente no preparó los drivers, abre **Drivers** en la barra lateral izquierda e instala los drivers necesarios y el soporte USB de Apple siguiendo las indicaciones.
 3. Selecciona el dispositivo en **Fuentes** y haz clic en **Iniciar duplicación**.
 
@@ -72,7 +74,7 @@ Usa el administrador de drivers incluido para instalar, reparar y quitar drivers
 ### Conectar por AirPlay
 
 1. Conecta la computadora y el iPhone / iPad a la misma red local y deja Mirract abierto.
-2. Abre **Duplicar pantalla** en el Centro de control del teléfono y selecciona el receptor configurado. Su nombre predeterminado es `Mirract AirPlay`.
+2. Abre **Duplicar pantalla** en el Centro de control del iPhone o iPad y selecciona el receptor configurado. Su nombre predeterminado es `Mirract AirPlay`.
 
 Cambia el nombre del receptor y la calidad en **Ajustes → Duplicación → AirPlay inalámbrico**. ¿No aparece el receptor o la pantalla se ve negra? Consulta la [configuración inalámbrica y del firewall](docs/en/USER_GUIDE.md#wireless-airplay).
 
@@ -83,15 +85,17 @@ La duplicación y el control se configuran por separado. **Que la duplicación f
 ### Control táctil por USB / inalámbrico
 
 - **Requiere iOS / iPadOS 17.4 o posterior.** También se necesitan el Modo de desarrollador, una imagen de disco de desarrollador (DDI) compatible y que se valide correctamente el servicio HID del dispositivo. La versión del sistema por sí sola no garantiza la compatibilidad con todos los dispositivos.
-- **Control por USB**: Conecta el cable, desbloquea el dispositivo, elige **Confiar en esta computadora** y sigue las indicaciones de preparación de la aplicación.
+- **Control por cable (USB)**: Conecta el cable, desbloquea el dispositivo, toca **Confiar** y sigue las indicaciones de preparación de la aplicación.
 - **Control inalámbrico**: Empareja el dispositivo y mantenlo accesible en la misma red local. El emparejamiento inicial o la preparación de la DDI pueden requerir una conexión USB. Seleccionar el receptor AirPlay no empareja automáticamente la conexión de control.
 - **Mapeo de teclado**: Solo está disponible con estos dos métodos de control táctil; el modo Bluetooth no lo admite. [Configuración y limitaciones](docs/en/USER_GUIDE.md#usb-and-wi-fi-touch-control) · [Mapeo de teclado](docs/en/USER_GUIDE.md#key-mapping)
 
 ### Control por Bluetooth
 
 - **Computadora**: Windows 10 1809 o posterior, con un adaptador Bluetooth y un driver que admitan el modo periférico BLE. No basta con tener conectividad Bluetooth común.
-- **Teléfono o tableta**: Un sistema que admita la entrada de mouse / teclado con AssistiveTouch. Activa **Ajustes → Accesibilidad → Tocar → AssistiveTouch** y luego completa el emparejamiento HID y la vinculación del dispositivo siguiendo las indicaciones.
+- En el **iPhone**, activa **Ajustes → Accesibilidad → Tocar → AssistiveTouch**. En el **iPad**, omite este paso. En ambos casos, sigue las instrucciones para completar el emparejamiento HID y vincular el dispositivo.
 - **En qué se diferencia**: No depende del requisito de la versión 17.4 anterior, del Modo de desarrollador ni de una DDI; tampoco hace falta instalar otra aplicación en el teléfono ni hacer jailbreak. Ofrece entrada de puntero y teclado, sin multitáctil real ni mapeo de teclado. [Configuración y compatibilidad de Bluetooth](docs/en/USER_GUIDE.md#bluetooth-control)
+
+> **Solo en la versión de desarrollo.** En `main`, el control por cable o inalámbrico con Universal HID permite [usar el método de entrada del PC](docs/en/USER_GUIDE.md#reverse-control) (guía en inglés). Puedes asignar un atajo de teclado o un botón lateral del ratón para cambiar temporalmente.
 
 ## Qué puedes hacer
 
@@ -103,7 +107,7 @@ La duplicación y el control se configuran por separado. **Que la duplicación f
 
 ## Guías y ayuda
 
-Las guías detalladas están principalmente en chino.
+Puedes consultar la guía de uso en [inglés](docs/en/USER_GUIDE.md) o en [chino simplificado](docs/USER_GUIDE.md). Los enlaces de la tabla llevan a la documentación en inglés.
 
 | Lo que quieres hacer | Empieza aquí |
 |---|---|
