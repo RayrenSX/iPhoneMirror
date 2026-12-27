@@ -466,6 +466,7 @@ internal sealed class MultiDevicePreviewManager : IDisposable
                          action => ScreenshotRequested?.Invoke(device.Udid, preview, action),
                          () => WorkflowRequested?.Invoke(device.Udid));
                      preview.WindowsHotkeysFor = _windowsHotkeysFor;
+                     preview.ProjectionManagesWirelessControl = () => viewModel.ProjectionManagesWirelessControl(device.Udid);
                      _ = preview.UpdateDeviceAppearance(device.ProductType, FrameAppearance(device));
                      ApplySavedPhoneFramePreference(preview);
                  }, layout: GetStartupLayout(device.Udid), startupMonitor: startupMonitor,

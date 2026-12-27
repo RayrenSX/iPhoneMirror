@@ -2000,7 +2000,7 @@
     <system:String x:Key="SettingsApplyBluetoothSensitivity">Aplicar la sensibilidad</system:String>
     <system:String x:Key="SettingsGroupPendingHint">Hay cambios pendientes en este grupo.</system:String>
     <system:String x:Key="SettingShortcutsTitle">Más atajos de configuración</system:String>
-    <system:String x:Key="SettingShortcutsDescription">Configura atajos para ventanas independientes. La grabación, las capturas, la pantalla completa y el portapapeles también funcionan en la ventana principal. Los ajustes del portapapeles se aplican a todos los dispositivos.</system:String>
+    <system:String x:Key="SettingShortcutsDescription">Configura atajos para ventanas independientes. La grabación, las capturas, la pantalla completa, la entrada del PC y el portapapeles también funcionan en la ventana principal. Los ajustes del portapapeles se aplican a todos los dispositivos.</system:String>
     <system:String x:Key="SettingShortcutsRecording">Iniciar o detener la grabación</system:String>
     <system:String x:Key="SettingShortcutsMuteWindow">Silenciar o activar el sonido de la ventana</system:String>
     <system:String x:Key="SettingShortcutsSetting">Ajuste</system:String>
@@ -2384,6 +2384,13 @@
     <system:String x:Key="ControlCapabilitiesBluetoothFormat">El puntero Bluetooth y el teclado están disponibles para {0}. Esta conexión no admite gestos táctiles o un portapapeles compartido.</system:String>
     <system:String x:Key="ControlCapabilitiesPointerFormat">El puntero Bluetooth está disponible para {0}. El teléfono no ha conectado su entrada de teclado. Los gestos táctiles y el compartimiento de portapapeles no están disponibles sobre Bluetooth.</system:String>
     <system:String x:Key="ControlCapabilitiesPausedFormat">La entrada Bluetooth se detiene para {0}. Retire para utilizar su puntero conectado o teclado. Bluetooth no admite gestos táctiles o un portapapeles compartido.</system:String>
+    <system:String x:Key="UseComputerIme">Usar el método de entrada del PC</system:String>
+    <system:String x:Key="ComputerImeDescription">Escribe en el PC y pega mediante el portapapeles del dispositivo. Evita escribir contraseñas. La asignación de teclas pausa este modo. Usa un atajo para alternar temporalmente.</system:String>
+    <system:String x:Key="ComputerImeShortcut">Alternar método de entrada del PC</system:String>
+    <system:String x:Key="ComputerImeOn">Entrada del PC</system:String>
+    <system:String x:Key="ComputerImeOff">Teclado directo</system:String>
+    <system:String x:Key="ComputerImeMappingRestored">Asignación de teclas restaurada</system:String>
+    <system:String x:Key="ComputerImeUnavailable">Pegar texto requiere un control por cable o inalámbrico compatible con el portapapeles.</system:String>
     <system:String x:Key="NativeKeyboardDescription">Mostrar o ocultar el teclado telefónico en las conexiones de control cableado o inalámbrico que soportan la entrada del teclado informático.</system:String>
     <system:String x:Key="ClipboardAutoSyncToWindows">Sincron copiado texto del teléfono a Windows automáticamente</system:String>
     <system:String x:Key="ClipboardManualSyncHint">Cuando esté apagado, concéntrese en la vista previa y presione Ctrl+C para copiar desde un dispositivo con control de teclado.</system:String>

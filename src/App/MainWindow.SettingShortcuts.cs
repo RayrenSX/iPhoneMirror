@@ -24,7 +24,9 @@ public partial class MainWindow
         ReleaseSettingShortcutOverrides();
         foreach (var binding in ConfiguredSettingShortcuts.Where(binding => binding.IsValid))
         {
-            bool Available() => !_mappingClosing && !_bossKeyHidden && _shortcutSettingsWindow is null &&
+            bool Available() => binding.Setting == PreviewShortcutSetting.ToggleComputerIme
+                ? ImeShortcutAvailable
+                : !_mappingClosing && !_bossKeyHidden && _shortcutSettingsWindow is null &&
                 _mappingWindow?.IsEditing != true && !_mappingCapture.Waiting &&
                 (_secondaryMirrors.ContainsWindow(_keyboardForegroundWindow()) ||
                  (binding.IsAction && !binding.IsClipboard && _mediaCastPreviewWindow is { Handle: not 0 } media && media.Handle == _keyboardForegroundWindow()) ||
@@ -66,6 +68,9 @@ public partial class MainWindow
             preview is null ? _viewModel.SelectedDevice?.Udid : _secondaryMirrors.DeviceForWindow(foreground);
         switch (setting)
         {
+            case PreviewShortcutSetting.ToggleComputerIme:
+                ToggleComputerIme();
+                break;
             case PreviewShortcutSetting.AutoSyncDeviceClipboard:
             case PreviewShortcutSetting.ImageClipboard:
                 var text = setting == PreviewShortcutSetting.AutoSyncDeviceClipboard;
@@ -148,12 +153,21 @@ public partial class MainWindow
     private bool ProcessSettingMouseButton(int virtualKey, bool down)
     {
         ObserveKeyboardForeground();
+        // A handoff clears the router. Retain the trigger until the physical
+        // release so neither a repeated down nor its up reaches the device.
+        if (_imeMouseButtons.Contains(virtualKey))
+        {
+            if (!down) _imeMouseButtons.Remove(virtualKey);
+            return true;
+        }
         if (!down) return _keyboardRouter.ReleaseMouseShortcut(virtualKey);
         // The global mouse adapter handles only the additional window settings.
         // Existing phone shortcuts retain their preview-specific input paths.
-        if (!ConfiguredSettingShortcuts.Any(binding => binding.VirtualKey == virtualKey && binding.IsValid &&
-            binding.Shortcut.Modifiers == _keyboardRouter.PressedModifiers)) return false;
-        return _keyboardRouter.RouteShortcutTrigger(virtualKey);
+        var shortcut = ConfiguredSettingShortcuts.FirstOrDefault(binding => binding.VirtualKey == virtualKey &&
+            binding.IsValid && binding.Shortcut.Modifiers == _keyboardRouter.PressedModifiers);
+        if (shortcut is null || !_keyboardRouter.RouteShortcutTrigger(virtualKey)) return false;
+        if (shortcut.Setting == PreviewShortcutSetting.ToggleComputerIme) _imeMouseButtons.Add(virtualKey);
+        return true;
     }
 
     private void ReconcileSettingMouseHook()
@@ -164,6 +178,7 @@ public partial class MainWindow
         {
             if (_settingMouseHook != 0) UnhookWindowsHookEx(_settingMouseHook);
             _settingMouseHook = 0;
+            _imeMouseButtons.Clear();
             return;
         }
         if (_settingMouseHook != 0) return;

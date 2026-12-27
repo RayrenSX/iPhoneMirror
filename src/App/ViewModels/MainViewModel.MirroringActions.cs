@@ -36,7 +36,7 @@ internal sealed partial class MainViewModel
 
     internal bool CanToggleMirroringControl(string? udid, bool wireless)
     {
-        if (udid is null) return false;
+        if (udid is null || (wireless && ProjectionManagesWirelessControl(udid))) return false;
         if (FindControl(udid) is { } control)
         {
             if (control.Starting || control.Stopping) return false;
@@ -71,6 +71,7 @@ internal sealed partial class MainViewModel
         OnPropertyChanged(nameof(CanToggleWiredControl));
         OnPropertyChanged(nameof(CanToggleWirelessControl));
         OnPropertyChanged(nameof(WiredControlActionText));
+        OnPropertyChanged(nameof(WirelessControlButtonText));
         OnPropertyChanged(nameof(WirelessControlActionText));
         OnPropertyChanged(nameof(CanToggleUsbControl));
         ToggleUsbControlCommand?.NotifyCanExecuteChanged();

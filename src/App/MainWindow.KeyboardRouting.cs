@@ -87,7 +87,8 @@ public partial class MainWindow
         }
         Local(0x7A, 0, "FullScreen", ToggleKeyboardFullScreen, anyPreview: true, fullScreenKey: true);
         Local(0x1B, 0, "ExitFullScreen", ToggleKeyboardFullScreen,
-            () => _isFullScreen || _secondaryMirrors.IsFullScreenWindow(_keyboardForegroundWindow()), anyPreview: true,
+            () => _imeHost?.Composing != true &&
+                (_isFullScreen || _secondaryMirrors.IsFullScreenWindow(_keyboardForegroundWindow())), anyPreview: true,
             fullScreenKey: true);
         Local(0x74, 0, "RefreshDevices", () => _ = _viewModel.RefreshAsync(forceDeviceEnumeration: true));
         Local(0x52, KeyboardShortcut.Control, "RefreshPreview", RefreshPreview);
@@ -185,7 +186,10 @@ public partial class MainWindow
         }
         // An accepted down still owns its up after focus changes, including
         // remote-desktop/injected releases. Dropping it leaves a stuck modifier.
-        FlushControlText();
+        // Coalesce adjacent local commits, but never let Backspace, Enter or a
+        // shortcut overtake text already confirmed in the Windows IME.
+        if (!ComputerImeActive || (down && (!IsImeTextKey(key.VirtualKey) ||
+            _keyboardRouter.PressedModifiers != 0))) FlushControlText();
         var handled = RouteObservedKeyboardEvent(key, down, ActiveInputDeviceUdid,
             _activeControlWindow != 0 ? _activeControlWindow : _windowSource?.Handle ?? 0, diagnose, data.Time);
         if (KeyboardShortcutRecognizer.Modifier(key.VirtualKey) == KeyboardShortcut.Alt)
@@ -224,7 +228,16 @@ public partial class MainWindow
             diagnose?.Invoke(new("mapping_capture"));
             return true;
         }
-        if (TryHandleGameMappingKey(key, down)) return true;
+        if (_imeHeldGameKeys.Contains(key.VirtualKey))
+        {
+            if (!down)
+            {
+                _imeHeldGameKeys.Remove(key.VirtualKey);
+                _keyboardRouter.ReleaseCapturedKey(key);
+            }
+            return true;
+        }
+        if (!_keyboardRouter.IsRetired(key.VirtualKey) && TryHandleGameMappingKey(key, down)) return true;
         var generation = _keyboardRouter.Generation;
         var sourceForeground = _keyboardForegroundWindow();
         var mappingAllowed = IsKeyboardMappingInputModeActive && _mappingSettings.HasActiveMappings && MappingFocusAllows();
@@ -245,6 +258,8 @@ public partial class MainWindow
             }
             var session = _mappingWindow?.IsEditing != true && IsDirectKeyboardInputModeActive && CanForwardControlKeyboard(target, window)
                 ? _viewModel.CaptureDirectKeyboardRoute(target) : null;
+            if (session != null && UseLocalImeKey(physical.VirtualKey, window, session))
+                return new(KeyboardEventOwner.Windows, false);
             if (session is not null)
                 return new(KeyboardEventOwner.Direct, true, pressed => DispatchControlKeyboardInput(
                     new(pressed ? PreviewKeyboardKind.Down : PreviewKeyboardKind.Up, physical.VirtualKey,

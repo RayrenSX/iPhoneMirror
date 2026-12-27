@@ -2019,7 +2019,7 @@ BluetoothとAssistiveTouchが必要です。
     <system:String x:Key="SettingsApplyBluetoothSensitivity">感度を適用</system:String>
     <system:String x:Key="SettingsGroupPendingHint">このグループに未適用の変更があります。</system:String>
     <system:String x:Key="SettingShortcutsTitle">その他の設定のショートカット</system:String>
-    <system:String x:Key="SettingShortcutsDescription">独立ウィンドウ用のショートカットを設定します。録画、スクリーンショット、全画面とクリップボードの切り替えはメイン画面でも使えます。クリップボードの設定は全端末共通です。</system:String>
+    <system:String x:Key="SettingShortcutsDescription">独立ウィンドウ用のショートカットを設定します。録画、スクリーンショット、全画面、PC 入力とクリップボードの切り替えはメイン画面でも使えます。クリップボードの設定は全端末共通です。</system:String>
     <system:String x:Key="SettingShortcutsRecording">画面録画を開始・停止</system:String>
     <system:String x:Key="SettingShortcutsMuteWindow">このウィンドウのミュートを切り替え</system:String>
     <system:String x:Key="SettingShortcutsSetting">設定項目</system:String>
@@ -2403,6 +2403,13 @@ BluetoothとAssistiveTouchが必要です。
     <sys:String x:Key="ControlCapabilitiesBluetoothFormat">{0} の Bluetooth ポインターとキーボードが利用できます。Bluetooth 接続ではタッチジェスチャーとクリップボードの共有は利用できません。</sys:String>
     <sys:String x:Key="ControlCapabilitiesPointerFormat">{0} の Bluetooth ポインターが利用できます。端末のキーボード入力はまだ接続されていません。Bluetooth 接続ではタッチジェスチャーとクリップボードの共有は利用できません。</sys:String>
     <sys:String x:Key="ControlCapabilitiesPausedFormat">{0} の Bluetooth 入力は一時停止中です。再開すると接続済みのポインターやキーボードを使えます。タッチジェスチャーとクリップボードの共有は Bluetooth 接続では利用できません。</sys:String>
+    <sys:String x:Key="UseComputerIme">PC の入力方式を使用</sys:String>
+    <sys:String x:Key="ComputerImeDescription">PC で確定した文字を端末のクリップボード経由で貼り付けます。パスワードの入力は避けてください。キー割り当て中は一時停止します。ショートカットで一時的に切り替えられます。</sys:String>
+    <sys:String x:Key="ComputerImeShortcut">PC の入力方式を切り替え</sys:String>
+    <sys:String x:Key="ComputerImeOn">PC の入力方式</sys:String>
+    <sys:String x:Key="ComputerImeOff">端末に直接入力</sys:String>
+    <sys:String x:Key="ComputerImeMappingRestored">キー割り当てを再開しました</sys:String>
+    <sys:String x:Key="ComputerImeUnavailable">貼り付けにはクリップボード対応の有線またはワイヤレス操作が必要です。</sys:String>
     <sys:String x:Key="NativeKeyboardDescription">パソコンからの文字入力に対応した有線・無線操作で、端末のキーボードを表示するかどうかを選びます。</sys:String>
     <sys:String x:Key="ClipboardAutoSyncToWindows">スマートフォンでコピーしたテキストを Windows に自動同期</sys:String>
     <sys:String x:Key="ClipboardManualSyncHint">オフの場合は、キーボード操作に対応するデバイスのプレビューを選択して Ctrl+C を押します。</sys:String>

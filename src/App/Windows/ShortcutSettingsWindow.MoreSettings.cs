@@ -93,6 +93,7 @@ public sealed class SettingShortcutRow : INotifyPropertyChanged
         LocalizationService.Get("IndependentWindowFix"),
         LocalizationService.Get("ClipboardTextToggle"),
         LocalizationService.Get("ClipboardImageToggle"),
+        LocalizationService.Get("ComputerImeShortcut"),
     ];
     public string CardTitle => SettingLabels[SettingIndex];
     public IReadOnlyList<string> TriggerLabels =>

@@ -2019,7 +2019,7 @@
     <system:String x:Key="SettingsApplyBluetoothSensitivity">应用灵敏度</system:String>
     <system:String x:Key="SettingsGroupPendingHint">本组有未应用的修改。</system:String>
     <system:String x:Key="SettingShortcutsTitle">更多设置项快捷键</system:String>
-    <system:String x:Key="SettingShortcutsDescription">为独立投屏窗口绑定快捷键。录屏、截图、全屏和剪贴板开关也可在主窗口使用。剪贴板设置对所有设备生效。</system:String>
+    <system:String x:Key="SettingShortcutsDescription">为独立投屏窗口绑定快捷键。录屏、截图、全屏、电脑输入法和剪贴板开关也可在主窗口使用。剪贴板设置对所有设备生效。</system:String>
     <system:String x:Key="SettingShortcutsRecording">开始／停止录屏</system:String>
     <system:String x:Key="SettingShortcutsMuteWindow">切换当前窗口静音</system:String>
     <system:String x:Key="SettingShortcutsSetting">设置项</system:String>
@@ -2403,6 +2403,13 @@
     <sys:String x:Key="ControlCapabilitiesBluetoothFormat">{0} 的蓝牙指针和电脑键盘可用。此连接不提供触控手势或跨设备剪贴板。</sys:String>
     <sys:String x:Key="ControlCapabilitiesPointerFormat">{0} 的蓝牙指针可用，手机尚未连接蓝牙键盘。此连接不提供触控手势或跨设备剪贴板。</sys:String>
     <sys:String x:Key="ControlCapabilitiesPausedFormat">{0} 已暂停蓝牙输入。恢复后可使用已连接的指针或键盘。蓝牙连接不提供触控手势或跨设备剪贴板。</sys:String>
+    <sys:String x:Key="UseComputerIme">使用电脑输入法</sys:String>
+    <sys:String x:Key="ComputerImeDescription">用电脑输入法选词，确认后通过设备剪贴板粘贴。请勿输入密码。键盘映射时自动暂停，可在快捷键中设置临时切换。</sys:String>
+    <sys:String x:Key="ComputerImeShortcut">切换电脑输入法</sys:String>
+    <sys:String x:Key="ComputerImeOn">电脑输入法</sys:String>
+    <sys:String x:Key="ComputerImeOff">设备键盘直连</sys:String>
+    <sys:String x:Key="ComputerImeMappingRestored">已恢复键盘映射</sys:String>
+    <sys:String x:Key="ComputerImeUnavailable">当前反控连接不支持粘贴文字，请使用支持剪贴板的有线或无线反控。</sys:String>
     <sys:String x:Key="NativeKeyboardDescription">使用支持电脑键盘的有线或无线反控时，选择是否显示手机输入法。</sys:String>
     <sys:String x:Key="ClipboardAutoSyncToWindows">自动同步手机复制的文字到 Windows</sys:String>
     <sys:String x:Key="ClipboardManualSyncHint">关闭后，聚焦预览并按 Ctrl+C，可从支持电脑键盘反控的设备复制文字。</sys:String>
