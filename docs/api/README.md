@@ -1,6 +1,6 @@
 # Local Automation API
 
-This reference includes changes in the current development build. Check the OpenAPI document on your running app for the endpoints it exposes. [1.8.5 release notes](../en/RELEASE_NOTES.md)
+This reference includes changes in the current development build. Check the OpenAPI document on your running app for the endpoints it exposes. [Stable and preview release notes](../en/RELEASE_NOTES.md)
 [English documentation](../en/README.md) · [简体中文 API 说明](../zh-CN/AUTOMATION.md)
 
 Click the version label on the About page **five times** to open **Developer tools**. In its **Automation API** section, enable the local API, choose a port (default 17890), click **Apply**, and copy the key. Closing Developer tools keeps the API running; exiting Mirract stops it. The API is disabled by default and listens only on `127.0.0.1`. The controls are no longer in the ordinary mirroring settings panel.
@@ -46,10 +46,10 @@ Clipboard RPC requires a bridge advertising `iphoneMirror.clipboard.rpc.v1`. Old
 
 Send `GET /api/v1/events` with the `X-API-Key` header and `device.read` permission. No control lease is required. If your running OpenAPI document lacks this endpoint, use the device status endpoint instead.
 
-With the key in the local `MIRRACT_API_KEY` environment variable, try this in PowerShell.
+Use the same `IPHONEMIRROR_API_KEY` environment variable as the SDK and run this command in PowerShell.
 
 ```powershell
-curl.exe -N -H "X-API-Key: $env:MIRRACT_API_KEY" http://127.0.0.1:17890/api/v1/events
+curl.exe -N -H "X-API-Key: $env:IPHONEMIRROR_API_KEY" http://127.0.0.1:17890/api/v1/events
 ```
 
 The response is a persistent `text/event-stream` (SSE). Each event has an integer ID, a name and a JSON data line. Timestamps are UTC.

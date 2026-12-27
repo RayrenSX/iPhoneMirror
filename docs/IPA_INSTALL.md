@@ -65,6 +65,6 @@ dotnet build src/App.Runtime.Tests/IPhoneMirror.App.Runtime.Tests.csproj -c Rele
 ```
 
 运行时测试入口为 `--preview-ipa-install <截图目录>` 和 `--preview-files-control <输出目录>`。
-前者覆盖两种拖入动作、四种签名方式、双重认证界面、失败与取消、目标变化及五种语言布局；
+前者覆盖两种拖入动作、四种签名方式、双重认证界面、失败与取消、目标变化及六种语言布局；
 Python 测试用合成 IPA 验证真实 RSA/CMS 签名、Mach-O 页哈希、配置检查和 DPAPI。
 这些离线测试不代表完成真实 Apple ID 登录、Apple 签发或 iPhone 安装验收。

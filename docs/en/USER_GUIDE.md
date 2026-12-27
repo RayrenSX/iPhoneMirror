@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [简体中文使用指南](../USER_GUIDE.md)
 
-This guide covers Mirract 1.8.5 and the 1.8.6-pre3 preview. [Release notes](RELEASE_NOTES.md)
+This guide covers Mirract 1.8.5 and the 1.8.6-pre3 preview. Items marked `main` refer to later source builds. Check the [release notes](RELEASE_NOTES.md) for your package.
 
 [USB setup](#usb-mirroring) · [AirPlay](#wireless-airplay) · [Control](#reverse-control) · [Workflows](#create-your-first-workflow) · [Screenshots](#screenshots-and-screen-text) · [File transfer](#choose-a-file-transfer-method) · [Troubleshooting](#troubleshooting)
 
@@ -12,15 +12,16 @@ Download Setup or the portable ZIP for Windows 10 or 11 x64. Run Setup, or extra
 
 The Setup wizard, Start menu shortcut, and Windows installed-app listing display **Mirract**. The app itself displays **Mirract**. Upgrades reuse the existing install location. Settings and logs remain under `%LOCALAPPDATA%\iPhoneMirror`.
 
-Check for updates under **About**. Update notes follow the app language. Older releases without a translation show the available original notes. **Update settings** controls the update channel, startup checks, automatic downloading, and download route. To uninstall Setup, use **Windows Settings → Apps**. The uninstaller asks whether to remove settings and cached downloads. Use Driver Manager to remove capture drivers.
+Check for updates under **About**. Mirract shows translated notes when available. The Spanish interface currently shows English release notes. Older releases may show the original text. **Update settings** controls the update channel, startup checks, automatic downloading, and download route. To uninstall Setup, use **Windows Settings → Apps**. The uninstaller asks whether to remove settings and cached downloads. Use Driver Manager to remove capture drivers.
 
 Updating from iPhoneMirror to Mirract requires a higher release version. Installed copies use Setup and portable copies use ZIP. After updating a portable copy, launch Mirract as a regular user. If the old updater left obsolete bridge files, Mirract verifies the new files before moving the leftovers into `tools/bridge-upgrade-backup-*`. Settings and device profiles carry over. If the installation folder is read-only, extract the full ZIP to a new writable folder and launch it there.
 
 ## First launch and setup
 
-On first launch, choose **USB mirroring**, **AirPlay mirroring**, or **Mirror + control** to go straight from the free-software notice to connection setup. Choose **Full setup** to select a language, application mode, and appearance. The notice enables Continue after three seconds. The author-support page in full setup is optional.
+On first launch, choose **USB mirroring**, **AirPlay mirroring**, or **Mirror + control** to go straight from the free-software notice to connection setup. Choose **Full setup** to select a language, application mode, and appearance. The notice enables Continue after three seconds. You can skip the [support page](DONATE.md) in full setup. The Chinese interfaces show WeChat Pay and Alipay side by side. English, Japanese and Spanish show PayPal first.
 
-Choose **Español** in the setup wizard or under **Settings → App** to use Spanish in Mirract and Driver Manager.
+Choose a language in full setup or under **Settings → App**. Mirract and Driver Manager support English, 简体中文, 繁體中文（香港）, 繁體中文（台灣）, 日本語 and Español. You can also follow the system language.
+
 **Hide interface descriptions** under **Settings → App** immediately hides inline help in both settings windows, including control mode, device scope and keyboard capability descriptions. Output and Driver Manager also use this preference. Controls, connection status, reconnect prompts, camera warnings and errors stay visible. Click **!** next to **Wired and wireless input** to see the full comparison at any time.
 
 Follow the driver and device-binding prompts. Connect and unlock the phone and accept **Trust This Computer** when prompted. Bind the USB, AirPlay, and Bluetooth identities you intend to use to one profile for that device. Configure reverse control if needed, then save display preferences.
@@ -75,10 +76,6 @@ To send the video to conferencing apps, [install the virtual camera](#recording-
 
 Choose 30 or 60 fps independently for Original, 1080p, 720p or 540p. The default is 1080p at 60 fps. On an unstable network, try 30 fps before lowering resolution. AirPlay advertises these settings to the phone. Actual quality depends on the phone and network. Applying changes restarts the receiver, so reconnect from Control Center.
 
-For a trusted USB device, select Windows audio output in the projection settings and turn on **Use device volume buttons (experimental)**. The switch defaults to off and is saved per device. Each step moves that device’s preview slider by 6.25 percentage points. The iPhone or iPad may show no volume indicator. Mute, Windows master volume, recordings and streams are unaffected.
-
-While enabled, Mirract filters the live device system log for volume requests without saving the log. Switching to device audio, disabling the switch or ending USB mirroring stops observation. Some system versions omit these events. Use the PC slider if the buttons have no effect.
-
 With the original wireless AirPlay receiver, try the volume buttons on your iPhone or iPad. If the device sends volume changes, Mirract applies them to that device’s playback along with the PC preview volume. Check both levels if the sound is quiet.
 
 The original receiver uses RAOP port 5001 by default. If it is busy, choose an available port from 1 to 65535, excluding 5011, 7001, 7011, 7100 and 8090. When you click **Apply**, Mirract waits for the receiver to be ready before saving changes.
@@ -87,7 +84,9 @@ Setup run as administrator configures a local-subnet firewall rule. The portable
 
 ### Paired wireless devices
 
-A device can appear as **Paired · Wireless online** before mirroring starts. Select the device card and click **Start mirroring** to start experimental CoreDevice mirroring. It requires iOS or iPadOS 27 or later, existing pairing, Developer Mode, and a matching developer image. When the picture appears, Mirract requests the device’s system audio. Play something on the device to hear it in Windows. Preview volume and mute affect local listening. Recording and streaming can use the source audio even while the preview is muted. If the device declines audio, the picture continues.
+A device can appear as **Paired · Wireless online** before mirroring starts. With USB disconnected, select the device card and click **Start mirroring** to start experimental CoreDevice mirroring. It requires iOS or iPadOS 27 or later, an existing pairing and device binding, Developer Mode and a matching developer image. A wired connection takes priority when USB is attached. When the picture appears, Mirract requests the device’s system audio. Play something on the device to hear it in Windows. Preview volume and mute affect local listening. Recording and streaming can use the source audio even while the preview is muted. If the device declines audio, the picture continues.
+
+On `main`, CoreDevice mirroring and wireless control share a connection. The main window, independent window and shortcuts cannot toggle wireless control separately for that device. Choose **Stop mirroring** to end the shared session. You can still control other devices independently.
 
 ### AirPlay music
 
@@ -111,15 +110,15 @@ Target the window directly with left-button down, move and up messages or native
 | --- | --- |
 | USB touch | iOS or iPadOS 17.4 or later, trusted cable connection, Developer Mode, a matching developer disk image (DDI), and a working HID service |
 | Wi-Fi touch | The same software and service requirements, existing pairing, and a reachable local network. Initial setup may require USB. |
-| Bluetooth | A Windows adapter and driver with BLE Peripheral support and AssistiveTouch on the phone |
+| Bluetooth | A Windows adapter and driver with BLE Peripheral support and HID pairing. Enable AssistiveTouch on iPhone. You can skip this step when pairing an iPad. |
 
 ### USB and Wi-Fi touch control
 
 Select the device and start **Wired control** or **Wireless control**. Follow the status-window prompts and wait for the ready state. The first DDI preparation can take minutes. Universal HID supports the mouse, keyboard, key mapping, and up to five concurrent touch contacts. On supported devices, reverse-control settings can show or hide the phone's keyboard.
 
-For local composition, enable **Settings → Control → Keyboard and shortcuts → Use the PC input method** (off by default). With wired or wireless Universal HID that supports paste, click a text field on the device and choose a candidate on the PC. Only committed text is pasted. This may replace the device clipboard. Avoid typing passwords.
+**PC input method (`main`).** For local composition, enable **Settings → Control → Keyboard and shortcuts → Use the PC input method** (off by default). With wired or wireless Universal HID that supports paste, click a text field on the device and choose a candidate on the PC. Only committed text is pasted. This may replace the device clipboard. Avoid typing passwords.
 
-Under **Configure shortcuts → More settings shortcuts → Add setting shortcut**, choose **Toggle PC input method**, press a keyboard shortcut or mouse side button in the capture field and save. Key mapping takes priority by default. Press the shortcut to pause mapping and release the camera, then press it again to restore mapping and the previous camera lock. Leaving the preview cancels temporary typing. Press `F2` to lock the camera again after returning.
+**Temporary switching (`main`).** Under **Configure shortcuts → More settings shortcuts → Add setting shortcut**, choose **Toggle PC input method**, press a keyboard shortcut or mouse side button in the capture field and save. This works in the main and independent previews without changing the saved preference. With key mapping active, press once to pause mapping, release mouse look and type on the PC. Press again in the same window to restore mapping and the previous camera lock. Leaving that window ends temporary typing. Press `F2` to lock the camera again after returning.
 
 Mirract shows the preparation prompt up to three times per device across manual wired and wireless starts. The count survives restarts. Cancelling stops that attempt and counts as one display. Automatic connections and recovery skip the prompt without using a turn. Binding, trust and Developer Mode checks still apply after the third prompt.
 
@@ -140,14 +139,14 @@ Right-click a device in the main list and choose **Rename device** to set its di
 
 ### Bluetooth control
 
-On the phone, enable **Settings → Accessibility → Touch → AssistiveTouch**. Select the device profile in Device Binder, start Bluetooth pairing and choose the PC on the phone. If no Windows prompt appears, press Win+N and open the Add a device notification. Compare the codes on both screens, confirm the pairing, then bind the matching client in Mirract. Start mirroring and Bluetooth control. In relative mouse mode, pause with the configured release shortcut, usually `F9`. Absolute mouse positioning is experimental. Bluetooth provides pointer and keyboard input. Touch key mapping and real multi-touch require USB or Wi-Fi control.
+On iPhone, enable **Settings → Accessibility → Touch → AssistiveTouch**. You can skip this step when pairing an iPad. Select the device profile in Device Binder, start Bluetooth pairing and choose the PC on the phone. If no Windows prompt appears, press Win+N and open the Add a device notification. Compare the codes on both screens, confirm the pairing, then bind the matching client in Mirract. Start mirroring and Bluetooth control. In relative mouse mode, pause with the configured release shortcut, usually `F9`. Absolute mouse positioning is experimental. Bluetooth provides pointer and keyboard input. Touch key mapping and real multi-touch require USB or Wi-Fi control.
 
 If the phone appears in the list but you cannot select it, keep the pairing window open. The list updates when the phone subscribes to the PC’s HID service. You can also select **Refresh devices**. Check the device ID and connection time before confirming. Other Bluetooth accessories connected only to Windows stay unavailable. If a bound phone disconnects, Mirract waits for the same device to reconnect.
 
 ### Key mapping
 
 1. Select a device with a ready USB or Wi-Fi touch session.
-2. Under **Settings → Control → Key mapping**, add a mapping and press and release the desired physical key.
+2. Under **Settings → Control → Keyboard mapping**, add a mapping and press and release the desired physical key.
 3. Choose tap, long press, hold until release, double tap, or swipe. Set the target or record the gesture in the existing preview, then click **Finish**.
 4. Enable key mapping and focus the preview to use the binding. Use the list to edit, disable, or remove individual bindings.
 
@@ -207,7 +206,13 @@ A device needs a compatible reverse-control connection for each action. Launchin
 
 Settings are grouped under **App**, **Projection**, and **Control**. Projection resolution, frame rate, and decoder preferences save when changed. Color adjustments and receiver settings use their own save or apply buttons.
 
-**Projection → Projection audio output** offers **Windows** for PC playback. Eligible USB sessions can select **Phone only**. Stop recording or streaming first when it uses the phone's audio. For wireless AirPlay, choose the audio destination on the phone.
+**Settings → Projection → Mirroring audio output** offers **Windows** for PC playback. Eligible USB sessions can select **Phone only**. Stop recording or streaming first when it uses the phone's audio. For wireless AirPlay, choose the audio destination on the phone.
+
+Choose a lower **Playback buffer** to reduce latency or a higher one if sound breaks up. **Lip sync** can delay the preview briefly to align it with audio.
+
+**USB volume buttons (`main`).** For a trusted USB device, select **Windows** under **Mirroring audio output** and turn on **Use device volume buttons (experimental)**. The switch defaults to off and is saved per device. Each step moves that device’s preview slider by 6.25 percentage points. The iPhone or iPad may show no volume indicator. Mute, Windows master volume, recordings and streams are unaffected.
+
+While enabled, Mirract filters the live device system log for volume requests without saving the log. Switching to device audio, disabling the switch or ending USB mirroring stops observation. Some system versions omit these events. Use the PC slider if the buttons have no effect.
 
 ### GPU frame interpolation
 
@@ -223,23 +228,27 @@ Select a wired or wireless device, then enable **Settings → Projection → Pic
 | NVIDIA DLSS (experimental) | Selects an NVIDIA adapter and calls DLSS Frame Generation through NGX. Requires GPU and driver support for the selected DLSS Frame Generation mode. |
 | AMD FSR (experimental) | Runs FSR 3.1 Frame Generation through FidelityFX on compatible GPUs, including non-AMD adapters. |
 
-FSR and older DLSS components run at up to 2×. A 60 fps input targets 120 fps. The [DLSS MFG preview](DLSS_MFG_PREVIEW.md) explains the optional 2×–6× components and recording that follows the preview. DLSS display-refresh matching picks a whole multiplier for the window's active display (2×–6× for 120/180/240/300/360 Hz at 60 fps, keeping uniform low-latency 2× at 144/165 Hz) and bypasses frame generation to present original frames when input already meets or nears the display refresh rate; manual multipliers keep the chosen rate. Switch back to RIFE for custom rates such as 144 or 165 fps. Your previous rate is preserved. Choosing Auto for the GPU keeps your selected engine and prefers a compatible high-performance GPU. Mirract checks DLSS and FSR support through their SDKs and disables incompatible GPUs. If you switch engines and the selected GPU is incompatible, the GPU selection returns to Auto.
+FSR and older DLSS components run at up to 2×. A 60 fps input targets 120 fps. The [DLSS MFG preview](DLSS_MFG_PREVIEW.md) explains the optional 2×–6× components and recording that follows the preview.
 
-**Third-party multi-frame generation (experimental, off by default)**
+On `main`, **Match display refresh rate** picks a whole DLSS multiplier for the current display. With 60 fps input, the targets are 2× through 6× for 120, 180, 240, 300 and 360 Hz respectively, and 2× for 144 or 165 Hz. Mirract shows the originals when input already meets or nears the display refresh rate, except during [90 FPS streaming](#recording-streaming-and-obs). Manual mode keeps your chosen target. GPU support and load still limit the actual rate. Switch back to RIFE for custom rates such as 144 or 165 fps. Your previous rate is preserved. Choosing Auto for the GPU keeps your selected engine and prefers a compatible high-performance GPU. Mirract checks DLSS and FSR support through their SDKs and disables incompatible GPUs. If you switch engines and the selected GPU is incompatible, the GPU selection returns to Auto.
+
+**Third-party multi-frame generation (`main`, experimental, off by default)**
 
 Go to **Projection → GPU frame interpolation → Third-party multi-frame generation (experimental)** to manage compatibility. You can disable it even with no device selected or frame interpolation turned off. To import a package, open [Project downloads](https://github.com/sdli1995/dlssg_for_sm86/releases/tag/0.4.3-bugfix2) and download the release asset dlssg-release-0.4.3-bugfix2-x64.zip. Source archives and repacked files are rejected. Choose **Import local ZIP**, review the terms, then choose **Enable compatibility**. Fully exit and restart Mirract after enabling or disabling. Import alone does not enable generation. Official frame generation components are still required. Version 1.0.0 supports up to 2×. Higher rates require a multi-frame provider such as mfg1 and compatible hardware.
 
 Third-party DLLs run inside Mirract. The author's MIT license excludes NVIDIA runtime files and derived kernels. Read THIRD_PARTY_NOTICES.txt in the archive and confirm your right to use these files. Mirract does not bundle or automatically download this package. Import stores the original archive locally. When enabled, Mirract extracts only DLSS frame generation files and third-party notices. It does not enable XeSS, Super Resolution or Ray Reconstruction modules. If module loading, the first capability query, or the first frame-generation initialization terminates unexpectedly, the next launch automatically skips the third-party module, clears the enabled state while keeping the imported ZIP, and restores native mode until you explicitly re-enable or re-import and restart.
 
-Mirrored video lacks game depth and motion vectors. The integration uses a flat depth plane. In this experimental build, DLSS uses zero motion vectors and skips the external NVIDIA Optical Flow pass. Performance and image quality may vary with the GPU and mirrored content. FSR tries that component on supported NVIDIA GPUs and can use its internal optical flow if initialization fails. Fast scrolling, abrupt brightness changes and scene cuts can produce ghosting or repeated frames. The target is not a measurement of displayed frames.
+Mirrored video lacks game depth and motion vectors. The integration uses a flat depth plane. On `main`, DLSS uses zero motion vectors and skips the external NVIDIA Optical Flow pass. Performance and image quality may vary with the GPU and mirrored content. FSR tries that component on supported NVIDIA GPUs and can use its internal optical flow if initialization fails. Fast scrolling, abrupt brightness changes and scene cuts can produce ghosting or repeated frames. The target is not a measurement of displayed frames.
 
-Choose **Custom** for a custom target such as 144 or 165. The 2×, 3× and 4× options track input timestamps. For example, a 30 fps source at 3× targets 90 fps. Selecting Custom restores your custom value. The preview displays original frames while the model loads. In large windows, only intermediate frames use a lower generation resolution. Original frames retain the preview resolution and take priority when the display queue is busy. The achieved preview rate can fall below the target. Hover over **Preview rate** in the bottom status bar to see the active engine. An unavailable manual selection, HDR preview surface or sustained overload restores the original frames with a warning. Legacy provider selections migrate to Auto, keeping the saved GPU and frame rate.
+In RIFE, choose **Custom** for a custom target such as 144 or 165. The 2×, 3× and 4× options track input timestamps. For example, a 30 fps source at 3× targets 90 fps. Selecting Custom restores your custom value. The preview displays original frames while the model loads. In large windows, only intermediate frames use a lower generation resolution. Original frames retain the preview resolution and take priority when the display queue is busy. The achieved preview rate can fall below the target. Hover over **Preview rate** in the bottom status bar to see the active engine. An unavailable manual selection, HDR preview surface or sustained overload restores the original frames with a warning. Legacy provider selections migrate to Auto, keeping the saved GPU and frame rate.
 
 When you first enable GPU interpolation, select **Download interpolation components** to install both RIFE models, DLSS, FSR and their runtimes together. Original frames remain visible until installation completes. You can cancel or retry the download. Mirract verifies the archive and each file and keeps the components under `%LOCALAPPDATA%\iPhoneMirror\Components\FrameGeneration`. App updates reuse the same package, including offline. To install offline, place the matching official component ZIP beside the executable and select the same button.
 
 Try matching the display refresh rate, such as 144 fps for a 144 Hz screen. Actual results depend on source timing, GPU load and display refresh rate. Interpolation adds latency and may cause ghosting during fast motion. Turn it off if control responsiveness takes priority.
 
-Only the main and independent previews use generated frames. The bottom status bar separates **Input rate** from **Preview rate**. The latter counts successful main-preview submissions each second, including generated frames. It excludes retries and other windows. A dash indicates no reading. A static screen can settle at zero. This measures submissions, not physical display refreshes. To add the metric to an existing custom layout, right-click the status bar and open the component library. Device output, screenshots, recordings, streams and virtual camera feeds stay unchanged.
+By default, only the main and independent previews use generated frames. To include them in an output, opt into **Follow the DLSS preview** for recording or **90 FPS streaming with DLSS frames** for streaming. See [Recording, streaming, and OBS](#recording-streaming-and-obs). Device output, screenshots and virtual camera feeds stay unchanged.
+
+The bottom status bar separates **Input rate** from **Preview rate**. The latter counts successful main-preview submissions each second, including generated frames. It excludes retries and other windows. A dash indicates no reading. A static screen can settle at zero. This measures submissions, not physical display refreshes. To add the metric to an existing custom layout, right-click the status bar and open the component library.
 
 ### Screenshots and screen text
 
@@ -291,7 +300,7 @@ Choose **Preview window** to move the selected device's picture into a separate 
 
 With reverse control off and the window unlocked, drag the picture to move the window or drag an edge to resize it. With reverse control on, hold `Alt` and drag the picture. This also moves a locked window without resizing or unlocking it. Wired and wireless control still send gestures at the top of the picture to the phone.
 
-Choose **Window → Lock window** to keep the window size unchanged when the device rotates. With automatic placement or the last layout, unlocking resizes the window to match the current orientation. Wired and wireless touch control remain available after unlocking.
+Choose **Window → Lock window** to keep the window size unchanged when the device rotates. With automatic placement or the last layout, unlocking resizes the window to match the current orientation. The `main` build fixes a loss of wired and wireless touch input after unlocking.
 
 The context menu includes rotation, mute, topmost, position locking, borders, opacity, and reverse control. `F11` or `Alt+Enter` toggles full screen. `Esc` exits.
 
@@ -329,7 +338,7 @@ Set **Device audio offset (ms)** separately for recording and streaming before s
 
 Click **Save recording settings** to remember the resolution, frame rate, bitrate, whether to follow the DLSS preview, and device audio offset for the current device. These settings apply when you reopen the recording tab, restart Mirract or use the recording shortcut. Select the microphone separately. **Restore defaults** clears the saved settings for this device and restores the preview size, fixed 30 fps, 6000 kbps and zero offset.
 
-When recording at the preview frame rate, **Stop mirroring** waits for recording to finish before releasing the preview. An unexpected disconnect can still leave a partial file.
+To include generated frames, select **Follow the DLSS preview** and keep the same device’s SDR DLSS preview visible. The recording uses the timing of successfully submitted frames. If the encoder falls behind, recording stops with an error. In this mode, **Stop mirroring** waits for recording to finish before releasing the preview. An unexpected disconnect can still leave a partial file.
 
 If USB video keeps updating but audio packets stop for about four seconds, Projection settings show a warning until audio resumes. When a game uses the phone microphone, try the experimental Bluetooth audio input for OBS. The app leaves the audio route unchanged unless you switch it.
 
@@ -340,7 +349,7 @@ To check the fix for [USB video freezing when the microphone switches on](https:
 3. Copy the address shown in Mirract. In OBS, add a **Media Source**, clear **Local File**, paste the address and set **Input Format** to `nut`. Use **Window Capture** for video. Turn off Bluetooth audio forwarding or select another device to end the feed.
 
 - **MP4 recording.** Stop recording to finalize and save the file. If you cancel the save dialog, the app retains the completed recording for later. When saving to another drive, a player may keep the temporary copy open. If Mirract shows both paths, check the saved video, close the player and remove the temporary copy when you no longer need it.
-- **Streaming.** Choose RTMP, SRT, or WebRTC/WHIP and enter the destination. Streaming defaults to original decoded frames at a selectable 10–60 FPS (30 FPS by default). To opt in, select **90 FPS streaming with DLSS frames** before starting. Suitable frames from the same device’s active DLSS preview fill the 90 FPS timeline; missing frames use time-matched originals, or hold the previous frame until newer content is available. Reopening settings while live shows the active streaming mode. Resolution and bitrate remain adjustable. Turning the option off restores your chosen original-frame rate. With DLSS automatic display matching, the active 90 FPS stream temporarily keeps a minimum 2× generation target even on a low-refresh local display. A 90 FPS timeline does not guarantee 90 distinct frames or that a service accepts this rate. Recording and virtual camera keep their own settings. An optional microphone can be mixed into eligible device audio on the streaming tab.
+- **Streaming.** Choose RTMP, SRT, or WebRTC/WHIP and enter the destination. Streaming defaults to original decoded frames at a selectable 10–60 FPS (30 FPS by default). To opt in, select **90 FPS streaming with DLSS frames** before starting. Suitable frames from the same device’s active DLSS preview fill the 90 FPS timeline; missing frames use time-matched originals, or hold the previous frame until newer content is available. Reopening settings while live shows the active streaming mode. Resolution and bitrate remain adjustable. Turning the option off restores your chosen original-frame rate. On `main`, with DLSS automatic display matching, the active 90 FPS stream temporarily keeps a minimum 2× generation target even on a low-refresh local display. A 90 FPS timeline does not guarantee 90 distinct frames or that a service accepts this rate. Recording and virtual camera keep their own settings. An optional microphone can be mixed into eligible device audio on the streaming tab.
 - **OBS.** Add **Window Capture** and select the independent window named `Mirract — <device name>`. Older published builds use the `iPhoneMirror` prefix. Prefer Windows Graphics Capture. On a multi-GPU PC, run Mirract and OBS on the same GPU. Add application audio capture for `iPhoneMirror.exe` if needed.
 - **Virtual camera.** Requires Windows 11 and administrator permission for the first installation. Select **Mirract Virtual Camera** in the receiving app. Capture audio separately.
 - Enable **Start the virtual camera when mirroring starts** under **Settings → Projection → USB automatic actions** to start an already installed camera at the source aspect ratio and 30 fps on the next USB session. This is off by default. A manual stop lasts for the session. Recording and streaming take precedence.
@@ -357,7 +366,7 @@ Use the file's **…** menu to save a copy to your PC. You can follow progress o
 
 **Map to Explorer** exposes an optional Windows drive with accessible media, crash logs, and app data or shared Documents. The drive can appear before all folders have been discovered. Read-only permissions carry over from the phone. Windows WebClient settings limit transfer sizes. Device or control disconnect and application exit remove the mapping.
 
-Each file or folder name can use up to 255 UTF-8 bytes. Explorer keeps unique Windows-compatible names intact and shows aliases for conflicting or unsupported names. If a recursive deletion is interrupted, refresh the folder to check which items remain before retrying.
+On `main`, each mapped file or folder name can use up to 255 UTF-8 bytes. Explorer keeps unique Windows-compatible names intact and shows aliases for conflicting or unsupported names. If a recursive deletion is interrupted, refresh the folder to check which items remain before retrying.
 
 For system logs, profile management, and other advanced actions, click the version on **About** five times and choose **Developer tools → Device tools**.
 
@@ -392,7 +401,7 @@ Enable **Developer tools → Automation API**, apply the selected port, and copy
 | [iPad mini USB video is 90° off](https://github.com/RayrenSX/iPhoneMirror/issues/109) | Reset manual rotation in the independent window. In USB AirPlay mode, rotate the Home Screen from portrait to landscape and back, pausing five seconds each time. Check the status bar and Dock. If the image stays sideways, include the model and a redacted capture log covering those turns. |
 | [Ñ or punctuation produces the wrong character](https://github.com/RayrenSX/iPhoneMirror/issues/114) | USB and Wi-Fi control forward physical key positions. Match the Windows layout and the iPhone hardware keyboard layout to your physical keyboard. With Spanish (Latin America), test the key to the right of L with and without Shift. |
 | [The iPhone camera viewfinder goes black during Wi-Fi control](https://github.com/RayrenSX/iPhoneMirror/issues/110) | Select **Automatic** or **Direct multi-touch** and reconnect control. Use AirPlay for mirroring. Compare the viewfinder on the phone with wireless control on and off. Report whether the phone, the PC preview, or both go black. |
-| Bluetooth will not pair | Check BLE Peripheral support, AssistiveTouch, and the phone's binding. If prompted, remove the stale pairing on the phone before pairing again. |
+| Bluetooth will not pair | Check BLE Peripheral support, the device binding and, on iPhone, AssistiveTouch. If prompted, remove the stale pairing on the phone before pairing again. |
 | Independent window is click-through | Restore interaction with `Ctrl+Alt+Shift+P` or the tray menu. |
 | OBS shows black | Confirm the independent window has video, then try Windows Graphics Capture and the same GPU for both apps. |
 | Explorer files are missing or cannot be written | Wait for discovery, confirm that the app exposes the folder, and check permissions and the Windows WebClient transfer limit. |

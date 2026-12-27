@@ -2,7 +2,7 @@
 
 [简体中文 SDK 与 MCP 说明](../../docs/zh-CN/SDK.md)
 
-The examples target the local Mirract v1.8.5 Automation API. The SDK requires Python 3.10+ and has no external base dependencies. The stdio server uses the official `mcp` Python package. [Automation API reference](../../docs/api/README.md)
+The examples use the local Mirract Automation API. The [extended automation examples](#extended-automation) target `main`. Check `/api/v1/openapi.json` on your running app before using them with a release build. The SDK requires Python 3.10+ and has no external base dependencies. The stdio server uses the official `mcp` Python package. [Automation API reference](../../docs/api/README.md)
 
 ```powershell
 python -m pip install -e ./sdk/python

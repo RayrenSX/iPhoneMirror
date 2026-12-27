@@ -4,7 +4,7 @@
 
 Mirract is free and open source. Optional donations support development and maintenance.
 
-In **About → Support the author** and the optional support step in first-run setup, Chinese interfaces show WeChat Pay and Alipay side by side by default. English and Japanese interfaces show PayPal first. Use the button below the QR codes to switch between the two views.
+In **About → Support the author** and the optional support step in first-run setup, Chinese interfaces show WeChat Pay and Alipay side by side by default. English, Japanese, and Spanish interfaces show PayPal first. Use the button below the QR codes to switch between the two views.
 
 ## PayPal
 

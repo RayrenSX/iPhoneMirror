@@ -253,7 +253,7 @@ Apple 支持包只在拥有再分发权时显式提供；参数及校验要求�
 [驱动依赖说明](DRIVER_DEPENDENCIES.md)。通常公开包不包含 Apple USB 支持 MSI；
 DDI 是另一项载荷，当前标准包按 `config/ddi-bundles.json` 内置并校验 Personalized 与 Cryptex 镜像。
 其分发状态见[组件来源说明](USB_TOUCH_THIRD_PARTY_LICENSES.md#apple-ddi-载荷)。
-每个发布标签在 `docs/releases` 下保存五份说明。英文用 `v<version>.md`，其余四份在版本名后加 `.zh-CN`、`.zh-HK`、`.zh-TW`、`.ja-JP`。发布流程使用标签中的英文正文和资产表，另提供简体中文链接。应用随检查更新一次取得各语言的现成更新说明，切换界面语言时直接显示对应正文。旧版本缺少对应说明时使用可用的原始说明。根目录变更记录汇总版本，实机结果按实际验证范围记录。
+当前发布流程在 `docs/releases` 下为每个新版本准备五份说明。英文正文用 `v<version>.md`，译文在版本名后加 `.zh-CN`、`.zh-HK`、`.zh-TW`、`.ja-JP`。GitHub 发布页使用英文正文和资产表，另附简体中文链接。主程序有六种界面语言，更新说明的语言集合由 [LocalizedReleaseNotes](../src/App/Updater/LocalizedReleaseNotes.cs) 单独定义。西班牙语界面默认显示英文正文。台灣繁中缺少对应译文时，先查内嵌的 [台灣版更新記錄](../CHANGELOG.zh-TW.md)。旧版本按可用正文回退。发布说明只记录对应版本已交付的内容。
 
 ## GitHub Actions 构建与发布
 

@@ -22,7 +22,7 @@
   <a href="#下载">下载</a> · <a href="#快速开始">快速开始</a> · <a href="#反控方式与使用条件">反控条件</a> · <a href="#从源码构建">源码构建</a> · <a href="docs/USER_GUIDE.md">使用教程</a> · <a href="docs/zh-CN/DONATE.md">支持项目</a>
 </p>
 
-<p align="center"><a href="README.en.md">English</a> · <strong>简体中文</strong> · <a href="README.ja.md">日本語</a> · <a href="README.es.md">Español</a></p>
+<p align="center"><a href="README.en.md">English</a> · <strong>简体中文</strong> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ja.md">日本語</a> · <a href="README.es.md">Español</a></p>
 
 ![Mirract 主窗口](docs/images/user-guide/mirract-main.jpg)
 
@@ -53,11 +53,11 @@ Mirract 是一款开源的 Windows iPhone / iPad 投屏工具。用数据线连�
 
 ## 快速开始
 
-以下步骤以 [Mirract 1.8.5](docs/zh-CN/RELEASE_NOTES.md) 为基准。
+以下步骤以 [Mirract 1.8.5](docs/releases/v1.8.5.zh-CN.md) 为基准。
 
 ### 首次启动：跟随设置向导完成配置
 
-首次打开程序时，先跟随设置向导选择基础偏好与连接方式，按提示检查驱动、完成设备绑定并保存显示设置；需要反控时，完成对应控制方式的准备。跳过的项目可稍后从设置中重新打开向导继续配置。[首次设置说明](docs/FIRST_RUN_SETUP.md)
+首次打开程序时，先跟随设置向导选择基础偏好与连接方式，按提示检查驱动、完成设备绑定并保存显示设置；需要反控时，完成对应控制方式的准备。如有跳过的项目，先停止正在进行的投屏和反控，再从「设置 → 应用 → 首次使用助手 · 重新配置」继续。[首次设置说明](docs/FIRST_RUN_SETUP.md)
 
 完成设置后，再按以下方式开始使用。
 
@@ -90,8 +90,10 @@ Mirract 是一款开源的 Windows iPhone / iPad 投屏工具。用数据线连�
 ### 蓝牙反控
 
 - **电脑要求**：Windows 10 1809 及以上，蓝牙适配器及驱动支持 BLE 外设模式（Peripheral role）。仅支持普通蓝牙连接，不代表支持此功能。
-- **手机要求**：系统支持辅助触控鼠标 / 键盘，在“设置 → 辅助功能 → 触控 → 辅助触控”中开启辅助触控，并按提示完成 HID 配对和设备绑定。
+- 在 **iPhone** 上前往「设置 → 辅助功能 → 触控 → 辅助触控」并开启辅助触控。**iPad** 可跳过这一步。两种设备都需要按提示完成 HID 配对和设备绑定。
 - **与触控反控的区别**：不依赖上述 17.4 门槛、开发者模式或 DDI；无需在手机安装额外 App 或越狱。主要提供鼠标指针和键盘操作，不支持真正的多指触控，也不支持键位映射。[蓝牙配置与兼容条件](docs/USER_GUIDE.md#蓝牙反向控制)
+
+> **仅开发版**　`main` 支持在有线或无线 Universal HID 反控时[使用电脑输入法](docs/KEYBOARD_MAPPING.md#游戏中临时使用电脑输入法)，可用自定义键盘快捷键或鼠标侧键临时切换。
 
 ## 你可以用它做什么
 
