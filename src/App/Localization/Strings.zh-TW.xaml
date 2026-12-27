@@ -2019,7 +2019,7 @@
     <system:String x:Key="SettingsApplyBluetoothSensitivity">套用靈敏度</system:String>
     <system:String x:Key="SettingsGroupPendingHint">此群組有尚未套用的變更。</system:String>
     <system:String x:Key="SettingShortcutsTitle">更多設定項快速鍵</system:String>
-    <system:String x:Key="SettingShortcutsDescription">為獨立鏡像視窗設定快速鍵。錄影、截圖、全螢幕和剪貼簿開關也可在主視窗使用。剪貼簿設定適用於所有裝置。</system:String>
+    <system:String x:Key="SettingShortcutsDescription">為獨立鏡像視窗設定快速鍵。錄影、截圖、全螢幕、電腦輸入法和剪貼簿開關也可在主視窗使用。剪貼簿設定適用於所有裝置。</system:String>
     <system:String x:Key="SettingShortcutsRecording">開始／停止螢幕錄影</system:String>
     <system:String x:Key="SettingShortcutsMuteWindow">切換目前視窗靜音</system:String>
     <system:String x:Key="SettingShortcutsSetting">設定項</system:String>
@@ -2403,6 +2403,13 @@
     <sys:String x:Key="ControlCapabilitiesBluetoothFormat">{0} 的藍牙指標和電腦鍵盤可用。此連線不支援觸控手勢或跨裝置剪貼簿。</sys:String>
     <sys:String x:Key="ControlCapabilitiesPointerFormat">{0} 的藍牙指標可用，手機尚未連接藍牙鍵盤。此連線不支援觸控手勢或跨裝置剪貼簿。</sys:String>
     <sys:String x:Key="ControlCapabilitiesPausedFormat">{0} 已暫停藍牙輸入。繼續後即可使用已連接的指標或鍵盤。藍牙連線不支援觸控手勢或跨裝置剪貼簿。</sys:String>
+    <sys:String x:Key="UseComputerIme">使用電腦輸入法</sys:String>
+    <sys:String x:Key="ComputerImeDescription">使用電腦輸入法選字，確認後透過裝置剪貼簿貼上。請勿輸入密碼。鍵盤對應時自動暫停，可設定快捷鍵暫時切換。</sys:String>
+    <sys:String x:Key="ComputerImeShortcut">切換電腦輸入法</sys:String>
+    <sys:String x:Key="ComputerImeOn">電腦輸入法</sys:String>
+    <sys:String x:Key="ComputerImeOff">裝置鍵盤直連</sys:String>
+    <sys:String x:Key="ComputerImeMappingRestored">已恢復鍵盤對應</sys:String>
+    <sys:String x:Key="ComputerImeUnavailable">目前的連線不支援貼上文字，請使用支援剪貼簿的有線或無線控制。</sys:String>
     <sys:String x:Key="NativeKeyboardDescription">使用支援電腦鍵盤的有線或無線反向控制時，選擇是否顯示手機鍵盤。</sys:String>
     <sys:String x:Key="ClipboardAutoSyncToWindows">自動同步手機複製的文字到 Windows</sys:String>
     <sys:String x:Key="ClipboardManualSyncHint">關閉後，將焦點移到預覽並按 Ctrl+C，即可從支援電腦鍵盤控制的裝置複製文字。</sys:String>

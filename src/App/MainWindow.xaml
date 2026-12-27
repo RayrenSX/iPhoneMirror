@@ -2882,6 +2882,15 @@
                                         <TextBlock x:Name="SelectedControlCapabilitiesText" Text="{Binding SelectedControlCapabilities}"
                                             Style="{StaticResource SettingsDescription}"
                                             AutomationProperties.LiveSetting="Polite"/>
+                                        <CheckBox x:Name="UseComputerImeCheckBox" Margin="0,10,0,0"
+                                            IsChecked="{Binding UseComputerIme, Mode=TwoWay}"
+                                            ToolTip="{DynamicResource ComputerImeDescription}"
+                                            AutomationProperties.HelpText="{DynamicResource ComputerImeDescription}"
+                                            AutomationProperties.AutomationId="UseComputerImeCheckBox">
+                                            <TextBlock Text="{DynamicResource UseComputerIme}" TextWrapping="Wrap"/>
+                                        </CheckBox>
+                                        <TextBlock x:Name="ComputerImeDescription" Text="{DynamicResource ComputerImeDescription}"
+                                            Style="{StaticResource SettingsDescription}"/>
                                         <TextBlock x:Name="NativeKeyboardError" Text="{Binding NativeKeyboardStatus}" TextWrapping="Wrap"
                                             Foreground="{DynamicResource ErrorBrush}" FontSize="{DynamicResource CaptionFontSize}"
                                             Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite">

@@ -13,6 +13,7 @@ internal sealed partial class KeyboardInputRouter
     internal KeyboardInputMode Mode => (KeyboardInputMode)Volatile.Read(ref _mode);
     internal KeyboardInputMode RequestedMode { get; private set; }
     internal long Generation => Volatile.Read(ref _generation);
+    internal bool IsRetired(int key) => _retired.Contains(key);
     internal bool HasRetiredKeys => _retired.Count != 0;
 
     internal long BeginHandoff(KeyboardInputMode next, IEnumerable<int>? held = null)

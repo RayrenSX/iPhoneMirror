@@ -49,6 +49,9 @@ public partial class MainWindow
     private void ChangeKeyboardOwner(KeyboardInputMode next, bool sampleHeldKeys = false)
     {
         Dispatcher.VerifyAccess();
+        CloseImeHost();
+        if (next != KeyboardInputMode.Direct) _imeSwitch = null;
+        if (next == KeyboardInputMode.None) _imeHeldGameKeys.Clear();
         ClearControlText();
         _keyboardRouter.InvalidateWindowShortcutMessages(unchecked((uint)Environment.TickCount));
         var previous = _keyboardRouter.Mode;

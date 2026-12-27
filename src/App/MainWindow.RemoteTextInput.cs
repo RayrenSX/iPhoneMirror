@@ -48,6 +48,10 @@ public partial class MainWindow
         _controlTextTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(35), DispatcherPriority.Input,
             (_, _) => FlushControlText(), Dispatcher);
         _controlTextTimer.Stop();
+        // Each paste requires a clipboard transaction. Group rapid ASCII typing
+        // while keeping the existing latency for IME words and remote injection.
+        _controlTextTimer.Interval = TimeSpan.FromMilliseconds(
+            ComputerImeActive && text.Length == 1 && char.IsAscii(text[0]) ? 150 : 35);
         _controlTextTimer.Start();
         return true;
     }
@@ -73,10 +77,10 @@ public partial class MainWindow
         var text = _controlText.ToString(0, length);
         _controlText.Remove(0, length);
         if (_controlText.Length == 0) ClearControlText();
-        _ = TrackKeyboardSendAsync(SendControlTextAsync(route, text, guard));
+        _ = TrackKeyboardSendAsync(SendControlTextAsync(route, text, guard, ComputerImeActive));
     }
 
-    private async Task SendControlTextAsync(DirectKeyboardRoute route, string text, Func<bool> guard)
+    private async Task SendControlTextAsync(DirectKeyboardRoute route, string text, Func<bool> guard, bool committed)
     {
         var gate = KeyboardSessionGate(route);
         await _systemShortcutGate.WaitAsync();
@@ -86,7 +90,7 @@ public partial class MainWindow
         try
         {
             if (!guard() || !route.IsCurrent()) return;
-            if (!TryMapSingleControlCharacter(text, out var usage, out var shift))
+            if (committed || !TryMapSingleControlCharacter(text, out var usage, out var shift))
             {
                 pasteRequested = true;
                 DiagnosticLogger.ReverseControl("keyboard_input", "remote_text_paste_started",
