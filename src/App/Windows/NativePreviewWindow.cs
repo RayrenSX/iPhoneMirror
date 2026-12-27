@@ -588,6 +588,7 @@ internal sealed class NativePreviewWindow : IDisposable
     internal IndependentWindowLayout? ClosedLayout { get; private set; }
     internal Func<nint, PreviewWindowsHotkeyPolicy?>? WindowsHotkeysFor { get; set; }
     internal Func<bool>? BackgroundInputEnabled { get; set; }
+    internal Func<bool>? ProjectionManagesWirelessControl { get; set; }
     internal Action<PreviewPointerEventArgs>? BackgroundPointerInput { get; set; }
     internal bool AcceptsBackgroundPointer => !_disposed && _handle != 0 && _managedContent is null &&
         !IsAltPointerMode && AllowsControlInput && IsUsbControlEnabledForWindow &&
@@ -1724,9 +1725,10 @@ internal sealed class NativePreviewWindow : IDisposable
         }
         if (_wirelessControlItem is not null)
         {
+            var managed = ProjectionManagesWirelessControl?.Invoke() == true;
             _wirelessControlItem.Header = LocalizationService.Get(
-                "IndependentWindowWirelessProjection");
-            _wirelessControlItem.IsEnabled = !_isFullScreen;
+                managed ? "ReverseControlWirelessEnabled" : "IndependentWindowWirelessProjection");
+            _wirelessControlItem.IsEnabled = !_isFullScreen && !managed;
         }
         if (_cornerItem is not null)
         {

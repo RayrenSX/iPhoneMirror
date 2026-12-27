@@ -1268,12 +1268,12 @@
                                     IsEnabled="{Binding CanToggleWirelessControl}"
                                     Style="{StaticResource MirroringActionButton}"
                                     ToolTip="{Binding WirelessControlActionText}" ToolTipService.ShowOnDisabled="True"
-                                    AutomationProperties.Name="{DynamicResource WirelessControlLabel}"
+                                    AutomationProperties.Name="{Binding WirelessControlButtonText}"
                                     AutomationProperties.AutomationId="SidebarWirelessControlButton">
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                     <controls:ThemedSymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Wifi120" FontSize="18" Width="24" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{DynamicResource WirelessControlLabel}" Grid.Column="1" Margin="10,0,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding WirelessControlButtonText}" Grid.Column="1" Margin="10,0,0,0" TextWrapping="Wrap"/>
                                 </Grid>
                             </Button>
                             <Button Click="OnStartUsbControlClick"
@@ -1451,11 +1451,11 @@
                                     IsEnabled="{Binding CanToggleWirelessControl}"
                                     Style="{StaticResource PreviewToolButton}"
                                     ToolTip="{Binding WirelessControlActionText}" ToolTipService.ShowOnDisabled="True"
-                                    AutomationProperties.Name="{DynamicResource WirelessControlLabel}"
+                                    AutomationProperties.Name="{Binding WirelessControlButtonText}"
                                     AutomationProperties.AutomationId="WirelessControlButton">
                                 <StackPanel Orientation="Horizontal">
                                     <controls:ThemedSymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Wifi120" FontSize="15"/>
-                                    <TextBlock Text="{DynamicResource WirelessControlLabel}" Margin="6,0,0,0"/>
+                                    <TextBlock Text="{Binding WirelessControlButtonText}" Margin="6,0,0,0"/>
                                 </StackPanel>
                             </Button>
                             <Button Click="OnStartUsbControlClick"

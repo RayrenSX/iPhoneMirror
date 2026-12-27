@@ -426,7 +426,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         ? LocalizationService.Get("UsbControlPrerequisite")
         : LocalizationService.RefreshText(_usbControlStatus);
     public bool CanToggleUsbControl => !_usbControlStarting && !_usbControlStopping &&
-        (_usbControlEnabled || _wirelessControlEnabled || CanStartUsbControl || CanStartWirelessControl);
+        (_usbControlEnabled || CanStartUsbControl || CanToggleWirelessControl);
     public bool CanStartUsbControl => !_usbControlStarting && !_usbControlStopping &&
         !_usbControlEnabled && !_wirelessControlEnabled &&
         HasMirroringVideo && CanEnableUsbControlFor(SelectedDevice);
@@ -436,10 +436,15 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     public bool CanToggleWiredControl => !_usbControlStarting && !_usbControlStopping &&
         (_usbControlEnabled || CanStartUsbControl);
     public bool CanToggleWirelessControl => !_usbControlStarting && !_usbControlStopping &&
+        !ProjectionManagesWirelessControl(SelectedDevice?.Udid) &&
         (_wirelessControlEnabled || CanStartWirelessControl);
     public string WiredControlActionText => LocalizationService.Get(
         _usbControlEnabled ? "WiredControlDisable" : HasMirroringVideo ? "WiredControlEnable" : "MirroringActionStartFirst");
+    public string WirelessControlButtonText => LocalizationService.Get(
+        _wirelessControlConnected && ProjectionManagesWirelessControl(SelectedDevice?.Udid)
+            ? "ReverseControlWirelessEnabled" : "WirelessControlLabel");
     public string WirelessControlActionText => LocalizationService.Get(
+        ProjectionManagesWirelessControl(SelectedDevice?.Udid) ? "CoreDeviceMirrorStopFirst" :
         _wirelessControlEnabled ? "WirelessControlDisable" : HasMirroringVideo ? "WirelessControlEnable" : "MirroringActionStartFirst");
     public string UsbControlActionText => _usbControlStarting ? LocalizationService.Get("UsbControlStarting") :
         _usbControlStopping ? LocalizationService.Get("UsbControlStopping") :
@@ -3125,6 +3130,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     internal async Task ToggleWirelessControlAsync(string? targetDeviceUdid = null)
     {
         var target = targetDeviceUdid ?? SelectedDevice?.Udid;
+        if (ProjectionManagesWirelessControl(target)) return;
         if (FindControl(target)?.WirelessEnabled == true) await DisableDeviceControlAsync(target, true);
         else if (CanToggleMirroringControl(target, wireless: true)) await StartWirelessControlAsync(target);
     }
@@ -4296,6 +4302,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanToggleWiredControl));
         OnPropertyChanged(nameof(CanToggleWirelessControl));
         OnPropertyChanged(nameof(WiredControlActionText));
+        OnPropertyChanged(nameof(WirelessControlButtonText));
         OnPropertyChanged(nameof(WirelessControlActionText));
         OnPropertyChanged(nameof(UsbControlTargetUdid));
         OnPropertyChanged(nameof(CanStartBluetoothControl));
@@ -5408,7 +5415,10 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             StopCommand.NotifyCanExecuteChanged();
             RefreshUsbHealthCommand.NotifyCanExecuteChanged();
             if (DeviceViewModel.UdidEquals(SelectedDevice?.Udid, udid))
+            {
                 OnPropertyChanged(nameof(CanChangeUsbProjectionMode));
+                if (SelectedDevice?.IsPairedNetwork == true) NotifyMirroringActionAvailability();
+            }
         }
         return added;
     }
@@ -5424,7 +5434,10 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             StopCommand.NotifyCanExecuteChanged();
             RefreshUsbHealthCommand.NotifyCanExecuteChanged();
             if (DeviceViewModel.UdidEquals(SelectedDevice?.Udid, udid))
+            {
                 OnPropertyChanged(nameof(CanChangeUsbProjectionMode));
+                if (SelectedDevice?.IsPairedNetwork == true) NotifyMirroringActionAvailability();
+            }
         }
     }
 
@@ -8051,6 +8064,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(UsbControlStatus));
         OnPropertyChanged(nameof(UsbControlActionText));
         OnPropertyChanged(nameof(WiredControlActionText));
+        OnPropertyChanged(nameof(WirelessControlButtonText));
         OnPropertyChanged(nameof(WirelessControlActionText));
         OnPropertyChanged(nameof(ProjectionPictureActionText));
         OnPropertyChanged(nameof(PreviewWindowActionText));

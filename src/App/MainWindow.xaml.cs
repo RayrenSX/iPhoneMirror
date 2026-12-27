@@ -1703,6 +1703,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         try
         {
+            if (_viewModel.ProjectionManagesWirelessControl(udid)) return;
             ShowReverseControlStatus(ControlStatusMode.Wireless, udid, window);
             if (_viewModel.IsWirelessControlTarget(udid))
             {
