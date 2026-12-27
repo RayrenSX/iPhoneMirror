@@ -2404,7 +2404,7 @@
     <sys:String x:Key="ControlCapabilitiesPointerFormat">{0} 的藍牙指標可用，手機尚未連接藍牙鍵盤。此連線不支援觸控手勢或跨裝置剪貼簿。</sys:String>
     <sys:String x:Key="ControlCapabilitiesPausedFormat">{0} 已暫停藍牙輸入。繼續後即可使用已連接的指標或鍵盤。藍牙連線不支援觸控手勢或跨裝置剪貼簿。</sys:String>
     <sys:String x:Key="UseComputerIme">使用電腦輸入法</sys:String>
-    <sys:String x:Key="ComputerImeDescription">使用電腦輸入法選字，確認後透過裝置剪貼簿貼上。請勿輸入密碼。鍵盤對應時自動暫停，可設定快捷鍵暫時切換。</sys:String>
+    <sys:String x:Key="ComputerImeDescription">使用電腦輸入法選字，確認後透過裝置剪貼簿貼上。請勿輸入密碼。鍵盤對應時自動暫停，可設定快速鍵暫時切換。</sys:String>
     <sys:String x:Key="ComputerImeShortcut">切換電腦輸入法</sys:String>
     <sys:String x:Key="ComputerImeOn">電腦輸入法</sys:String>
     <sys:String x:Key="ComputerImeOff">裝置鍵盤直連</sys:String>
