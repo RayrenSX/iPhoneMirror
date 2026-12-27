@@ -1164,11 +1164,19 @@ struct D3D11PreviewRenderer::Impl {
         detail::PresentedPreviewFrame cached;
         UINT width{}, height{}, mode{}, slow_frames{};
         unsigned last_effective_ratio{1};
-        bool pending{}, force_original{}, overloaded_skip{}, busy_skip{}, deadline_skip{};
+        bool pending{}, force_original{}, native_after_timeout{}, busy_skip{}, deadline_skip{};
+        bool gpu_slow{}, preempted_by_new_frame{}, neutral_skip{};
         double busy_rate_ema{};
         std::chrono::steady_clock::time_point pair_started{};
         std::chrono::steady_clock::time_point last_new_frame_at{};
         std::chrono::steady_clock::time_point prev_native_display_at{};
+        void reset_pair_feedback() noexcept {
+            busy_skip = false;
+            deadline_skip = false;
+            gpu_slow = false;
+            preempted_by_new_frame = false;
+            neutral_skip = false;
+        }
     } interpolation;
     detail::DlssLatencyConfig dlss_latency_config{load_dlss_latency_config()};
 #ifdef IPHONEMIRROR_PREVIEW_TEST_HOOKS
@@ -1399,6 +1407,86 @@ struct D3D11PreviewRenderer::Impl {
             perf_stats.gen_last_actual_first_ready_ms = gt.last_actual_first_ready_ms;
             perf_stats.gen_current_est_first_ready_ms = gt.current_est_first_ready_ms;
         }
+    }
+
+    std::chrono::steady_clock::time_point active_local_deadline() const noexcept {
+        return interpolation.plan.local_deadline.time_since_epoch().count() != 0
+            ? interpolation.plan.local_deadline
+            : interpolation.plan.original_deadline;
+    }
+
+    void apply_dlss_feedback(detail::DlssPerfFeedback feedback, bool gpu_slow, bool busy_overload,
+        bool deadline_overload, bool period_overrun, bool preempted, double elapsed_ms) {
+        const auto prev_ceiling = interpolation.dlss.ceiling;
+        interpolation.dlss.observe(feedback);
+        {
+            std::lock_guard lock(perf_mutex);
+            if (gpu_slow) ++perf_stats.overload_gpu_slow;
+            if (busy_overload) ++perf_stats.overload_present_busy;
+            if (deadline_overload) ++perf_stats.overload_deadline_expired;
+            if (interpolation.dlss.ceiling < prev_ceiling) ++perf_stats.ratio_downshifts;
+        }
+        if (interpolation.dlss.ceiling != prev_ceiling) {
+            const char* fb_name = feedback == detail::DlssPerfFeedback::Overloaded ? "overloaded"
+                : feedback == detail::DlssPerfFeedback::Neutral ? "neutral" : "healthy";
+            logging::write(std::format(
+                "d3d_preview dlss_ceiling_change {}->{} ratio={} feedback={} preempt={} gpu_slow={} busy={} deadline={} period_overrun={} elapsed_ms={:.2f}",
+                prev_ceiling, interpolation.dlss.ceiling, interpolation.dlss.ratio, fb_name,
+                preempted ? 1 : 0, gpu_slow ? 1 : 0, busy_overload ? 1 : 0,
+                deadline_overload ? 1 : 0, period_overrun ? 1 : 0, elapsed_ms));
+        }
+    }
+
+    // Use the same remaining-slot test at all three points that can detect a
+    // newer input. Evaluate before advancing last_presented_idx to the endpoint.
+    void skip_remaining_dlss(std::chrono::steady_clock::time_point now, bool preempted) {
+        auto& plan = interpolation.plan;
+        const auto step = detail::DlssLowLatencyScheduler::select_next(plan, now,
+            interpolation.engine && interpolation.engine->is_async(), preempted, {});
+        interpolation.preempted_by_new_frame |= preempted;
+        if (!plan.explicit_budget && step.local_expired) interpolation.deadline_skip = true;
+        else interpolation.neutral_skip = true;
+        plan.last_presented_idx = plan.planned_ratio - 1U;
+    }
+
+    void settle_dlss_pair(std::chrono::steady_clock::time_point now, unsigned multiplier,
+        unsigned fps, bool abandoned, bool preempted = false) {
+        const auto& plan = interpolation.plan;
+        const bool planned = dlss_latency_config.enabled && plan.active;
+        const bool budgeted = planned && plan.explicit_budget;
+        const double elapsed_ms = detail::DlssLowLatencyScheduler::to_ms(now - interpolation.pair_started);
+        const double period_ms = planned ? plan.source_period_ms :
+            1000.0 * std::max(2U, multiplier) / std::max(1U, fps);
+        // Measure the allowance from the scheduler's own origin, but charge
+        // upload/draw time to the total elapsed budget.
+        const double span_ms = planned
+            ? detail::DlssLowLatencyScheduler::to_ms(active_local_deadline() - plan.pair_started)
+            : period_ms;
+        const double limit_ms = dlss_latency_config.enabled
+            ? std::max(1.08 * period_ms, span_ms + 2.5) : 1.04 * period_ms;
+        const bool period_overrun = !budgeted && (abandoned && !planned
+            ? elapsed_ms >= period_ms : elapsed_ms > limit_ms);
+        const bool deadline = interpolation.deadline_skip ||
+            (abandoned && planned && !budgeted && now >= active_local_deadline());
+        const bool busy = interpolation.busy_skip && !budgeted;
+        const bool overloaded = interpolation.gpu_slow || busy || deadline || period_overrun;
+        preempted |= interpolation.preempted_by_new_frame;
+        const bool neutral = abandoned || preempted || interpolation.neutral_skip || interpolation.busy_skip;
+        const auto feedback = overloaded ? detail::DlssPerfFeedback::Overloaded
+            : neutral ? detail::DlssPerfFeedback::Neutral : detail::DlssPerfFeedback::Healthy;
+        apply_dlss_feedback(feedback, interpolation.gpu_slow, busy, deadline,
+            period_overrun, preempted, elapsed_ms);
+    }
+
+    void abandon_dlss_pair(std::chrono::steady_clock::time_point now, unsigned multiplier,
+        unsigned fps, bool preempted) {
+        settle_dlss_pair(now, multiplier, fps, true, preempted);
+        interpolation.pending = interpolation.force_original = false;
+        interpolation.plan = {};
+        interpolation.cached.clear();
+        interpolation.reset_pair_feedback();
+        std::lock_guard lock(perf_mutex);
+        ++perf_stats.skipped_originals;
     }
 
     double frame_burst_age_ms(const media::DecodedFrame& frame, std::chrono::steady_clock::time_point now) const noexcept {
@@ -2782,14 +2870,17 @@ struct D3D11PreviewRenderer::Impl {
                             interpolation.prev_native_display_at = {};
                         }
                         batch.begin(multiplier, frame.timestamp_100ns);
+                        // After a legacy timeout prioritize the freshest native input
+                        // once. Keep its timestamp as the next pair's anchor, without
+                        // crediting an ungenerated batch as healthy.
+                        if (std::exchange(interpolation.native_after_timeout, false))
+                            batch.index = multiplier;
                         if (batch.index == multiplier) {
                             // Discontinuity / first frame after idle: clear cross-pair display anchor.
                             interpolation.prev_native_display_at = {};
                             interpolation.last_effective_ratio = 1U;
                         }
-                        interpolation.overloaded_skip = false;
-                        interpolation.busy_skip = false;
-                        interpolation.deadline_skip = false;
+                        interpolation.reset_pair_feedback();
                         interpolation.last_new_frame_at = std::chrono::steady_clock::now();
                         if (dlss_latency_config.enabled && batch.index && batch.index < multiplier) {
                             const auto now = std::chrono::steady_clock::now();
@@ -2814,10 +2905,11 @@ struct D3D11PreviewRenderer::Impl {
                                 if (interpolation.engine) interpolation.mode = interpolation.engine->mode();
                                 interpolation.last_effective_ratio = 1U;
                                 if (!interpolation.plan.explicit_budget) {
+                                    // Full-ratio skip_generation is triggered solely by upstream burst backlog
+                                    // before GPU inference starts; do not misattribute it as GPU overload.
                                     std::lock_guard lock(perf_mutex);
                                     perf_stats.dropped_generated_expired += (multiplier - 1U);
-                                    interpolation.overloaded_skip = true;
-                                    interpolation.deadline_skip = true;
+                                    interpolation.neutral_skip = true;
                                 }
                                 batch.index = multiplier;
                             } else {
@@ -2826,9 +2918,9 @@ struct D3D11PreviewRenderer::Impl {
                                 interpolation.last_effective_ratio = batch.ratio;
                                 const unsigned initial_idx =
                                     detail::DlssLowLatencyScheduler::select_initial_index(interpolation.plan, now);
-                                if (initial_idx > 1U && initial_idx < batch.ratio) {
+                                if (initial_idx > 1U) {
                                     std::lock_guard lock(perf_mutex);
-                                    perf_stats.dropped_generated_budget += (initial_idx - 1U);
+                                    perf_stats.dropped_generated_budget += std::min(initial_idx - 1U, batch.ratio - 1U);
                                 }
                                 batch.index = initial_idx;
                             }
@@ -2872,11 +2964,30 @@ struct D3D11PreviewRenderer::Impl {
                     cadence.generation_ms += cost;
                     ++cadence.runs;
                     const auto budget = std::clamp(1000.0 * std::max(2U, multiplier) / fps, 12.0, 40.0);
-                    if (requested_mode == detail::Dlss && multiplier>2) {
-                        // Include queue pressure in the budget at the real endpoint.
+                    if (requested_mode == detail::Dlss) {
+                        // Use one unified GPU-cost criterion across 2x..6x so 2x neither blinds
+                        // itself to real async GPU overload nor inherits a stale slow_frames flag.
                         const double effective_cost = interpolation.engine->is_async()
                             ? std::max(cost, interpolation.engine->estimated_batch_ready_ms()) : cost;
-                        if (!reuse) interpolation.slow_frames = effective_cost > 850.0*multiplier/fps ? 1 : 0;
+                        const double period_ms = interpolation.plan.active
+                            ? interpolation.plan.source_period_ms
+                            : (1000.0 * static_cast<double>(std::max(2U, multiplier)) / static_cast<double>(std::max(1U, fps)));
+                        interpolation.gpu_slow |= (reuse ? cost : effective_cost) > 0.85 * period_ms;
+                        // Only permanently disable DLSS at 2x if synchronous CPU/GPU stall severely
+                        // starves the source preview for a sustained window (not a brief 17-25ms spike).
+                        const double fatal_budget = std::max(budget * 2.0, 40.0);
+                        if (multiplier == 2U && interpolation.mode && cost > fatal_budget) {
+                            if (++interpolation.slow_frames >= 24) {
+                                logging::write(std::format(
+                                    "d3d_preview dlss_overloaded_disabled multiplier={} ceiling={} cost_ms={:.2f} budget_ms={:.2f}",
+                                    multiplier, interpolation.dlss.ceiling, cost, fatal_budget));
+                                const auto result = disable_interpolation(std::runtime_error("GPU inference too slow"));
+                                active_interpolation_mode.store(detail::Overloaded);
+                                return result;
+                            }
+                        } else {
+                            interpolation.slow_frames = 0;
+                        }
                     } else if (cost > budget && interpolation.mode) {
                         if (++interpolation.slow_frames >= 8) {
                             const auto result = disable_interpolation(std::runtime_error("GPU inference too slow"));
@@ -3019,36 +3130,9 @@ struct D3D11PreviewRenderer::Impl {
             send_outputs(stream_view, phase < 1, stream_turns,
                 stream_phase_time(interpolation.previous_content_ns, interpolation.current_content_ns, phase));
         else if (stream_reader.converted) stream_reader = {};
-        if (requested_mode == detail::Dlss && fps && phase == 1 && interpolation.pending) {
-            const auto prev_ceiling = interpolation.dlss.ceiling;
-            const auto elapsed = std::chrono::steady_clock::now()-interpolation.pair_started;
-            bool overloaded = false;
-            bool gpu_slow = interpolation.slow_frames != 0;
-            bool busy_overload = interpolation.busy_skip;
-            bool deadline_overload = interpolation.deadline_skip;
-            if (dlss_latency_config.enabled) {
-                const double period_s = interpolation.plan.active
-                    ? interpolation.plan.source_period_ms / 1000.0
-                    : static_cast<double>(multiplier) / fps;
-                const bool explicit_bgt = interpolation.plan.active && interpolation.plan.explicit_budget;
-                const bool period_overrun = !explicit_bgt && elapsed > std::chrono::duration<double>(1.08 * period_s);
-                if (period_overrun) deadline_overload = true;
-                overloaded = interpolation.overloaded_skip || gpu_slow || period_overrun;
-            } else {
-                overloaded = interpolation.force_original || gpu_slow ||
-                    elapsed > std::chrono::duration<double>(1.04*multiplier/fps);
-            }
-            if (gpu_slow || busy_overload || deadline_overload) {
-                std::lock_guard lock(perf_mutex);
-                if (gpu_slow) ++perf_stats.overload_gpu_slow;
-                if (busy_overload) ++perf_stats.overload_present_busy;
-                if (deadline_overload) ++perf_stats.overload_deadline_expired;
-            }
-            interpolation.dlss.observe(overloaded);
-            if (interpolation.dlss.ceiling < prev_ceiling) {
-                std::lock_guard lock(perf_mutex);
-                ++perf_stats.ratio_downshifts;
-            }
+        if (requested_mode == detail::Dlss && fps && phase == 1 &&
+            (interpolation.pending || interpolation.neutral_skip)) {
+            settle_dlss_pair(present_done, multiplier, fps, false);
         }
         const unsigned presented_phase_index = requested_mode == detail::Dlss ? interpolation.dlss.index : 0U;
         const bool presented_generated = phase < 1;
@@ -3086,12 +3170,13 @@ struct D3D11PreviewRenderer::Impl {
                 else {
                     interpolation.prev_native_display_at = present_done;
                     interpolation.plan.active = false;
-                    interpolation.overloaded_skip = false;
-                    interpolation.busy_skip = false;
-                    interpolation.deadline_skip = false;
+                    interpolation.reset_pair_feedback();
                 }
             } else {
-                if (!presented_generated) interpolation.prev_native_display_at = present_done;
+                if (!presented_generated) {
+                    interpolation.prev_native_display_at = present_done;
+                    interpolation.reset_pair_feedback();
+                }
                 if (interpolation.pending) ++interpolation.dlss.index;
             }
         }
@@ -3322,17 +3407,15 @@ struct D3D11PreviewRenderer::Impl {
                                         ? (interpolation.plan.planned_ratio - 1U - interpolation.plan.last_presented_idx)
                                         : 0U;
                                 if (remaining_gen) {
-                                    interpolation.plan.last_presented_idx = interpolation.plan.planned_ratio - 1U;
+                                    skip_remaining_dlss(now, true);
                                     std::lock_guard lock(perf_mutex);
                                     perf_stats.dropped_generated_new_frame += remaining_gen;
                                 }
                                 const double new_burst_ms = frame_burst_age_ms(*newest, now);
                                 if (new_burst_ms >= interpolation.plan.source_period_ms * 0.5) {
-                                    // Severe backlog: abandon stale pair and jump straight to newest frame.
-                                    interpolation.pending = false;
-                                    interpolation.force_original = false;
-                                    interpolation.plan.active = false;
-                                    interpolation.cached.clear();
+                                    // Severe backlog: preserve any concurrent real overload feedback,
+                                    // then abandon stale pair and jump straight to newest frame.
+                                    abandon_dlss_pair(now, multiplier, fps, true);
                                     next_present_due = now;
                                 } else {
                                     // Promptly present current native endpoint B, then start (B, C).
@@ -3386,16 +3469,15 @@ struct D3D11PreviewRenderer::Impl {
                                 ? (interpolation.plan.planned_ratio - 1U - interpolation.plan.last_presented_idx)
                                 : 0U;
                         if (remaining_gen) {
-                            interpolation.plan.last_presented_idx = interpolation.plan.planned_ratio - 1U;
+                            skip_remaining_dlss(now_probe, true);
                             std::lock_guard lock(perf_mutex);
                             perf_stats.dropped_generated_new_frame += remaining_gen;
                         }
                         const double new_burst_ms = frame_burst_age_ms(*newest, now_probe);
                         if (new_burst_ms >= interpolation.plan.source_period_ms * 0.5) {
-                            interpolation.pending = false;
-                            interpolation.force_original = false;
-                            interpolation.plan.active = false;
-                            finish_pair = false;
+                            abandon_dlss_pair(now_probe, multiplier, fps, true);
+                            next_present_due = now_probe;
+                            continue;
                         } else {
                             interpolation.force_original = true;
                             interpolation.dlss.index = interpolation.plan.planned_ratio;
@@ -3421,7 +3503,7 @@ struct D3D11PreviewRenderer::Impl {
                                     ? (interpolation.plan.planned_ratio - 1U - interpolation.plan.last_presented_idx)
                                     : 0U;
                             if (remaining_gen) {
-                                interpolation.plan.last_presented_idx = interpolation.plan.planned_ratio - 1U;
+                                skip_remaining_dlss(now_probe, false);
                                 std::lock_guard lock(perf_mutex);
                                 perf_stats.dropped_generated_expired += remaining_gen;
                             }
@@ -3434,6 +3516,15 @@ struct D3D11PreviewRenderer::Impl {
                     finish_pair = fps && interpolation.pending && !force_refresh && !target_resized &&
                         (dlss || multiplier == 2 || interpolation.force_original) && interpolation.cached.matches(last_frame) &&
                         iteration_started - interpolation.pair_started < std::chrono::duration<double>((dlss ? multiplier : 2.0) / fps);
+                    if (!finish_pair && dlss && fps && interpolation.pending &&
+                        !force_refresh && !target_resized && interpolation.cached.matches(last_frame)) {
+                        // Re-enter at the batch boundary to apply any new ceiling.
+                        // Legacy rendering must not restart at G1 on every timeout.
+                        abandon_dlss_pair(iteration_started, multiplier, fps, false);
+                        interpolation.native_after_timeout = !dlss_latency_config.enabled;
+                        next_present_due = iteration_started;
+                        continue;
+                    }
                 }
                 auto frame = finish_pair ? last_frame : (provider ? provider() : nullptr);
                 // WASAPI can resume with a larger hold while the history is
@@ -3470,8 +3561,10 @@ struct D3D11PreviewRenderer::Impl {
                     interpolation.clock = {};
                     interpolation.dlss.previous_pts = 0;
                     interpolation.dlss.index = 0;
+                    interpolation.plan.active = false;
                     interpolation.cached.clear();
                     interpolation.pending = interpolation.force_original = false;
+                    interpolation.reset_pair_feedback();
                 }
                 last_frame = frame;
                 const auto output_started = std::chrono::steady_clock::now();
@@ -3551,13 +3644,10 @@ struct D3D11PreviewRenderer::Impl {
                                 : 0U;
                         if (remaining_gen) {
                             interpolation.plan.last_presented_idx = interpolation.plan.planned_ratio - 1U;
-                            if (!interpolation.plan.explicit_budget) interpolation.overloaded_skip = true;
                             std::lock_guard lock(perf_mutex);
                             perf_stats.dropped_generated_busy += remaining_gen;
                         }
                         interpolation.dlss.index = interpolation.plan.planned_ratio;
-                    } else {
-                        interpolation.overloaded_skip = true;
                     }
                     next_present_due = std::chrono::steady_clock::now() + std::chrono::microseconds(600);
                     continue;
@@ -3602,16 +3692,20 @@ struct D3D11PreviewRenderer::Impl {
                                 if (step.next_index >= interpolation.plan.planned_ratio)
                                     interpolation.plan.last_presented_idx = interpolation.plan.planned_ratio - 1U;
                                 std::lock_guard lock(perf_mutex);
-                                if (has_newer) perf_stats.dropped_generated_new_frame += step.skipped_generated;
-                                else if (step.expired) perf_stats.dropped_generated_expired += step.skipped_generated;
-                                else perf_stats.dropped_generated_budget += step.skipped_generated;
+                                if (step.preempted_by_new_frame) {
+                                    perf_stats.dropped_generated_new_frame += step.skipped_generated;
+                                } else if (step.expired || !interpolation.plan.explicit_budget) {
+                                    perf_stats.dropped_generated_expired += step.skipped_generated;
+                                } else {
+                                    perf_stats.dropped_generated_budget += step.skipped_generated;
+                                }
                             }
-                            // Only treat genuine subframe loss as overload; zero-loss early wakeup
-                            // or on-time native endpoint completion must NOT downshift full-ratio ceiling.
-                            if (!interpolation.plan.explicit_budget && step.skipped_generated > 0 &&
-                                (has_newer || step.expired)) {
-                                interpolation.overloaded_skip = true;
-                                interpolation.deadline_skip = true;
+                            if (step.skipped_generated) {
+                                interpolation.preempted_by_new_frame |= step.preempted_by_new_frame;
+                                if (!interpolation.plan.explicit_budget && step.local_expired)
+                                    interpolation.deadline_skip = true;
+                                else
+                                    interpolation.neutral_skip = true;
                             }
                             if (step.next_index >= interpolation.plan.planned_ratio) {
                                 interpolation.force_original = true;
@@ -3656,6 +3750,7 @@ struct D3D11PreviewRenderer::Impl {
                                     std::lock_guard lock(perf_mutex);
                                     perf_stats.dropped_generated_expired += skipped;
                                 }
+                                interpolation.deadline_skip = true;
                                 interpolation.force_original=true;
                                 next_present_due=now;
                             }

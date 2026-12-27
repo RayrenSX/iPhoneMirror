@@ -156,14 +156,34 @@ public:
     }
 };
 
+enum class DlssPerfFeedback : std::uint8_t {
+    Healthy,    // Pair completed cleanly within local budget: reset late, advance recovery progress.
+    Neutral,    // Pure input-side burst preemption / upstream catch-up: keep ceiling, good, and late intact.
+    Overloaded, // Real GPU / Present / local-deadline overload: reset good, advance late, downshift at threshold.
+};
+
 // Fixed modes are upper bounds. Auto picks a whole multiplier for this monitor,
 // or 1 (bypass generation) when input already meets or nears display refresh rate.
 // Keep the ratio stable for the lifetime of each submitted NGX batch.
 struct DlssSchedule {
+    static constexpr unsigned DownshiftLateThreshold = 6U;
+    static constexpr unsigned RecoveryWindowSize = 180U;
+    static constexpr unsigned RecoveryMaxWindowOverloads = 3U;
+    static constexpr unsigned RecoveryBurstClearThreshold = 3U;
+    static constexpr unsigned RecoveryCooldownHealthy = 30U;
+
     unsigned ratio{2}, index{}, ceiling{6}, late{}, good{};
+    unsigned late_ratio{};
     std::int64_t previous_pts{};
+    // Sliding recovery window over the most recent RecoveryWindowSize effective
+    // (Healthy / Overloaded) observations; Neutral events do not enter the window.
+    std::array<std::uint64_t, 3> recovery_overload_bits_{};
+    static_assert(RecoveryWindowSize <= 64U * 3U);
+    unsigned recovery_window_cursor_{};
+    unsigned recovery_window_count_{};
+    unsigned recovery_window_overloads_{};
     // Auto-match hysteresis & stability state (updated only at safe batch boundaries).
-    unsigned pending_ratio{}, pending_streak{}, last_device_max{2};
+    unsigned pending_ratio{}, pending_streak{}, last_device_max{2}, last_auto_target{};
     std::uint64_t last_sample_gen{};
     bool auto_initialized{}, display_resampled{};
     bool stream_generation_forced{};
@@ -237,6 +257,7 @@ struct DlssSchedule {
         display_resampled = true;
         pending_ratio = 0;
         pending_streak = 0;
+        last_auto_target = 0;
     }
     // Safe-boundary ratio update. Call only when !interpolation.pending.
     unsigned update_ratio(unsigned requested, double display_hz, bool display_valid,
@@ -246,6 +267,7 @@ struct DlssSchedule {
         if (requested != 0U) {
             pending_ratio = 0;
             pending_streak = 0;
+            last_auto_target = 0;
             auto_initialized = false;
             display_resampled = false;
             last_sample_gen = sample_gen;
@@ -275,33 +297,41 @@ struct DlssSchedule {
             }
         }
 
+        // Restore only a previously confirmed target. Polls between source samples
+        // may see a higher ceiling, but must never confirm a pending FPS change.
+        if (auto_initialized && !display_resampled && last_auto_target > ratio)
+            ratio = std::min(last_auto_target, effective_max);
+
         if (!source_stable || source_fps <= 0.0) {
-            // Source rate unknown/unstable (startup, pause, burst, or jump): hold safe default.
             if (!auto_initialized) {
                 ratio = display_valid
                     ? select_exact(0U, display_hz, 60.0, effective_max, true)
                     : std::min(2U, effective_max);
-            } else if (ratio > effective_max) {
-                ratio = effective_max;
             }
             pending_ratio = 0;
             pending_streak = 0;
             last_sample_gen = sample_gen;
             return ratio;
         }
-
-        // Advance stability counters only once per new source frame sample.
-        if (sample_gen == last_sample_gen && auto_initialized && !display_resampled)
-            return ratio;
         const bool new_sample = sample_gen != last_sample_gen;
+        if (!new_sample && auto_initialized && !display_resampled) return ratio;
         last_sample_gen = sample_gen;
 
+        // Debounce the display target independently of temporary overload limits.
         const double hz_use = display_valid ? display_hz : 60.0;
-        const unsigned target = (!auto_initialized || display_resampled)
-            ? select_exact(0U, hz_use, source_fps, effective_max, true)
-            : select_with_hysteresis(hz_use, source_fps, effective_max, ratio);
+        const unsigned uncapped_max = std::clamp(device_max, 2U, 6U);
+        const unsigned confirmed = last_auto_target ? last_auto_target : ratio;
+        const unsigned candidate = (!auto_initialized || display_resampled)
+            ? select_exact(0U, hz_use, source_fps, uncapped_max, true)
+            : select_with_hysteresis(hz_use, source_fps, uncapped_max, confirmed);
 
-        if (target == ratio) {
+        // While overloaded we only sample frames the renderer can consume.
+        // A 60 fps source sampled at 30 fps must not train a higher target
+        // behind the ceiling. Require fresh evidence once that step is allowed.
+        const unsigned target = last_auto_target && candidate > confirmed
+            ? std::min(candidate, std::max(confirmed, effective_max)) : candidate;
+        if (target == confirmed) {
+            last_auto_target = target;
             auto_initialized = true;
             display_resampled = false;
             pending_ratio = 0;
@@ -318,9 +348,10 @@ struct DlssSchedule {
         }
         const unsigned required = (!auto_initialized || display_resampled)
             ? 4U
-            : ((target == 1U || ratio == 1U) ? 10U : 12U);
+            : ((target == 1U || confirmed == 1U) ? 10U : 12U);
         if (pending_streak >= required) {
-            ratio = target;
+            last_auto_target = target;
+            ratio = std::min(target, effective_max);
             auto_initialized = true;
             display_resampled = false;
             pending_ratio = 0;
@@ -339,6 +370,7 @@ struct DlssSchedule {
             // The stream floor is temporary. Re-evaluate auto matching on the
             // next source sample so a bypassed display can return to ratio 1.
             auto_initialized = false;
+            last_auto_target = 0;
             display_resampled = true;
             pending_ratio = 0;
             pending_streak = 0;
@@ -349,17 +381,73 @@ struct DlssSchedule {
         index=previous_pts>0 && pts>previous_pts && pts-previous_pts<1'000'000 ? 1U : ratio;
         previous_pts=pts;
     }
-    void observe(bool overloaded) noexcept {
-        if (overloaded) {
-            good=0;
-            if (++late>=6 && ratio>2) {
-                ceiling=ratio-1;
-                late=0;
-            }
+    void reset_recovery_window() noexcept {
+        recovery_overload_bits_.fill(0ULL);
+        recovery_window_cursor_ = 0;
+        recovery_window_count_ = 0;
+        recovery_window_overloads_ = 0;
+        good = 0;
+    }
+    void push_recovery_sample(bool overloaded) noexcept {
+        const unsigned idx = recovery_window_cursor_;
+        const unsigned word = idx >> 6U;
+        const std::uint64_t mask = 1ULL << (idx & 63U);
+        if (recovery_window_count_ >= RecoveryWindowSize) {
+            if ((recovery_overload_bits_[word] & mask) != 0ULL) --recovery_window_overloads_;
         } else {
-            late=0;
-            if (++good>=180) { ceiling=std::min(6U,ceiling+1); good=0; }
+            ++recovery_window_count_;
         }
+        if (overloaded) {
+            recovery_overload_bits_[word] |= mask;
+            ++recovery_window_overloads_;
+        } else {
+            recovery_overload_bits_[word] &= ~mask;
+        }
+        recovery_window_cursor_ = (idx + 1U) % RecoveryWindowSize;
+    }
+    void observe(DlssPerfFeedback feedback) noexcept {
+        switch (feedback) {
+        case DlssPerfFeedback::Overloaded:
+            good = 0;
+            if (late_ratio != ratio) late = 0;
+            late_ratio = ratio;
+            if (++late >= DownshiftLateThreshold && ratio > 2) {
+                ceiling = ratio - 1;
+                late = 0;
+                reset_recovery_window();
+            } else {
+                if (late > DownshiftLateThreshold) late = DownshiftLateThreshold;
+                if (late >= RecoveryBurstClearThreshold) {
+                    // Clustered real overload clears recovery credit until load genuinely subsides.
+                    reset_recovery_window();
+                } else if (ceiling < 6U) {
+                    push_recovery_sample(true);
+                }
+            }
+            break;
+        case DlssPerfFeedback::Neutral:
+            // Pure input-side burst preemption must not downshift ceiling, clear
+            // accumulated recovery progress, enter the recovery window, or erase real overload.
+            break;
+        case DlssPerfFeedback::Healthy:
+            late = 0;
+            if (good < RecoveryWindowSize) ++good;
+            if (ceiling < 6U) {
+                push_recovery_sample(false);
+                if (recovery_window_count_ >= RecoveryWindowSize &&
+                    recovery_window_overloads_ <= RecoveryMaxWindowOverloads &&
+                    good >= RecoveryCooldownHealthy) {
+                    ceiling = std::min(6U, ceiling + 1U);
+                    reset_recovery_window();
+                }
+            } else {
+                good = 0;
+            }
+            break;
+        }
+    }
+    void observe(bool overloaded) noexcept {
+        observe(overloaded ? DlssPerfFeedback::Overloaded : DlssPerfFeedback::Healthy);
     }
 };
 
@@ -489,6 +577,7 @@ struct DlssPairPlan {
     TimePoint release_at{};        // Effective scheduling base: max(received_at, present_after)
     TimePoint pair_started{};
     TimePoint original_deadline{};
+    TimePoint local_deadline{};    // pair_started + deadline_ms (excludes upstream burst_backlog_ms)
     TimePoint g1_gpu_ready{};
     TimePoint media_window_start{}; // Local steady_clock anchor for pts_prev
     TimePoint media_window_end{};   // Local steady_clock anchor for pts_curr (original_deadline)
@@ -515,7 +604,9 @@ struct DlssNextStep {
     unsigned next_index{}; // 1..planned_ratio-1 for Gi, planned_ratio for native B
     DlssPairPlan::TimePoint due{};
     unsigned skipped_generated{};
-    bool expired{};
+    bool expired{};                // Scheduling original_deadline missed (independent of new-frame arrival)
+    bool preempted_by_new_frame{}; // Preempted because a newer real native frame arrived
+    bool local_expired{};          // Local GPU/Present budget (local_deadline) insufficient for remaining frames
 };
 
 class DlssLowLatencyScheduler {
@@ -643,6 +734,7 @@ public:
             deadline_ms = std::min(max_safe_deadline_ms, std::max(cadence_target_ms, full_min_ms));
         }
         plan.original_deadline = sched_anchor + from_ms(deadline_ms);
+        plan.local_deadline = now + from_ms(deadline_ms);
         plan.media_window_end = plan.original_deadline;
 
         // Anchor the media PTS window [media_window_start, media_window_end] in steady_clock.
@@ -732,11 +824,15 @@ public:
         const unsigned total_gen = M > 1 ? (M - 1U) : 0U;
         const unsigned avail_gen = last < total_gen ? (total_gen - last) : 0U;
 
+        const auto local_dl = plan.local_deadline.time_since_epoch().count() != 0
+            ? plan.local_deadline : plan.original_deadline;
+
         if (avail_gen == 0) {
             // All chosen intermediate frames are done; schedule native endpoint B.
             step.next_index = M;
             if (new_native_arrived) {
                 step.due = now;
+                step.preempted_by_new_frame = true;
                 return step;
             }
             const auto anchor = (is_async && last == 1 && plan.g1_gpu_ready > now) ? plan.g1_gpu_ready : now;
@@ -757,51 +853,29 @@ public:
             return step;
         }
 
-        // If a newer real native frame has already arrived, remaining intermediate
-        // frames of the older pair are immediately stale.
-        if (new_native_arrived) {
-            (void)new_native_received_at;
-            step.next_index = M;
-            step.due = now;
-            step.skipped_generated = avail_gen;
-            step.expired = true;
-            return step;
-        }
-
         const auto anchor = (is_async && last == 1 && plan.g1_gpu_ready > now) ? plan.g1_gpu_ready : now;
         const double rem_ms = to_ms(plan.original_deadline - anchor);
-        const double effective_slot = plan.explicit_budget
-            ? plan.slot_min_ms
-            : std::min(plan.slot_min_ms, std::max(1.20, rem_ms / static_cast<double>(avail_gen + 1U)));
-
-        // If past deadline or not enough room for another intermediate + native endpoint,
-        // drop remaining generated frames and present native B.
-        const double expire_ratio = plan.explicit_budget ? 0.55 : 0.40;
-        if (rem_ms <= effective_slot * expire_ratio) {
+        const double local_rem_ms = to_ms(local_dl - anchor);
+        // The same slot test applies to preemption and normal scheduling. Reserve
+        // one slot for native B even when the absolute deadline is still ahead.
+        const auto slots = [&](double remaining) -> unsigned {
+            const double slot = plan.explicit_budget ? plan.slot_min_ms
+                : std::min(plan.slot_min_ms, std::max(1.20, remaining / (avail_gen + 1U)));
+            if (slot <= 0.0 || remaining <= slot * (plan.explicit_budget ? 0.55 : 0.40)) return 0U;
+            const auto count = static_cast<unsigned>(std::floor(
+                remaining / slot + (plan.explicit_budget ? 0.15 : 0.25)));
+            return count > 1U ? count - 1U : 0U;
+        };
+        const unsigned max_gen_slots = slots(rem_ms);
+        const unsigned local_max_gen_slots = slots(local_rem_ms);
+        step.local_expired = local_max_gen_slots == 0U;
+        if (new_native_arrived || !max_gen_slots) {
+            (void)new_native_received_at;
             step.next_index = M;
-            step.due = now >= plan.original_deadline ? now : std::min(plan.original_deadline, anchor + from_ms(std::max(0.0, rem_ms)));
+            step.due = new_native_arrived ? now : std::max(now, plan.original_deadline);
             step.skipped_generated = avail_gen;
-            step.expired = true;
-            return step;
-        }
-
-        // How many additional generated frames can still fit before original_deadline?
-        // Each remaining generated frame plus the final native B needs one slot step.
-        const double fit_margin = plan.explicit_budget ? 0.15 : 0.25;
-        unsigned k_fit = static_cast<unsigned>(std::floor((rem_ms + effective_slot * fit_margin) / effective_slot));
-        if (k_fit == 0) {
-            step.next_index = M;
-            step.due = plan.original_deadline;
-            step.skipped_generated = avail_gen;
-            step.expired = true;
-            return step;
-        }
-        const unsigned max_gen_slots = k_fit >= 2 ? (k_fit - 1U) : 0U;
-        if (max_gen_slots == 0) {
-            step.next_index = M;
-            step.due = std::max(now, plan.original_deadline);
-            step.skipped_generated = avail_gen;
-            step.expired = true;
+            step.preempted_by_new_frame = new_native_arrived;
+            step.expired = !max_gen_slots;
             return step;
         }
 
@@ -826,6 +900,9 @@ public:
         step.next_index = chosen;
         step.skipped_generated = chosen - min_idx;
         step.due = target_due;
+        if (!plan.explicit_budget && step.skipped_generated > 0 && local_max_gen_slots < avail_gen) {
+            step.local_expired = true;
+        }
         return step;
     }
 
