@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="#descarga">Descarga</a> · <a href="#inicio-rápido">Inicio rápido</a> · <a href="#métodos-de-control-y-requisitos">Requisitos de control</a> · <a href="#compilar-desde-el-código-fuente">Compilar</a> · <a href="docs/en/USER_GUIDE.md">Guía de uso</a> · <a href="docs/en/DONATE.md">Apoyar</a>
+  <a href="https://mirract.cn/">Sitio oficial · mirract.cn</a> · <a href="#descarga">Descarga</a> · <a href="#inicio-rápido">Inicio rápido</a> · <a href="#métodos-de-control-y-requisitos">Requisitos de control</a> · <a href="#compilar-desde-el-código-fuente">Compilar</a> · <a href="docs/en/USER_GUIDE.md">Guía de uso</a> · <a href="docs/en/DONATE.md">Apoyar</a>
 </p>
 
 <p align="center"><a href="README.en.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ja.md">日本語</a> · <strong>Español</strong></p>

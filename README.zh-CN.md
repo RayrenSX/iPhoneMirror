@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="#下载">下载</a> · <a href="#快速开始">快速开始</a> · <a href="#反控方式与使用条件">反控条件</a> · <a href="#从源码构建">源码构建</a> · <a href="docs/USER_GUIDE.md">使用教程</a> · <a href="docs/zh-CN/DONATE.md">支持项目</a>
+  <a href="https://mirract.cn/">官方网站 · mirract.cn</a> · <a href="#下载">下载</a> · <a href="#快速开始">快速开始</a> · <a href="#反控方式与使用条件">反控条件</a> · <a href="#从源码构建">源码构建</a> · <a href="docs/USER_GUIDE.md">使用教程</a> · <a href="docs/zh-CN/DONATE.md">支持项目</a>
 </p>
 
 <p align="center"><a href="README.en.md">English</a> · <strong>简体中文</strong> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ja.md">日本語</a> · <a href="README.es.md">Español</a></p>

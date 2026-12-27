@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="#ダウンロード">ダウンロード</a> · <a href="#クイックスタート">クイックスタート</a> · <a href="#操作方法と利用条件">操作の条件</a> · <a href="#ソースからビルド">ビルド</a> · <a href="docs/USER_GUIDE.md">ユーザーガイド</a> · <a href="docs/DONATE.md">開発を支援</a>
+  <a href="https://mirract.cn/">公式サイト · mirract.cn</a> · <a href="#ダウンロード">ダウンロード</a> · <a href="#クイックスタート">クイックスタート</a> · <a href="#操作方法と利用条件">操作の条件</a> · <a href="#ソースからビルド">ビルド</a> · <a href="docs/USER_GUIDE.md">ユーザーガイド</a> · <a href="docs/DONATE.md">開発を支援</a>
 </p>
 
 <p align="center"><a href="README.en.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-HK.md">繁體中文（香港）</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <strong>日本語</strong> · <a href="README.es.md">Español</a></p>
