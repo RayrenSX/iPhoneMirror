@@ -149,8 +149,8 @@ internal sealed partial class DeviceHubPanel
                         AddDetail(_settingDetails, key, string.Join(" · ", LeafValues(value).Take(12)));
                 StatusText.Text = F("PanelSettingsRead", available, _settings.Count); break;
             case "location-set":
-                if (!double.TryParse(_latitude.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out var lat) ||
-                    !double.TryParse(_longitude.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out var lon) ||
+                if (!double.TryParse(_latitude.Text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var lat) ||
+                    !double.TryParse(_longitude.Text.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var lon) ||
                     !double.IsFinite(lat) || !double.IsFinite(lon) || Math.Abs(lat) > 90 || Math.Abs(lon) > 180)
                 { StatusText.Text = L("PanelInvalidLocation"); return; }
                 await op.Call("set_location", new { latitude = lat, longitude = lon }); StatusText.Text = L("PanelLocationSet"); break;
