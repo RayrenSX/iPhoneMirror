@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -19,6 +20,111 @@ namespace IPhoneMirror.App.Runtime.Tests;
 
 internal static partial class Program
 {
+    private static void ReviewWorkflowAppPicker(string output)
+    {
+        const string files = "com.apple.DocumentsApp";
+        WorkflowInstalledApp[] apps = [new("org.example.files", "我的文件"), new(files, "Files"),
+            new(files, "Local Drive"), new("org.example.other", "Files")];
+        var pending = new TaskCompletionSource<WorkflowInstalledApp[]>();
+        var window = new OcrWorkflowWindow(() => null,
+            new WorkflowDraft([new(WorkflowAction.Home), new(WorkflowAction.Launch), new(WorkflowAction.CloseApp)], "15", new Rect(0, 0, 1, 1)),
+            listApps: (_, token) => pending.Task.WaitAsync(token));
+        void Open(int index = 1)
+        {
+            window.UpdateLayout();
+            var row = (ContentPresenter)window.Steps.ItemContainerGenerator.ContainerFromIndex(index);
+            var button = (Button)((FrameworkElement)VisualTreeHelper.GetChild(row, 0)).FindName("PickAppButton");
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            DrainDispatcher();
+            InteractionAssert(window.AppPicker.IsOpen && window.AppSearch.IsVisible, "App search did not open");
+        }
+        string FirstName()
+        {
+            window.AppResults.UpdateLayout();
+            var item = (ListBoxItem)window.AppResults.ItemContainerGenerator.ContainerFromIndex(0);
+            return System.Windows.Automation.AutomationProperties.GetName(item);
+        }
+        void Press(Key key)
+        {
+            window.AppSearch.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(window.AppSearch)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            DrainDispatcher();
+        }
+        try
+        {
+            window.Show();
+            Open();
+            window.AppSearch.Text = " 文件 ";
+            pending.SetResult(apps);
+            DrainDispatcher();
+            InteractionAssert(window.AppResults.Items.Count == 2 && Equals(window.AppResults.SelectedValue, files),
+                "An exact Files alias should outrank partial matches, even when typed during loading");
+            SavePreviewVisual((FrameworkElement)window.AppPicker.Child, Path.Combine(output, "workflow-app-search.png"));
+            foreach (var query in new[] { "檔案", "fIlEs", "APPLE.Documents", "Documents", "ファイル", "Archivos", "Local Drive", "文件" })
+            {
+                window.AppSearch.Text = query;
+                InteractionAssert(Equals(window.AppResults.SelectedValue, files), $"Files lookup failed for {query}");
+            }
+            window.AppSearch.Clear();
+            DrainDispatcher();
+            var title = LocalizationService.Get("DeviceHubPanelFilesTab") + " · Apple";
+            InteractionAssert(window.AppResults.Items.Count == 3 && FirstName() == title &&
+                Equals(window.AppResults.SelectedValue, files), "Files must be pinned exactly once");
+            Press(Key.Down);
+            InteractionAssert(Equals(window.AppResults.SelectedValue, apps[0].Id), "First unrelated app moved");
+            Press(Key.Down);
+            InteractionAssert(Equals(window.AppResults.SelectedValue, apps[3].Id), "Third-party Files was removed");
+            Press(Key.Up);
+            Press(Key.Up);
+            Press(Key.Enter);
+            InteractionAssert(!window.AppPicker.IsOpen && window.Draft.Steps.SequenceEqual(
+                [new WorkflowStep(WorkflowAction.Home), new WorkflowStep(WorkflowAction.Launch, files), new WorkflowStep(WorkflowAction.CloseApp)]),
+                "Picking Files did not store its original bundle ID on the chosen step");
+            pending = new();
+            Open();
+            pending.SetResult([apps[0]]);
+            DrainDispatcher();
+            var manual = LocalizationService.Format("FlowUnlistedAppFormat", title);
+            InteractionAssert(window.AppResults.Items.Count == 2 && FirstName() == manual,
+                "Unlisted Files must be visible before searching");
+            foreach (var query in new[] { "檔", "Fil", "APPLE.Doc", "ファイ", "Archi" })
+            {
+                window.AppSearch.Text = query;
+                InteractionAssert(Equals(window.AppResults.SelectedValue, files), $"Missing Files suggestion for {query}");
+            }
+            window.AppSearch.Text = "missing";
+            InteractionAssert(window.AppResults.Items.Count == 0 && window.AppSearchStatus.IsVisible, "Missing no-results state");
+            window.AppSearch.Text = "Files";
+            DrainDispatcher();
+            InteractionAssert(Equals(window.AppResults.SelectedValue, files) && FirstName() == manual,
+                "A missing Files app must be marked as a manual ID suggestion");
+            Press(Key.Escape);
+            InteractionAssert(!window.AppPicker.IsOpen, "Escape did not dismiss app search");
+            pending = new();
+            Open(2);
+            pending.SetResult([apps[3]]);
+            DrainDispatcher();
+            window.AppSearch.Text = "Files";
+            InteractionAssert(window.AppResults.Items.Count == 1 && Equals(window.AppResults.SelectedValue, apps[3].Id),
+                "Close App must not suggest uninstalled Files");
+            Press(Key.Escape);
+            pending = new();
+            Open();
+            Press(Key.Escape);
+            pending.TrySetResult(apps);
+            DrainDispatcher();
+            InteractionAssert(window.AppResults.Items.Count == 0, "Cancelled load repopulated a closed picker");
+            pending = new();
+            Open();
+            pending.SetResult([]);
+            DrainDispatcher();
+            InteractionAssert(window.AppResults.Items.Count == 1 && FirstName() == manual,
+                "Empty inventory must offer the unconfirmed Files ID");
+            Press(Key.Escape);
+        }
+        finally { window.Close(); }
+    }
+
     private static int ReviewWorkflows(string output)
     {
         Directory.CreateDirectory(output);
@@ -61,6 +167,7 @@ internal static partial class Program
         try
         {
             ApplyTheme(typeof(App).Assembly, AppTheme.Light);
+            ReviewWorkflowAppPicker(output);
             var owner = new Window { Style = new Style(typeof(Window)), ShowInTaskbar = false, ShowActivated = false, Width = 600, Height = 600 };
             owner.Show();
             var status = new ControlStatusService();

@@ -22,7 +22,6 @@ internal sealed record WorkflowSource(string Name, Func<VideoFrame?> Capture, Fu
 
 internal sealed record WorkflowCommand(Func<bool> Current, Func<CancellationToken, Task<bool>> Send);
 internal sealed record WorkflowDevice(string Id, string Name);
-internal sealed record WorkflowInstalledApp(string Id, string Name);
 internal sealed record WorkflowDraft(WorkflowStep[] Steps, string Seconds, Rect Area, SavedWorkflow? Profile = null,
     string Hotkey = "", string[]? Targets = null);
 
@@ -184,6 +183,7 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
 
     private void SetSteps(WorkflowStep[] values, int focus = -1)
     {
+        AppPicker.IsOpen = false;
         _picking = null;
         Steps.ItemsSource = values.Select((step, i) => new Step(i + 1, values.Length, step, StepLabel(step))).ToArray();
         CountLabel.Text = $"{values.Length} / 30";

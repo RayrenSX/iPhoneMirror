@@ -299,7 +299,7 @@
                                                     </Button.Style>
                                                     <ui:SymbolIcon Symbol="Cursor20" FontSize="16"/>
                                                 </Button>
-                                                <Button Click="PickInstalledApp" ToolTip="{DynamicResource FlowPickApp}">
+                                                <Button x:Name="PickAppButton" Click="PickInstalledApp" ToolTip="{DynamicResource FlowPickApp}">
                                                     <Button.Style>
                                                         <Style TargetType="Button" BasedOn="{StaticResource RowAction}">
                                                             <Setter Property="Visibility" Value="Collapsed"/>
@@ -421,5 +421,54 @@
             </ScrollViewer>
             </DockPanel>
         </StackPanel>
+        <Popup x:Name="AppPicker" Placement="Bottom" StaysOpen="False" AllowsTransparency="True"
+               Opened="AppPickerOpened" Closed="AppPickerClosed">
+            <Border Background="{DynamicResource PanelRaisedBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                    BorderThickness="1" CornerRadius="{StaticResource PopupCornerRadius}" Padding="8" Width="350"
+                    PreviewKeyDown="AppPickerKeyDown" KeyboardNavigation.TabNavigation="Cycle">
+                <DockPanel>
+                    <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <TextBox x:Name="AppSearch" TextChanged="FilterApps" Padding="32,5,8,5"
+                                 VerticalContentAlignment="Center" AutomationProperties.Name="{DynamicResource DeviceHubPanelSearchApps}"/>
+                        <ui:SymbolIcon Symbol="Search20" FontSize="16" HorizontalAlignment="Left" Margin="10,0,0,0"
+                                       Foreground="{DynamicResource MutedTextBrush}" IsHitTestVisible="False"/>
+                        <TextBlock x:Name="AppSearchPlaceholder" Text="{DynamicResource DeviceHubPanelSearchApps}"
+                                   Margin="34,0,6,0" Style="{StaticResource Hint}" VerticalAlignment="Center"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
+                    </Grid>
+                    <TextBlock x:Name="AppSearchStatus" DockPanel.Dock="Top" Margin="8" Style="{StaticResource Hint}"
+                               AutomationProperties.LiveSetting="Polite"/>
+                    <ListBox x:Name="AppResults" SelectedValuePath="Id" MaxHeight="310" Background="Transparent" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" IsTextSearchEnabled="False"
+                             AutomationProperties.Name="{DynamicResource FlowPickApp}" PreviewMouseLeftButtonUp="AppResultClicked">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Row" Background="Transparent" Padding="8,5" CornerRadius="6">
+                                                <StackPanel ToolTip="{Binding Id}">
+                                                    <TextBlock Text="{Binding DisplayName}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding Id}" Style="{StaticResource Hint}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource ComboItemSelectedBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource ControlHoverBrush}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+        </Popup>
     </Grid>
 </chrome:RoundedWindow>

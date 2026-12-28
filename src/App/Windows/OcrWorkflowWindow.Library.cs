@@ -344,56 +344,6 @@ internal partial class OcrWorkflowWindow
         SetSteps([.. items, action], items.Length);
     }
 
-    private async void PickInstalledApp(object sender, RoutedEventArgs e)
-    {
-        if (_listApps is null || _cancel != null || sender is not Button button) return;
-        var index = Index(sender);
-        var menu = MakeMenu(button);
-        var loading = MenuEntry(L("StatusWaiting"));
-        loading.IsEnabled = false;
-        menu.Items.Add(loading);
-        using var cancellation = new CancellationTokenSource();
-        void StopLoading(object sender, RoutedEventArgs args) => cancellation.Cancel();
-        menu.Closed += StopLoading;
-        menu.IsOpen = true;
-        try
-        {
-            var apps = await _listApps(_fixedDevice ?? _targets.FirstOrDefault(), cancellation.Token);
-            if (!menu.IsOpen) return;
-            if (button.DataContext is Step { Action: WorkflowAction.Launch })
-            {
-                // Files may be listed under a different name or omitted. Only prefill its ID.
-                const string filesId = "com.apple.DocumentsApp";
-                var title = L("DeviceHubPanelFilesTab") + " · Apple";
-                if (!apps.Any(app => app.Id == filesId))
-                    title = LocalizationService.Format("FlowUnlistedAppFormat", title);
-                apps = [new(filesId, title), .. apps.Where(app => app.Id != filesId)];
-            }
-            menu.Items.Clear();
-            foreach (var app in apps)
-            {
-                var item = MenuEntry(app.Name, () =>
-                {
-                    if (_cancel != null) return;
-                    var items = Entries;
-                    items[index] = items[index] with { Value = app.Id };
-                    SetSteps(items, index);
-                });
-                item.ToolTip = app.Id;
-                menu.Items.Add(item);
-            }
-            if (menu.Items.Count == 0)
-                menu.Items.Add(new MenuItem { Header = L("DeviceHubPanelNoResults"), IsEnabled = false });
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception error)
-        {
-            if (menu.IsOpen) menu.IsOpen = false;
-            if (!_closed) Report(LocalizationService.ErrorMessage(error, "MappingControlNotReady"), true);
-        }
-        finally { menu.Closed -= StopLoading; }
-    }
-
     private void PickGesture(object sender, RoutedEventArgs e) => StartPick(Index(sender));
 
     private void StartPick(int index)

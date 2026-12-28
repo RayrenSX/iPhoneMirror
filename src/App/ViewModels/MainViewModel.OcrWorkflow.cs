@@ -39,6 +39,6 @@ internal sealed partial class MainViewModel
             var name = app.TryGetProperty("name", out var title) ? title.GetString() : null;
             return new WorkflowInstalledApp(id, string.IsNullOrWhiteSpace(name) ? id : name);
         }).Where(app => new WorkflowStep(WorkflowAction.Launch, app.Id).Valid)
-            .OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            .OrderBy(app => app.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 }
