@@ -212,7 +212,7 @@ internal static partial class Program
             developer.ShowDeviceTools(); Finish(); Verify(created == 1, "Reopening the page must reuse its panel.");
 
             KeyboardCall(window, "SetDeviceHubPanelVisible", true); Tabs(basic)[1].IsChecked = true; Finish();
-            foreach (var culture in new[] { "zh-CN", "en-US", "zh-TW", "zh-HK", "ja-JP" })
+            foreach (var culture in IPhoneMirror.UI.Services.SupportedUiCultures.All)
             foreach (var dark in new[] { false, true })
             {
                 LocalizationService.SetLanguage(culture); ThemeService.Apply(dark ? AppTheme.Dark : AppTheme.Light); Finish();
@@ -229,7 +229,7 @@ internal static partial class Program
             }
             developer.Close(); Finish();
             Verify(((bool)KeyboardField(advanced, "_disposed")), "Closing developer tools must dispose their device panel.");
-            Console.WriteLine("PASS device tool placement: main Apps/Files only; advanced pages and IPA install inside developer tools; selection, lifetime, five languages and two themes.");
+            Console.WriteLine("PASS device tool placement: main Apps/Files only; advanced pages and IPA install inside developer tools; selection, lifetime, all supported languages and two themes.");
         }
         finally
         {

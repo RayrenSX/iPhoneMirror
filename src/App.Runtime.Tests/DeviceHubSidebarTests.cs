@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
@@ -38,6 +39,7 @@ internal static partial class Program
         var vm = (MainViewModel)KeyboardField(window, "_viewModel");
         var calls = new List<(string Device, string Action)>();
         JsonElement lastFileArguments = default;
+        JsonElement lastLocation = default;
         var settingValues = new Dictionary<string, JsonElement>
         {
             ["showBorders"] = JsonSerializer.SerializeToElement(new { showBorders = new { enabled = true } }),
@@ -100,6 +102,7 @@ internal static partial class Program
                         .Select(name => new { name, path = name, type = "file", size = 120 }), nextOffset = offset == 0 ? (int?)2 : null, total = 3 });
                 }
             }
+            if (action == "set_location") lastLocation = arguments.Clone();
             if (action == "launch") launchedBundle = arguments.GetProperty("bundleId").GetString();
             if (action == "close_app")
             {
@@ -276,14 +279,18 @@ internal static partial class Program
             }
             finally { resumeIconRequest.TrySetResult(); }
             WaitReviewTask((Task)KeyboardField(panel, "_iconOperation"));
-            Find<TextBox>("AppSearch").Clear(); Finish();
             Verify(iconCalls == firstIconCalls + 1 && File.ReadAllBytes(damagedCache).Take(8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
                 "A damaged cached image must trigger one fetch and be replaced by a valid thumbnail.");
             Console.WriteLine("PASS a cached search result shows while an earlier phone icon request is blocked.");
+            // Keep the known cached app visible. Clearing the filter first can leave
+            // a group header at the viewport edge instead of the versioned row.
             var beforeVersionChange = iconCalls;
-            fixtureVersion = "2.0"; _ = KeyboardCall(panel, "RefreshAsync"); Finish(); AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+            iconRequestStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            fixtureVersion = "2.0"; _ = KeyboardCall(panel, "RefreshAsync"); Finish();
+            WaitReviewTask(iconRequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(3)));
             WaitReviewTask((Task)KeyboardField(panel, "_iconOperation"));
-            Verify(iconCalls > beforeVersionChange, "A changed app version must fetch an updated icon.");
+            Verify(iconCalls == beforeVersionChange + 1, "A changed app version must fetch an updated icon.");
+            Find<TextBox>("AppSearch").Clear(); Finish();
             fixtureVersion = "1.0"; _ = KeyboardCall(panel, "RefreshAsync"); Finish();
             Console.WriteLine("PASS cache corruption recovery and per-version invalidation.");
             Verify(!calls.Any(c => c.Action == "media_start"), "Opening management must not change the capture source.");
@@ -707,6 +714,21 @@ internal static partial class Program
             ((TextBox)KeyboardField(panel, "_latitude")).Text = "91";
             var locationCalls = calls.Count(c => c.Action == "set_location"); ClickAction("location-set");
             Verify(calls.Count(c => c.Action == "set_location") == locationCalls, "Invalid coordinates must not reach the device.");
+            var previousCulture = CultureInfo.CurrentCulture;
+            try
+            {
+                foreach (var name in new[] { "en-US", "es-ES" })
+                {
+                    CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(name);
+                    ((TextBox)KeyboardField(panel, "_latitude")).Text = "4.65";
+                    ((TextBox)KeyboardField(panel, "_longitude")).Text = "-74,08";
+                    locationCalls = calls.Count(c => c.Action == "set_location"); ClickAction("location-set");
+                    Verify(calls.Count(c => c.Action == "set_location") == locationCalls + 1 &&
+                        lastLocation.GetProperty("latitude").GetDouble() == 4.65 && lastLocation.GetProperty("longitude").GetDouble() == -74.08,
+                        $"Coordinates must accept a decimal point or comma in {name}.");
+                }
+            }
+            finally { CultureInfo.CurrentCulture = previousCulture; }
 
             Select(4);
             Verify(Find<StackPanel>("LogsEmpty").IsVisible && Find<Button>("LogStart").IsVisible && !Find<Button>("LogStop").IsVisible,
@@ -760,7 +782,7 @@ internal static partial class Program
                 "An established connection must preserve content while it recovers.");
             SaveWindowRender(window, Path.Combine(output, "connection-guidance.png"));
             ready = true; panel.SetDevice(second, true); Finish();
-            foreach (var culture in new[] { "zh-CN", "en-US", "zh-TW", "zh-HK", "ja-JP" })
+            foreach (var culture in IPhoneMirror.UI.Services.SupportedUiCultures.All)
             foreach (var dark in new[] { false, true })
             {
                 LocalizationService.SetLanguage(culture); ThemeService.Apply(dark ? AppTheme.Dark : AppTheme.Light);
@@ -825,7 +847,32 @@ internal static partial class Program
                         SaveWindowRender(window, Path.Combine(output, $"{culture}-{(dark ? "dark" : "light")}-{page}.png"));
                 }
                 window.Width = 880; window.Height = 680; Finish(); Select(1);
+                var tabs = Find<System.Windows.Controls.Primitives.UniformGrid>("PageTabs");
+                void CheckLabels()
+                {
+                    foreach (var tab in tabs.Children.OfType<RadioButton>())
+                    {
+                        var label = FindVisualDescendants<TextBlock>(tab).Single();
+                        var measured = new FormattedText(label.Text, LocalizationService.EffectiveCulture,
+                            label.FlowDirection, new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch),
+                            label.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(label).PixelsPerDip);
+                        Verify(label.ActualHeight <= measured.Height + 2 && label.ActualWidth + 1 >= measured.Width,
+                            $"Device manager tab wraps or clips in {culture} at {label.FontSize}: {label.Text} ({tabs.Columns} columns).");
+                    }
+                }
+                CheckLabels();
                 SaveWindowRender(window, Path.Combine(output, $"{culture}-{(dark ? "dark" : "light")}-compact.png"));
+                if (!dark)
+                {
+                    // Exercise a live text-size change without a resize or a language switch.
+                    var initialColumns = tabs.Columns;
+                    foreach (var tab in tabs.Children.OfType<RadioButton>()) tab.FontSize = 22;
+                    Finish();
+                    CheckLabels();
+                    foreach (var tab in tabs.Children.OfType<RadioButton>()) tab.ClearValue(Control.FontSizeProperty);
+                    Finish();
+                    Verify(tabs.Columns == initialColumns, $"Tab layout did not recover in {culture}.");
+                }
             }
             SetApplicationDisplayMode(app, ApplicationDisplayMode.Lightweight);
             KeyboardCall(window, "ApplyApplicationDisplayMode"); Finish();
@@ -841,7 +888,7 @@ internal static partial class Program
             panel.Dispose(); LocalizationService.SetLanguage(language); ThemeService.Apply(theme);
             CloseWorkspaceTestWindow(window); app.Shutdown();
         }
-        Console.WriteLine("Integrated device manager passed: alphabetical/pinyin groups, 624-app virtualization, persistent icon cache/restart/version/corruption/isolation, replay removal, row menus, search/reset, retained list position, file navigation/pagination, log controls, projection recovery, stale-response protection, six pages, five languages, two themes and compact/lightweight layout.");
+        Console.WriteLine("Integrated device manager passed: alphabetical/pinyin groups, 624-app virtualization, persistent icon cache/restart/version/corruption/isolation, replay removal, row menus, search/reset, retained list position, file navigation/pagination, log controls, projection recovery, stale-response protection, six pages, all supported languages, two themes and compact/lightweight layout.");
         return 0;
     }
 

@@ -1,4 +1,5 @@
 """Guard against silently skipped languages and installer checks in CI."""
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -49,6 +50,50 @@ class LocalizationAuditTests(unittest.TestCase):
                     *_, errors, warnings = audit.audit(require_installer=strict)
                     self.assertEqual(message in errors, strict)
                     self.assertEqual(message in warnings, not strict)
+
+
+class LocalizedInstructionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        errors = []
+        cls.strings = {
+            lang: audit.read_xaml(audit.ROOT / 'src' / 'App' / 'Localization' / f'Strings.{lang}.xaml', errors)
+            for lang in audit.LANGUAGES
+        }
+        if errors:
+            raise AssertionError(errors)
+
+    def test_device_hub_recording_and_coordinate_warning(self):
+        for lang, strings in self.strings.items():
+            with self.subTest(lang=lang):
+                hint = strings['DeviceHubRecordingHint']
+                for token in ('CoreDevice', 'HEVC', 'RTP', '1 GiB'):
+                    self.assertIn(token, hint)
+                self.assertEqual(re.findall(r'[−-]?\d+', strings['DeviceHubPanelInvalidLocation'].replace('-', '−')),
+                                 ['−90', '90', '−180', '180'])
+
+    def test_localized_actions_and_input_instructions(self):
+        # Keep the names in the instructions aligned with the visible controls.
+        for lang in ('zh-CN', 'zh-HK', 'zh-TW', 'ja-JP', 'en-US'):
+            strings = self.strings[lang]
+            with self.subTest(lang=lang):
+                self.assertIn(strings['DeviceHubStartLog'], strings['DeviceHubPanelLogHint'])
+                for key in ('ClipboardNoText', 'ClipboardImageOff'):
+                    self.assertIn(strings['ImageClipboard'], strings[key])
+                for key, limit in [('DeviceHubLatitude', '90'), ('DeviceHubLongitude', '180')]:
+                    self.assertEqual(re.findall(r'[−-]?\d+', strings[key].replace('-', '−')), ['−' + limit, limit])
+                self.assertRegex(strings['BluetoothObsInputHelp'], r'(?<![a-zA-Z])nut(?![a-zA-Z])')
+                for chord in ('Ctrl+Shift+S', 'Alt+Tab'):
+                    self.assertIn(chord, strings['PreviewWindowsHotkeysHelp'])
+
+    def test_localized_color_and_device_terms(self):
+        for key, value in self.strings['ja-JP'].items():
+            if key.startswith('DeviceFrameColor_'):
+                self.assertNotEqual(value, self.strings['en-US'][key], key)
+        for lang in ('zh-TW', 'zh-HK'):
+            for key, value in self.strings[lang].items():
+                with self.subTest(lang=lang, key=key):
+                    self.assertNotRegex(value, '復制|錄制|日志|远峰|黄色|音訊畫面')
 
 
 class InstallerLocalizationTests(unittest.TestCase):
