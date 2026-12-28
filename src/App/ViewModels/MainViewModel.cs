@@ -434,12 +434,14 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         !_usbControlEnabled && !_wirelessControlEnabled &&
         HasMirroringVideo && CanEnableWirelessControlFor(SelectedDevice);
     public bool CanToggleWiredControl => !_usbControlStarting && !_usbControlStopping &&
-        (_usbControlEnabled || CanStartUsbControl);
+        (_usbControlEnabled || (!_wirelessControlEnabled && HasWiredControlSource(SelectedDevice, CurrentDeviceSession) &&
+            CanEnableUsbControlFor(SelectedDevice)));
     public bool CanToggleWirelessControl => !_usbControlStarting && !_usbControlStopping &&
         !ProjectionManagesWirelessControl(SelectedDevice?.Udid) &&
         (_wirelessControlEnabled || CanStartWirelessControl);
     public string WiredControlActionText => LocalizationService.Get(
-        _usbControlEnabled ? "WiredControlDisable" : HasMirroringVideo ? "WiredControlEnable" : "MirroringActionStartFirst");
+        _usbControlEnabled ? "WiredControlDisable" :
+        HasWiredControlSource(SelectedDevice, CurrentDeviceSession) ? "WiredControlEnable" : "MirroringActionStartFirst");
     public string WirelessControlButtonText => LocalizationService.Get(
         _wirelessControlConnected && ProjectionManagesWirelessControl(SelectedDevice?.Udid)
             ? "ReverseControlWirelessEnabled" : "WirelessControlLabel");

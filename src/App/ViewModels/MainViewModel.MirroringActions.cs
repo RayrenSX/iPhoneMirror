@@ -34,6 +34,13 @@ internal sealed partial class MainViewModel
     private static bool IsMirroringVideoAvailable(DeviceCaptureState? state) =>
         IsSessionPresentable(state) && state is { HasMirroringVideo: true, VideoProtected: false };
 
+    // Only the explicit wired toggle can start during first-frame wait. Audio
+    // establishes that the USB stream is live, but provides no preview geometry.
+    private static bool HasWiredControlSource(DeviceViewModel? device, DeviceCaptureState? state) =>
+        IsMirroringVideoAvailable(state) ||
+        (IsSessionPresentable(state) && state is { ExternalCapture: null, VideoProtected: false,
+            HasAudioBeforeFirstFrame: true } && device is not null && IsUsbMirroringDevice(device));
+
     internal bool CanToggleMirroringControl(string? udid, bool wireless)
     {
         if (udid is null || (wireless && ProjectionManagesWirelessControl(udid))) return false;
@@ -43,9 +50,10 @@ internal sealed partial class MainViewModel
             if (wireless ? control.WirelessEnabled : control.WiredEnabled) return true;
         }
 
-        if (!IsMirroringVideoAvailable(_sessions.Get(udid))) return false;
+        var state = _sessions.Get(udid);
         var device = Devices.FirstOrDefault(candidate => DeviceViewModel.UdidEquals(candidate.Udid, udid));
-        return wireless ? CanEnableWirelessControlFor(device) : CanEnableUsbControlFor(device);
+        return wireless ? IsMirroringVideoAvailable(state) && CanEnableWirelessControlFor(device)
+                        : HasWiredControlSource(device, state) && CanEnableUsbControlFor(device);
     }
 
     private void ObserveMirroringVideo(DeviceCaptureState state, NativeCaptureStatus status)
@@ -57,8 +65,11 @@ internal sealed partial class MainViewModel
             RefreshSourceCardMirroring(state.Udid);
         }
         var hasVideo = isMirroring && !state.VideoProtected;
-        if (state.HasMirroringVideo == hasVideo) return;
+        var audioBeforeFirstFrame = status.State == CaptureState.Streaming && status.IsVideoFramePending &&
+            status.VideoFrames == 0 && status.AudioPackets > 0 && !state.VideoProtected;
+        if (state.HasMirroringVideo == hasVideo && state.HasAudioBeforeFirstFrame == audioBeforeFirstFrame) return;
         state.HasMirroringVideo = hasVideo;
+        state.HasAudioBeforeFirstFrame = audioBeforeFirstFrame;
         if (ReferenceEquals(state, CurrentDeviceSession)) NotifyMirroringActionAvailability();
     }
 
