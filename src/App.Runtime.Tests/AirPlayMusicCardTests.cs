@@ -40,35 +40,49 @@ internal static partial class Program
         card.Refresh("airplay://first");
         InteractionAssert(ReferenceEquals(cached, current) && card.Title == "One" &&
             card.Artist == "Artist" && card.PlayPause.CanExecute(null), "Music metadata and controls were not available.");
-        card.PlayPause.Execute(null);
         card.Next.Execute(null);
-        InteractionAssert(card.CommandFailed && sent.SequenceEqual([
-            ("airplay://first", 11UL, AirPlayMusicCommand.PlayPause),
-            ("airplay://first", 11UL, AirPlayMusicCommand.Next)]), "Commands must address the displayed sender generation.");
+        InteractionAssert(card.CommandFailed && sent.Single() == ("airplay://first", 11UL, AirPlayMusicCommand.Next),
+            "A rejected enqueue must fail immediately and not block retry.");
 
         current = current! with { Revision = 2, SenderPaused = true };
         card.Refresh("airplay://first");
         card.Play.Execute(null);
-        InteractionAssert(!card.IsPaused && sent[^1] == ("airplay://first", 11UL, AirPlayMusicCommand.Play),
-            "The resume icon must update as soon as the command is queued.");
+        InteractionAssert(card.IsPaused && sent[^1] == ("airplay://first", 11UL, AirPlayMusicCommand.Play),
+            "Queuing a resume must not change the sender's paused state.");
         current = current with { Revision = 3, Artwork = png.ToArray() };
         card.Refresh("airplay://first");
-        InteractionAssert(!card.IsPaused && ReferenceEquals(firstArtwork, card.Artwork),
+        InteractionAssert(card.IsPaused && ReferenceEquals(firstArtwork, card.Artwork),
             "Stale pause flags and duplicate cover bytes must not flicker during resume.");
         current = current with { Revision = 4, SenderPaused = false };
         card.Refresh("airplay://first");
         card.PlayPause.Execute(null);
-        InteractionAssert(card.IsPaused && sent[^1].Item3 == AirPlayMusicCommand.Pause &&
-            ReferenceEquals(firstArtwork, card.Artwork), "Pause must update immediately and preserve the cover.");
+        card.PlayPause.Execute(null);
+        InteractionAssert(!card.IsPaused && sent.Count == 3 && sent[^1].Item3 == AirPlayMusicCommand.PlayPause &&
+            ReferenceEquals(firstArtwork, card.Artwork), "Two rapid clicks must send one toggle and wait for confirmation.");
         clock.Advance(TimeSpan.FromSeconds(3));
         card.Refresh("airplay://first");
         InteractionAssert(!card.IsPaused && card.CommandFailed, "A missing confirmation must reconcile with the sender.");
+        current = current with { Revision = 5, TrackNumber = 1, Artist = "" };
+        card.Refresh("airplay://first");
+        card.Previous.Execute(null);
+        current = current with { Revision = 6, Artist = "Artist" };
+        card.Refresh("airplay://first");
+        card.Previous.Execute(null);
+        clock.Advance(TimeSpan.FromSeconds(3));
+        card.Refresh("airplay://first");
+        InteractionAssert(card.CommandFailed && sent.Count == 4, "Filling a missing artist cannot confirm a skip.");
+        card.Previous.Execute(null);
+        current = current with { Revision = 7, TrackNumber = 2 };
+        card.Refresh("airplay://first");
+        clock.Advance(TimeSpan.FromSeconds(3));
+        card.Refresh("airplay://first");
+        InteractionAssert(!card.CommandFailed && sent.Count == 5, "Different tracks can share a title and artist.");
 
         current = new(12, 1, "Two", "", null, false);
         card.Refresh("airplay://second");
         card.Previous.Execute(null);
         InteractionAssert(cached is null && card.Title == "Two" && card.Artist == "" &&
-            card.Artwork is null && !card.CommandFailed && !card.PlayPause.CanExecute(null) && sent.Count == 4,
+            card.Artwork is null && !card.CommandFailed && !card.PlayPause.CanExecute(null) && sent.Count == 5,
             "Another sender must not inherit artwork, errors, controls or a cached snapshot.");
         card.Refresh(null);
         InteractionAssert(card.Title == "" && card.Artwork is null && !card.CanControl,
@@ -90,6 +104,71 @@ internal static partial class Program
         InteractionAssert(trackUpdates == 6, "Windows media controls missed metadata, controls, sender or session changes.");
         Console.WriteLine("AirPlay music card tests passed.");
         return 0;
+    }
+
+    // Opt-in only. Route a playing local playlist with at least two tracks to
+    // this receiver from Control Center. Never log device IDs, tags or artwork.
+    private static int RunAirPlayMusicLive(string host)
+    {
+        SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        using var core = new NativeCore();
+        var start = core.StartWirelessReceiver("Mirract Audio Test", Path.GetFullPath(host), 1280, 720, 30);
+        InteractionAssert(start.Success, start.Message);
+        try
+        {
+            var sent = 0;
+            var card = new AirPlayMusicCard(core.GetAirPlayMusic, (id, generation, command) =>
+            {
+                sent++;
+                return core.SendAirPlayMusicCommand(id, generation, command);
+            });
+            void WaitFor(Func<bool> condition, int seconds, string stage)
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                while (!condition())
+                {
+                    InteractionAssert(timer.Elapsed.TotalSeconds < seconds, "Timed out: " + stage);
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(150));
+                }
+                Console.WriteLine("PASS " + stage);
+            }
+            WaitFor(() => core.GetWirelessReceiverStatus().Ready, 20, "Mirract Audio Test ready");
+            string? sender = null;
+            WaitFor(() =>
+            {
+                var sources = core.GetDevices().Where(x => x.Udid.StartsWith("airplay://", StringComparison.Ordinal)
+                    && core.GetAirPlayMusic(x.Udid, null) is not null).ToArray();
+                InteractionAssert(sources.Length <= 1, "Multiple senders. Disconnect other senders before testing.");
+                if (sources.Length == 0) return false;
+                sender = sources[0].Udid;
+                card.Refresh(sender);
+                return card.Track is { SenderPaused: false, CanControl: true, TrackNumber: > 0 };
+            }, 300, "one controllable sender playing with metadata");
+            var generation = card.Track!.Generation;
+            bool Refresh()
+            {
+                card.Refresh(sender);
+                InteractionAssert(card.Track?.Generation == generation, "Sender session lost or replaced.");
+                return !card.CommandFailed;
+            }
+            card.PlayPause.Execute(null);
+            card.PlayPause.Execute(null);
+            InteractionAssert(sent == 1, "Duplicate toggle was dispatched.");
+            WaitFor(() => Refresh() && card.IsPaused, 6, "pause confirmed");
+            AdvanceDispatcher(TimeSpan.FromSeconds(4));
+            InteractionAssert(Refresh() && card.IsPaused && card.CanControl, "Pause lost the session or remote.");
+            card.PlayPause.Execute(null);
+            WaitFor(() => Refresh() && card.Track!.SenderPaused == false, 6, "resume confirmed");
+            foreach (var command in new[] { card.Next, card.Previous })
+            {
+                var number = card.Track!.TrackNumber;
+                command.Execute(null);
+                WaitFor(() => Refresh() && card.Track!.TrackNumber != number, 6,
+                    command == card.Next ? "next confirmed" : "previous confirmed");
+            }
+            return 0;
+        }
+        finally { core.StopWirelessReceiver(); }
     }
 
     private sealed class MusicTestClock : TimeProvider

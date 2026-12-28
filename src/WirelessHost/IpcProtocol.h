@@ -41,7 +41,8 @@ enum class MessageType : std::uint16_t {
 
 // Music messages identify the audio sender in device_id and its session in
 // media_command_id. Metadata is title then artist (UTF-8 byte lengths in
-// stride[0..1]); artwork is a JPEG/PNG or empty to remove it. Availability
+// stride[0..1]); its reserved word is the session-local track number (0 if unknown).
+// Artwork is a JPEG/PNG or empty to remove it. Availability
 // carries MusicControlFlags in reserved; a request carries a MusicControlCommand instead.
 inline constexpr std::size_t MaxMusicTextBytes = 4096;
 inline constexpr std::size_t MaxMusicArtworkBytes = 2U * 1024U * 1024U;

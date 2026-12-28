@@ -92,6 +92,7 @@ internal static partial class Program
             if (args is ["--automatic-usb-mirroring-live", var cameraProbe])
                 return RunAutomaticUsbMirroringLive(cameraProbe);
             if (args is ["--airplay-music-card"]) return RunAirPlayMusicCardTests();
+            if (args is ["--airplay-music-live", var host]) return RunAirPlayMusicLive(host);
             if (args is ["--preview-files-control", var previewFilesOutput]) return RunPreviewFilesControlTests(previewFilesOutput);
             if (args is ["--preview-ipa-install", var previewIpaOutput]) return RunPreviewIpaInstallTests(previewIpaOutput);
             if (args is ["--preview-ipa-worker", var previewIpaWorkerOutput]) return RunPreviewIpaWorkerTests(previewIpaWorkerOutput);

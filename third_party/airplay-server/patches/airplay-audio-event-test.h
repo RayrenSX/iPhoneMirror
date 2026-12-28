@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 /* Included by raop_handlers.h after the /info handler. */
 #ifdef _WIN32
+#include <objbase.h>
+#pragma comment(lib, "ole32.lib")
 
 struct iphone_mirror_event_s {
     raop_conn_t *connection;
@@ -25,9 +27,28 @@ static int iphone_mirror_event_send_bytes(SOCKET socket, const char *buffer, int
 static int iphone_mirror_event_send_command(SOCKET client, unsigned int sequence, LONG command) {
     /* IPC commands: previous, toggle, next, play, pause. */
     static const unsigned int media_commands[] = {5, 2, 4, 0, 1};
+    static const char *const actions[] = {"pitm", "plps", "nitm", "play", "paus"};
+    GUID id;
+    WCHAR guid[39];
+    char command_id[37];
+    if (command < 1 || command > 5 || FAILED(CoCreateGuid(&id)) ||
+        StringFromGUID2(&id, guid, 39) != 39) return 0;
+    /* StringFromGUID2 produces an ASCII UUID surrounded by braces. */
+    for (int i = 0; i < 36; ++i) command_id[i] = (char)guid[i + 1];
+    command_id[36] = 0;
+
+    /* One request carries both representations. A 200 response acknowledges
+     * transport only, so never resend a skip or toggle on another path. */
     plist_t root = plist_new_dict();
     plist_dict_set_item(root, "type", plist_new_string("sendMediaRemoteCommand"));
     plist_dict_set_item(root, "modernMediaRemoteCommand", plist_new_uint(media_commands[command - 1]));
+    plist_dict_set_item(root, "value", plist_new_string(actions[command - 1]));
+    plist_t params = plist_new_dict();
+    plist_dict_set_item(params, "kMRMediaRemoteOptionCommandID", plist_new_string(command_id));
+    plist_dict_set_item(params, "kMRMediaRemoteOptionSendOptionsNumber", plist_new_uint(0));
+    plist_dict_set_item(params, "kMRMediaRemoteOptionOriginatedFromRemoteDevice", plist_new_bool(1));
+    plist_dict_set_item(params, "kMRMediaRemoteOptionIsRedirectingCommand", plist_new_bool(1));
+    plist_dict_set_item(root, "params", params);
     char *body = NULL;
     uint32_t length = 0;
     plist_to_bin(root, &body, &length);

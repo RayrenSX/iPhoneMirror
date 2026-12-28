@@ -13,7 +13,8 @@ internal sealed class AirPlayMusicCard : INotifyPropertyChanged
     private readonly TimeProvider _clock;
     private string? _deviceId;
     private AirPlayMusicInfo? _track;
-    private (bool Paused, long SentAt)? _pendingPlayback;
+    // A null target waits for the sender to change tracks.
+    private (bool? Paused, long SentAt)? _pendingCommand;
 
     internal AirPlayMusicCard(Func<string, AirPlayMusicInfo?, AirPlayMusicInfo?> read,
         Func<string, ulong, AirPlayMusicCommand, bool> send, TimeProvider? clock = null)
@@ -50,11 +51,20 @@ internal sealed class AirPlayMusicCard : INotifyPropertyChanged
         var previous = sameDevice ? _track : null;
         var track = deviceId is null ? null : _read(deviceId, previous);
         var sameSession = sameDevice && previous?.Generation == track?.Generation;
-        var expired = _pendingPlayback is { } pending &&
+        var expired = _pendingCommand is { } pending &&
             _clock.GetElapsedTime(pending.SentAt) >= TimeSpan.FromSeconds(2);
         if (sameSession && ReferenceEquals(track, previous) && !expired) return;
 
-        var sameTrack = sameSession && previous?.Title == track?.Title && previous?.Artist == track?.Artist;
+        var metadataChanged = previous?.Title != track?.Title || previous?.Artist != track?.Artist;
+        // Older receivers lack track numbers. Filling an empty tag or receiving
+        // another cover for the current song is not evidence of a skip.
+        static bool Changed(string before, string after) =>
+            before.Length != 0 && after.Length != 0 && before != after;
+        var switched = sameSession && previous is not null && track is not null &&
+            (previous.TrackNumber != 0 && track.TrackNumber != 0
+                ? previous.TrackNumber != track.TrackNumber
+                : Changed(previous.Title, track.Title) || Changed(previous.Artist, track.Artist));
+        var sameTrack = sameSession && !switched;
         if (sameTrack && previous?.Artwork is { } oldBytes && track?.Artwork is { } newBytes &&
             !ReferenceEquals(oldBytes, newBytes) && oldBytes.AsSpan().SequenceEqual(newBytes))
             track = track with { Artwork = oldBytes };
@@ -64,28 +74,29 @@ internal sealed class AirPlayMusicCard : INotifyPropertyChanged
         var couldControl = CanControl;
         _deviceId = deviceId;
         _track = track;
+        IsPaused = track?.SenderPaused == true;
         if (!sameSession || !CanControl)
         {
-            _pendingPlayback = null;
+            _pendingCommand = null;
             CommandFailed = false;
-            IsPaused = false;
         }
-        if (track?.SenderPaused is { } paused)
+        else if (_pendingCommand is { } request)
         {
-            if (_pendingPlayback is { } request && paused == request.Paused && previous?.SenderPaused != paused)
-                _pendingPlayback = null;
-            if (expired && _pendingPlayback is { } missed)
+            var confirmed = request.Paused is { } target
+                ? track?.SenderPaused == target
+                : switched;
+            if (confirmed || expired)
             {
-                CommandFailed = missed.Paused != paused;
-                _pendingPlayback = null;
+                CommandFailed = !confirmed;
+                _pendingCommand = null;
             }
-            if (_pendingPlayback is null) IsPaused = paused;
         }
-        else if (expired) _pendingPlayback = null;
+        else if (!sameTrack || previous?.SenderPaused != track?.SenderPaused)
+            CommandFailed = false;
 
         if (!sameTrack || track?.Artwork is null) SetArtwork(null);
         // A sender can change songs, sessions or controls without supplying artwork.
-        if (!sameTrack || couldControl != CanControl) Notify(nameof(Track));
+        if (!sameTrack || metadataChanged || couldControl != CanControl) Notify(nameof(Track));
         if (!sameSession || previous?.Title != track?.Title) Notify(nameof(Title));
         if (!sameSession || previous?.Artist != track?.Artist) Notify(nameof(Artist));
         if (wasPaused != IsPaused) Notify(nameof(IsPaused));
@@ -104,6 +115,10 @@ internal sealed class AirPlayMusicCard : INotifyPropertyChanged
     private RelayCommand CreateCommand(AirPlayMusicCommand command) => new(() =>
     {
         if (_deviceId is null || _track is not { CanControl: true } track) return;
+        // Do not enqueue another toggle/skip or overwrite the outstanding
+        // confirmation while the sender is still processing the first one.
+        if (_pendingCommand is { } pending &&
+            _clock.GetElapsedTime(pending.SentAt) < TimeSpan.FromSeconds(2)) return;
         var paused = command switch
         {
             AirPlayMusicCommand.Play => false,
@@ -111,21 +126,12 @@ internal sealed class AirPlayMusicCard : INotifyPropertyChanged
             AirPlayMusicCommand.PlayPause => !IsPaused,
             _ => (bool?)null,
         };
-        // DACP senders may only provide a toggle. Use explicit commands when
-        // the sender reports playback state so rapid clicks have a clear target.
-        var outgoing = command == AirPlayMusicCommand.PlayPause && track.SenderPaused.HasValue
-            ? paused == true ? AirPlayMusicCommand.Pause : AirPlayMusicCommand.Play
-            : command;
-        CommandFailed = !_send(_deviceId, track.Generation, outgoing);
-        if (!CommandFailed && paused is { } target)
-        {
-            _pendingPlayback = (target, _clock.GetTimestamp());
-            if (IsPaused != target)
-            {
-                IsPaused = target;
-                Notify(nameof(IsPaused));
-            }
-        }
+        // The card is a toggle, even if the last status was stale. Windows
+        // media controls can still request an explicit Play or Pause.
+        CommandFailed = !_send(_deviceId, track.Generation, command);
+        // Queued IPC and RTSP 200 do not confirm a change in the player.
+        // Only Refresh publishes the sender's playback state and track.
+        _pendingCommand = CommandFailed ? null : (paused, _clock.GetTimestamp());
         Notify(nameof(CommandFailed));
     }, () => CanControl);
 

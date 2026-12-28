@@ -78,7 +78,7 @@ struct PipeCapture {
     std::atomic_uint pauses{}, resumes{}, reconnects{}, geometries{}, disconnects{}, configured_keepalives{};
     std::atomic_uint audio_discovery_withdrawals{}, audio_discovery_restorations{};
     std::atomic_uint64_t music_generation{};
-    std::atomic_uint music_control_flags{}, music_artwork_clears{};
+    std::atomic_uint music_control_flags{}, music_artwork_clears{}, music_track_number{};
     std::atomic_bool music_tags{}, music_art{}, music_ended{};
 };
 
@@ -114,6 +114,8 @@ void drain_pipe(HANDLE pipe, PipeCapture& capture) {
             if (header.media_command_id == capture.music_generation) {
                 if (header.type == MessageType::MusicControlAvailability)
                     capture.music_control_flags = header.reserved;
+                if (header.type == MessageType::MusicMetadata)
+                    capture.music_track_number = header.reserved;
                 if (header.type == MessageType::MusicMetadata && header.stride[0] == 4 &&
                     header.stride[1] == 6 && std::string(payload.begin(), payload.end()) == "SongArtist")
                     capture.music_tags = true;
@@ -815,7 +817,21 @@ bool probe_media_route(DWORD process_id, unsigned short raop_port,
         repeated_tags.insert(repeated_tags.end(), {'m','p','e','r',0,0,0,8,0,0,0,0,0,0,0,1});
         const auto repeated = socket_request(control_socket, rtsp_request("SET_PARAMETER", "/stream", 9,
             repeated_tags, "application/x-dmap-tagged"));
+        // A later mper change with identical display text must still identify
+        // a new song. A repeated title with its first mper must not.
+        repeated_tags.back() = 2;
+        const auto switched = socket_request(control_socket, rtsp_request("SET_PARAMETER", "/stream", 10,
+            repeated_tags, "application/x-dmap-tagged"));
+        for (unsigned i = 0; i < 100 && capture.music_track_number != 2; ++i) Sleep(20);
+        const auto paused = socket_request(control_socket, rtsp_request("TEARDOWN", "/stream", 11,
+            audio_stream, "application/x-apple-binary-plist"));
+        remote_ok = remote_ok && successful_rtsp_response(paused) &&
+            wait_flags(MusicCanControl | MusicPlaybackKnown | MusicPaused);
         if (event_socket != INVALID_SOCKET) closesocket(event_socket);
+        remote_ok = remote_ok && wait_flags(MusicPlaybackKnown | MusicPaused) && !capture.music_ended;
+        const auto resumed = socket_request(control_socket, rtsp_request("SETUP", "/stream", 12,
+            audio_stream, "application/x-apple-binary-plist"));
+        remote_ok = remote_ok && successful_rtsp_response(resumed) && wait_flags(MusicPlaybackKnown);
         closesocket(control_socket);
         closesocket(timing_socket);
         for (unsigned i = 0; i < 100 && !capture.music_ended; ++i) Sleep(20);
@@ -830,7 +846,8 @@ bool probe_media_route(DWORD process_id, unsigned short raop_port,
         return successful_rtsp_response(setup_one_response) && successful_rtsp_response(audio) &&
             successful_rtsp_response(metadata) && successful_rtsp_response(art) && successful_rtsp_response(end) &&
             successful_rtsp_response(repeated) && capture.music_tags && capture.music_art &&
-            capture.music_artwork_clears == 0 && capture.music_ended && remote_ok;
+            successful_rtsp_response(switched) && capture.music_track_number == 2 &&
+            capture.music_artwork_clears == 1 && capture.music_ended && remote_ok;
     }
     const auto setup_two_response = socket_request(control_socket,
         rtsp_request("SETUP", "/stream", audio_setup == AudioSetup::AudioBeforeMirror ? 5 : 4, second_setup_plist,

@@ -14,7 +14,8 @@ struct MusicTrack {
     bool operator==(const MusicTrack&) const = default;
 };
 
-inline bool read_music_tags(std::span<const std::uint8_t> tags, unsigned depth, MusicTrack& track) {
+inline bool read_music_tags(std::span<const std::uint8_t> tags, unsigned depth,
+    MusicTrack& track, std::optional<bool>& paused) {
     while (!tags.empty()) {
         if (tags.size() < 8) return false;
         const std::string_view key(reinterpret_cast<const char*>(tags.data()), 4);
@@ -24,8 +25,12 @@ inline bool read_music_tags(std::span<const std::uint8_t> tags, unsigned depth, 
         if (length > tags.size()) return false;
         const auto value = tags.first(length);
         tags = tags.subspan(length);
-        if (key == "mlit" || key == "mdcl" || key == "mlcl") {
-            if (depth >= 8 || !read_music_tags(value, depth + 1, track)) return false;
+        if (key == "mlit" || key == "mdcl" || key == "mlcl" || key == "cmst") {
+            if (depth >= 8 || !read_music_tags(value, depth + 1, track, paused)) return false;
+        } else if (key == "caps" && length == 1) {
+            // DMAP play status: 2 stopped, 3 paused, 4 playing.
+            if (value[0] == 2 || value[0] == 3) paused = true;
+            else if (value[0] == 4) paused = false;
         } else if (key == "minm" || key == "asar") {
             if (length > 4096) return false;
             const std::string_view text(reinterpret_cast<const char*>(value.data()), length);
