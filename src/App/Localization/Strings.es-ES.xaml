@@ -2949,6 +2949,7 @@
     <system:String x:Key="FlowRenameSaved">Cambiar nombre del flujo</system:String>
     <system:String x:Key="FlowDeleteReferenced">Quita las llamadas a este flujo antes de eliminarlo.</system:String>
     <system:String x:Key="FlowPickApp">Elegir una app instalada</system:String>
+    <system:String x:Key="FlowUnlistedAppFormat">{0} (instalación sin confirmar)</system:String>
     <system:String x:Key="FlowWaitForText">Esperar texto</system:String>
     <system:String x:Key="FlowFindAndTap">Buscar texto y tocar</system:String>
     <system:String x:Key="FlowWaitForTextHelp">Escribe una palabra clave. El flujo continúa sin tocar cuando solo un texto la contiene.</system:String>

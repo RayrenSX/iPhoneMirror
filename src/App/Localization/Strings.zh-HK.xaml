@@ -2970,6 +2970,7 @@
     <system:String x:Key="FlowRenameSaved">重新命名工作流程</system:String>
     <system:String x:Key="FlowDeleteReferenced">請先移除其他工作流程中的呼叫步驟，再刪除。</system:String>
     <system:String x:Key="FlowPickApp">選擇已安裝的應用程式</system:String>
+    <system:String x:Key="FlowUnlistedAppFormat">{0}（未確認安裝）</system:String>
     <system:String x:Key="FlowWaitForText">等待畫面文字</system:String>
     <system:String x:Key="FlowFindAndTap">辨識文字並點按</system:String>
     <system:String x:Key="FlowWaitForTextHelp">填寫關鍵字。畫面只有一處包含它時繼續下一步，不會點按。</system:String>

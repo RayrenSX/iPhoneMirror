@@ -2970,6 +2970,7 @@ BluetoothとAssistiveTouchが必要です。
     <system:String x:Key="FlowRenameSaved">保存済みフローの名前を変更</system:String>
     <system:String x:Key="FlowDeleteReferenced">先にこのフローを呼び出すステップを削除してください。</system:String>
     <system:String x:Key="FlowPickApp">インストール済みアプリを選択</system:String>
+    <system:String x:Key="FlowUnlistedAppFormat">{0}（インストール未確認）</system:String>
     <system:String x:Key="FlowWaitForText">文字を待つ</system:String>
     <system:String x:Key="FlowFindAndTap">文字を認識してタップ</system:String>
     <system:String x:Key="FlowWaitForTextHelp">キーワードを含む箇所が 1 つだけ見つかると、タップせずに次へ進みます。</system:String>
