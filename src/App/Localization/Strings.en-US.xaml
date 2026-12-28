@@ -705,7 +705,7 @@
     <system:String x:Key="AdvancedModeDisabled">Advanced mode disabled; normal presets restored</system:String>
     <system:String x:Key="ProtocolDemoLabel">Demo Mode</system:String>
     <system:String x:Key="ProtocolCompareTitle">Compare mirroring protocols</system:String>
-    <system:String x:Key="ProtocolChoiceHint">Start with AirPlay over USB or Original over the network. Try the other mode in the same group if needed.</system:String>
+    <system:String x:Key="ProtocolChoiceHint">For USB, start with AirPlay. Try Demo Mode if the picture looks wrong. For wireless mirroring, start with Original. Try UxPlay if the connection is unstable.</system:String>
     <system:String x:Key="ProtocolConnection">Connection</system:String>
     <system:String x:Key="ProtocolUsb">Wired · USB cable</system:String>
     <system:String x:Key="ProtocolNetwork">Wireless · Same local network</system:String>
@@ -713,7 +713,7 @@
     <system:String x:Key="ProtocolAirPlayHelp">Everyday use and rotation</system:String>
     <system:String x:Key="ProtocolDemoHelp">AirPlay display issues</system:String>
     <system:String x:Key="ProtocolOriginalHelp">Everyday wireless mirroring</system:String>
-    <system:String x:Key="ProtocolUxPlayHelp">Unstable Original receiver</system:String>
+    <system:String x:Key="ProtocolUxPlayHelp">If the Original connection is unstable</system:String>
     <system:String x:Key="ProtocolStatus">Time and battery</system:String>
     <system:String x:Key="ProtocolLive">Live values</system:String>
     <system:String x:Key="ProtocolFixed">Fixed demo values</system:String>
@@ -1890,7 +1890,7 @@ Pair, select and save.</system:String>
     <system:String x:Key="SetupCheckDisplay">Display preferences</system:String>
     <system:String x:Key="SetupCheckRunning">Checking…</system:String>
     <system:String x:Key="SetupCheckWaiting">Waiting</system:String>
-    <system:String x:Key="SetupToolsDriverHint">Install or repair Apple support and USB drivers.</system:String>
+    <system:String x:Key="SetupToolsDriverHint">Install or repair Apple support components and USB drivers.</system:String>
     <system:String x:Key="SetupToolsBindingHint">Manage USB, AirPlay and Bluetooth identities in a dedicated window.</system:String>
     <system:String x:Key="SetupToolsCombinedBindingHint">Manage USB, AirPlay and Bluetooth bindings together. Wireless and Bluetooth can be added later.</system:String>
     <system:String x:Key="SetupToolsOpen" xml:space="preserve">Open window  ↗</system:String>
@@ -1909,10 +1909,10 @@ Pair, select and save.</system:String>
     <system:String x:Key="DeviceBindingEmptyHint">Connect and unlock your iPhone, then tap Trust. Or start AirPlay, select Screen Mirroring on your phone, and add the device.</system:String>
     <system:String x:Key="DeviceBindingStartAirPlay">Start AirPlay receiver</system:String>
     <system:String x:Key="DeviceBindingAirPlayReceiving">AirPlay receiver is running</system:String>
-    <system:String x:Key="DeviceBindingAirPlayReady">AirPlay is ready. Open Screen Mirroring in Control Center and select this computer.</system:String>
+    <system:String x:Key="DeviceBindingAirPlayReady">AirPlay is ready. On your iPhone or iPad, open Control Center, select Screen Mirroring, then choose this PC.</system:String>
     <system:String x:Key="DeviceBindingSavedFeedback">Binding saved</system:String>
     <system:String x:Key="DeviceBindingWiredBrief">Connect and unlock your iPhone, then tap Trust on the phone.</system:String>
-    <system:String x:Key="DeviceBindingAirPlayBrief">On the same Wi-Fi, open Screen Mirroring and select this computer.</system:String>
+    <system:String x:Key="DeviceBindingAirPlayBrief">Connect both devices to the same Wi-Fi network. On your iPhone or iPad, open Screen Mirroring and select this PC.</system:String>
     <system:String x:Key="DeviceBindingBluetoothBrief">Pair via Bluetooth and enable AssistiveTouch to control your iPhone.</system:String>
     <system:String x:Key="DeviceBindingDeletedFeedback">Device profile deleted</system:String>
     <system:String x:Key="DeviceBindingUnboundFeedback">Binding removed</system:String>
@@ -2118,8 +2118,8 @@ Pair, select and save.</system:String>
     <sys:String x:Key="DeviceHubAudio">Play audio</sys:String>
     <sys:String x:Key="DeviceHubRecord">Record packets for replay</sys:String>
     <sys:String x:Key="DeviceHubPrepare">Prepare connection</sys:String>
-    <sys:String x:Key="DeviceHubStart">Start CoreDevice</sys:String>
-    <sys:String x:Key="DeviceHubStop">Stop capture</sys:String>
+    <sys:String x:Key="DeviceHubStart">Start CoreDevice mirroring</sys:String>
+    <sys:String x:Key="DeviceHubStop">Stop mirroring</sys:String>
     <sys:String x:Key="DeviceHubStatus">Media status</sys:String>
     <sys:String x:Key="DeviceHubApps">List apps</sys:String>
     <sys:String x:Key="DeviceHubLaunch">Launch selected app</sys:String>
@@ -2129,7 +2129,7 @@ Pair, select and save.</system:String>
     <sys:String x:Key="DeviceHubCancelled">Cancelled.</sys:String>
     <sys:String x:Key="DeviceHubChooseItem">Select an item</sys:String>
     <sys:String x:Key="DeviceHubConfirm">Confirm operation</sys:String>
-    <sys:String x:Key="DeviceHubIncludeAll">Include hidden, internal and App Clips</sys:String>
+    <sys:String x:Key="DeviceHubIncludeAll">Include hidden apps, internal apps and App Clips</sys:String>
     <sys:String x:Key="DeviceHubInstall">Install file…</sys:String>
     <sys:String x:Key="DeviceHubUninstall">Uninstall app</sys:String>
     <sys:String x:Key="DeviceHubUninstallWarning">This removes the app and its data from the phone.</sys:String>
@@ -2145,9 +2145,9 @@ Pair, select and save.</system:String>
     <sys:String x:Key="DeviceHubDownload">Open / download…</sys:String>
     <sys:String x:Key="DeviceHubExportCrashes">Export crash reports…</sys:String>
     <sys:String x:Key="DeviceHubFiles">Files &amp; reports</sys:String>
-    <sys:String x:Key="DeviceHubStartLog">Start logs</sys:String>
-    <sys:String x:Key="DeviceHubStopLog">Stop logs</sys:String>
-    <sys:String x:Key="DeviceHubSaveLog">Save logs…</sys:String>
+    <sys:String x:Key="DeviceHubStartLog">Start logging</sys:String>
+    <sys:String x:Key="DeviceHubStopLog">Stop logging</sys:String>
+    <sys:String x:Key="DeviceHubSaveLog">Save log…</sys:String>
     <sys:String x:Key="DeviceHubLogs">Live logs</sys:String>
     <sys:String x:Key="DeviceHubRecordingHint">Record an active CoreDevice stream. HEVC begins at a complete keyframe; RTP captures support offline replay. Files are limited to 1 GiB and saved in the local media capture folder.</sys:String>
     <sys:String x:Key="DeviceHubRecordHevc">Record HEVC</sys:String>
@@ -2161,14 +2161,14 @@ Pair, select and save.</system:String>
     <sys:String x:Key="DeviceHubRestart">Restart phone</sys:String>
     <sys:String x:Key="DeviceHubShutdown">Shut down phone</sys:String>
     <sys:String x:Key="DeviceHubSleep">Lock / sleep</sys:String>
-    <sys:String x:Key="DeviceHubDeviceHint">Uses the selected, prepared USB connection. Some services require Developer Mode and DDI. Unsupported operations return an explicit error.</sys:String>
+    <sys:String x:Key="DeviceHubDeviceHint">Uses the selected device’s USB connection. Some services require Developer Mode and a developer disk image (DDI). An error appears if the device does not support an action.</sys:String>
     <sys:String x:Key="DeviceHubDevice">Device</sys:String>
-    <sys:String x:Key="DeviceHubSettingsHint">Change phone appearance and accessibility settings. Read the result after applying. Availability depends on iOS and DDI.</sys:String>
+    <sys:String x:Key="DeviceHubSettingsHint">Change appearance and accessibility settings on the device. Read the settings again to verify your changes. Available options depend on iOS and the DDI.</sys:String>
     <sys:String x:Key="DeviceHubEnabled">Enabled</sys:String>
     <sys:String x:Key="DeviceHubReadSettings">Read all settings</sys:String>
     <sys:String x:Key="DeviceHubRead">Read value</sys:String>
     <sys:String x:Key="DeviceHubApply">Apply</sys:String>
-    <sys:String x:Key="DeviceHubLocationHint">Simulated location affects phone apps. Clear it after testing to restore actual location.</sys:String>
+    <sys:String x:Key="DeviceHubLocationHint">Apps on the device will see the simulated location. Clear it after testing to restore the actual location.</sys:String>
     <sys:String x:Key="DeviceHubLatitude">Latitude (−90 to 90)</sys:String>
     <sys:String x:Key="DeviceHubLongitude">Longitude (−180 to 180)</sys:String>
     <sys:String x:Key="DeviceHubSetLocation">Set simulated location</sys:String>
@@ -2237,13 +2237,13 @@ Pair, select and save.</system:String>
     <sys:String x:Key="DeviceHubPanelDone">Done</sys:String>
     <sys:String x:Key="DeviceHubPanelConnectionLost">Connection lost. The page will refresh when it recovers. If it stays disconnected, choose Retry connection.</sys:String>
     <sys:String x:Key="DeviceHubPanelBusyHint">Device is busy. Try again shortly.</sys:String>
-    <sys:String x:Key="DeviceHubPanelStopCaptureFirst">Stop this device’s current projection before starting native capture.</sys:String>
+    <sys:String x:Key="DeviceHubPanelStopCaptureFirst">Stop mirroring this device before starting CoreDevice mirroring.</sys:String>
     <sys:String x:Key="DeviceHubPanelUnsupported">This feature is unavailable. Check Developer Mode and the device connection.</sys:String>
     <sys:String x:Key="DeviceHubPanelDecoderMissing">The media decoder is missing. Use the complete test package.</sys:String>
     <sys:String x:Key="DeviceHubPanelOperationFailed">The operation could not complete. Check the connection and Developer Mode, then retry. Details are in the diagnostic log.</sys:String>
-    <sys:String x:Key="DeviceHubPanelLogHint">Choose Start log to read this device’s live messages.</sys:String>
+    <sys:String x:Key="DeviceHubPanelLogHint">Select “Start logging” to view live messages from this device.</sys:String>
     <sys:String x:Key="DeviceHubPanelControlsHint">Actions apply to the iPhone shown above.</sys:String>
-    <sys:String x:Key="DeviceHubPanelLogStopped">Log stopped. You can still save the messages.</sys:String>
+    <sys:String x:Key="DeviceHubPanelLogStopped">Logging stopped. You can still save the captured messages.</sys:String>
     <sys:String x:Key="DeviceHubPanelLogRunning">Reading live messages…</sys:String>
     <sys:String x:Key="DeviceHubPanelLogDropped">[{0} messages skipped]</sys:String>
     <sys:String x:Key="DeviceHubPanelAppCount">{0} apps / {1} total</sys:String>
@@ -2289,8 +2289,8 @@ Pair, select and save.</system:String>
     <sys:String x:Key="DeviceHubPanelLocationSet">Simulated location applied. Restore the real location after testing.</sys:String>
     <sys:String x:Key="DeviceHubPanelLocationCleared">Real location restored.</sys:String>
     <sys:String x:Key="DeviceHubPanelReadCurrent">Current value read</sys:String>
-    <sys:String x:Key="DeviceHubPanelMediaRunning">Native capture running</sys:String>
-    <sys:String x:Key="DeviceHubPanelMediaStopped">Native capture stopped</sys:String>
+    <sys:String x:Key="DeviceHubPanelMediaRunning">CoreDevice mirroring is active</sys:String>
+    <sys:String x:Key="DeviceHubPanelMediaStopped">CoreDevice mirroring is inactive</sys:String>
     <sys:String x:Key="DeviceHubPanelRecordingFile">Recording file</sys:String>
     <sys:String x:Key="DeviceHubPanelMediaError">Media or recording error. Check the diagnostic log and media status.</sys:String>
     <sys:String x:Key="DeviceHubPanelField_DeviceName">Name</sys:String>
@@ -2310,7 +2310,7 @@ Pair, select and save.</system:String>
     <sys:String x:Key="DeviceHubPanelMedia_audioFrames">Audio frames</sys:String>
     <sys:String x:Key="DeviceHubPanelMedia_packetGaps">Packet gaps</sys:String>
     <sys:String x:Key="DeviceHubPanelMedia_droppedFrames">Dropped frames</sys:String>
-    <sys:String x:Key="DeviceHubPanelMedia_queueDrops">Queue drops</sys:String>
+    <sys:String x:Key="DeviceHubPanelMedia_queueDrops">Items dropped from queue</sys:String>
     <sys:String x:Key="DeviceHubPanelMedia_waitingForKeyframe">Waiting for keyframe</sys:String>
     <sys:String x:Key="DeviceHubPanelMedia_recording">Recording</sys:String>
     <sys:String x:Key="DeviceHubPanelValue_light">Light</sys:String>
@@ -2332,7 +2332,7 @@ Pair, select and save.</system:String>
     <sys:String x:Key="DeviceHubPanelMore">More actions</sys:String>
     <sys:String x:Key="DeviceHubPanelRecoveryShort">Will refresh when reconnected; no need to switch devices.</sys:String>
     <sys:String x:Key="DeviceHubPanelOpenApp">Open</sys:String>
-    <sys:String x:Key="DeviceHubPanelCloseApp">Close App</sys:String>
+    <sys:String x:Key="DeviceHubPanelCloseApp">Close app</sys:String>
     <sys:String x:Key="DeviceHubPanelAppCloseRequested">Close requested for {0}</sys:String>
     <sys:String x:Key="DeviceHubPanelAppNotRunning">{0} is not running</sys:String>
     <sys:String x:Key="DeviceHubPanelRestartMetalHud">Restart with Metal Performance HUD</sys:String>
@@ -2379,7 +2379,7 @@ Pair, select and save.</system:String>
     <sys:String x:Key="DeviceHubPanelLogsIdle">Logs have not started</sys:String>
     <sys:String x:Key="DeviceHubPanelLogsWaiting">Waiting for device logs</sys:String>
     <sys:String x:Key="DeviceHubPanelLogFilterEmptyHint">Clear the search to show all captured entries.</sys:String>
-    <sys:String x:Key="DeviceHubPanelLogsWaitingHint">New entries will appear here. Stop keeps the captured entries available.</sys:String>
+    <sys:String x:Key="DeviceHubPanelLogsWaitingHint">New messages appear here automatically. You can filter and save them even after you stop logging.</sys:String>
     <sys:String x:Key="DeviceHubPanelProfileReadFailed">Profiles could not be read</sys:String>
     <sys:String x:Key="DeviceHubPanelRefreshHint">Check the device connection, then refresh using the button above.</sys:String>
     <sys:String x:Key="NetworkProxyTitle">Network proxy</sys:String>
@@ -2480,7 +2480,7 @@ Pair, select and save.</system:String>
     <sys:String x:Key="PreviewFilesSend">Send files</sys:String>
     <sys:String x:Key="PreviewFilesSent">Files sent to {1} ({0}).</sys:String>
     <sys:String x:Key="PreviewFilesFailed">Sent {0} of {1} files. {2}</sys:String>
-    <sys:String x:Key="PreviewFilesConnectionUnavailable">The device connection is unavailable. Check the cable and trust prompt, or connect wireless device management.</sys:String>
+    <sys:String x:Key="PreviewFilesConnectionUnavailable">Cannot connect to the device. Check the USB cable and the trust prompt on the device, or connect through wireless device management.</sys:String>
     <sys:String x:Key="PreviewFilesControlRequired">Unable to send files. Enable wired or wireless reverse control for this device, then drop the files again.</sys:String>
     <sys:String x:Key="UsbControlLegacyIos17">iOS 17.0–17.3.x lacks the USB service required by this reverse-control mode. You can still mirror the screen and use Bluetooth control.</sys:String>
     <sys:String x:Key="PreviewFilesBindingRequired">Bind this AirPlay source to its iPhone or iPad in Device Binding, then drop the files again.</sys:String>
@@ -2698,7 +2698,7 @@ Pair, select and save.</system:String>
     <system:String x:Key="BluetoothObsReady">Bluetooth receiver ready. Select this PC as the audio output in iPhone Control Center.</system:String>
     <system:String x:Key="BluetoothObsStopping">Stopping Bluetooth audio…</system:String>
     <system:String x:Key="BluetoothObsInputLabel">OBS media source address</system:String>
-    <system:String x:Key="BluetoothObsInputHelp">In OBS, add a Media Source, clear Local File, paste this address, and set Input Format to nut.</system:String>
+    <system:String x:Key="BluetoothObsInputHelp">In OBS, add a Media Source, uncheck Local File, paste this address into Input, and enter nut in Input Format.</system:String>
     <system:String x:Key="BluetoothObsPairingRequired">Pair this iPhone in Windows Bluetooth settings. Its Bluetooth name must uniquely match the iPhone in Mirract.</system:String>
     <system:String x:Key="BluetoothObsConnectFailed">Bluetooth audio did not connect or the connection closed.</system:String>
     <system:String x:Key="BluetoothObsCaptureFailed">The Bluetooth capture process could not start.</system:String>
@@ -2709,7 +2709,7 @@ Pair, select and save.</system:String>
     <system:String x:Key="BluetoothObsBluetoothRequirement">Connect your iPhone to this PC over Bluetooth first. USB carries the screen, and Bluetooth sends audio to OBS.</system:String>
     <system:String x:Key="BluetoothObsEnable">Enable Bluetooth audio relay</system:String>
     <system:String x:Key="BluetoothObsAvailable">Enable after pairing over Bluetooth.</system:String>
-    <system:String x:Key="BluetoothObsRouteLocked">Bluetooth audio relay is managing this route. Turn off the relay to change it.</system:String>
+    <system:String x:Key="BluetoothObsRouteLocked">Bluetooth audio relay to OBS controls the audio output. Stop the relay to change the output.</system:String>
     <system:String x:Key="LanguageSpanish">Español</system:String>
     <system:String x:Key="UsbActionsTitle">USB automatic actions</system:String>
     <system:String x:Key="UsbAutoMirroringTitle">Mirror when connected</system:String>
@@ -2759,7 +2759,7 @@ Pair, select and save.</system:String>
     <system:String x:Key="WheelZoom">Use Ctrl + wheel to pinch on the device</system:String>
     <system:String x:Key="WheelHelp">Takes effect immediately. Requires Universal HID with multi-touch.</system:String>
     <system:String x:Key="ImageClipboard">Allow copying images in both directions</system:String>
-    <system:String x:Key="ImageHelp">Copy text manually with the buttons below, even with automatic sync off. When enabled, images take priority. Large images may be compressed.</system:String>
+    <system:String x:Key="ImageHelp">Use the buttons below to copy text manually, even with automatic sync off. If image copying is enabled, images take priority over text. Large images may be compressed.</system:String>
     <system:String x:Key="PushImage">PC → Device</system:String>
     <system:String x:Key="PullImage">Device → PC</system:String>
     <system:String x:Key="ImageDone">Image copied</system:String>
@@ -2886,8 +2886,8 @@ Pair, select and save.</system:String>
     <system:String x:Key="VisualLocating">Locating the pointer. It will move briefly.</system:String>
     <system:String x:Key="VisualResolution">The pointer could not settle on the target. Move the mouse slightly and retry.</system:String>
     <system:String x:Key="VisualTapCancelled">Pointer lost. Tap canceled. Move the mouse to retry.</system:String>
-    <system:String x:Key="ClipboardNoText">No text found. Enable two-way image copying to copy images.</system:String>
-    <system:String x:Key="ClipboardImageOff">Enable two-way image copying first.</system:String>
+    <system:String x:Key="ClipboardNoText">No text found. To copy an image, turn on “Allow copying images in both directions”.</system:String>
+    <system:String x:Key="ClipboardImageOff">Turn on “Allow copying images in both directions” first.</system:String>
     <system:String x:Key="TransferIdle">Not started</system:String>
     <system:String x:Key="TransferExpired">Expired. Start a new transfer.</system:String>
     <system:String x:Key="TransferWaiting">Waiting for Safari</system:String>

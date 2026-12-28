@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -17,6 +18,31 @@ using IPhoneMirror.App.Windows;
 using Microsoft.Win32;
 
 namespace IPhoneMirror.App.Controls;
+
+// Measure with the selected weight so changing tabs never moves the other buttons.
+// A text-scale or font change can invalidate measure without changing the panel width.
+internal sealed class DeviceHubTabs : UniformGrid
+{
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var visible = 0;
+        var widest = 0d;
+        var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        foreach (RadioButton tab in InternalChildren)
+        {
+            if (tab.Visibility == Visibility.Collapsed) continue;
+            visible++;
+            var face = new Typeface(tab.FontFamily, tab.FontStyle, FontWeights.SemiBold, tab.FontStretch);
+            var label = new FormattedText(tab.Content as string ?? "", LocalizationService.EffectiveCulture,
+                tab.FlowDirection, face, tab.FontSize, Brushes.Black, dpi);
+            widest = Math.Max(widest, Math.Ceiling(label.Width) + tab.Padding.Left + tab.Padding.Right);
+        }
+
+        // Keep Apps and Files side by side. The six developer tabs can use 1, 2 or 3 rows.
+        Columns = visible <= 2 ? 2 : widest * 6 <= availableSize.Width ? 6 : widest * 3 <= availableSize.Width ? 3 : 2;
+        return base.MeasureOverride(availableSize);
+    }
+}
 
 internal sealed partial class DeviceHubPanel : UserControl, IDisposable
 {
@@ -64,7 +90,6 @@ internal sealed partial class DeviceHubPanel : UserControl, IDisposable
             ConnectionText.Margin = new Thickness(0);
         }
         else DeviceIdentitySummary.Visibility = Visibility.Visible;
-        PageTabs.Columns = developerMode ? 6 : 2;
         foreach (RadioButton tab in PageTabs.Children)
             tab.Visibility = developerMode || tab.Tag?.ToString() is "1" or "3" ? Visibility.Visible : Visibility.Collapsed;
         InitializeMenus();
