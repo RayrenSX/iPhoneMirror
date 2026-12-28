@@ -391,6 +391,10 @@ public:
             write_dropped_messages_.load(std::memory_order_relaxed));
     }
 
+    std::uint64_t writtenCount() const noexcept {
+        return written_messages_.load(std::memory_order_relaxed);
+    }
+
     void shutdown() noexcept {
         std::thread worker;
         {
@@ -557,13 +561,26 @@ public:
         for (const auto& [key, state] : music_sessions_) {
             if (state.device == std::string_view(header.device_id, length) &&
                 state.generation == header.media_command_id) {
-                if (state.event_ready && send_music_event_)
-                    send_music_event_(key, header.reserved);
-                else if (state.dacp_ready)
+                // Prefer the session-bound DACP service when advertised. Only
+                // fall back before enqueue, never after a possible delivery.
+                const bool dacp = state.dacp_ready &&
                     music_remote_.enqueue(state.generation, header.reserved);
+                const bool queued = dacp || (state.event_ready && send_music_event_ &&
+                    send_music_event_(key, header.reserved));
+                diagnosticf("music command={} route={} queued={}",
+                    header.reserved, dacp ? "dacp" : "event", queued);
                 return;
             }
         }
+    }
+
+    void refreshIdleMusic() {
+        // The desktop Core uses a synchronous duplex pipe. An outstanding read
+        // stalls its command writer until a host message arrives. While PCM is
+        // idle, repeat the current control flags without changing playback.
+        std::scoped_lock lock(music_mutex_);
+        for (const auto& [key, state] : music_sessions_)
+            if (state.event_ready || state.dacp_ready) sendMusicControl(state);
     }
 
     int take_audio_discovery_request() noexcept {
@@ -1235,6 +1252,10 @@ private:
             // Establish the generation and reset stale metadata even for a sender
             // which never transmits track tags or advertises remote control.
             sendMusic(session, MessageType::MusicControlAvailability);
+            // BEGIN follows a successful type-96 audio SETUP. Event socket
+            // availability alone says nothing about playback.
+            session.paused = false;
+            sendMusicControl(session);
             [[fallthrough]];
         case IM_MUSIC_REMOTE: {
             char address[INET6_ADDRSTRLEN]{};
@@ -1246,15 +1267,9 @@ private:
         }
         case IM_MUSIC_EVENT_READY:
         case IM_MUSIC_EVENT_CLOSED:
-            if (event == IM_MUSIC_EVENT_CLOSED && session.paused == true) {
-                music_remote_.remove(session.generation);
-                sendMusic(session, MessageType::Disconnected);
-                music_sessions_.erase(it);
-                break;
-            }
+            // The optional remote-control channel can close while RTSP remains connected.
             if (session.event_ready != (event == IM_MUSIC_EVENT_READY)) {
                 session.event_ready = event == IM_MUSIC_EVENT_READY;
-                if (session.event_ready && !session.paused.has_value()) session.paused = false;
                 sendMusicControl(session);
             }
             break;
@@ -1262,13 +1277,22 @@ private:
         case IM_MUSIC_PLAYING:
             if (session.paused != (event == IM_MUSIC_PAUSED)) {
                 session.paused = event == IM_MUSIC_PAUSED;
+                diagnosticf("music playback source=rtsp paused={}", *session.paused);
                 sendMusicControl(session);
             }
             break;
         case IM_MUSIC_TAGS: {
             MusicTrack track;
-            if (data.size() > 256 * 1024 || !read_music_tags(data, 0, track) ||
-                (track.title.empty() && track.artist.empty() && track.identity.empty())) return;
+            std::optional<bool> paused;
+            if (data.size() > 256 * 1024 || !read_music_tags(data, 0, track, paused)) return;
+            // Status can arrive alone or alongside repeated metadata. Publish it
+            // only after validating the entire payload, before track deduplication.
+            if (paused && session.paused != paused) {
+                session.paused = paused;
+                diagnosticf("music playback source=caps paused={}", *paused);
+                sendMusicControl(session);
+            }
+            if (track.title.empty() && track.artist.empty() && track.identity.empty()) return;
             if (session.track) {
                 const auto& previous = *session.track;
                 const bool different_id = !previous.identity.empty() && !track.identity.empty() &&
@@ -1289,6 +1313,8 @@ private:
                     sendMusic(session, MessageType::MusicArtwork);
                 }
             }
+            diagnosticf("music metadata title={} artist={} identity={}",
+                !track.title.empty(), !track.artist.empty(), !track.identity.empty());
             const std::string text = track.title + track.artist;
             sendMusic(session, MessageType::MusicMetadata,
                 {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, 0,
@@ -1908,6 +1934,7 @@ int wmain(int argc, wchar_t** argv) {
                 "parent={} parent_error={}", stop_event != nullptr, stop_event_error,
                 parent != nullptr, parent_error));
     }
+    std::uint64_t last_written{};
     while (wait_count != 0) {
         const auto result = WaitForMultipleObjects(wait_count, waits, FALSE, 50);
         if (result == WAIT_TIMEOUT) {
@@ -1928,6 +1955,9 @@ int wmain(int argc, wchar_t** argv) {
                 if (dlna_started) writer.send(iPhoneMirror::wireless::MessageHeader{
                     .type = iPhoneMirror::wireless::MessageType::Ready});
             }
+            const auto written = writer.writtenCount();
+            if (written == last_written) callback.refreshIdleMusic();
+            last_written = written;
             DWORD receive_error{};
             if (!receive_playback_updates(pipe, callback, dlna, &receive_error)) {
                 wait_reason = "ipc_disconnected_or_protocol_error";

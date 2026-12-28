@@ -852,7 +852,7 @@
     <system:String x:Key="WirelessMusicPlayPause">再生／一時停止</system:String>
     <system:String x:Key="WirelessMusicNext">次の曲</system:String>
     <system:String x:Key="WirelessMusicControlOnSender">送信元のデバイスで再生を操作してください。</system:String>
-    <system:String x:Key="WirelessMusicCommandFailed">再生操作を送信できませんでした。送信元のデバイスで操作してください。</system:String>
+    <system:String x:Key="WirelessMusicCommandFailed">再生操作を確認できません。送信元のデバイスでご確認ください。</system:String>
     <system:String x:Key="WirelessMusicStreaming">AirPlayで音楽を再生中</system:String>
     <system:String x:Key="WirelessMusicAudioOnly">音声のみ</system:String>
     <system:String x:Key="WirelessMusicNoVideo">映像ストリームなし</system:String>

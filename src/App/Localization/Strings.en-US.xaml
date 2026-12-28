@@ -852,7 +852,7 @@
     <system:String x:Key="WirelessMusicPlayPause">Play or pause</system:String>
     <system:String x:Key="WirelessMusicNext">Next track</system:String>
     <system:String x:Key="WirelessMusicControlOnSender">Use the sending device to control playback.</system:String>
-    <system:String x:Key="WirelessMusicCommandFailed">Couldn’t send the playback command. Try again on the sending device.</system:String>
+    <system:String x:Key="WirelessMusicCommandFailed">Playback change not confirmed. Check the sending device.</system:String>
     <system:String x:Key="WirelessMusicStreaming">Playing music through AirPlay</system:String>
     <system:String x:Key="WirelessMusicAudioOnly">Audio only</system:String>
     <system:String x:Key="WirelessMusicNoVideo">No video stream</system:String>

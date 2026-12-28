@@ -90,9 +90,9 @@ stream_codec_type, &cport, &tport, &dport);
                 conn->music_active = 1;
                 im_music_emit(conn, IM_MUSIC_BEGIN, NULL, 0);
                 if (iphone_mirror_music_event_ready(conn)) im_music_emit(conn, IM_MUSIC_EVENT_READY, NULL, 0);
-            }
-            if (dport && conn->music_active && iphone_mirror_music_event_ready(conn))
+            } else if (dport && conn->music_active) {
                 im_music_emit(conn, IM_MUSIC_PLAYING, NULL, 0);
+            }
 '@
 Replace-Once 'raop_rtp_set_coverart(conn->raop_rtp, data, datalen);' @'
 if (datalen >= 0 && datalen <= 2 * 1024 * 1024)
@@ -103,13 +103,9 @@ if (datalen >= 0 && datalen <= 256 * 1024)
                 im_music_emit(conn, IM_MUSIC_TAGS, data, datalen);
 '@
 Replace-Once 'logger_log(conn->raop->logger, LOGGER_DEBUG, "teardown raop");' @'
-if (conn->music_active && iphone_mirror_music_event_ready(conn)) {
-            /* The sender stopped only its RTP stream. Its control connection
-             * can still resume playback or switch tracks. */
-            im_music_emit(conn, IM_MUSIC_PAUSED, NULL, 0);
-        } else {
-            im_music_end(conn);
-        }
+/* Type 96 stops only the RTP stream. The RTSP session can resume
+         * playback even if the optional event channel is unavailable. */
+        im_music_emit(conn, IM_MUSIC_PAUSED, NULL, 0);
         logger_log(conn->raop->logger, LOGGER_DEBUG, "teardown raop");
 '@
 Replace-Once 'logger_log(conn->raop->logger, LOGGER_DEBUG, "teardown client");' "im_music_end(conn);`n        logger_log(conn->raop->logger, LOGGER_DEBUG, `"teardown client`");"

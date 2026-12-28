@@ -15,8 +15,8 @@
   "Runtime": [
     {
       "Name": "airplay2dll.dll",
-      "Size": 458752,
-      "Sha256": "f2af9194060fd44e87b8219060c475f49136b10e440f09ccf06ecd5ae6aeb954"
+      "Size": 459776,
+      "Sha256": "500ade09e3d1a227f40fc01f57aaf22aafdf848e1bf199166f98505b74d6bff2"
     },
     {
       "Name": "avcodec-58.dll",
@@ -57,8 +57,8 @@
     "airplay-request-policy.h": "5f145863dfd22067b6e3ac0f2617bdcdfa028eca87aa3d1893ab7bb1d7ab7402",
     "airplay-hevc.patch": "ecf202b16bd758395611e65a905b2a18156e3cc74e61326dc7f970e07ce1a8fc",
     "airplay-music-callback.h": "3407a698f583cca9e18e3e20eca1186e6980194ab96b2b76e9651408924160b2",
-    "airplay-audio-event-test.h": "4636bf5a9535b8bc391dedb51828a811f6cbc876478ead6c8ae029506ecdee2d",
-    "Apply-AirPlayMusicPatch.ps1": "3c64d04984052740ddc270a848890f62d3873feba8e10ff0aa61bcfa7dba6bdb",
+    "airplay-audio-event-test.h": "b9896734dedfa2aef96e11d56eee545c47a2141b8f6872470a2e29fcce6eeebe",
+    "Apply-AirPlayMusicPatch.ps1": "1659294372d6bf99f50c7597a1d2eefc4273ad09392ebb7e20bcf01447d29c38",
     "airplay-control.h": "c8acc293ef973191c9c43684cde63e2857c9c55883b9ae09a50ab911e58fd1be",
     "Apply-AirPlayDisconnectGracePatch.ps1": "e9d3ceeefba0f286b7127a8e613860105aa5dfa1bed6fe3bbe4cbc6c633ff0c4",
     "Apply-AirPlayControlPatch.ps1": "17f9c39ee0cf3c9390d4d8870496b6d81cf0d09ad855050d33bd245c6de76979",

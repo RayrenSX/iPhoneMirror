@@ -852,7 +852,7 @@
     <system:String x:Key="WirelessMusicPlayPause">播放／暫停</system:String>
     <system:String x:Key="WirelessMusicNext">下一首</system:String>
     <system:String x:Key="WirelessMusicControlOnSender">請在傳送裝置上控制播放。</system:String>
-    <system:String x:Key="WirelessMusicCommandFailed">無法傳送播放指令，請在傳送裝置上重試。</system:String>
+    <system:String x:Key="WirelessMusicCommandFailed">尚未確認播放操作，請在傳送裝置上查看。</system:String>
     <system:String x:Key="WirelessMusicStreaming">正在透過 AirPlay 播放音樂</system:String>
     <system:String x:Key="WirelessMusicAudioOnly">只限音訊</system:String>
     <system:String x:Key="WirelessMusicNoVideo">沒有視訊串流</system:String>
