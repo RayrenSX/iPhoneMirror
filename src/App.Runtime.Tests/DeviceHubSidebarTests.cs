@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
@@ -38,6 +39,7 @@ internal static partial class Program
         var vm = (MainViewModel)KeyboardField(window, "_viewModel");
         var calls = new List<(string Device, string Action)>();
         JsonElement lastFileArguments = default;
+        JsonElement lastLocation = default;
         var settingValues = new Dictionary<string, JsonElement>
         {
             ["showBorders"] = JsonSerializer.SerializeToElement(new { showBorders = new { enabled = true } }),
@@ -100,6 +102,7 @@ internal static partial class Program
                         .Select(name => new { name, path = name, type = "file", size = 120 }), nextOffset = offset == 0 ? (int?)2 : null, total = 3 });
                 }
             }
+            if (action == "set_location") lastLocation = arguments.Clone();
             if (action == "launch") launchedBundle = arguments.GetProperty("bundleId").GetString();
             if (action == "close_app")
             {
@@ -711,6 +714,21 @@ internal static partial class Program
             ((TextBox)KeyboardField(panel, "_latitude")).Text = "91";
             var locationCalls = calls.Count(c => c.Action == "set_location"); ClickAction("location-set");
             Verify(calls.Count(c => c.Action == "set_location") == locationCalls, "Invalid coordinates must not reach the device.");
+            var previousCulture = CultureInfo.CurrentCulture;
+            try
+            {
+                foreach (var name in new[] { "en-US", "es-ES" })
+                {
+                    CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(name);
+                    ((TextBox)KeyboardField(panel, "_latitude")).Text = "4.65";
+                    ((TextBox)KeyboardField(panel, "_longitude")).Text = "-74,08";
+                    locationCalls = calls.Count(c => c.Action == "set_location"); ClickAction("location-set");
+                    Verify(calls.Count(c => c.Action == "set_location") == locationCalls + 1 &&
+                        lastLocation.GetProperty("latitude").GetDouble() == 4.65 && lastLocation.GetProperty("longitude").GetDouble() == -74.08,
+                        $"Coordinates must accept a decimal point or comma in {name}.");
+                }
+            }
+            finally { CultureInfo.CurrentCulture = previousCulture; }
 
             Select(4);
             Verify(Find<StackPanel>("LogsEmpty").IsVisible && Find<Button>("LogStart").IsVisible && !Find<Button>("LogStop").IsVisible,

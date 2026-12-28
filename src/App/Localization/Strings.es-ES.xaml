@@ -2299,7 +2299,7 @@
     <system:String x:Key="DeviceHubPanelValue_extraSmall">Muy pequeño</system:String>
     <system:String x:Key="DeviceHubPanelValue_small">Pequeño</system:String>
     <system:String x:Key="DeviceHubPanelValue_medium">Mediano</system:String>
-    <system:String x:Key="DeviceHubPanelValue_large">Predeterminado</system:String>
+    <system:String x:Key="DeviceHubPanelValue_large">Normal</system:String>
     <system:String x:Key="DeviceHubPanelValue_extraLarge">Grande</system:String>
     <system:String x:Key="DeviceHubPanelValue_extraExtraLarge">Muy grande</system:String>
     <system:String x:Key="DeviceHubPanelValue_extraExtraExtraLarge">El más grande</system:String>
