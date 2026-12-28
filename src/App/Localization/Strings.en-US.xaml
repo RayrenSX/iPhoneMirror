@@ -2970,6 +2970,7 @@ Pair, select and save.</system:String>
     <system:String x:Key="FlowRenameSaved">Rename saved workflow</system:String>
     <system:String x:Key="FlowDeleteReferenced">Remove calls to this workflow before deleting it.</system:String>
     <system:String x:Key="FlowPickApp">Choose an installed app</system:String>
+    <system:String x:Key="FlowUnlistedAppFormat">{0} (installation unconfirmed)</system:String>
     <system:String x:Key="FlowWaitForText">Wait for text</system:String>
     <system:String x:Key="FlowFindAndTap">Find text and tap</system:String>
     <system:String x:Key="FlowWaitForTextHelp">Enter a keyword. Continue without tapping when exactly one label contains it.</system:String>

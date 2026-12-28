@@ -360,6 +360,15 @@ internal partial class OcrWorkflowWindow
         {
             var apps = await _listApps(_fixedDevice ?? _targets.FirstOrDefault(), cancellation.Token);
             if (!menu.IsOpen) return;
+            if (button.DataContext is Step { Action: WorkflowAction.Launch })
+            {
+                // Files may be listed under a different name or omitted. Only prefill its ID.
+                const string filesId = "com.apple.DocumentsApp";
+                var title = L("DeviceHubPanelFilesTab") + " · Apple";
+                if (!apps.Any(app => app.Id == filesId))
+                    title = LocalizationService.Format("FlowUnlistedAppFormat", title);
+                apps = [new(filesId, title), .. apps.Where(app => app.Id != filesId)];
+            }
             menu.Items.Clear();
             foreach (var app in apps)
             {
