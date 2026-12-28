@@ -1,4 +1,12 @@
-> **Security warning**　`mirract[.]app` and `iphonemirror[.]cn` are unaffiliated with this project. Avoid downloads from both sites. The first site distributes `Mirract.v1.8.5b.zip`, which contains a suspected malicious executable. Do not run `Mirract.exe` from that archive or grant it administrator privileges. Use [official releases](https://github.com/RayrenSX/iPhoneMirror/releases).
+## 🚨 `mirract[.]app` is a fake site. Do not download from it.
+
+The site distributes `Mirract.v1.8.5b.zip` with a highly suspicious executable. **Do not run `Mirract.exe` from this archive or grant it administrator privileges.**
+
+Avoid downloads from `iphonemirror[.]cn` as well. Neither site is affiliated with Mirract.
+
+**[Download Mirract from GitHub Releases](https://github.com/RayrenSX/iPhoneMirror/releases)** · [Official website · mirract.cn](https://mirract.cn/)
+
+---
 
 <p align="center">
   <img src="src/App/Assets/mirract.png" width="96" alt="Mirract icon">
