@@ -1201,6 +1201,7 @@ private:
         std::optional<iPhoneMirror::wireless::MusicTrack> track;
         bool event_ready{}, dacp_ready{};
         std::optional<bool> paused;
+        std::uint32_t track_number{};
     };
     std::mutex music_mutex_;
     std::map<const void*, MusicSession> music_sessions_;
@@ -1293,6 +1294,7 @@ private:
                 sendMusicControl(session);
             }
             if (track.title.empty() && track.artist.empty() && track.identity.empty()) return;
+            if (!session.track) session.track_number = 1;
             if (session.track) {
                 const auto& previous = *session.track;
                 const bool different_id = !previous.identity.empty() && !track.identity.empty() &&
@@ -1301,7 +1303,8 @@ private:
                     previous.title != track.title;
                 const bool different_artist = !previous.artist.empty() && !track.artist.empty() &&
                     previous.artist != track.artist;
-                if (!different_id && !different_title && !different_artist) {
+                const bool has_ids = !previous.identity.empty() && !track.identity.empty();
+                if (!different_id && (has_ids || (!different_title && !different_artist))) {
                     if (track.title.empty()) track.title = previous.title;
                     if (track.artist.empty()) track.artist = previous.artist;
                     if (track.identity.empty()) track.identity = previous.identity;
@@ -1310,6 +1313,7 @@ private:
                         return;
                     }
                 } else {
+                    ++session.track_number;
                     sendMusic(session, MessageType::MusicArtwork);
                 }
             }
@@ -1317,7 +1321,7 @@ private:
                 !track.title.empty(), !track.artist.empty(), !track.identity.empty());
             const std::string text = track.title + track.artist;
             sendMusic(session, MessageType::MusicMetadata,
-                {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, 0,
+                {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, session.track_number,
                 static_cast<std::uint32_t>(track.title.size()), static_cast<std::uint32_t>(track.artist.size()));
             session.track = std::move(track);
             break;

@@ -30,6 +30,8 @@ constexpr std::size_t MaxMediaUrl = 16384;
 
 struct WirelessMusicInfo {
     std::uint64_t generation, revision, artwork_revision;
+    // control_flags: bits 0..2 are control/known/paused. Bits 3..31 carry
+    // a session-local track number (0 for older receivers). No layout change.
     std::uint32_t title_bytes, artist_bytes, artwork_bytes, control_flags;
 };
 

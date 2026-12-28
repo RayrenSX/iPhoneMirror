@@ -3807,6 +3807,7 @@ void test_wireless_music_session() {
     constexpr char id[] = "music-sender";
     capture::WirelessReceiverHub hub;
     wireless::MessageHeader event{.type = MessageType::MusicMetadata};
+    event.reserved = 1;
     std::copy(std::begin(id), std::end(id), event.device_id);
     event.media_command_id = 12;
     event.stride[0] = 5;
@@ -3828,6 +3829,17 @@ void test_wireless_music_session() {
     event.reserved = 1;
     WirelessReceiverHubTestAccess::handle(hub, event);
     const auto with_control = hub.music(L"music-sender");
+    WirelessReceiverHubTestAccess::handle(hub, event);
+    check(with_control && hub.music(L"music-sender") == with_control && with_control->track_number == 1,
+        "idle heartbeats preserve the track number and do not republish metadata");
+    event.type = MessageType::MusicMetadata;
+    event.reserved = 2;
+    WirelessReceiverHubTestAccess::handle(hub, event, {'H','e','l','l','o','D','J'});
+    const auto same_name = hub.music(L"music-sender");
+    check(same_name && same_name->track_number == 2 && same_name->can_control() &&
+        same_name->generation == initial->generation, "same-name track change keeps the active sender");
+    event.type = MessageType::MusicControlAvailability;
+    event.reserved = 1;
     WirelessReceiverHubTestAccess::handle(hub, {.type = MessageType::Ready});
     check(with_cover && with_cover->artwork && *with_cover->artwork == cover &&
         with_control && with_control->artwork == with_cover->artwork &&

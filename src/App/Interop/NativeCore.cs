@@ -327,6 +327,7 @@ internal sealed record AirPlayMusicInfo(ulong Generation, ulong Revision, string
     string Artist, byte[]? Artwork, bool CanControl)
 {
     internal ulong ArtworkRevision { get; init; }
+    internal uint TrackNumber { get; init; }
     internal bool? SenderPaused { get; init; }
 }
 
@@ -1004,6 +1005,7 @@ internal sealed partial class NativeCore : IDisposable
             return new(info.Generation, info.Revision, title, artist, artwork, (info.ControlFlags & 1) != 0)
             {
                 ArtworkRevision = info.ArtworkRevision,
+                TrackNumber = info.ControlFlags >> 3,
                 SenderPaused = (info.ControlFlags & 2) != 0 ? (info.ControlFlags & 4) != 0 : null,
             };
         }

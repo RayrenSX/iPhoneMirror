@@ -55,7 +55,16 @@ internal sealed class AirPlayMusicCard : INotifyPropertyChanged
             _clock.GetElapsedTime(pending.SentAt) >= TimeSpan.FromSeconds(2);
         if (sameSession && ReferenceEquals(track, previous) && !expired) return;
 
-        var sameTrack = sameSession && previous?.Title == track?.Title && previous?.Artist == track?.Artist;
+        var metadataChanged = previous?.Title != track?.Title || previous?.Artist != track?.Artist;
+        // Older receivers lack track numbers. Filling an empty tag or receiving
+        // another cover for the current song is not evidence of a skip.
+        static bool Changed(string before, string after) =>
+            before.Length != 0 && after.Length != 0 && before != after;
+        var switched = sameSession && previous is not null && track is not null &&
+            (previous.TrackNumber != 0 && track.TrackNumber != 0
+                ? previous.TrackNumber != track.TrackNumber
+                : Changed(previous.Title, track.Title) || Changed(previous.Artist, track.Artist));
+        var sameTrack = sameSession && !switched;
         if (sameTrack && previous?.Artwork is { } oldBytes && track?.Artwork is { } newBytes &&
             !ReferenceEquals(oldBytes, newBytes) && oldBytes.AsSpan().SequenceEqual(newBytes))
             track = track with { Artwork = oldBytes };
@@ -75,7 +84,7 @@ internal sealed class AirPlayMusicCard : INotifyPropertyChanged
         {
             var confirmed = request.Paused is { } target
                 ? track?.SenderPaused == target
-                : !sameTrack;
+                : switched;
             if (confirmed || expired)
             {
                 CommandFailed = !confirmed;
@@ -87,7 +96,7 @@ internal sealed class AirPlayMusicCard : INotifyPropertyChanged
 
         if (!sameTrack || track?.Artwork is null) SetArtwork(null);
         // A sender can change songs, sessions or controls without supplying artwork.
-        if (!sameTrack || couldControl != CanControl) Notify(nameof(Track));
+        if (!sameTrack || metadataChanged || couldControl != CanControl) Notify(nameof(Track));
         if (!sameSession || previous?.Title != track?.Title) Notify(nameof(Title));
         if (!sameSession || previous?.Artist != track?.Artist) Notify(nameof(Artist));
         if (wasPaused != IsPaused) Notify(nameof(IsPaused));
@@ -106,6 +115,10 @@ internal sealed class AirPlayMusicCard : INotifyPropertyChanged
     private RelayCommand CreateCommand(AirPlayMusicCommand command) => new(() =>
     {
         if (_deviceId is null || _track is not { CanControl: true } track) return;
+        // Do not enqueue another toggle/skip or overwrite the outstanding
+        // confirmation while the sender is still processing the first one.
+        if (_pendingCommand is { } pending &&
+            _clock.GetElapsedTime(pending.SentAt) < TimeSpan.FromSeconds(2)) return;
         var paused = command switch
         {
             AirPlayMusicCommand.Play => false,

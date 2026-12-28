@@ -968,6 +968,10 @@ void WirelessReceiverHub::update_music(const wireless::MessageHeader& header,
     auto& session = music_sessions_[id];
     if (header.media_command_id < session.wire_generation ||
         (header.media_command_id == session.wire_generation && !session.snapshot)) return;
+    // Idle heartbeats wake the pipe writer but do not change the UI snapshot.
+    if (header.media_command_id == session.wire_generation && session.snapshot &&
+        header.type == MessageType::MusicControlAvailability &&
+        session.snapshot->control_flags == header.reserved) return;
     if (header.media_command_id == session.wire_generation && header.type == MessageType::MusicArtwork) {
         const auto& current = session.snapshot->artwork;
         if ((!current && payload.empty()) || (current && *current == payload)) return;
@@ -980,6 +984,7 @@ void WirelessReceiverHub::update_music(const wireless::MessageHeader& header,
     }
     next->revision = next_music_revision.fetch_add(1);
     if (header.type == MessageType::MusicMetadata) {
+        next->track_number = header.reserved;
         const auto artist = payload.begin() + header.stride[0];
         next->title.assign(payload.begin(), artist);
         next->artist.assign(artist, payload.end());

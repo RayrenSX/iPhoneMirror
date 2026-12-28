@@ -54,6 +54,7 @@ struct WirelessDeviceSnapshot {
 };
 
 struct WirelessMusicSnapshot {
+    std::uint32_t track_number{};
     std::uint64_t generation{}, revision{}, artwork_revision{};
     std::string title, artist;
     std::shared_ptr<const std::vector<std::uint8_t>> artwork;

@@ -919,7 +919,7 @@ std::int32_t IM_CALL im_wireless_music_read(const wchar_t* device_id,
             static_cast<std::uint32_t>(state->title.size()),
             static_cast<std::uint32_t>(state->artist.size()),
             state->artwork ? static_cast<std::uint32_t>(state->artwork->size()) : 0,
-            state->control_flags};
+            state->control_flags | (state->track_number << 3)};
         if (known_revision == state->revision) return static_cast<int>(Result::Ok);
         const auto text_size = info->title_bytes + info->artist_bytes;
         const bool copy_artwork = state->artwork && known_artwork_revision != state->artwork_revision;
