@@ -171,11 +171,15 @@ internal static partial class Program
                 Observe(pending);
                 BindingAssert(!wired.IsEnabled, "An empty stream enabled wired control.");
                 pending.AudioPackets = 14;
-                Observe(pending);
-                BindingAssert(wired.IsEnabled == !airplay && vm.CanToggleMirroringControl(device.Udid, false) == !airplay &&
-                    !wireless.IsEnabled && !vm.CanToggleMirroringControl(device.Udid, true) &&
-                    !vm.ToggleUsbControlCommand.CanExecute(null) && !vm.HasMirroringVideo,
-                    "Only explicit wired control on a live USB stream may start while awaiting video.");
+                foreach (var encodedFrames in new ulong[] { 0, 1 })
+                {
+                    pending.VideoFrames = encodedFrames;
+                    Observe(pending);
+                    BindingAssert(wired.IsEnabled == !airplay && vm.CanToggleMirroringControl(device.Udid, false) == !airplay &&
+                        !wireless.IsEnabled && !vm.CanToggleMirroringControl(device.Udid, true) &&
+                        !vm.ToggleUsbControlCommand.CanExecute(null) && !vm.HasMirroringVideo,
+                        $"Expected only manual USB control while waiting for decode ({encodedFrames} encoded frames).");
+                }
                 session.UpdateProtectionState(true, true, 48000, 2);
                 Observe(pending);
                 BindingAssert(!wired.IsEnabled, "Protected video enabled pre-frame control.");

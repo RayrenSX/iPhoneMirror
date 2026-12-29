@@ -171,6 +171,36 @@ internal static partial class Program
 
             app.UpdateSettings.MirroringAutoControlMode = ReverseControlMode.Automatic;
             var source = vm.Devices.Single(d => d.Udid == state.Udid);
+            var awaitingVideo = new NativeCaptureStatus
+            {
+                State = CaptureState.Streaming, Message = "VIDEO_FRAME_PENDING", AudioPackets = 14,
+            };
+            foreach (var cancelFromStatus in new[] { false, true })
+            {
+                Observe(awaitingVideo);
+                KeyboardCall(vm, "ObserveMirroringVideo", state, awaitingVideo);
+                InteractionAssert(vm.CanToggleMirroringControl(state.Udid, false) && !state.AutoControlAttempted,
+                    "Waiting for video should allow a manual wired start without automatic startup.");
+                var manual = controls[state.Udid] = new DeviceControlSession(state.Udid)
+                    { WiredEnabled = true, WiredConnected = true };
+                WaitReviewTask(cancelFromStatus
+                    ? vm.CancelReverseControlAsync(ControlStatusMode.Usb, state.Udid)
+                    : vm.ToggleWiredControlAsync(state.Udid));
+                InteractionAssert(!manual.Enabled, "The manual stop left wired control enabled.");
+                var firstFrame = new NativeCaptureStatus
+                    { State = CaptureState.Streaming, Width = 1170, Height = 2532, VideoFrames = 1 };
+                Observe(firstFrame);
+                KeyboardCall(vm, "ObserveMirroringVideo", state, firstFrame);
+                AdvanceDispatcher(TimeSpan.FromMilliseconds(60));
+                InteractionAssert(manual.ControlStatus.Current is null && !manual.Starting && !manual.Enabled,
+                    "The first frame restarted wired control after a manual stop.");
+                controls.Clear();
+                sessions.SetHandle(state, replacement);
+                InteractionAssert(!state.AutoControlAttempted && !vm.CanToggleMirroringControl(state.Udid, false),
+                    "A new session inherited the previous manual stop or video availability.");
+                sessions.SetHandle(state, handle);
+            }
+            Console.WriteLine("PASS manual wired stop before the first frame survives decoding and resets on reconnect.");
             Observe(streaming);
             vm.Devices.Remove(source);
             AdvanceDispatcher(TimeSpan.FromMilliseconds(40));

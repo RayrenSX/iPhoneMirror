@@ -65,8 +65,10 @@ internal sealed partial class MainViewModel
             RefreshSourceCardMirroring(state.Udid);
         }
         var hasVideo = isMirroring && !state.VideoProtected;
+        // VideoFrames counts encoded samples. The decoder can still be waiting
+        // for its first displayable frame after receiving those samples.
         var audioBeforeFirstFrame = status.State == CaptureState.Streaming && status.IsVideoFramePending &&
-            status.VideoFrames == 0 && status.AudioPackets > 0 && !state.VideoProtected;
+            status.AudioPackets > 0 && !state.VideoProtected;
         if (state.HasMirroringVideo == hasVideo && state.HasAudioBeforeFirstFrame == audioBeforeFirstFrame) return;
         state.HasMirroringVideo = hasVideo;
         state.HasAudioBeforeFirstFrame = audioBeforeFirstFrame;
