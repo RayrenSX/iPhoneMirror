@@ -423,13 +423,10 @@ begin
   end;
 end;
 
-{ Remove links left behind when upgrading in a different language. Only
+{ Remove links left behind after a language or product name change. Only
   remove known shortcuts pointing to this installation's changelog. }
-procedure RemovePreviousChangelogShortcuts();
-var
-  GroupPath: String;
+procedure RemovePreviousChangelogShortcuts(GroupPath: String);
 begin
-  GroupPath := ExpandConstant('{group}\');
   RemoveShortcutIfTargetMatches(GroupPath + '更新日志.lnk', 'CHANGELOG.md');
   RemoveShortcutIfTargetMatches(GroupPath + '更新記錄.lnk', 'CHANGELOG.md');
   RemoveShortcutIfTargetMatches(GroupPath + '更新記錄.lnk', 'CHANGELOG.zh-TW.md');
@@ -444,13 +441,19 @@ begin
   RemoveShortcutIfTargetMatches(ShortcutPath, 'iPhoneMirror.exe');
 end;
 
+procedure RemovePreviousGroupShortcuts(GroupPath, PreviousName: String);
+begin
+  RemovePreviousShortcut(GroupPath + PreviousName + '.lnk');
+  RemovePreviousChangelogShortcuts(GroupPath);
+end;
+
 procedure RemovePreviousShortcuts(PreviousName: String);
 begin
-  RemovePreviousShortcut(ExpandConstant('{autoprograms}\') + PreviousName + '\' + PreviousName + '.lnk');
+  RemovePreviousGroupShortcuts(ExpandConstant('{autoprograms}\') + PreviousName + '\', PreviousName);
   RemovePreviousShortcut(ExpandConstant('{autodesktop}\') + PreviousName + '.lnk');
   if IsAdminInstallMode then
   begin
-    RemovePreviousShortcut(ExpandConstant('{userprograms}\') + PreviousName + '\' + PreviousName + '.lnk');
+    RemovePreviousGroupShortcuts(ExpandConstant('{userprograms}\') + PreviousName + '\', PreviousName);
     RemovePreviousShortcut(ExpandConstant('{userdesktop}\') + PreviousName + '.lnk');
   end;
 end;
@@ -461,7 +464,7 @@ var
   DesktopShell: Variant;
 begin
   if CurStep = ssInstall then
-    RemovePreviousChangelogShortcuts();
+    RemovePreviousChangelogShortcuts(ExpandConstant('{group}\'));
 
   { A previous per-user installation shadows the all-users shortcut because
     both use the same AppUserModelID. Remove its shortcuts only when the user
