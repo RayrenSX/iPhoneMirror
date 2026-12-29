@@ -434,12 +434,14 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         !_usbControlEnabled && !_wirelessControlEnabled &&
         HasMirroringVideo && CanEnableWirelessControlFor(SelectedDevice);
     public bool CanToggleWiredControl => !_usbControlStarting && !_usbControlStopping &&
-        (_usbControlEnabled || CanStartUsbControl);
+        (_usbControlEnabled || (!_wirelessControlEnabled && HasWiredControlSource(SelectedDevice, CurrentDeviceSession) &&
+            CanEnableUsbControlFor(SelectedDevice)));
     public bool CanToggleWirelessControl => !_usbControlStarting && !_usbControlStopping &&
         !ProjectionManagesWirelessControl(SelectedDevice?.Udid) &&
         (_wirelessControlEnabled || CanStartWirelessControl);
     public string WiredControlActionText => LocalizationService.Get(
-        _usbControlEnabled ? "WiredControlDisable" : HasMirroringVideo ? "WiredControlEnable" : "MirroringActionStartFirst");
+        _usbControlEnabled ? "WiredControlDisable" :
+        HasWiredControlSource(SelectedDevice, CurrentDeviceSession) ? "WiredControlEnable" : "MirroringActionStartFirst");
     public string WirelessControlButtonText => LocalizationService.Get(
         _wirelessControlConnected && ProjectionManagesWirelessControl(SelectedDevice?.Udid)
             ? "ReverseControlWirelessEnabled" : "WirelessControlLabel");
@@ -3109,7 +3111,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     internal async Task ToggleUsbControlAsync()
     {
         if (!CanToggleUsbControl) return;
-        if (_usbControlEnabled) await DisableUsbControlAsync();
+        if (_usbControlEnabled) await StopWiredControlByUserAsync(SelectedDevice?.Udid);
         else if (_wirelessControlEnabled) await DisableWirelessControlAsync();
         else if (CanEnableWirelessControlFor(SelectedDevice)) await EnableWirelessControlAsync();
         else await EnableUsbControlAsync();
@@ -3125,13 +3127,24 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     {
         ControlStatusMode.Bluetooth => DisableBluetoothControlAsync(),
         ControlStatusMode.Wireless => DisableDeviceControlAsync(targetDeviceUdid, wireless: true),
-        _ => DisableDeviceControlAsync(targetDeviceUdid, wireless: false),
+        _ => StopWiredControlByUserAsync(targetDeviceUdid ?? SelectedDevice?.Udid),
     };
+
+    private Task StopWiredControlByUserAsync(string? target)
+    {
+        // A manual stop can precede the first poll that sees an active route.
+        // Consume this session's automatic attempt before asynchronous cleanup.
+        if (FindControl(target) is { WiredEnabled: true } or { Starting: true, RequestedWireless: false } &&
+            _sessions.Get(target) is { HasSession: true, IsStopping: false } state &&
+            SelectedMirroringAutoControlMode.Mode != ReverseControlMode.None)
+            state.AutoControlAttempted = true;
+        return DisableDeviceControlAsync(target, wireless: false);
+    }
 
     internal async Task ToggleWiredControlAsync(string? targetDeviceUdid = null)
     {
         var target = targetDeviceUdid ?? SelectedDevice?.Udid;
-        if (FindControl(target)?.WiredEnabled == true) await DisableDeviceControlAsync(target, false);
+        if (FindControl(target)?.WiredEnabled == true) await StopWiredControlByUserAsync(target);
         else if (CanToggleMirroringControl(target, wireless: false)) await StartUsbControlAsync(target);
     }
 

@@ -30,6 +30,7 @@ internal sealed class DeviceCaptureState
     internal bool AutoControlAttempted { get; set; }
     internal bool AutoControlStreaming { get; set; }
     internal bool HasMirroringVideo { get; set; }
+    internal bool HasAudioBeforeFirstFrame { get; set; }
     internal bool IsMirroring { get; set; }
     internal uint RenderWidth { get; set; }
     internal uint RenderHeight { get; set; }
@@ -122,6 +123,7 @@ internal sealed class DeviceCaptureState
         AutoControlAttempted = false;
         AutoControlStreaming = false;
         HasMirroringVideo = false;
+        HasAudioBeforeFirstFrame = false;
         IsMirroring = false;
         SourceGeometry = default;
         LastDuoPanelGeometry = default;

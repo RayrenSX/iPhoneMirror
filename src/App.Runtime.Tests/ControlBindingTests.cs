@@ -159,6 +159,34 @@ internal static partial class Program
                 KeyboardCall(main, "HandleConfiguredShortcut", BluetoothShortcutAction.WirelessControl);
                 BindingAssert(!controls.ContainsKey(device.Udid) && !app.Windows.OfType<ReverseControlStatusWindow>().Any(),
                     "A control shortcut opened setup before mirroring.");
+                var session = new DeviceCaptureState { Udid = device.Udid, Handle = previewHandle };
+                sessions.Set(session);
+                Select(device);
+                void Observe(NativeCaptureStatus snapshot)
+                {
+                    KeyboardCall(vm, "ObserveMirroringVideo", session, snapshot);
+                    PumpBinding(TimeSpan.FromMilliseconds(30));
+                }
+                var pending = new NativeCaptureStatus { State = CaptureState.Streaming, Message = "VIDEO_FRAME_PENDING" };
+                Observe(pending);
+                BindingAssert(!wired.IsEnabled, "An empty stream enabled wired control.");
+                pending.AudioPackets = 14;
+                foreach (var encodedFrames in new ulong[] { 0, 1 })
+                {
+                    pending.VideoFrames = encodedFrames;
+                    Observe(pending);
+                    BindingAssert(wired.IsEnabled == !airplay && vm.CanToggleMirroringControl(device.Udid, false) == !airplay &&
+                        !wireless.IsEnabled && !vm.CanToggleMirroringControl(device.Udid, true) &&
+                        !vm.ToggleUsbControlCommand.CanExecute(null) && !vm.HasMirroringVideo,
+                        $"Expected only manual USB control while waiting for decode ({encodedFrames} encoded frames).");
+                }
+                session.UpdateProtectionState(true, true, 48000, 2);
+                Observe(pending);
+                BindingAssert(!wired.IsEnabled, "Protected video enabled pre-frame control.");
+                session.UpdateProtectionState(false, false, 0, 0);
+                Observe(pending);
+                Observe(new NativeCaptureStatus { State = CaptureState.Error });
+                BindingAssert(!wired.IsEnabled, "A failed stream retained pre-frame control.");
                 sessions.Set(new DeviceCaptureState { Udid = device.Udid, Handle = previewHandle, HasMirroringVideo = true });
                 Select(device);
                 BindingAssert(wired.IsEnabled && wireless.IsEnabled && vm.CanStartUsbControl && vm.CanStartWirelessControl &&
