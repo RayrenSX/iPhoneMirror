@@ -237,18 +237,20 @@ Type: files; Name: "{app}\tools\ffmpeg\README.txt"
 Type: files; Name: "{app}\tools\ffmpeg\SOURCE.txt"
 
 [Icons]
+; Give document links a separate, explicit identity. Omitting the ID on
+; upgrade can leave Explorer resolving the app's ID to the old document.
 Name: "{group}\{#MyAppName}"; Filename: "{app}\iPhoneMirror.exe"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}"
-Name: "{group}\更新日志"; Filename: "{app}\CHANGELOG.md"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}"; Languages: chinesesimp
-Name: "{group}\更新記錄"; Filename: "{app}\CHANGELOG.md"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}"; Languages: chinesetrad
-Name: "{group}\Changelog"; Filename: "{app}\CHANGELOG.md"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}"; Languages: english
+Name: "{group}\更新日志"; Filename: "{app}\CHANGELOG.md"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}.Changelog"; Languages: chinesesimp
+Name: "{group}\更新記錄"; Filename: "{app}\CHANGELOG.md"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}.Changelog"; Languages: chinesetrad
+Name: "{group}\Changelog"; Filename: "{app}\CHANGELOG.md"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}.Changelog"; Languages: english
 Name: "{group}\卸载"; Filename: "{uninstallexe}"; IconFilename: "{uninstallexe}"; Languages: chinesesimp
 Name: "{group}\解除安裝"; Filename: "{uninstallexe}"; IconFilename: "{uninstallexe}"; Languages: chinesetrad
 Name: "{group}\Uninstall"; Filename: "{uninstallexe}"; IconFilename: "{uninstallexe}"; Languages: english
-Name: "{group}\更新記錄"; Filename: "{app}\CHANGELOG.zh-TW.md"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}"; Languages: chinesetaiwan
+Name: "{group}\更新記錄"; Filename: "{app}\CHANGELOG.zh-TW.md"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}.Changelog"; Languages: chinesetaiwan
 Name: "{group}\解除安裝"; Filename: "{uninstallexe}"; IconFilename: "{uninstallexe}"; Languages: chinesetaiwan
-Name: "{group}\更新履歴"; Filename: "{app}\CHANGELOG.md"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}"; Languages: japanese
+Name: "{group}\更新履歴"; Filename: "{app}\CHANGELOG.md"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}.Changelog"; Languages: japanese
 Name: "{group}\アンインストール"; Filename: "{uninstallexe}"; IconFilename: "{uninstallexe}"; Languages: japanese
-Name: "{group}\Historial de cambios"; Filename: "{app}\CHANGELOG.md"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}"; Languages: spanish
+Name: "{group}\Historial de cambios"; Filename: "{app}\CHANGELOG.md"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}.Changelog"; Languages: spanish
 Name: "{group}\Desinstalar"; Filename: "{uninstallexe}"; IconFilename: "{uninstallexe}"; Languages: spanish
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\iPhoneMirror.exe"; WorkingDir: "{app}"; IconFilename: "{app}\iPhoneMirror.exe"; AppUserModelID: "{#MyAppUserModelId}"; Tasks: desktopicon
 
@@ -402,8 +404,7 @@ begin
     DelTree(UserDataDirectory(''), True, True, True);
 end;
 
-#ifdef MyPreviousAppName
-procedure RemovePreviousShortcut(ShortcutPath: String);
+procedure RemoveShortcutIfTargetMatches(ShortcutPath, ExpectedTarget: String);
 var
   Shell: Variant;
   Shortcut: Variant;
@@ -415,20 +416,44 @@ begin
     Shell := CreateOleObject('WScript.Shell');
     Shortcut := Shell.CreateShortcut(ShortcutPath);
     TargetPath := Shortcut.TargetPath;
-    if CompareText(TargetPath, ExpandConstant('{app}\iPhoneMirror.exe')) = 0 then
+    if CompareText(TargetPath, ExpandConstant('{app}\') + ExpectedTarget) = 0 then
       DeleteFile(ShortcutPath);
   except
     Log('Could not check the previous shortcut: ' + GetExceptionMessage);
   end;
 end;
 
+{ Remove links left behind after a language or product name change. Only
+  remove known shortcuts pointing to this installation's changelog. }
+procedure RemovePreviousChangelogShortcuts(GroupPath: String);
+begin
+  RemoveShortcutIfTargetMatches(GroupPath + '更新日志.lnk', 'CHANGELOG.md');
+  RemoveShortcutIfTargetMatches(GroupPath + '更新記錄.lnk', 'CHANGELOG.md');
+  RemoveShortcutIfTargetMatches(GroupPath + '更新記錄.lnk', 'CHANGELOG.zh-TW.md');
+  RemoveShortcutIfTargetMatches(GroupPath + 'Changelog.lnk', 'CHANGELOG.md');
+  RemoveShortcutIfTargetMatches(GroupPath + '更新履歴.lnk', 'CHANGELOG.md');
+  RemoveShortcutIfTargetMatches(GroupPath + 'Historial de cambios.lnk', 'CHANGELOG.md');
+end;
+
+#ifdef MyPreviousAppName
+procedure RemovePreviousShortcut(ShortcutPath: String);
+begin
+  RemoveShortcutIfTargetMatches(ShortcutPath, 'iPhoneMirror.exe');
+end;
+
+procedure RemovePreviousGroupShortcuts(GroupPath, PreviousName: String);
+begin
+  RemovePreviousShortcut(GroupPath + PreviousName + '.lnk');
+  RemovePreviousChangelogShortcuts(GroupPath);
+end;
+
 procedure RemovePreviousShortcuts(PreviousName: String);
 begin
-  RemovePreviousShortcut(ExpandConstant('{autoprograms}\') + PreviousName + '\' + PreviousName + '.lnk');
+  RemovePreviousGroupShortcuts(ExpandConstant('{autoprograms}\') + PreviousName + '\', PreviousName);
   RemovePreviousShortcut(ExpandConstant('{autodesktop}\') + PreviousName + '.lnk');
   if IsAdminInstallMode then
   begin
-    RemovePreviousShortcut(ExpandConstant('{userprograms}\') + PreviousName + '\' + PreviousName + '.lnk');
+    RemovePreviousGroupShortcuts(ExpandConstant('{userprograms}\') + PreviousName + '\', PreviousName);
     RemovePreviousShortcut(ExpandConstant('{userdesktop}\') + PreviousName + '.lnk');
   end;
 end;
@@ -438,6 +463,9 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   DesktopShell: Variant;
 begin
+  if CurStep = ssInstall then
+    RemovePreviousChangelogShortcuts(ExpandConstant('{group}\'));
+
   { A previous per-user installation shadows the all-users shortcut because
     both use the same AppUserModelID. Remove its shortcuts only when the user
     explicitly switches to an administrative all-users installation. }
