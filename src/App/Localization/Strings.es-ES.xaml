@@ -2824,6 +2824,14 @@
     <system:String x:Key="GameEnableFirst">Revisa y activa las asignaciones de teclado existentes primero.</system:String>
     <system:String x:Key="PickStick">Centro del joystick</system:String>
     <system:String x:Key="PickLook">Centro de la vista</system:String>
+    <system:String x:Key="GamePickLeftButton">Destino del clic izquierdo</system:String>
+    <system:String x:Key="GamePickRightButton">Destino del clic derecho</system:String>
+    <system:String x:Key="GameLeftButton">Clic izquierdo</system:String>
+    <system:String x:Key="GameRightButton">Clic derecho</system:String>
+    <system:String x:Key="GameButtonUnbound">Sin asignar</system:String>
+    <system:String x:Key="GameClearLeftButton">Quitar asignación del botón izquierdo</system:String>
+    <system:String x:Key="GameClearRightButton">Quitar asignación del botón derecho</system:String>
+    <system:String x:Key="GameButtonHelp">Cada clic toca el punto elegido una vez si la vista previa tiene el foco y la cámara está fija (F2).</system:String>
     <system:String x:Key="FlowReady">Inicia la duplicación y actualiza la vista previa para usar OCR o controles táctiles.</system:String>
     <system:String x:Key="FlowPreview">Vista previa</system:String>
     <system:String x:Key="FlowRangeHint">Arrastra para seleccionar. Doble clic para restablecer.</system:String>

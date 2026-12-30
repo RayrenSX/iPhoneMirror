@@ -190,6 +190,13 @@ public partial class MainWindow
 
         var virtualDesktop = (input.Mouse.Flags & 2) != 0;
         if (!GameInputAllowed) { ReleaseGameMapping(); return true; }
+        // Movement may be coalesced, but each raw button transition is delivered once.
+        var flags = input.Mouse.ButtonFlags;
+        var game = _mappingSettings.Game;
+        if ((flags & RawMouseLeftDown) != 0 && game.LeftButton is { } left)
+            _ = TapGameButtonAsync(_look, left);
+        if ((flags & RawMouseRightDown) != 0 && game.RightButton is { } right)
+            _ = TapGameButtonAsync(_look, right);
         if (includeMouseMovement) _look.AccumulateRawMouse(
             input.Header.Device,
             input.Mouse.Flags,
@@ -199,6 +206,19 @@ public partial class MainWindow
             GetSystemMetrics(virtualDesktop ? 79 : 1));
 
         return true;
+    }
+
+    private async Task TapGameButtonAsync(RelativeMouseLookController look, GameButtonTarget target)
+    {
+        try { await look.TapButtonAsync(target, _mappingExecutor); }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            DiagnosticLogger.ReverseControlWarning("keyboard_mapping", "game_button_failed",
+                ("error", error.GetType().Name));
+            _viewModel.SetKeyboardMappingStatus("MappingSendFailed");
+            _mappingWindow?.SetRuntimeStatus("MappingSendFailed");
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

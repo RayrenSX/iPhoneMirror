@@ -384,6 +384,24 @@ internal sealed class RelativeMouseLookController : IAsyncDisposable
         cts?.Dispose();
     }
 
+    internal Task<bool> TapButtonAsync(GameButtonTarget target, KeyboardMappingExecutor executor)
+    {
+        CancellationToken token;
+        lock (_stateLock)
+        {
+            if (!_isLocked || _loopCts is null || !target.IsValid) return Task.FromResult(false);
+            // A queued down must not survive an unlock, even if F2 immediately locks again.
+            token = _loopCts.Token;
+        }
+
+        var route = _routeFactory();
+        if (route is null) return Task.FromResult(false);
+        // The picker already converted the point to device coordinates. Each press
+        // gets a separate contact, independent of the joystick and camera drags.
+        var tap = new TouchGesture(Guid.NewGuid(), MappedTouchAction.Tap, target.X, target.Y, target.X, target.Y, 0);
+        return executor.ExecuteGestureAsync(tap, route with { Transform = static (x, y) => (x, y) }, token);
+    }
+
     internal void AccumulateRawMouse(nint device, ushort flags, int x, int y, int screenWidth, int screenHeight)
     {
         var (dx, dy) = _deltaTracker.Translate(device, flags, x, y, screenWidth, screenHeight);
