@@ -1471,6 +1471,10 @@
     <system:String x:Key="UxPlayDownloadNotFound">El componente para esta versión no está disponible (404). Revisa que se haya publicado el componente correspondiente o reintenta más tarde.</system:String>
     <system:String x:Key="UxPlayDownloadIntegrityFailed">Falló la verificación de integridad del componente. No se instaló nada. Vuelve a descargarlo.</system:String>
     <system:String x:Key="UxPlayDownloadStorageFailed">No se puede escribir en la caché de componentes. Revisa el espacio libre y los permisos de archivos, y reintenta.</system:String>
+    <system:String x:Key="MappingQuickHint">Haz clic o arrastra en la vista previa y pulsa una tecla para asignar un toque o deslizamiento.</system:String>
+    <system:String x:Key="MappingRekey">Cambiar tecla</system:String>
+    <system:String x:Key="MappingAdvanced">Añadir gesto</system:String>
+    <system:String x:Key="MappingActivate">Activar</system:String>
     <system:String x:Key="MappingTitle">Mapeo de teclado</system:String>
     <system:String x:Key="MappingDescription">Asigna teclas a gestos, configura WASD y la vista con el ratón o añade marcadores a la pantalla.</system:String>
     <system:String x:Key="MappingManage">Administrar mapeos de teclado</system:String>

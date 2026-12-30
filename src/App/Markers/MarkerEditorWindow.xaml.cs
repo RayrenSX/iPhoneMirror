@@ -84,8 +84,8 @@ internal partial class MarkerEditorWindow : Window
             Preview();
         };
         Preview();
-        Loaded += (_, _) => { LabelBox.Focus(); LabelBox.SelectAll(); };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; _cancelled = true; Close(); } };
+        StyleRoot.Loaded += (_, _) => { LabelBox.Focus(); LabelBox.SelectAll(); };
+        StyleRoot.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; _cancelled = true; Close(); } };
     }
     internal void MoveDraft(float x, float y)
     {

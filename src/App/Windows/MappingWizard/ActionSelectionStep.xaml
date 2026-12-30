@@ -23,10 +23,22 @@
        <Setter TargetName="SelectedMark" Property="Visibility" Value="Visible"/></Trigger>
      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
+    <Style.Triggers>
+     <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Sidebar">
+      <Setter Property="Width" Value="260"/><Setter Property="MinHeight" Value="58"/>
+      <Setter Property="Padding" Value="10,6"/><Setter Property="Margin" Value="4,3"/>
+     </DataTrigger>
+    </Style.Triggers>
    </Style>
   </ListBox.ItemContainerStyle>
   <ListBox.ItemTemplate><DataTemplate><StackPanel>
-   <ui:SymbolIcon Symbol="{Binding Icon}" FontSize="22" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+   <ui:SymbolIcon Symbol="{Binding Icon}" FontSize="22" HorizontalAlignment="Left" Margin="0,0,0,8">
+    <ui:SymbolIcon.Style><Style TargetType="ui:SymbolIcon"><Style.Triggers>
+     <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Sidebar">
+      <Setter Property="Visibility" Value="Collapsed"/>
+     </DataTrigger>
+    </Style.Triggers></Style></ui:SymbolIcon.Style>
+   </ui:SymbolIcon>
    <TextBlock Text="{Binding Label}" Style="{StaticResource BodyText}" FontWeight="SemiBold"/>
    <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{Binding Hint}" Style="{StaticResource CaptionText}" Margin="0,6,0,0"/>
   </StackPanel></DataTemplate></ListBox.ItemTemplate>

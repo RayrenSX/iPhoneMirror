@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -9,23 +8,34 @@ using L = IPhoneMirror.App.Localization.LocalizationService;
 
 namespace IPhoneMirror.App.Markers;
 
-internal partial class OverlayWindow : Window
+internal sealed class MappingCanvas : Canvas
 {
     private enum HandleKind { Body, Left, Right, Top, Bottom, TopLeft, TopRight, BottomLeft, BottomRight, Delete }
     private sealed record Hit(Marker Marker, HandleKind Kind);
 
     private readonly List<Marker> _markers = [];
     private readonly Stack<List<Marker>> _undo = new();
-    private WindowChoice? _target;
-    internal required Func<WindowChoice, ScreenClientRect?> BoundsProvider { get; init; }
-    internal ScreenClientRect? CurrentBounds { get; private set; }
+    internal ScreenClientRect? CurrentBounds
+    {
+        get
+        {
+            if (!IsVisible || ActualWidth < 1 || ActualHeight < 1) return null;
+            var origin = PointToScreen(new Point());
+            var end = PointToScreen(new Point(ActualWidth, ActualHeight));
+            return new((int)origin.X, (int)origin.Y, (int)Math.Round(end.X - origin.X), (int)Math.Round(end.Y - origin.Y));
+        }
+    }
     private Marker? _preview;
+    private Point? _start;
+    private int _started;
+    private Point? _end;
     internal event Action<float, float>? DraftMoved;
-    private bool _movingDraft;
-    private (int Time, Point Position, string? Id, bool Delete)? _lastDown;
+    internal bool Picking { get; set; }
+    internal bool Busy => _dragging || _start != null;
+    internal event Action<Point, Point, int>? Placed;
+    internal event Action? CancelRequested;
 
     private string? _selectedMarkerId;
-    private bool _passThrough;
     private bool _dragging;
     private bool _dragChanged;
     private Point _dragStartPoint;
@@ -38,99 +48,86 @@ internal partial class OverlayWindow : Window
     internal MarkerAction? KeyEditing { get; private set; }
     private MarkerAction? _lastAction;
 
-    internal event Action? HideRequested;
     internal event Action? MarkerDeleted;
     public event Action? MarkersChanged;
     public event Action<string?>? SelectionChanged;
     public event Action<Marker>? EditMarkerRequested;
 
-    public OverlayWindow()
+    public MappingCanvas()
     {
-        IPhoneMirror.SharedUI.Services.WindowWorkAreaController.UseOwnerBounds(this);
-        InitializeComponent();
-        Activated += (_, _) => { if (!_passThrough) Surface.Focus(); };
-        SourceInitialized += (_, _) =>
+        Background = Brushes.Transparent;
+        ClipToBounds = true;
+        Focusable = true;
+        Cursor = Cursors.Cross;
+        InputMethod.SetIsInputMethodEnabled(this, false);
+        SizeChanged += Surface_OnSizeChanged;
+        LostMouseCapture += (_, _) => FinishGesture();
+        MouseLeftButtonDown += (_, e) =>
         {
-            _handle = new WindowInteropHelper(this).Handle;
-            _source = HwndSource.FromHwnd(_handle);
-            _source.AddHook(OverlayMessage);
-            ApplyInputStyle();
+            Focus();
+            PointerDown(e.GetPosition(this), e.Timestamp, e.ClickCount == 2);
+            e.Handled = true;
         };
-        Closing += (_, _) =>
+        MouseMove += (_, e) =>
         {
-            FinishGesture();
-            _source?.RemoveHook(OverlayMessage);
-            _target = null;
+            if (IsMouseCaptured && e.LeftButton == MouseButtonState.Pressed) PointerMove(e.GetPosition(this));
+        };
+        MouseLeftButtonUp += (_, e) =>
+        {
+            if (!IsMouseCaptured) return;
+            PointerUp(e.GetPosition(this), e.Timestamp);
+            e.Handled = true;
+        };
+        MouseWheel += (_, e) =>
+        {
+            if (!IsEnabled || Picking || HitTest(e.GetPosition(this)) is not { } hit) return;
+            if (hit.Marker.Id != _selectedMarkerId) SelectMarker(hit.Marker.Id);
+            e.Handled = ResizeSelected(e.Delta);
         };
     }
-    private HwndSource? _source;
-    private nint _handle;
 
-    // Only the overlay's own HWND receives these messages. Use screen pixels for wheel hit testing.
-    private nint OverlayMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    private Point Clamp(Point p) => new(Math.Clamp(p.X, 0, ActualWidth), Math.Clamp(p.Y, 0, ActualHeight));
+    private Point Ratio(Point p) => new(p.X / Math.Max(1, ActualWidth), p.Y / Math.Max(1, ActualHeight));
+
+    internal void PointerUp(Point point, int time)
     {
-        const int Move = 0x200, Down = 0x201, Up = 0x202, Double = 0x203, CaptureChanged = 0x215, Cancel = 0x1f;
-        // The editing surface can receive Alt+F4 after a click. Hide it instead of
-        // destroying an HWND that the main window still needs for future connections.
-        if (message == 0x0112 && (wParam & 0xfff0) == 0xf060 && HideRequested != null)
+        if (_start is { } start)
         {
-            handled = true; HideRequested.Invoke(); return 0;
+            var end = Clamp(point);
+            bool swipe = Distance(start, end) >= 8;
+            int duration = Math.Clamp(unchecked(time - _started), 50, 10000);
+            FinishGesture();
+            Placed?.Invoke(Ratio(start), Ratio(swipe ? end : start), duration);
         }
-        if (message == 0x21 && _preview != null) { handled = true; return 3; } // MA_NOACTIVATE: keep typing in editor
-        if (message is CaptureChanged or Cancel) { FinishGesture(); return 0; }
-        if (_passThrough || !IsVisible || CurrentBounds == null || !IsEnabled || _source?.CompositionTarget == null) return 0;
-        // WM_MOUSEWHEEL supplies screen coordinates, unlike the client-space button messages.
-        if (message == 0x020a)
-        {
-            var cursor = new Point(unchecked((short)(long)lParam), unchecked((short)((long)lParam >> 16)));
-            var p = Surface.PointFromScreen(cursor);
-            if (p.X >= 0 && p.Y >= 0 && p.X < Surface.ActualWidth && p.Y < Surface.ActualHeight)
-                handled = ResizeSelected(unchecked((short)((long)wParam >> 16)));
-            return 0;
-        }
-        if (message is not (Move or Down or Up or Double) || (message == Move && !_dragging)) return 0;
-        var pixel = new Point(unchecked((short)(long)lParam), unchecked((short)((long)lParam >> 16)));
-        var point = _source.CompositionTarget.TransformFromDevice.Transform(pixel);
-        handled = true;
-        switch (message)
-        {
-            case Down: case Double: PointerDown(point, Environment.TickCount); break;
-            case Move when (wParam & 1) != 0: PointerMove(point); break;
-            default: FinishGesture(); break;
-        }
-        return 0;
+        else FinishGesture();
     }
+
+    internal void ShowPending(Point? start, Point? end)
+    {
+        _pending = start;
+        _pendingEnd = end;
+        RenderMarkers();
+    }
+    private Point? _pending, _pendingEnd;
+    internal Func<Marker, Point?>? SwipeEnd { get; init; }
 
     public string? SelectedMarkerId => _selectedMarkerId;
     public IReadOnlyList<Marker> Markers => _markers;
     public MarkerType NewMarkerType { get; set; } = MarkerType.CIRCLE;
     public float OverallOpacity { get; set; } = 1f;
 
-    public void SetTarget(WindowChoice target)
-    {
-        if (_target != target)
-        {
-            FinishGesture(); ResetWheel(); _lastDown = null;
-        }
-        _target = target;
-        SyncTargetBounds();
-    }
-    internal void Detach()
-    {
-        FinishGesture(); ResetWheel(); _lastDown = null; _target = null; CurrentBounds = null;
-        if (IsVisible) Hide();
-    }
     internal void SetPreview(Marker? marker)
     {
-        if (marker is null || marker.Id != _preview?.Id) { FinishGesture(); _lastDown = null; }
+        if (marker is null || marker.Id != _preview?.Id) FinishGesture();
         _preview = marker?.Copy(); RenderMarkers();
     }
 
     public void SetMarkers(IEnumerable<Marker> markers)
     {
+        FinishGesture();
         ResetWheel();
         _markers.Clear();
-        _lastDown = null; _preview = null;
+        _preview = null;
         _markers.AddRange(markers.Select(marker => marker.Copy().Sanitize()));
         _selectedMarkerId = null;
         _undo.Clear();
@@ -139,31 +136,6 @@ internal partial class OverlayWindow : Window
     }
 
     public void RefreshDrawing() => RenderMarkers();
-
-    public void SetPassThrough(bool enabled)
-    {
-        FinishGesture(); ResetWheel(); _lastDown = null;
-        _passThrough = enabled;
-        ApplyInputStyle();
-        Surface.Background = enabled ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
-        RenderMarkers();
-        Cursor = enabled ? Cursors.Arrow : Cursors.Cross;
-    }
-
-    public bool SyncTargetBounds()
-    {
-        var area = _target == null ? null : BoundsProvider(_target);
-        if (area != CurrentBounds) { FinishGesture(); _lastDown = null; }
-        CurrentBounds = area;
-        if (area is not { } bounds || _target == null) { if (IsVisible) Hide(); return false; }
-        var hwnd = new WindowInteropHelper(this).EnsureHandle();
-        if (!IsVisible) { WindowInterop.Place(hwnd, _target, bounds); Show(); }
-        // All positions are physical pixels. WPF renders the ratios inside its DPI-adjusted Canvas.
-        if (WindowInterop.Place(hwnd, _target, bounds)) return true;
-        Hide();
-        CurrentBounds = null;
-        return false;
-    }
 
     private void ResetWheel()
     {
@@ -203,7 +175,7 @@ internal partial class OverlayWindow : Window
         }
         if (x == m.XRatio && y == m.YRatio && opacity == m.Opacity) return true;
         if (!repeat || _lastAction != action) PushUndo();
-        ResetWheel(); _lastAction = action; _lastDown = null;
+        ResetWheel(); _lastAction = action;
         m.XRatio = x; m.YRatio = y; m.Opacity = opacity;
         RenderMarkers();
         KeyEditing = action;
@@ -213,10 +185,10 @@ internal partial class OverlayWindow : Window
 
     internal bool ResizeSelected(int delta)
     {
-        if (_passThrough || _dragging || _preview != null || !IsVisible || CurrentBounds == null || delta == 0) return false;
+        if (Picking || !IsEnabled || _dragging || _preview != null || !IsVisible || CurrentBounds == null || delta == 0) return false;
         var m = _markers.FirstOrDefault(item => item.Id == _selectedMarkerId);
         if (m == null) return false;
-        _lastDown = null;
+
         _wheelRemainder += delta;
         int steps = _wheelRemainder / 120;
         _wheelRemainder %= 120;
@@ -248,7 +220,7 @@ internal partial class OverlayWindow : Window
     }
 
     private Marker? _clipboard;
-    internal bool CanEditSelection => IsVisible && CurrentBounds != null && !_passThrough && !_dragging && _preview == null && IsEnabled;
+    internal bool CanEditSelection => !Picking && IsVisible && CurrentBounds != null && !_dragging && _preview == null && IsEnabled;
     internal bool CopySelection()
     {
         if (!CanEditSelection || _markers.FirstOrDefault(m => m.Id == _selectedMarkerId) is not { } source) return false;
@@ -262,7 +234,7 @@ internal partial class OverlayWindow : Window
         copy.Id = Guid.NewGuid().ToString();
         copy.BindingId = null;
         copy.GameTarget = null;
-        _lastDown = null; ResetWheel(); PushUndo();
+         ResetWheel(); PushUndo();
         _markers.Add(copy);
         SelectMarker(copy.Id);
         MarkersChanged?.Invoke();
@@ -275,7 +247,7 @@ internal partial class OverlayWindow : Window
         if (marker is null || marker.Linked) return false;
         PushUndo();
         _markers.Remove(marker);
-        _lastDown = null;
+
         SelectMarker(null);
         MarkersChanged?.Invoke();
         MarkerDeleted?.Invoke();
@@ -287,7 +259,7 @@ internal partial class OverlayWindow : Window
     public void Undo()
     {
         if (_undo.Count == 0) return;
-        ResetWheel(); _lastDown = null;
+        ResetWheel();
         _markers.Clear();
         _markers.AddRange(_undo.Pop().Select(marker => marker.Copy()));
         if (_selectedMarkerId is not null && _markers.All(item => item.Id != _selectedMarkerId))
@@ -307,12 +279,6 @@ internal partial class OverlayWindow : Window
         MarkersChanged?.Invoke();
     }
 
-    private void ApplyInputStyle()
-    {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd != 0) WindowInterop.SetOverlayInputMode(hwnd, _passThrough);
-    }
-
     private void PushUndo()
     {
         _lastAction = null;
@@ -325,73 +291,62 @@ internal partial class OverlayWindow : Window
         }
     }
 
-    // The first click can redraw all shapes. Compare the same logical marker, not the old UIElement.
-    internal void PointerDown(Point point, int time)
+    internal void PointerDown(Point point, int time, bool twice = false)
     {
-        if (_passThrough || !IsEnabled || CurrentBounds == null) return;
+        if (!IsEnabled || CurrentBounds == null) return;
         FinishGesture();
+        CancelRequested?.Invoke();
         if (_preview is { } draft)
         {
-            // Only the draft responds. No edits to the saved marker or undo stack until Done.
-            if (DraftMoved == null || draft.Id != _selectedMarkerId ||
-                !ContainsBody(draft, point, Surface.ActualWidth, Surface.ActualHeight)) return;
-            _dragStartPoint = point; _dragStartMarker = draft.Copy();
-            _movingDraft = _dragging = true; _dragChanged = false;
-            WindowInterop.SetCapture(_handle);
+            if (draft.Id != _selectedMarkerId || !ContainsBody(draft, point, ActualWidth, ActualHeight)) return;
+            _dragStartPoint = point;
+            _dragStartMarker = draft.Copy();
+            _dragging = true;
+            if (!CaptureMouse()) FinishGesture();
             return;
         }
-        var hit = HitTest(point);
-        var physical = Surface.PointToScreen(point);
-        if (_lastDown is { } first && (first.Delete || (hit?.Kind != HandleKind.Delete && first.Id == hit?.Marker.Id)) &&
-            unchecked((uint)(time - first.Time)) <= WindowInterop.GetDoubleClickTime() &&
-            Math.Abs(physical.X - first.Position.X) <= Math.Max(2, WindowInterop.GetSystemMetrics(36) / 2) &&
-            Math.Abs(physical.Y - first.Position.Y) <= Math.Max(2, WindowInterop.GetSystemMetrics(37) / 2))
+        var hit = Picking ? null : HitTest(point);
+        if (hit == null)
         {
-            _lastDown = null;
-            // A second click on the now-removed × must not hit the layer underneath.
-            if (first.Delete) return;
-            if (hit == null) AddMarker(point);
-            else
-            {
-                var marker = hit.Marker;
-                SelectMarker(marker.Id);
-                Dispatcher.InvokeAsync(() =>
-                {
-                    if (IsVisible && !_passThrough && _selectedMarkerId == marker.Id && _markers.Contains(marker))
-                        EditMarkerRequested?.Invoke(marker.Copy());
-                });
-            }
+            SelectMarker(null);
+            _started = time;
+            _start = _end = point;
+            if (!CaptureMouse()) FinishGesture();
+            RenderMarkers();
             return;
         }
-        if (hit?.Kind == HandleKind.Delete)
+        if (hit.Kind == HandleKind.Delete) { DeleteSelected(); return; }
+        SelectMarker(hit.Marker.Id);
+        if (twice)
         {
-            if (DeleteSelected()) _lastDown = (time, physical, hit.Marker.Id, true);
+            EditMarkerRequested?.Invoke(hit.Marker.Copy());
             return;
         }
-        _lastDown = (time, physical, hit?.Marker.Id, false);
-        SelectMarker(hit?.Marker.Id);
-        if (hit == null) return;
-        _dragging = true; _dragChanged = false;
-        _dragStartPoint = point; _dragStartMarker = hit.Marker.Copy(); _dragKind = hit.Kind;
-        WindowInterop.SetCapture(_handle);
+        _dragging = true;
+        _dragChanged = false;
+        _dragStartPoint = point;
+        _dragStartMarker = hit.Marker.Copy();
+        _dragKind = hit.Kind;
+        if (!CaptureMouse()) FinishGesture();
     }
 
-    private void PointerMove(Point point)
+    internal void PointerMove(Point point)
     {
+        if (_start != null) { _end = Clamp(point); RenderMarkers(); return; }
         if (!_dragging || _dragStartMarker == null) return;
         var dx = point.X - _dragStartPoint.X;
         var dy = point.Y - _dragStartPoint.Y;
-        if (_movingDraft)
+        if (_preview != null)
         {
-            DraftMoved?.Invoke(_dragStartMarker.XRatio + (float)(dx / Math.Max(1, Surface.ActualWidth)),
-                               _dragStartMarker.YRatio + (float)(dy / Math.Max(1, Surface.ActualHeight)));
+            DraftMoved?.Invoke(_dragStartMarker.XRatio + (float)(dx / Math.Max(1, ActualWidth)),
+                               _dragStartMarker.YRatio + (float)(dy / Math.Max(1, ActualHeight)));
             return;
         }
         if (!_dragChanged && Math.Abs(dx) + Math.Abs(dy) < 3) return;
         if (!_dragChanged)
         {
             PushUndo();
-            _dragChanged = true; _lastDown = null;
+            _dragChanged = true;
         }
         ApplyDrag(_dragStartMarker, _dragKind, dx, dy);
         RenderMarkers();
@@ -400,16 +355,19 @@ internal partial class OverlayWindow : Window
 
     internal void FinishGesture()
     {
-        if (!_dragging) return;
-        _dragging = _movingDraft = false;
-        if (_handle != 0 && WindowInterop.GetCapture() == _handle) WindowInterop.ReleaseCapture();
+        if (!Busy) return;
+        var creating = _start != null;
+        _start = _end = null;
+        _dragging = false;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        if (creating) RenderMarkers();
         if (_dragChanged) MarkersChanged?.Invoke();
         _dragChanged = false; _dragStartMarker = null;
     }
 
     private void Surface_OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        FinishGesture(); ResetWheel(); _lastDown = null; RenderMarkers();
+        FinishGesture(); ResetWheel();  RenderMarkers();
     }
 
     internal void AddAtCenter()
@@ -417,12 +375,12 @@ internal partial class OverlayWindow : Window
         if (!CanEditSelection) return;
         // Prefer the center, then nearby empty slots. Pasting deliberately keeps
         // the original position, but each shape button should create a visible item.
-        var center = new Point(Surface.ActualWidth / 2, Surface.ActualHeight / 2);
+        var center = new Point(ActualWidth / 2, ActualHeight / 2);
         foreach (var row in new[] { 0, -1, 1 })
         foreach (var column in new[] { 0, -1, 1, -2, 2 })
         {
-            var point = new Point(center.X + column * Surface.ActualWidth * .19,
-                center.Y + row * Surface.ActualHeight * .28);
+            var point = new Point(center.X + column * ActualWidth * .19,
+                center.Y + row * ActualHeight * .28);
             if (HitTest(point) != null) continue;
             AddMarker(point);
             return;
@@ -432,8 +390,8 @@ internal partial class OverlayWindow : Window
 
     private void AddMarker(Point point)
     {
-        var width = Math.Max(1, Surface.ActualWidth);
-        var height = Math.Max(1, Surface.ActualHeight);
+        var width = Math.Max(1, ActualWidth);
+        var height = Math.Max(1, ActualHeight);
         PushUndo();
         var marker = NewMarkerType switch
         {
@@ -477,8 +435,8 @@ internal partial class OverlayWindow : Window
 
     private void ApplyDrag(Marker initial, HandleKind kind, double dx, double dy)
     {
-        var width = Math.Max(1, Surface.ActualWidth);
-        var height = Math.Max(1, Surface.ActualHeight);
+        var width = Math.Max(1, ActualWidth);
+        var height = Math.Max(1, ActualHeight);
         var dxRatio = (float)(dx / width);
         var dyRatio = (float)(dy / height);
         var index = _markers.FindIndex(item => item.Id == initial.Id);
@@ -534,14 +492,14 @@ internal partial class OverlayWindow : Window
 
     private Hit? HitTest(Point point)
     {
-        var width = Math.Max(1, Surface.ActualWidth);
-        var height = Math.Max(1, Surface.ActualHeight);
+        var width = Math.Max(1, ActualWidth);
+        var height = Math.Max(1, ActualHeight);
         // The selected marker's × is drawn last and must also win hit testing at overlaps.
-        if (!_passThrough && _selectedMarkerId != null && _markers.FirstOrDefault(m => m.Id == _selectedMarkerId) is { } selected &&
+        if (_selectedMarkerId != null && _markers.FirstOrDefault(m => m.Id == _selectedMarkerId) is { } selected &&
             !selected.Linked && Distance(point, DeleteHandle(selected, width, height)) <= 10) return new Hit(selected, HandleKind.Delete);
         foreach (var marker in _markers.AsEnumerable().Reverse())
         {
-            if (!_passThrough && _preview == null && marker.Id == _selectedMarkerId)
+            if (_preview == null && marker.Id == _selectedMarkerId)
             {
                 var knobs = ResizeHandles(marker, width, height);
                 if (knobs.Count != 0)
@@ -572,18 +530,20 @@ internal partial class OverlayWindow : Window
 
     private void RenderMarkers()
     {
-        if (Surface is null) return;
-        Surface.Children.Clear();
-        var width = Math.Max(1, Surface.ActualWidth);
-        var height = Math.Max(1, Surface.ActualHeight);
+
+        Children.Clear();
+        var width = Math.Max(1, ActualWidth);
+        var height = Math.Max(1, ActualHeight);
         Point? deletePoint = null;
         var totalOpacity = Math.Clamp(OverallOpacity, 0f, 1f);
         foreach (var stored in _markers)
         {
             var marker = _preview?.Id == stored.Id ? _preview : stored;
-            var stroke = MarkerDrawing.Draw(Surface, marker, width, height, totalOpacity);
+            if (SwipeEnd?.Invoke(marker) is { } endpoint)
+                DrawPath(new Point(marker.XRatio * width, marker.YRatio * height), new Point(endpoint.X * width, endpoint.Y * height));
+            var stroke = MarkerDrawing.Draw(this, marker, width, height, totalOpacity);
 
-            if (!_passThrough && _preview == null && marker.Id == _selectedMarkerId)
+            if (_preview == null && marker.Id == _selectedMarkerId)
             {
                 foreach (var handle in ResizeHandles(marker, width, height))
                     AddHandle(handle.Point, stroke);
@@ -591,6 +551,28 @@ internal partial class OverlayWindow : Window
             }
         }
         if (deletePoint is { } point) AddDeleteHandle(point);
+        if (_start is { } start && _end is { } end) DrawPath(start, end);
+        if (_pending is { } p)
+        {
+            var anchor = new Point(p.X * width, p.Y * height);
+            if (_pendingEnd is { } q) DrawPath(anchor, new Point(q.X * width, q.Y * height));
+            AddShape(new Ellipse { Width = 40, Height = 40, Stroke = Brushes.DeepSkyBlue, StrokeThickness = 2,
+                Fill = Brushes.DodgerBlue }, anchor.X - 20, anchor.Y - 20);
+            AddShape(new TextBlock { Text = "?", Foreground = Brushes.White, FontWeight = FontWeights.Bold,
+                FontSize = 18, Width = 40, TextAlignment = TextAlignment.Center }, anchor.X - 20, anchor.Y - 13);
+        }
+    }
+
+    private void DrawPath(Point a, Point b)
+    {
+        var delta = b - a;
+        if (delta.Length < 8) return;
+        delta.Normalize();
+        var side = new Vector(-delta.Y, delta.X);
+        Children.Add(new Line { X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y,
+            Stroke = Brushes.DeepSkyBlue, StrokeThickness = 2, IsHitTestVisible = false });
+        Children.Add(new Polygon { Points = [b, b - delta * 12 + side * 6, b - delta * 12 - side * 6],
+            Fill = Brushes.DeepSkyBlue, IsHitTestVisible = false });
     }
 
     private void AddShape(UIElement element, double left, double top)
@@ -598,7 +580,7 @@ internal partial class OverlayWindow : Window
         Canvas.SetLeft(element, left);
         Canvas.SetTop(element, top);
         element.IsHitTestVisible = false;
-        Surface.Children.Add(element);
+        Children.Add(element);
     }
 
     private void AddHandle(Point point, Brush brush)

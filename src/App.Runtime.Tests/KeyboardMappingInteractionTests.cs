@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using IPhoneMirror.App.Localization;
+using IPhoneMirror.App.Markers;
 using IPhoneMirror.App.Services;
 using IPhoneMirror.App.Updater;
 using IPhoneMirror.App.Windows;
@@ -65,7 +66,7 @@ internal static partial class Program
             var enabled = (CheckBox)manager.FindName("EnabledBox");
             var suppress = (CheckBox)manager.FindName("SuppressBox");
             var error = (TextBlock)manager.FindName("ErrorText");
-            MappingAssert(manager.IsVisible && !enabled.IsChecked.GetValueOrDefault(),
+            MappingAssert(manager.MappingRoot.IsVisible && !enabled.IsChecked.GetValueOrDefault(),
                 "The production keyboard mapping command did not open an initially disabled manager.");
 
             var blockedPath = Path.Combine(output, "block-mapping-save");
@@ -92,7 +93,7 @@ internal static partial class Program
             manager.Close();
             vm.ManageKeyboardMappingCommand.Execute(null);
             var reopened = (KeyboardMappingWindow)KeyboardField(main, "_mappingWindow");
-            MappingAssert(reopened.IsVisible && ((CheckBox)reopened.FindName("EnabledBox")).IsChecked == true,
+            MappingAssert(reopened.MappingRoot.IsVisible && ((CheckBox)reopened.FindName("EnabledBox")).IsChecked == true,
                 "The manager did not restore its saved switch after reopening.");
             ((CheckBox)reopened.FindName("EnabledBox")).IsChecked = false;
             ((CheckBox)reopened.FindName("EnabledBox")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -476,7 +477,7 @@ internal static partial class Program
                     $"{action} native picking did not finish with a valid mapping: picking={overlay.IsPicking}, result={picked?.Action}, error={picked?.Validate()}, foreground={MappingGetForeground()}, overlay={hwnd}, trace={string.Join(',', inputTrace)}.");
                 if (current.IsSwipe)
                     MappingAssert(Math.Abs(picked!.EndX - end.Item1) < .01 && Math.Abs(picked.EndY - end.Item2) < .01 &&
-                        picked.DurationMs >= 80, $"{action} picking lost drag endpoint or measured duration.");
+                        picked.DurationMs >= 80, $"{action} picking lost drag endpoint or measured duration. Expected {end}, received {picked.EndX}, {picked.EndY}, {picked.DurationMs}ms.");
             }
             // The old panel covered the top of a portrait phone. Pick there
             // using the same native input route as ordinary point selection.
@@ -667,6 +668,44 @@ internal static partial class Program
                 "Cancel must return to the same settings layout and release the temporary overlay.");
             settings.Enabled = false; KeyboardCall(main, "ApplyKeyboardMapping", settings);
             MappingAssert(overlays.Count == 0, "Turning mappings off retained overlays.");
+            vm.ManageKeyboardMappingCommand.Execute(null);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(320));
+            var manager = (KeyboardMappingWindow)KeyboardField(main, "_mappingWindow");
+            var panel = (MarkerPanel)manager.MarkerHost.Content;
+            var canvas = (MappingCanvas)KeyboardField(panel, "_overlay");
+            var live = (CanvasWindow)KeyboardField(panel, "_live");
+            MappingAssert(manager.IsDocked && live.IsVisible && canvas.CurrentBounds is { Width: > 0 } &&
+                panel.Surface?.Window == host.WindowHandle && !(main.FindName("MappingPractice") as Border)!.IsVisible,
+                "Main renderer must edit in place and keep the practice canvas hidden.");
+            var priorWidth = canvas.CurrentBounds!.Value.Width;
+            host.Width = 380;
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(180));
+            MappingAssert(canvas.CurrentBounds is { } area && area.Width < priorWidth, "The editing layer did not follow native resize.");
+            KeyboardCall(main, "SetSettingsPanelVisible", false);
+            FinishWorkspaceReveal(main);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(140));
+            MappingAssert(!live.IsVisible && !manager.IsEditing, "Closing settings left the native input layer active.");
+            KeyboardCall(main, "SetSettingsPanelVisible", true);
+            FinishWorkspaceReveal(main);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(160));
+            MappingAssert(live.IsVisible && manager.IsEditing, "Reopening the settings panel did not restore the editor.");
+            manager.DoneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            MappingAssert(!live.IsVisible && !canvas.IsVisible && main.ControlPanelContent.IsVisible,
+                "Finishing did not restore native preview interaction and settings.");
+            var labels = new ProfileLibrary();
+            labels.Add(new GameProfile { Name = "Guide", UseMarkerStyles = true, ShowMarkers = true,
+                Markers = [new Marker { Label = "Guide", XRatio = .4f, YRatio = .4f }] });
+            settings.ProfileLibrary = ProfileStore.Snapshot(labels);
+            var previousMode = router.RequestedMode;
+            KeyboardCall(main, "SaveMarkerStyles", settings);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(160));
+            MappingAssert(overlays.Count != 0 && MappingOverlayPixelCount(overlays[host.WindowHandle]) > 0 &&
+                router.RequestedMode == previousMode && !settings.Enabled, "Visual guides must work independently of input.");
+            labels.Current.ShowMarkers = false;
+            settings.ProfileLibrary = ProfileStore.Snapshot(labels);
+            KeyboardCall(main, "SaveMarkerStyles", settings);
+            MappingAssert(overlays.Count == 0, "Hidden guides left the native overlay behind.");
+            Console.WriteLine("PASS docked editing over a real native preview, resize, hide, reopen, passive guides and cleanup.");
             Console.WriteLine("PASS actual main HwndHost and independent native preview shells, immediate edits/toggles, fullscreen, multi-device selection, orientation, disconnect/reconnect and global-off cleanup (inert renderer/session fixtures).");
         }
         finally

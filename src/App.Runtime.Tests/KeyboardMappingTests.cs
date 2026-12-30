@@ -464,15 +464,14 @@ internal static partial class Program
                 }
                 finally { DiscardWizard(originalEditor); }
                 var row = manager.Rows[0];
-                var rowToggle = new CheckBox { DataContext = row, IsChecked = false };
-                KeyboardCall(manager, "OnRowEnabledClick", rowToggle, new RoutedEventArgs());
+                manager.ToggleBinding(row, false);
                 MappingAssert(!settings.Mappings[0].Enabled, "Per-row disable was not persisted.");
                 manager.Dispatcher.BeginInvoke(() =>
                 {
                     var prompt = app.Windows.OfType<AppPromptWindow>().Single();
                     KeyboardCall(prompt, "OnConfirmClick", prompt, new RoutedEventArgs());
                 });
-                KeyboardCall(manager, "OnDeleteClick", new Button { DataContext = manager.Rows[0] }, new RoutedEventArgs());
+                manager.DeleteBinding(manager.Rows[0]);
                 MappingAssert(settings.Mappings.Count == 1 && manager.Rows.Count == 1, "Delete was not saved/reflected in the list.");
             }
             finally { manager.Close(); }
@@ -489,8 +488,8 @@ internal static partial class Program
             var vm = (MainViewModel)KeyboardField(main, "_viewModel");
             vm.ManageKeyboardMappingCommand.Execute(null);
             var manager = app.Windows.OfType<KeyboardMappingWindow>().Single();
-            MappingAssert(manager.IsVisible, "Settings command did not open mapping management.");
-            manager.AddMappingButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            MappingAssert(manager.MappingRoot.IsVisible, "Settings command did not open mapping management.");
+            ((Markers.MarkerPanel)manager.MarkerHost.Content).AddMappingButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
             {
                 var editor = app.Windows.OfType<KeyboardMappingEditorWindow>().Single();

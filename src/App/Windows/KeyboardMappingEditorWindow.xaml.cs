@@ -67,8 +67,9 @@ public partial class KeyboardMappingEditorWindow : IPhoneMirror.UI.Controls.Roun
         Wizard.PropertyChanged += OnDraftChanged;
         _statusTimer.Tick += OnPreviewStatusTick;
         _completionTimer.Tick += (_, _) => { _completionTimer.Stop(); Close(); };
-        Loaded += (_, _) => { _statusTimer.Start(); EnterStep(); };
-        PreviewKeyDown += OnWizardKeyDown;
+        EditorRoot.Loaded += (_, _) => { _statusTimer.Start(); EnterStep(); };
+        EditorRoot.IsVisibleChanged += (_, _) => { if (!EditorRoot.IsVisible && Wizard.Capturing) StopCapture(); };
+        EditorRoot.PreviewKeyDown += OnWizardKeyDown;
         SizeChanged += (_, _) => RefreshLayout();
         StepScroller.SizeChanged += (_, _) => RefreshLayout();
         Closing += OnClosing;
@@ -82,6 +83,14 @@ public partial class KeyboardMappingEditorWindow : IPhoneMirror.UI.Controls.Roun
             RefreshOptions(); Wizard.Notify();
         });
     }
+    internal void PrepareSidebar()
+    {
+        EditorRoot.Style = null;
+        EditorHeader.ClearValue(IPhoneMirror.UI.Animations.WindowDragBehavior.IsEnabledProperty);
+        CancelEditor.Visibility = Visibility.Collapsed;
+        _actionView.ActionBox.Tag = "Sidebar";
+    }
+
     private static string L(string key) => LocalizationService.Get(key);
     private void RefreshOptions()
     {
@@ -118,10 +127,10 @@ public partial class KeyboardMappingEditorWindow : IPhoneMirror.UI.Controls.Roun
         PreviousButton.Visibility = Wizard.CanPrevious ? Visibility.Visible : Visibility.Hidden;
         SaveButton.IsEnabled = CanAdvance;
         PreviousButton.IsEnabled = !_picking && !_committed;
-        _positionView.PickButton.IsEnabled = _beginPick is not null && !_picking && !_disconnected;
+        _positionView.PickButton.IsEnabled = _beginPick is not null && !_disconnected;
         _positionView.PickButton.SetResourceReference(ContentControl.ContentProperty,
-            Wizard.HasPosition ? "MappingRepick" : Wizard.IsSwipe ? "WizardRecordGesture" : "MappingPick");
-        _positionView.PickStatus.Text = L(Wizard.HasPosition ? Wizard.IsSwipe ? "WizardGestureSelected" : "WizardPositionSelected" : "WizardReadyToPick");
+            _picking ? "MappingPickCancel" : Wizard.HasPosition ? "MappingRepick" : Wizard.IsSwipe ? "WizardRecordGesture" : "MappingPick");
+        _positionView.PickStatus.Text = L(_picking ? Wizard.IsSwipe ? "MappingPickDrag" : "MappingPickClick" : Wizard.HasPosition ? Wizard.IsSwipe ? "WizardGestureSelected" : "WizardPositionSelected" : "WizardReadyToPick");
         var error = Wizard.ErrorFor(Wizard.Current);
         RefreshError();
         ConflictPanel.Visibility = Wizard.Current == MappingWizardStep.Key && error == "WizardDuplicate" ? Visibility.Visible : Visibility.Collapsed;
@@ -262,6 +271,11 @@ public partial class KeyboardMappingEditorWindow : IPhoneMirror.UI.Controls.Roun
         });
         if (error is not null) { StopCapture(); _captureError = error; Refresh(); }
     }
+    internal void PauseRecording()
+    {
+        if (Wizard.Capturing) StopCapture();
+    }
+
     private void StopCapture()
     {
         ++_captureGeneration;
@@ -274,7 +288,7 @@ public partial class KeyboardMappingEditorWindow : IPhoneMirror.UI.Controls.Roun
     { if (!_loading && Wizard.IsSwipe && _parameterView.DirectionBox.SelectedValue is MappedTouchAction action) Wizard.SelectAction(action); }
     private void OnPreviewStatusTick(object? sender, EventArgs e)
     {
-        if (_closed || _committed || _previewSurface is null || !IsVisible || DiscardPanel.Visibility == Visibility.Visible) return;
+        if (_closed || _committed || _previewSurface is null || !EditorRoot.IsVisible || DiscardPanel.Visibility == Visibility.Visible) return;
         var surface = _previewSurface();
         var disconnected = surface is null && _everConnected;
         if (surface is not null)
@@ -294,7 +308,7 @@ public partial class KeyboardMappingEditorWindow : IPhoneMirror.UI.Controls.Roun
         {
             _previewError = surface is null && !Wizard.HasPosition
                 ? L(_disconnected ? "WizardDisconnected" : "MappingPickNoPreview") : _disconnected ? L("WizardDisconnected") : null;
-            _positionView.PickButton.IsEnabled = surface is not null && !_picking && _beginPick is not null;
+            _positionView.PickButton.IsEnabled = surface is not null && _beginPick is not null;
         }
         if (Wizard.Current == MappingWizardStep.Position || _disconnected || statusChanged ||
             Wizard.Current == MappingWizardStep.Confirmation && !Wizard.CanNext)
@@ -303,6 +317,7 @@ public partial class KeyboardMappingEditorWindow : IPhoneMirror.UI.Controls.Roun
     }
     private void OnPickClick(object sender, RoutedEventArgs e)
     {
+        if (_picking) { _cancelPick?.Invoke(); return; }
         if (Wizard.Current != MappingWizardStep.Position || _picking || _beginPick is null || Wizard.Draft.Key is null) return;
         StopCapture();
         _picking = true; _previewError = _pickError = null;

@@ -25,7 +25,8 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
     private readonly Func<string?>? _markerDevice;
     private MarkerPanel? _markers;
     internal bool HasMappingEditor => _editor != null || _pickingGame;
-    internal bool IsEditing => _editor is not null || _pickingGame || _markers?.IsEditingMarkers == true;
+    internal bool IsEditing => (IsDocked && MappingRoot.IsVisible || !IsDocked) &&
+        (_editor is not null || _pickingGame || _markers?.IsEditingMarkers == true);
     public ObservableCollection<KeyboardMappingRow> Rows { get; } = [];
     internal KeyboardMappingWindow(KeyboardMappingSettings settings,
         Func<KeyboardMappingSettings, string?> apply, Func<MappedKey, string?> conflict,
@@ -49,46 +50,88 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         DataContext = this;
         _saveVisuals = saveVisuals ?? apply;
         LoadProfiles(profileDirectory);
-        PreviewKeyDown += LibraryKeys;
+        MappingRoot.PreviewKeyDown += LibraryKeys;
+        Loaded += (_, _) => EnsureWorkspace();
+        PageHeader.MouseLeftButtonDown += (_, e) => { if (!IsDocked && !e.Handled) DragMove(); };
+        MappingRoot.IsVisibleChanged += (_, _) =>
+        {
+            if (!MappingRoot.IsVisible) _markers?.Suspend();
+            else _markers?.Resume();
+        };
         Closing += (_, e) => { if (!e.Cancel) e.Cancel = !TryCloseEditor(Close); };
         Refresh();
         LocalizationService.RefreshWhenLanguageChanges(this, Refresh);
     }
 
-    internal void ShowManager()
+    internal bool IsDocked => PracticeHost != null;
+    internal Border? PracticeHost { get; private set; }
+    internal Func<bool>? CanPractice { get; private set; }
+    internal Window DialogOwner => OwnerWindow ?? this;
+    private Window? OwnerWindow { get; set; }
+    internal void Dock(Window owner, Border sidebar, Border practice, Func<bool> canPractice)
     {
-        if (_pickingGame || _editor is { IsVisible: false }) return;
-        if (!IsVisible) Show();
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        if (_editor != null) _editor.Activate();
-        else Activate();
+        OwnerWindow = owner;
+        PracticeHost = practice;
+        CanPractice = canPractice;
+        WindowShell.Children.Remove(DockRoot);
+        MappingRoot.DataContext = this;
+        sidebar.Child = DockRoot;
+        owner.Closed += OwnerClosed;
+        owner.Deactivated += PauseRecording;
+        Closed += (_, _) =>
+        {
+            owner.Closed -= OwnerClosed;
+            owner.Deactivated -= PauseRecording;
+        };
+    }
+    internal void ShowDetail(Window dialog)
+    {
+        if (!IsDocked) { dialog.Show(); return; }
+        // Keep the preview canvas mounted so a live draft can still be dragged.
+        var body = (FrameworkElement)dialog.Content;
+        dialog.Content = null;
+        body.DataContext = dialog.DataContext;
+        body.Margin = new Thickness(0);
+        MappingRoot.Opacity = 0;
+        MappingRoot.IsEnabled = false;
+        DetailHost.Child = body;
+        DetailHost.Visibility = Visibility.Visible;
+        dialog.Closed += (_, _) =>
+        {
+            DetailHost.Child = null;
+            DetailHost.Visibility = Visibility.Collapsed;
+            MappingRoot.IsEnabled = true;
+            MappingRoot.Opacity = 1;
+        };
     }
 
-    private MarkerPanel Markers => _markers ??= _markerFactory?.Invoke(this)
-        ?? new MarkerPanel(this, () => [], _ => null);
+    private void PauseRecording(object? sender, EventArgs e) => _editor?.PauseRecording();
+    private void OwnerClosed(object? sender, EventArgs e) => Close();
+
+    private void EnsureWorkspace()
+    {
+        if (_markers != null) return;
+        _markers = _markerFactory?.Invoke(this) ?? new MarkerPanel(this, () => [], _ => null);
+        MarkerHost.Content = _markers;
+        _markers.OpenFor(_markerDevice?.Invoke(), independent: false);
+    }
+
+    internal void ShowManager()
+    {
+        if (_pickingGame || !IsDocked && _editor is { IsVisible: false }) return;
+        if (!IsDocked && !IsVisible) Show();
+        EnsureWorkspace();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (_editor != null && !IsDocked) _editor.Activate();
+        else DialogOwner.Activate();
+    }
 
     internal void OpenMarkers(string? device, bool independent)
     {
-        if (_editor != null || _pickingGame || !((FrameworkElement)Content).IsEnabled) { ShowManager(); return; }
-        SetLibraryPage(false);
         ShowManager();
-        MarkersTab.Content ??= Markers;
-        Markers.OpenFor(device, independent);
-        MarkersTab.IsSelected = true;
-    }
-
-    private void OnMappingTabChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (e.OriginalSource != MappingTabs || MarkersTab == null) return;
-        if (MarkersTab.IsSelected)
-        {
-            if (MarkersTab.Content == null)
-            {
-                MarkersTab.Content = Markers;
-                Markers.OpenFor(_markerDevice?.Invoke(), independent: false);
-            }
-        }
-        else _markers?.LeaveTab();
+        if (_editor != null || _pickingGame || !MappingRoot.IsEnabled) return;
+        SetLibraryPage(false);
+        _markers!.OpenFor(device, independent);
     }
 
     internal void SetRuntimeStatus(string key)
@@ -126,7 +169,6 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         LookValue.Text = $"{game.LookSpeed}%";
         Rows.Clear();
         foreach (var entry in _settings.Mappings) Rows.Add(new(entry));
-        EmptyText.Visibility = Rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         SetRuntimeStatus(_runtimeStatus());
     }
 
@@ -193,10 +235,17 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         Save(next, "game_mapping_reset");
     }
 
+    private MappingPreviewSurface? CurrentSurface() => IsDocked ? _markers?.Surface : _previewSurface?.Invoke();
+    private void CancelPick()
+    {
+        if (IsDocked) _markers?.FinishPick();
+        else _cancelPick?.Invoke();
+    }
+
     private void PickGame(object sender, RoutedEventArgs e)
     {
         if (_pickingGame || _editor != null) return;
-        if (_beginPick == null || _previewSurface?.Invoke() is not { } surface)
+        if (_beginPick == null || CurrentSurface() is not { } surface)
         {
             ErrorText.Text = LocalizationService.Get("MappingPickNoPreview");
             return;
@@ -211,13 +260,13 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         };
         _pickingGame = true;
         ErrorText.Text = "";
-        Hide();
+        if (!IsDocked) { Hide(); _markers?.Suspend(); }
         void Restore(KeyboardMappingEntry? result)
         {
             if (!_pickingGame) return;
             _pickingGame = false;
             RestoreAfterPick();
-            if (result == null || surface != _previewSurface?.Invoke()) return;
+            if (result == null || surface != CurrentSurface()) return;
             var (x, y) = result.DeviceCoordinates ? surface.ToPreview(result.X, result.Y) : (result.X, result.Y);
             int Percent(double v) => Math.Clamp((int)Math.Round(v * 100), stick ? 2 : 10, stick ? 98 : 90);
             var next = _settings.Clone();
@@ -225,7 +274,7 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
                               : game with { LookX = Percent(x), LookY = Percent(y) };
             Save(next, "game_center_changed");
         }
-        if (_beginPick(entry, Restore) is { } error)
+        if ((IsDocked ? _markers!.StartPick(entry, Restore) : _beginPick(entry, Restore)) is { } error)
         {
             Restore(null);
             ErrorText.Text = error;
@@ -244,31 +293,38 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         next.SuppressOriginalKey = SuppressBox.IsChecked == true;
         Save(next, "original_key_policy_changed");
     }
-    private void OnRowEnabledClick(object sender, RoutedEventArgs e)
+    internal void ToggleBinding(KeyboardMappingRow row, bool enabled)
     {
-        if (sender is not CheckBox { DataContext: KeyboardMappingRow row } box) return;
         var next = _settings.Clone();
-        next.Mappings[next.Mappings.FindIndex(m => m.Id == row.Entry.Id)] = row.Entry with { Enabled = box.IsChecked == true };
+        int index = next.Mappings.FindIndex(m => m.Id == row.Entry.Id);
+        if (index < 0) return;
+        next.Mappings[index] = next.Mappings[index] with { Enabled = enabled };
         Save(next, "mapping_edited");
     }
-    private void OnAddClick(object sender, RoutedEventArgs e) => Edit(null);
-    private void OnEditClick(object sender, RoutedEventArgs e)
+    internal string? BeginQuickCapture(Action<MappedKey> callback) => _beginCapture(callback);
+    internal void EndQuickCapture() => _endCapture();
+    internal string? SaveQuick(KeyboardMappingEntry entry, Marker? marker)
     {
-        if ((sender as FrameworkElement)?.DataContext is KeyboardMappingRow row) Edit(row.Entry);
-    }
-    private void LocateMarker(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is not KeyboardMappingRow row) return;
-        MarkersTab.IsSelected = true;
-        Markers.SelectBinding(row.Entry.Id);
+        if ((entry.Validate() ?? _conflict(entry.Key!)) is { } error) return LocalizationService.Get(error);
+        var next = _settings.Clone();
+        if (next.Mappings.Any(m => m.Id != entry.Id && m.Key!.SamePhysicalKey(entry.Key!)))
+            return LocalizationService.Get("MappingDuplicate");
+        var index = next.Mappings.FindIndex(m => m.Id == entry.Id);
+        if (index >= 0) next.Mappings[index] = entry;
+        else next.Mappings.Add(entry);
+        var previous = marker?.BindingId;
+        if (marker != null) marker.BindingId = entry.Id;
+        var issue = Save(next, index >= 0 ? "mapping_edited" : "mapping_created");
+        if (issue != null && marker != null) marker.BindingId = previous;
+        return issue;
     }
 
-    private void OnDeleteClick(object sender, RoutedEventArgs e)
+    internal void OnAddClick(object sender, RoutedEventArgs e) => Edit(null);
+    internal void DeleteBinding(KeyboardMappingRow row)
     {
-        if ((sender as FrameworkElement)?.DataContext is not KeyboardMappingRow row) return;
         if (!AppPromptWindow.ConfirmDestructive(LocalizationService.Get("MappingDelete"),
                 LocalizationService.Format("MappingDeleteConfirm", row.KeyText),
-                LocalizationService.Get("MappingDelete"), this)) return;
+                LocalizationService.Get("MappingDelete"), DialogOwner)) return;
         var next = _settings.Clone();
         next.Mappings.RemoveAll(entry => entry.Id == row.Entry.Id);
         Save(next, "mapping_deleted");
@@ -277,7 +333,7 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
 
     private void OpenMappingEditor(KeyboardMappingEntry? entry, Marker? marker)
     {
-        if (_editor is not null) { _editor.Activate(); return; }
+        if (_editor is not null) { if (!IsDocked) _editor.Activate(); return; }
         var editor = new KeyboardMappingEditorWindow(entry, _settings.Mappings, _conflict,
             _beginCapture, _endCapture, (edited, replacedId) =>
             {
@@ -293,18 +349,21 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
                 var error = Save(next, "mapping_marker_bound");
                 if (error != null) marker.BindingId = previous;
                 return error;
-            }, BeginPick, _cancelPick, _previewSurface) { Owner = this };
+            }, BeginPick, CancelPick, IsDocked ? CurrentSurface : _previewSurface) { Owner = DialogOwner };
         if (marker != null) editor.Wizard.SetPosition(entry!);
         _editor = editor;
-        MappingTabs.IsEnabled = ProfileButton.IsEnabled = HelpButton.IsEnabled = false;
+        if (IsDocked) _markers?.EnableCanvas(false);
+        Workspace.IsEnabled = ProfileButton.IsEnabled = HelpButton.IsEnabled = false;
         editor.Closed += (_, _) =>
         {
-            MappingTabs.IsEnabled = ProfileButton.IsEnabled = HelpButton.IsEnabled = true;
+            Workspace.IsEnabled = ProfileButton.IsEnabled = HelpButton.IsEnabled = true;
             _editor = null;
+            if (IsDocked) _markers?.EnableCanvas(true);
             _endCapture();
-            _cancelPick?.Invoke();
+            CancelPick();
         };
-        editor.Show();
+        if (IsDocked) editor.PrepareSidebar();
+        ShowDetail(editor);
     }
 
     // Switching apps cancels the pick. Reopen the editor without taking
@@ -312,22 +371,28 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
     private void RestoreAfterPick(Window? editor = null)
     {
         var activate = KeyboardMappingOverlayWindow.HasAppFocus();
-        ShowActivated = activate && editor == null;
-        Show();
-        if (editor != null)
+        if (!IsDocked)
+        {
+            ShowActivated = activate && editor == null;
+            Show();
+        }
+        _markers?.Resume();
+        if (editor != null && !IsDocked)
         {
             editor.ShowActivated = activate;
             editor.Show();
         }
-        if (activate) (editor ?? this).Activate();
+        if (activate) (IsDocked ? DialogOwner : (Window?)editor ?? DialogOwner).Activate();
     }
 
     private string? BeginPick(KeyboardMappingEntry entry, Action<KeyboardMappingEntry?> completed)
     {
+        if (IsDocked) return _markers!.StartPick(entry, completed);
         if (_beginPick is null) return LocalizationService.Get("MappingPickNoPreview");
         var editor = _editor;
         editor?.Hide();
         Hide();
+        _markers?.Suspend();
         var restored = false;
         void Restore(KeyboardMappingEntry? result)
         {
@@ -345,14 +410,13 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         if (_markers?.CanClose() == false)
         {
             SetLibraryPage(false);
-            MarkersTab.IsSelected = true;
             ShowManager();
             return false;
         }
         if (_pickingGame)
         {
             _pickingGame = false;
-            _cancelPick?.Invoke();
+            CancelPick();
         }
         // WPF skips an owned window's Closing event when its owner closes.
         if (_editor is not { } editor || editor.RequestOwnerClose(resumeClose)) return true;
@@ -361,20 +425,25 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         Dispatcher.BeginInvoke(() =>
         {
             if (!ReferenceEquals(_editor, editor) || editor.IsEditorClosed) return;
-            _cancelPick?.Invoke();
-            Show(); editor.Show(); editor.Activate();
+            CancelPick();
+            if (!IsDocked) { Show(); editor.Show(); editor.Activate(); }
+            else DialogOwner.Activate();
         });
         return false;
     }
     private void OnHelpClick(object sender, RoutedEventArgs e)
     {
-        var sections = MarkersTab.IsSelected
-            ? new[] { LocalizationService.Get("MarkerDescription"), LocalizationService.Get("MarkerEditHelp"), Markers.ShortcutHelp }
-            : new[] { LocalizationService.Get("MappingGlobalHelp"), LocalizationService.Get("MappingAutoSave"), LocalizationService.Get("MappingGameGuide") };
-        AppPromptWindow.Inform(LocalizationService.Get("MappingGuide"), string.Join("\n\n", sections), this);
+        var sections = new[] { "MappingQuickHint", "MarkerEditHelp", "MarkerDescription",
+            "MappingGlobalHelp", "MappingAutoSave", "MappingGameGuide" }.Select(LocalizationService.Get);
+        AppPromptWindow.Inform(LocalizationService.Get("MappingGuide"),
+            string.Join("\n\n", sections.Append(_markers?.ShortcutHelp)), DialogOwner);
     }
 
-    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+    private void OnCloseClick(object sender, RoutedEventArgs e)
+    {
+        if (ProfilePage.IsVisible) SetLibraryPage(false);
+        else Close();
+    }
 }
 
 public sealed class KeyboardMappingRow

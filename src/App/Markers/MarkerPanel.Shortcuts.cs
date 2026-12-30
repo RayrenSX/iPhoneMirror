@@ -11,7 +11,7 @@ internal partial class MarkerPanel
     // Routed keys only: no keyboard hook, polling or system-wide shortcut registration.
     private void HandleEditKey(object sender, KeyEventArgs e)
     {
-        if (e.Handled || _loading || _editing || _closing || _library.Locked || !IsEnabled ||
+        if (_pick != null || _deadline != 0 || e.Handled || _loading || _editing || _closing || _library.Locked || !IsEnabled ||
             e.OriginalSource is TextBoxBase or PasswordBox or ComboBox || Keyboard.FocusedElement is TextBoxBase or PasswordBox ||
             TargetWindowBox.IsDropDownOpen) return;
         if (EditCommand(e.Key, Keyboard.Modifiers, e.IsRepeat)) { e.Handled = true; return; }
@@ -47,19 +47,26 @@ internal partial class MarkerPanel
         }
         return false;
     }
+    private ShortcutWindow? _shortcutEditor;
     private void Shortcuts_Click(object sender, RoutedEventArgs e)
     {
         if (_editing || _closing) return;
+        var dialog = new ShortcutWindow(_library.Shortcuts) { Owner = _host.DialogOwner };
         _editing = true;
-        try
+        _shortcutEditor = dialog;
+        EnableCanvas(false);
+        dialog.Closed += (_, _) =>
         {
-            var dialog = new ShortcutWindow(_library.Shortcuts) { Owner = _host };
-            if (dialog.ShowDialog() != true) return;
+            _editing = false;
+            _shortcutEditor = null;
+            EnableCanvas(true);
+            if (!dialog.Saved) return;
             _library.Shortcuts = dialog.Result;
             RefreshShortcutHelp();
             if (SaveLocal()) SetStatus(L.Get("MarkerSaved"));
-        }
-        finally { _editing = false; }
+        };
+        if (_host.IsDocked) _host.ShowDetail(dialog);
+        else dialog.ShowDialog();
     }
 
     internal string ShortcutHelp { get; private set; } = "";

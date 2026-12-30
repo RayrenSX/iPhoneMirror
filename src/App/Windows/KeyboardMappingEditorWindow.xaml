@@ -5,9 +5,9 @@
  Title="{DynamicResource MappingEditorTitle}" Width="680" Height="760" MinWidth="480" MinHeight="560"
  WindowStartupLocation="CenterOwner" ResizeMode="CanResize" WindowStyle="None" AllowsTransparency="True"
  Background="Transparent" Foreground="{DynamicResource TextBrush}">
- <Grid Style="{StaticResource SubWindowPageRoot}" animations:PageTransition.IsEnabled="True">
+ <Grid x:Name="EditorRoot" Style="{StaticResource SubWindowPageRoot}" animations:PageTransition.IsEnabled="True">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <Grid animations:WindowDragBehavior.IsEnabled="True" Margin="0,0,0,16">
+  <Grid x:Name="EditorHeader" animations:WindowDragBehavior.IsEnabled="True" Margin="0,0,0,16">
    <StackPanel Margin="0,8,40,0">
     <Grid x:Name="StepIndicator" HorizontalAlignment="Center" MinHeight="56"/>
     <StackPanel x:Name="CompactIndicator" Visibility="Collapsed" Margin="0,4,0,0">
@@ -39,7 +39,7 @@
   <Image x:Name="OutgoingPage" Grid.Row="1" IsHitTestVisible="False" Stretch="Fill"/>
   <Grid x:Name="NavigationBar" Grid.Row="2" Margin="0,12,0,0">
    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-   <Button Content="{DynamicResource Cancel}" Click="OnCloseClick" Style="{StaticResource GhostButton}"/>
+   <Button x:Name="CancelEditor" Content="{DynamicResource Cancel}" Click="OnCloseClick" Style="{StaticResource GhostButton}"/>
    <Button x:Name="PreviousButton" Grid.Column="2" Content="{DynamicResource WizardPrevious}" Click="OnPreviousClick" Margin="0,0,8,0"/>
    <Button x:Name="SaveButton" Grid.Column="3" Content="{Binding NextText}" Click="OnNextClick" MinWidth="100"
     Style="{StaticResource PrimaryButton}" AutomationProperties.AutomationId="MappingNext"/>

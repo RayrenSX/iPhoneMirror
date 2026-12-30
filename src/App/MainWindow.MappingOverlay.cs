@@ -11,6 +11,7 @@ public partial class MainWindow
     private MappingPositionPick? _mappingPick;
     private System.Text.Json.JsonElement? _renderedLibrary;
     private GameProfile? _renderedProfile;
+    private readonly KeyboardMappingSettings _visualOnly = new();
 
     private List<MappingPreviewSurface> MappingSurfaces()
     {
@@ -82,7 +83,18 @@ public partial class MainWindow
 
     private void RefreshMappingOverlays()
     {
-        var surfaces = _mappingSettings.HasActiveMappings || _mappingPick is not null ? MappingSurfaces() : [];
+        if (!Nullable.Equals(_renderedLibrary, _mappingSettings.ProfileLibrary))
+        {
+            _renderedLibrary = _mappingSettings.ProfileLibrary;
+            _renderedProfile = ProfileStore.ForDisplay(_mappingSettings);
+        }
+        // A label can be useful with input disabled. Do not start a keyboard
+        // hook or draw paused bindings just to keep a visual guide on screen.
+        bool labels = _renderedProfile is { ShowMarkers: true, UseMarkerStyles: true } profile &&
+            profile.Markers.Any(m => !m.Linked);
+        var surfaces = labels || _mappingSettings.HasActiveMappings || _mappingPick is not null ? MappingSurfaces() : [];
+        if (!_mappingSettings.HasActiveMappings && _mappingPick == null && _mappingTimer != null)
+            _mappingTimer.IsEnabled = labels && surfaces.Count != 0 && !_mappingClosing;
         if (_mappingPick is { } pick && !surfaces.Contains(pick.Surface))
         {
             CancelMappingPositionPick();
@@ -94,11 +106,6 @@ public partial class MainWindow
             _mappingOverlays.Remove(handle);
             overlay.Close();
         }
-        if (!Nullable.Equals(_renderedLibrary, _mappingSettings.ProfileLibrary))
-        {
-            _renderedLibrary = _mappingSettings.ProfileLibrary;
-            _renderedProfile = ProfileStore.ForDisplay(_mappingSettings);
-        }
         foreach (var surface in surfaces)
         {
             if (!_mappingOverlays.TryGetValue(surface.Window, out var overlay) || overlay.IsClosed)
@@ -107,9 +114,9 @@ public partial class MainWindow
                 _mappingOverlays[surface.Window] = overlay;
             }
             bool covered = _mappingPick == null && _mappingWindow?.Covers(surface) == true;
-            var style = _mappingPick == null && !covered && _mappingSettings.Enabled ? _renderedProfile : null;
+            var style = _mappingPick == null && !covered && (_mappingSettings.Enabled || labels) ? _renderedProfile : null;
             overlay.Update(surface, _mappingSettings.Enabled && !covered && style?.ShowMarkers != false
-                ? _mappingSettings.Mappings : [], style, _mappingSettings);
+                ? _mappingSettings.Mappings : [], style, _mappingSettings.Enabled ? _mappingSettings : _visualOnly);
         }
     }
 }

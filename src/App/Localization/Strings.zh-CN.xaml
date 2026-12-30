@@ -1481,6 +1481,10 @@
     <sys:String x:Key="UxPlayDownloadNotFound">此版本的组件下载地址不可用（404）。请确认对应版本的组件已发布，或稍后重试。</sys:String>
     <sys:String x:Key="UxPlayDownloadIntegrityFailed">组件完整性校验失败，未安装。请重新下载。</sys:String>
     <sys:String x:Key="UxPlayDownloadStorageFailed">无法写入组件缓存。请检查剩余磁盘空间和文件访问权限后重试。</sys:String>
+    <system:String x:Key="MappingQuickHint">在画面上点击或拖动，再按键绑定点击或滑动。</system:String>
+    <system:String x:Key="MappingRekey">改键</system:String>
+    <system:String x:Key="MappingAdvanced">添加手势</system:String>
+    <system:String x:Key="MappingActivate">启用</system:String>
     <system:String x:Key="MappingTitle">键盘映射</system:String>
     <system:String x:Key="MappingDescription">把按键映射为触控操作，设置 WASD 摇杆和鼠标视角，或只在画面上标记键位。</system:String>
     <system:String x:Key="MappingManage">管理键盘映射</system:String>

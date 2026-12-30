@@ -25,7 +25,7 @@ internal partial class ShortcutWindow : Window
             key.Click += (_, _) => BeginCapture(action);
             DockPanel.SetDock(key, Dock.Right);
             pair.Children.Add(key);
-            pair.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center });
+            pair.Children.Add(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
             _buttons.Add(action, key);
             KeysPanel.Children.Add(pair);
         }
@@ -44,7 +44,11 @@ internal partial class ShortcutWindow : Window
     }
     private void CaptureKey(object sender, KeyEventArgs e)
     {
-        if (_capture is not { } a) return;
+        if (_capture is not { } a)
+        {
+            if (e.Key == Key.Escape) { e.Handled = true; Close(); }
+            return;
+        }
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         if (key == Key.F4 && Keyboard.Modifiers.HasFlag(ModifierKeys.Alt)) return;
         e.Handled = true;
@@ -66,8 +70,12 @@ internal partial class ShortcutWindow : Window
     {
         Result = new(); BeginCapture(null); Message.Text = L.Get("MarkerPending");
     }
+    internal bool Saved { get; private set; }
+    private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
     private void Save_Click(object sender, RoutedEventArgs e)
     {
-        if (_capture == null && Result.IsValid) DialogResult = true;
+        if (_capture != null || !Result.IsValid) return;
+        Saved = true;
+        Close();
     }
 }

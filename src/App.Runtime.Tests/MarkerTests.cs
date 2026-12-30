@@ -37,7 +37,7 @@ internal static partial class Program
             using (var context = drawing.RenderOpen())
             {
                 var rect = new Rect(element.RenderSize);
-                if (file is "entry.png" or "style.png" or "toolbar.png" or "shortcuts.png")
+                if (file is "sidebar.png" or "entry.png" or "style.png" or "toolbar.png" or "shortcuts.png")
                     context.DrawRectangle((Brush)app.FindResource("WindowBackgroundBrush"), null, rect);
                 context.DrawRectangle(new VisualBrush(element) { Stretch = Stretch.Fill }, null, rect);
             }
@@ -96,6 +96,7 @@ internal static partial class Program
                 !PreviewToolbarSettings.DefaultItems.Contains("QuickMarkersButton"), "Marker feature changed defaults.");
             Console.WriteLine("PASS identity, imports, shortcuts, conflicts and defaults");
 
+            owner.Width = 1360;
             KeyboardCall(owner, "SetSettingsPanelVisible", true);
             ((RadioButton)owner.FindName("ControlSettingsTab")).IsChecked = true;
             app.RefreshInterfaceDescriptionVisibility(false);
@@ -114,28 +115,19 @@ internal static partial class Program
             entry.Command!.Execute(null);
             Pump();
             var manager = (KeyboardMappingWindow)KeyboardField(owner, "_mappingWindow");
-            InteractionAssert(manager.ActionsTab.IsSelected && manager.MarkersTab.Content == null &&
-                owner.FindName("OpenMarkersButton") == null, "Mapping must keep its default page and a single settings entry.");
-            InteractionAssert(manager.AddMappingButton.IsVisible && manager.EmptyText.IsVisible &&
-                manager.RuntimeStatus.Visibility == Visibility.Collapsed && manager.PickStick.IsVisible &&
-                manager.PickLook.IsVisible && manager.MappingScroll.ScrollableHeight == 0,
-                "Core actions need to fit on the first page without a redundant off status.");
-            SaveWindowRender(manager, Path.Combine(output, "mapping.png"));
-            manager.Rows.Add(new KeyboardMappingRow(MappingEntry()));
-            manager.Rows.Add(new KeyboardMappingRow(MappingEntry(MappedTouchAction.SwipeUp) with
-                { Key = new MappedKey(0x57, 0x11, false) }));
-            manager.EmptyText.Visibility = Visibility.Collapsed;
-            Pump();
-            SaveWindowRender(manager, Path.Combine(output, "bindings.png"));
-            manager.Rows.Clear();
-            manager.EmptyText.Visibility = Visibility.Visible;
-            manager.MarkersTab.IsSelected = true;
-            Pump();
-            var panel = manager.MarkersTab.Content as MarkerPanel ?? throw new InvalidOperationException("Missing markers page.");
-            SaveWindowRender(manager, Path.Combine(output, "start.png"));
-            var overlay = (OverlayWindow)KeyboardField(panel, "_overlay");
-            InteractionAssert(panel.IsVisible && !overlay.IsVisible && !panel.IsEditingMarkers,
-                "The editor must open directly without an active overlay.");
+            var panel = (MarkerPanel)manager.MarkerHost.Content;
+            var overlay = (MappingCanvas)KeyboardField(panel, "_overlay");
+            var sidebar = (Border)owner.FindName("MappingSidebar");
+            var settings = (Border)owner.FindName("ControlPanelContent");
+            var previewArea = (Border)owner.FindName("PreviewPanel");
+            InteractionAssert(manager.IsDocked && !manager.IsVisible && panel.IsVisible && !settings.IsVisible &&
+                sidebar.IsVisible && sidebar.ActualWidth == settings.ActualWidth &&
+                sidebar.PointToScreen(new Point()).X >= previewArea.PointToScreen(new Point(previewArea.ActualWidth, 0)).X - 1 &&
+                owner.FindName("OpenMarkersButton") == null, "Editor must replace only the settings area.");
+            InteractionAssert(panel.AddMappingButton.IsVisible && manager.RuntimeStatus.Visibility == Visibility.Collapsed &&
+                manager.PickStick.IsVisible && manager.PickLook.IsVisible && overlay.IsVisible &&
+                panel.IsEditingMarkers && !app.UpdateSettings.KeyboardMapping.Enabled, "Missing preview or core actions.");
+            SaveWindowRender(owner, Path.Combine(output, "mapping.png"));
             var floating = new ProjectionSettingsWindow((MainViewModel)owner.DataContext,
                 () => Task.CompletedTask, () => Task.CompletedTask, () => Task.CompletedTask,
                 () => Task.CompletedTask, () => { }, previewOnly: true) { Owner = owner };
@@ -148,28 +140,121 @@ internal static partial class Program
             InteractionAssert(floatingEntry.IsVisible && floatingEntry.Command != null, "Missing standalone settings action.");
             SaveWindowRender(floating, Path.Combine(output, "standalone.png"));
             floatingEntry.Command!.Execute(null);
-            manager.ActionsTab.IsSelected = true;
             toolbar.Command!.Execute(null);
             Pump();
-            InteractionAssert(app.Windows.OfType<KeyboardMappingWindow>().Single() == manager && manager.MarkersTab.IsSelected && manager.MarkersTab.Content == panel && floating.FindName("OpenMarkersButton") == null, "Each entry must share the same editor.");
+            InteractionAssert(app.Windows.OfType<KeyboardMappingWindow>().Single() == manager && manager.MappingRoot.IsVisible && manager.MarkerHost.Content == panel && floating.FindName("OpenMarkersButton") == null, "Each entry must share the same editor.");
             floating.Close();
             foreach (var lang in new[] { "en-US", "ja-JP", "es-ES", "zh-HK", "zh-TW", "zh-CN" })
             {
                 LocalizationService.SetLanguage(lang);
                 DrainDispatcher();
-                InteractionAssert(Equals(manager.MarkersTab.Header, LocalizationService.Get("MarkerTitle")) &&
-                    Equals(manager.ActionsTab.Header, LocalizationService.Get("MappingActionsTab")) && panel.ShortcutHelp.Contains("Ctrl+Z"), "Missing translation " + lang);
+                InteractionAssert(manager.PageTitle.Text == LocalizationService.Get("MappingTitle") &&
+                    panel.EditHelp.Text == LocalizationService.Get("MappingQuickHint") &&
+                    panel.ShortcutHelp.Contains("Ctrl+Z"), "Missing translation " + lang);
+                InteractionAssert(manager.MappingScroll.ScrollableWidth < 1, "Narrow sidebar overflow " + lang);
             }
             app.IsUiPreviewMode = false;
+            void Place(double x, double y, int vk, int scan, double dx = 0, double dy = 0)
+            {
+                var point = new Point(x * overlay.ActualWidth, y * overlay.ActualHeight);
+                overlay.PointerDown(point, 100);
+                overlay.PointerUp(point + new Vector(dx * overlay.ActualWidth, dy * overlay.ActualHeight), 350);
+                var capture = (KeyboardMappingCapture)KeyboardField(owner, "_mappingCapture");
+                app.RefreshInterfaceDescriptionVisibility(true);
+                InteractionAssert(!panel.EditHelp.IsVisible && panel.Pending.IsVisible, "Hiding help must keep active capture visible.");
+                app.RefreshInterfaceDescriptionVisibility(false);
+                InteractionAssert(capture.Waiting && panel.Pending.IsVisible, "Preview gesture did not start recording.");
+                var key = new MappedKey(vk, scan, false);
+                capture.Process(key, true, true, a => a());
+                capture.Process(key, false, true, a => a());
+                Pump();
+                InteractionAssert(!capture.Waiting && !panel.Pending.IsVisible, "Gesture leaked key recording.");
+            }
+            Place(.2, .72, 0x45, 0x12);
+            Place(.45, .33, 27, 1);
+            Place(.48, .43, 0x45, 0x12);
+            InteractionAssert(manager.Rows.Count == 1 && panel.StatusText.Text == LocalizationService.Get("MappingDuplicate"),
+                "Cancel or duplicate replaced a previous binding.");
+            Place(.55, .72, 0x52, 0x13, .25, -.36);
+            InteractionAssert(manager.Rows.Count == 2 && manager.Rows[1].Entry is { Action: MappedTouchAction.Swipe, DurationMs: 250 } swipe &&
+                Math.Abs(swipe.EndX - .8) < .001 && Math.Abs(swipe.EndY - .36) < .001 &&
+                !app.UpdateSettings.KeyboardMapping.Enabled, "Quick swipe did not preserve the path or defaults.");
+            SaveWindowRender(owner, Path.Combine(output, "bindings.png"));
+            Render(sidebar, "sidebar.png");
+            Click(panel.EditSelectedButton);
+            Pump();
+            var style = (MarkerEditorWindow)KeyboardField(panel, "_editor");
+            InteractionAssert(!style.IsVisible && manager.DetailHost.IsVisible && style.DoneButton.IsVisible && overlay.IsVisible,
+                "Style editor covered preview.");
+            SaveWindowRender(owner, Path.Combine(output, "style-sidebar.png"));
+            Click(style.CancelButton);
+            Pump();
+            InteractionAssert(!manager.DetailHost.IsVisible && panel.IsEnabled, "Style editing did not restore the list.");
+            Click(panel.QuickBindButton);
+            var rekey = (KeyboardMappingCapture)KeyboardField(owner, "_mappingCapture");
+            var replacement = new MappedKey(0x54, 0x14, false);
+            rekey.Process(replacement, true, true, a => a());
+            rekey.Process(replacement, false, true, a => a());
+            Pump();
+            InteractionAssert(manager.Rows.Count == 2 && manager.Rows[1].Entry.Key == replacement &&
+                manager.Rows[1].Entry.Action == MappedTouchAction.Swipe, "Rebinding lost the swipe.");
+            Click(manager.PickStick);
+            var midpoint = new Point(overlay.ActualWidth / 2, overlay.ActualHeight / 2);
+            overlay.PointerDown(midpoint, 100);
+            overlay.PointerUp(midpoint, 110);
+            InteractionAssert(manager.CurrentMapping.Game is { Enabled: false, StickX: 50, StickY: 50 },
+                "Offline center placement failed or enabled input.");
+            panel.MarkerList.SelectedIndex = 0;
+            Click(panel.BindButton);
+            Pump();
+            var advanced = (KeyboardMappingEditorWindow)KeyboardField(manager, "_editor");
+            InteractionAssert(!advanced.IsVisible && advanced.EditorRoot.IsVisible && !overlay.IsEnabled,
+                "The gesture editor must stay in the sidebar and guard against unrelated edits.");
+            WizardNext(advanced);
+            Pump();
+            SaveWindowRender(owner, Path.Combine(output, "gesture-sidebar.png"));
+            advanced.Close();
+            Pump();
+            InteractionAssert(overlay.IsEnabled && !manager.DetailHost.IsVisible, "Advanced editor did not release the preview.");
+            KeyboardCall(panel, "Shortcuts_Click", panel, new RoutedEventArgs());
+            Pump();
+            var shortcutsPage = (ShortcutWindow)KeyboardField(panel, "_shortcutEditor");
+            InteractionAssert(!shortcutsPage.IsVisible && shortcutsPage.KeysPanel.IsVisible &&
+                !overlay.IsEnabled, "Shortcut editor must use sidebar.");
+            Click(shortcutsPage.ApplyButton);
+            Pump();
+            InteractionAssert(overlay.IsEnabled && !manager.DetailHost.IsVisible, "Shortcut editor did not release input.");
+            Click(manager.ProfileButton);
+            Pump();
+            InteractionAssert(!overlay.IsVisible && manager.ProfilePage.IsVisible, "Library must suspend editing.");
+            SaveWindowRender(owner, Path.Combine(output, "library.png"));
+            Click(manager.DoneButton);
+            Pump();
+            InteractionAssert(overlay.IsVisible, "Returning to the editor did not resume the preview.");
+            overlay.PointerDown(midpoint, 200);
+            overlay.PointerUp(midpoint, 240);
+            InteractionAssert(rekey.Waiting, "Missing pending capture before close.");
+            Click(manager.DoneButton);
+            Pump();
+            InteractionAssert(!rekey.Waiting && !sidebar.IsVisible && settings.IsVisible && !overlay.IsVisible && entry.IsVisible,
+                "Closing must restore settings and release preview.");
+            // The standalone fallback still manages independent HWNDs and pass-through.
+            manager = new KeyboardMappingWindow(new(), next =>
+            {
+                return app.TrySetUpdatePreference(v => v.KeyboardMapping, (v, value) => v.KeyboardMapping = value, next)
+                    ? null : "save failed";
+            }, _ => null, _ => null, () => { }, () => "MappingOff") { Owner = owner };
+            manager.Show();
+            Pump();
+            panel = (MarkerPanel)manager.MarkerHost.Content;
+            overlay = (MappingCanvas)KeyboardField(panel, "_overlay");
             Click(panel.PracticeButton);
             Pump();
             InteractionAssert(overlay.IsVisible && panel.AddCircle.IsEnabled && panel.IsEditingMarkers &&
                 !app.UpdateSettings.KeyboardMapping.Enabled, "Practice should start editing without turning on input mapping.");
-            var center = new Point(overlay.Surface.ActualWidth / 2, overlay.Surface.ActualHeight / 2);
-            KeyboardCall(overlay, "PointerDown", center, 100);
-            KeyboardCall(overlay, "PointerDown", center, 180);
-            InteractionAssert(overlay.Markers.Count == 1, "Double click did not add a marker.");
-            KeyboardCall(overlay, "PointerDown", center, 1000);
+            var center = new Point(overlay.ActualWidth / 2, overlay.ActualHeight / 2);
+            Click(panel.AddCircle);
+            overlay.PointerDown(center, 1000);
             KeyboardCall(overlay, "PointerMove", new Point(center.X + 30, center.Y));
             overlay.FinishGesture();
             InteractionAssert(overlay.Markers.Single().XRatio > .50, "Drag did not move the marker.");
@@ -242,7 +327,7 @@ internal static partial class Program
                 LocalizationService.SetLanguage(lang);
                 DrainDispatcher();
                 CheckMappingButtons(manager);
-                InteractionAssert(panel.PageScroll.ScrollableWidth < 1 && panel.ModeButton.IsVisible, "Narrow marker panel " + lang);
+                InteractionAssert(manager.MappingScroll.ScrollableWidth < 1 && panel.ModeButton.IsVisible, "Narrow marker panel " + lang);
             }
             manager.Width = 700;
             app.RefreshInterfaceDescriptionVisibility(true);
@@ -261,7 +346,7 @@ internal static partial class Program
                 !panel.EditCommand(Key.V, ModifierKeys.Control), "Locked markers accepted input.");
             var practice = (PracticeWindow)KeyboardField(panel, "_practice");
             Pump();
-            var hwnd = new System.Windows.Interop.WindowInteropHelper(overlay).Handle;
+            var hwnd = new System.Windows.Interop.WindowInteropHelper((Window)KeyboardField(panel, "_live")).Handle;
             InteractionAssert(((long)WindowInterop.GetLong(hwnd, -20) & 0x08000020) == 0x08000020,
                 "Locked overlay was not click-through and non-activating.");
             var initial = overlay.CurrentBounds!.Value;
@@ -282,15 +367,15 @@ internal static partial class Program
             InteractionAssert(overlay.IsVisible && overlay.CurrentBounds?.Width == initial.Width,
                 "Overlay did not resume after restore.");
             Render((FrameworkElement)practice.Content, "canvas.png");
-            Render(overlay.Surface, "overlay.png");
-            var practiceImage = new RenderTargetBitmap((int)overlay.Surface.ActualWidth, (int)overlay.Surface.ActualHeight,
+            Render(overlay, "overlay.png");
+            var practiceImage = new RenderTargetBitmap((int)overlay.ActualWidth, (int)overlay.ActualHeight,
                 96, 96, PixelFormats.Pbgra32);
             var combined = new DrawingVisual();
             using (var context = combined.RenderOpen())
             {
-                var rect = new Rect(overlay.Surface.RenderSize);
+                var rect = new Rect(overlay.RenderSize);
                 context.DrawRectangle(new VisualBrush(((Viewbox)practice.Content).Child), null, rect);
-                context.DrawRectangle(new VisualBrush(overlay.Surface) { ViewboxUnits = BrushMappingMode.Absolute,
+                context.DrawRectangle(new VisualBrush(overlay) { ViewboxUnits = BrushMappingMode.Absolute,
                     Viewbox = rect }, null, rect);
             }
             practiceImage.Render(combined);
@@ -298,11 +383,11 @@ internal static partial class Program
             shot.Frames.Add(BitmapFrame.Create(practiceImage));
             using (var stream = File.Create(Path.Combine(output, "practice.png"))) shot.Save(stream);
             Click(panel.ModeButton);
-            manager.ActionsTab.IsSelected = true;
+            Click(manager.ProfileButton);
             Pump();
             InteractionAssert(!panel.IsEditingMarkers && !practice.IsVisible && !app.UpdateSettings.KeyboardMapping.Enabled,
-                "Switching tabs must lock the overlay and close practice without enabling touch mappings.");
-            manager.MarkersTab.IsSelected = true;
+                "Opening profiles must lock the overlay and close practice without enabling touch mappings.");
+            Click(manager.DoneButton);
             Pump();
             InteractionAssert(!overlay.IsVisible && !panel.IsEditingMarkers, "Practice edit mode leaked to the phone.");
             // Hold a read lock through the first save and decline the destructive close prompt.
@@ -373,12 +458,10 @@ internal static partial class Program
         Pump();
         try
         {
-            var locate = FindVisualDescendants<Button>(manager).Single(button =>
-                AutomationProperties.GetAutomationId(button) == "LocateMarker");
-            Click(locate);
+            var panel = (MarkerPanel)manager.MarkerHost.Content;
+            var overlay = (MappingCanvas)KeyboardField(panel, "_overlay");
+            panel.MarkerList.SelectedIndex = 0;
             Pump();
-            var panel = (MarkerPanel)manager.MarkersTab.Content;
-            var overlay = (OverlayWindow)KeyboardField(panel, "_overlay");
             InteractionAssert(overlay.Markers.Count == 3 && overlay.SelectedMarkerId == overlay.Markers[0].Id &&
                 overlay.Markers[0].Label == KeyboardMappingKeys.Display(MappingTestKey) && !overlay.DeleteSelected(),
                 "Existing mappings were not projected into the same editor.");
@@ -412,12 +495,10 @@ internal static partial class Program
                 "Binding a marker created a duplicate or lost its position.");
             overlay.SelectMarker(overlay.Markers.Last().Id);
             Pump();
-            InteractionAssert(panel.PageScroll.ScrollableHeight < 1, "Four bound markers should fit at the default window size.");
+            InteractionAssert(panel.MarkerList.Items.Count == 4, "Expected four markers in the unified list.");
             SaveWindowRender(manager, Path.Combine(output, "linked.png"));
-            manager.ActionsTab.IsSelected = true;
             Pump();
             SaveWindowRender(manager, Path.Combine(output, "combined.png"));
-            manager.MarkersTab.IsSelected = true;
             Pump();
             var liveTarget = new Window { Width = 680, Height = 410, ShowInTaskbar = false, Content = new Border { Background = Brushes.Black } };
             liveTarget.Show();
@@ -483,7 +564,6 @@ internal static partial class Program
                 "Mappings, game parameters and markers did not round-trip as a paused profile.");
             InteractionAssert(ProfileStore.Parse(JsonSerializer.Serialize(library.Current, ProfileStore.Json)).Single()
                 .Controls?.Mappings.Length == 2, "JSON export lost touch bindings.");
-            manager.ActionsTab.IsSelected = true;
             Pump();
             SaveWindowRender(manager, Path.Combine(output, "restored.png"));
             Console.WriteLine("PASS combined profiles, marker binding, position undo, library search, rollback and paused restore.");

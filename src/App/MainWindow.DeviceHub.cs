@@ -46,7 +46,10 @@ public partial class MainWindow
     {
         // The shared sidebar clips the outgoing page until its close animation ends.
         if (keepClosingPage && !IsRightWorkspacePanelVisible) return;
-        ControlPanelContent.Visibility = _isSettingsPanelVisible ? Visibility.Visible : Visibility.Collapsed;
+        bool mapping = _isSettingsPanelVisible && MappingSidebar.Child != null && !_isFullScreen;
+        MappingSidebar.Visibility = mapping ? Visibility.Visible : Visibility.Collapsed;
+        ControlPanelContent.Visibility = mapping ? Visibility.Hidden :
+            _isSettingsPanelVisible ? Visibility.Visible : Visibility.Collapsed;
         DeviceHubPanelHost.Visibility = _isDeviceHubPanelVisible ? Visibility.Visible : Visibility.Collapsed;
     }
 

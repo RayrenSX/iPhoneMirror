@@ -1604,6 +1604,8 @@
                         MinWidth="0" MinHeight="0" SnapsToDevicePixels="True"
                         SizeChanged="OnPreviewPanelSizeChanged">
                     <Grid SizeChanged="OnPreviewContentSizeChanged">
+                        <Border x:Name="MappingPractice" Panel.ZIndex="99" Visibility="Collapsed" ClipToBounds="True"
+                                Background="{DynamicResource PreviewChromeBrush}" CornerRadius="15"/>
                         <Grid x:Name="PreviewPlaceholder">
 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"
               VerticalContentAlignment="Center" SizeChanged="OnIdleSurfaceSizeChanged"><Grid>
@@ -3179,6 +3181,7 @@
                 </Border>
                 <ContentControl x:Name="DeviceHubPanelHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                                 Focusable="False" IsTabStop="False" FocusVisualStyle="{x:Null}"/>
+                <Border x:Name="MappingSidebar" Visibility="Collapsed" Style="{StaticResource WorkspaceSidebarSurface}" ClipToBounds="True"/>
             </controls:WorkspaceRevealPanel>
         </Grid>
 

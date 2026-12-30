@@ -1481,6 +1481,10 @@
     <sys:String x:Key="UxPlayDownloadNotFound">The component for this version is unavailable (404). Check that the matching component has been published, or retry later.</sys:String>
     <sys:String x:Key="UxPlayDownloadIntegrityFailed">Component integrity verification failed. Nothing was installed. Please download it again.</sys:String>
     <sys:String x:Key="UxPlayDownloadStorageFailed">Cannot write to the component cache. Check free disk space and file permissions, then retry.</sys:String>
+    <system:String x:Key="MappingQuickHint">Click or drag on the preview, then press a key to bind a tap or swipe.</system:String>
+    <system:String x:Key="MappingRekey">Rebind</system:String>
+    <system:String x:Key="MappingAdvanced">Add gesture</system:String>
+    <system:String x:Key="MappingActivate">Enable</system:String>
     <system:String x:Key="MappingTitle">Keyboard mapping</system:String>
     <system:String x:Key="MappingDescription">Map keys to touches, set up WASD and mouse look, or simply label keys on the screen.</system:String>
     <system:String x:Key="MappingManage">Manage keyboard mappings</system:String>

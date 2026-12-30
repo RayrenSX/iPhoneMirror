@@ -50,7 +50,11 @@ public partial class MainWindow
 
     private KeyboardMappingWindow GetKeyboardMappingWindow()
     {
-        if (_mappingWindow != null) return _mappingWindow;
+        if (_mappingWindow != null)
+        {
+            if (_mappingWindow.IsDocked) SetSettingsPanelVisible(true);
+            return _mappingWindow;
+        }
         CancelMappedGesture();
         var window = new KeyboardMappingWindow(_mappingSettings, ApplyKeyboardMapping,
             key => KeyboardMappingKeys.Conflict(key, AllConfiguredShortcutKeys),
@@ -60,13 +64,24 @@ public partial class MainWindow
             markerFactory: host => new Markers.MarkerPanel(host, MarkerTargets, MarkerBounds),
             markerDevice: () => _viewModel.SelectedDevice?.Udid, profileDirectory: _markerDirectory,
             saveVisuals: SaveMarkerStyles);
-        if (IsVisible && WindowState != WindowState.Minimized) window.Owner = this;
+        if (IsVisible && WindowState != WindowState.Minimized && !_isFullScreen)
+        {
+            SetSettingsPanelVisible(true);
+            window.Dock(this, MappingSidebar, MappingPractice, () => !_viewModel.IsCapturing);
+            UpdateRightPanelPages();
+        }
         else window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         _mappingWindow = window;
         window.Closed += (_, _) =>
         {
             EndMappingKeyCapture();
             _mappingWindow = null;
+            if (window.IsDocked)
+            {
+                MappingSidebar.Child = null;
+                UpdateRightPanelPages();
+            }
+            RefreshMappingOverlays();
             RefreshMappingStatus();
         };
         RefreshMappingStatus();
@@ -82,6 +97,7 @@ public partial class MainWindow
             (settings, value) => settings.KeyboardMapping.ProfileLibrary = value, next.ProfileLibrary))
             return LocalizationService.Get("MappingSaveFailed");
         _mappingSettings.ProfileLibrary = next.ProfileLibrary;
+        RefreshMappingOverlays();
         return null;
     }
 

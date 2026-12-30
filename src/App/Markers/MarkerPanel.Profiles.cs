@@ -18,7 +18,7 @@ internal partial class MarkerPanel
     {
         RefreshShortcutHelp();
         _library.Locked = true;
-        _overlay.SetPassThrough(true);
+        _overlay.IsEnabled = false;
         OpacitySlider.ValueChanged += (_, _) =>
         {
             OpacityValue.Text = $"{OpacitySlider.Value:0}%";
@@ -100,12 +100,6 @@ internal partial class MarkerPanel
         UndoButton.IsEnabled = _overlay.CanUndo;
         if (_overlay.WheelEditing || _overlay.KeyEditing != null)
         {
-            // Keep the focused list item intact during repeats; only opacity changes its text.
-            if (_overlay.KeyEditing != null && MarkerList.SelectedItem is MarkerListRow row &&
-                _profile.Markers.FirstOrDefault(m => m.Id == row.Id) is { } selected)
-            {
-                if (_overlay.KeyEditing is MarkerAction.Increase or MarkerAction.Decrease) row.UpdateOpacity(selected.Opacity);
-            }
             _dirty = true; _flush.Stop(); _flush.Start(); return;
         }
         UpdateList(); SaveLocal();

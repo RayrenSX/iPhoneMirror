@@ -130,14 +130,4 @@ internal sealed class GameProfile
     };
 }
 
-internal sealed class MarkerListRow(string id, string title, float opacity) : System.ComponentModel.INotifyPropertyChanged
-{
-    public string Id { get; } = id;
-    public string DisplayName => $"{title}    ·    {opacity:P0}";
-    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
-    internal void UpdateOpacity(float value)
-    {
-        opacity = value;
-        PropertyChanged?.Invoke(this, new(nameof(DisplayName)));
-    }
-}
+internal sealed record MarkerListRow(string Id, string Title, string Detail, Windows.KeyboardMappingRow? Binding);

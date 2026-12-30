@@ -12,11 +12,16 @@ namespace IPhoneMirror.App.Markers;
 internal partial class MarkerPanel : UserControl
 {
     private readonly KeyboardMappingWindow _host;
-    internal bool IsEditingMarkers => !_library.Locked || _editing;
+    internal bool IsEditingMarkers => !_suspended && (!_library.Locked || _editing || _deadline != 0);
     private readonly Func<List<WindowChoice>> _surfaces;
     private readonly DispatcherTimer _follow = new() { Interval = TimeSpan.FromMilliseconds(40) };
     private readonly DispatcherTimer _scan = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private readonly OverlayWindow _overlay;
+    private readonly MappingCanvas _overlay;
+    private readonly CanvasWindow _live = new();
+    private readonly Func<WindowChoice, ScreenClientRect?> _bounds;
+    private Grid? _inline;
+    private bool _suspended = true;
+    private bool Inline => _host.IsDocked && _target == null && _choices.Count == 0 && _host.CanPractice?.Invoke() == true;
     private PracticeWindow? _practice;
     private WindowChoice? _target;
     private string? _device;
@@ -28,12 +33,43 @@ internal partial class MarkerPanel : UserControl
         _host = host;
         _surfaces = surfaces;
         InitializeComponent();
-        _overlay = new OverlayWindow
+        _bounds = bounds;
+        _overlay = new MappingCanvas { SwipeEnd = SwipeEnd };
+        _overlay.Placed += Place;
+        _overlay.PreviewMouseRightButtonDown += (_, e) =>
         {
-            BoundsProvider = t => _practice is null ? bounds(t) :
-                t.Handle == _practice.Handle ? WindowInterop.Bounds(t, 1600, 900) : null
+            if (_pick == null && _deadline == 0) return;
+            CancelBinding();
+            FinishPick();
+            e.Handled = true;
         };
-        _overlay.HideRequested += () => { ShowBox.IsChecked = false; ToggleVisible(this, new RoutedEventArgs()); };
+        _overlay.PreviewKeyDown += (_, e) =>
+        {
+            if (_pick == null && _deadline == 0 && !_editing && IsEnabled && e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                _host.ShowProfiles(this, e);
+                e.Handled = true;
+                return;
+            }
+            if (_pick == null || e.Key != Key.Escape) return;
+            e.Handled = true;
+            FinishPick();
+        };
+        _overlay.CancelRequested += CancelBinding;
+        _live.Deactivated += (_, _) => CancelBinding();
+        host.DialogOwner.Deactivated += OwnerDeactivated;
+        host.MappingRoot.PreviewMouseDown += (_, _) =>
+        {
+            if (!Pending.IsMouseOver) CancelBinding();
+            if (_pick != null) FinishPick();
+        };
+        _live.HideRequested += () =>
+        {
+            if (_editor != null) _editor.Close();
+            else if (_shortcutEditor != null) _shortcutEditor.Close();
+            else host.Close();
+        };
+        if (host.IsDocked) FloatingTools.Visibility = PracticeButton.Visibility = Visibility.Collapsed;
         _overlay.SelectionChanged += SyncSelection;
         _overlay.MarkersChanged += MarkersChanged;
         _overlay.MarkerDeleted += () => SetStatus(L.Get("MarkerDeleted"));
@@ -52,7 +88,8 @@ internal partial class MarkerPanel : UserControl
         _scan.Tick += (_, _) => { if (_practice == null && !_editing && !TargetWindowBox.IsDropDownOpen) Scan(); };
         _follow.Tick += (_, _) => FollowTarget();
         host.Closed += (_, _) => ShutDown();
-        Loaded += (_, _) => { _follow.Start(); _scan.Start(); };
+        IsVisibleChanged += (_, _) => { if (IsVisible) Resume(); else Suspend(); };
+        IsEnabledChanged += (_, _) => { if (!IsEnabled) CancelBinding(); };
         L.RefreshWhenLanguageChanges(host, () =>
         {
             RefreshShortcutHelp();
@@ -78,8 +115,24 @@ internal partial class MarkerPanel : UserControl
         Scan(true);
     }
 
-    internal void LeaveTab()
+    internal void Resume()
     {
+        if (_closing || !IsVisible || !_suspended) return;
+        _suspended = false;
+        _follow.Start();
+        _scan.Start();
+        Scan(true);
+    }
+
+    internal void Suspend()
+    {
+        if (_suspended) return;
+        _suspended = true;
+        FinishPick();
+        CancelBinding();
+        _overlay.FinishGesture();
+        _follow.Stop();
+        _scan.Stop();
         _practice?.Close();
         SetEditing(false);
         if (_dirty) SaveLocal();
@@ -87,21 +140,28 @@ internal partial class MarkerPanel : UserControl
 
     internal bool CanClose()
     {
+        CancelBinding();
+        _shortcutEditor?.Close();
         _rename?.Close();
         _editor?.Close();
         _overlay.FinishGesture();
         return !_dirty || SaveLocal() || Application.Current is App { IsSystemSessionEnding: true } ||
-            AppPromptWindow.ConfirmDestructive(L.Get("MarkerUnsaved"), L.Get("MarkerCloseWarning"), L.Get("MarkerDiscard"), _host);
+            AppPromptWindow.ConfirmDestructive(L.Get("MarkerUnsaved"), L.Get("MarkerCloseWarning"), L.Get("MarkerDiscard"), _host.DialogOwner);
     }
+
+    private void OwnerDeactivated(object? sender, EventArgs e) => CancelBinding();
 
     private void ShutDown()
     {
         _closing = true;
+        _host.DialogOwner.Deactivated -= OwnerDeactivated;
+        _suspended = true;
         _follow.Stop();
         _scan.Stop();
         _flush.Stop();
-        _overlay.Detach();
-        _overlay.Close();
+        CancelBinding();
+        Detach();
+        _live.Close();
         _practice?.Close();
     }
 
@@ -116,7 +176,7 @@ internal partial class MarkerPanel : UserControl
 
     private void Scan(bool force = false)
     {
-        if (_closing) return;
+        if (_closing || _suspended) return;
         var prior = _target;
         if (_practice != null)
         {
@@ -126,7 +186,7 @@ internal partial class MarkerPanel : UserControl
         else
         {
             var choices = _surfaces();
-            if (!force && _choices.SequenceEqual(choices)) return;
+            if (!force && _choices.SequenceEqual(choices) && Inline == (_inline != null)) return;
             _choices = choices;
             var selected = ChooseTarget(choices, _device, _independent);
             if (prior?.Geometry != selected?.Geometry) _overlay.FinishGesture();
@@ -143,23 +203,26 @@ internal partial class MarkerPanel : UserControl
         }
         if (prior?.Geometry != _target?.Geometry)
         {
+            FinishPick();
+            CancelBinding();
             if (prior != null && prior.Session != _target?.Session && !_library.Locked) SetEditing(false);
             RefreshBindings();
         }
         PracticeButton.SetResourceReference(StyleProperty, _target == null ? "PrimaryButton" : "CompactButton");
         PracticeButton.SetResourceReference(ContentControl.ContentProperty, _practice == null ? "MarkerPractice" : "MarkerReturn");
-        UpdateOverlay();
+        SetEditing(_host.IsDocked ? Inline || _target != null : !_library.Locked);
     }
 
     private void TargetChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_syncingTargets || TargetWindowBox.SelectedItem is not WindowChoice item) return;
+        FinishPick();
         SetEditing(false);
         _target = item;
         RefreshBindings();
         _device = item.Device;
         _independent = item.Independent;
-        UpdateOverlay();
+        SetEditing(_host.IsDocked);
     }
 
     private void TogglePractice(object sender, RoutedEventArgs e)
@@ -185,14 +248,15 @@ internal partial class MarkerPanel : UserControl
     private void ToggleVisible(object sender, RoutedEventArgs e)
     {
         _profile.ShowMarkers = ShowBox.IsChecked == true;
-        SetEditing(false);
+        _profile.UseMarkerStyles = true;
+        if (!_host.IsDocked) SetEditing(false);
         SaveLocal();
     }
     private void ToggleEditing(object sender, RoutedEventArgs e) => SetEditing(_library.Locked);
 
     private void SetEditing(bool edit)
     {
-        if (edit && ShowBox.IsChecked != true)
+        if (edit && !_host.IsDocked && ShowBox.IsChecked != true)
         {
             ShowBox.IsChecked = _profile.ShowMarkers = true;
             SaveLocal();
@@ -201,13 +265,16 @@ internal partial class MarkerPanel : UserControl
         if (_library.Locked != locked)
         {
             _library.Locked = locked;
-            _overlay.SetPassThrough(locked);
+            if (locked) CancelBinding();
+            _overlay.IsEnabled = edit && (IsEnabled || _editing);
             ModeButton.SetResourceReference(ContentControl.ContentProperty, edit ? "MarkerFinish" : "MarkerMode");
             ModeButton.SetResourceReference(StyleProperty, edit ? "PrimaryButton" : "SecondaryButton");
-            SetStatus(edit ? L.Get("MarkerEditing") : L.Get("MarkerLocked"));
+            if (!_host.IsDocked) SetStatus(edit ? L.Get("MarkerEditing") : L.Get("MarkerLocked"));
         }
         UpdateOverlay();
     }
+
+    private void AddGesture(object sender, RoutedEventArgs e) => _host.OnAddClick(sender, e);
 
     private void AddMarker(object sender, RoutedEventArgs e)
     {
@@ -224,25 +291,69 @@ internal partial class MarkerPanel : UserControl
         _host.WindowState = WindowState.Minimized;
     }
 
+    private void Detach()
+    {
+        _overlay.FinishGesture();
+        if (_live.IsVisible) _live.Hide();
+        _live.Content = null;
+        if (_inline == null) return;
+        _inline.Children.Remove(_overlay);
+        _inline = null;
+        _host.PracticeHost!.Child = null;
+        _host.PracticeHost.Visibility = Visibility.Collapsed;
+    }
+
     private void UpdateOverlay()
     {
-        if (_target == null || ShowBox.IsChecked != true) _overlay.Detach();
-        else _overlay.SetTarget(_target);
+        if (_suspended || _closing) { Detach(); return; }
+        if (Inline)
+        {
+            if (_inline == null)
+            {
+                Detach();
+                var host = _host.PracticeHost!;
+                _inline = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                _inline.Children.Add(PracticeWindow.CreateBackdrop());
+                _inline.Children.Add(_overlay);
+                host.Child = _inline;
+                host.Visibility = Visibility.Visible;
+            }
+        }
+        else
+        {
+            if (_inline != null) Detach();
+            _live.Content = _overlay;
+        }
         FollowTarget();
     }
 
     private void FollowTarget()
     {
-        if (_closing) return;
-        var visible = _target != null && ShowBox.IsChecked == true && _overlay.SyncTargetBounds();
-        ShapeButtons.IsEnabled = _target != null && (visible || ShowBox.IsChecked != true);
+        if (_closing || _suspended) return;
+        if (_inline != null)
+        {
+            var host = _host.PracticeHost!;
+            if (!Inline) { CancelBinding(); Detach(); Scan(true); return; }
+            _inline.Width = Math.Min(host.ActualWidth, host.ActualHeight * 16 / 9);
+            _inline.Height = _inline.Width * 9 / 16;
+        }
+        else
+        {
+            ScreenClientRect? area = _target == null ? null :
+                _practice == null ? _bounds(_target) : WindowInterop.Bounds(_target, 1600, 900);
+            if (_target != null && area is { } bounds && (ShowBox.IsChecked == true || !_library.Locked))
+                _live.Follow(_target, bounds, _library.Locked && !_editing);
+            else if (_live.IsVisible) _live.Hide();
+        }
+        var visible = _overlay.CurrentBounds != null;
+        if (!visible || _pick != null && _pick.Surface != Surface) FinishPick();
+        if (Environment.TickCount64 > _deadline || !visible && _target != null) CancelBinding();
+        ShapeButtons.IsEnabled = visible || !_host.IsDocked && _target != null && ShowBox.IsChecked != true;
         ModeButton.IsEnabled = ShapeButtons.IsEnabled || !_library.Locked;
-
         _editor?.FollowCanvas(_overlay.CurrentBounds);
-        var text = _target == null ? L.Get(_choices.Count == 0 ? "MarkerWaiting" : "MarkerChoose") :
-            ShowBox.IsChecked != true ? L.Get("MarkerHidden") :
-            visible ? _target.Title :
-            L.Get("MarkerPaused");
+        var text = _inline != null ? "" : _target == null ? L.Get(_choices.Count == 0 ? "MarkerWaiting" : "MarkerChoose") :
+            _library.Locked && ShowBox.IsChecked != true ? L.Get("MarkerHidden") :
+            visible ? (_host.IsDocked ? "" : _target.Title) : L.Get("MarkerPaused");
         if (SurfaceText.Text != text) SurfaceText.Text = text;
         if (_target == null || !visible) return;
         if (_host.Topmost && !_editing && IsEnabled && IsVisible && _host.WindowState != WindowState.Minimized)
@@ -260,9 +371,13 @@ internal partial class MarkerPanel : UserControl
             var selected = _overlay.Markers.FirstOrDefault(m => m.Id == id);
             EditSelectedButton.IsEnabled = selected != null;
             EditSelectedButton.SetResourceReference(ContentControl.ContentProperty, selected?.Linked == true ? "MarkerAppearance" : "MarkerEdit");
-            RenameMarkerButton.Visibility = DeleteSelectedButton.Visibility =
-                selected is { Linked: false } ? Visibility.Visible : Visibility.Collapsed;
-            BindButton.Visibility = selected != null && selected.GameTarget == null ? Visibility.Visible : Visibility.Collapsed;
+            SelectionActions.Visibility = selected == null ? Visibility.Collapsed : Visibility.Visible;
+            DeleteSelectedButton.Visibility = selected?.GameTarget == null ? Visibility.Visible : Visibility.Collapsed;
+            QuickBindButton.Visibility = _host.IsDocked && selected?.GameTarget == null ? Visibility.Visible : Visibility.Collapsed;
+            QuickBindButton.SetResourceReference(ContentControl.ContentProperty, selected?.Linked == true ? "MappingRekey" : "MappingBind");
+            RenameMarkerButton.Visibility =
+                !_host.IsDocked && selected is { Linked: false } ? Visibility.Visible : Visibility.Collapsed;
+            BindButton.Visibility = selected?.BindingId != null || !_host.IsDocked && selected is { Linked: false } ? Visibility.Visible : Visibility.Collapsed;
 
             BindButton.SetResourceReference(ContentControl.ContentProperty, selected?.BindingId != null ? "MappingEditBinding" : "MappingBind");
             UndoButton.IsEnabled = _overlay.CanUndo;
@@ -276,16 +391,16 @@ internal partial class MarkerPanel : UserControl
         try
         {
             bool empty = _overlay.Markers.Count == 0;
-            EmptyLabel.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+            ListTitle.Text = $"{L.Get("MappingListTitle")}  ·  {_overlay.Markers.Count}";
             MarkerList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-            SelectionActions.Visibility = empty && !_overlay.CanUndo ? Visibility.Collapsed : Visibility.Visible;
             MarkerList.SelectedValuePath = nameof(MarkerListRow.Id);
             MarkerList.ItemsSource = _overlay.Markers.Select((m, i) =>
             {
                 string shape = m.Type switch { MarkerType.CIRCLE => L.Get("MarkerCircle"), MarkerType.RECT => L.Get("MarkerRect"), _ => L.Get("MarkerStick") };
                 string label = string.IsNullOrWhiteSpace(m.Label) ? L.Get("MarkerDefault") : m.Label;
-                if (m.Linked) shape = L.Get("MappingLinked");
-                return new MarkerListRow(m.Id, $"{i + 1:00}    {shape}    {label}", m.Opacity);
+                var entry = _host.CurrentMapping.Mappings.FirstOrDefault(b => b.Id == m.BindingId);
+                var binding = entry == null ? null : new KeyboardMappingRow(entry);
+                return new MarkerListRow(m.Id, label, binding?.ActionText ?? (m.Linked ? L.Get("GameControl") : shape), binding);
             }).ToList();
         }
         finally { _syncingSelection = false; }
@@ -311,12 +426,12 @@ internal partial class MarkerPanel : UserControl
     private void BindSelected(object sender, RoutedEventArgs e)
     {
         if (_editing || _overlay.Markers.FirstOrDefault(m => m.Id == _overlay.SelectedMarkerId) is not { } selected) return;
-        SetEditing(false);
+        if (!_host.IsDocked) SetEditing(false);
         if (_dirty && !SaveLocal()) return;
         _host.BindMarker(_profile.Markers.First(m => m.Id == selected.Id), _target?.Geometry);
     }
 
-    internal bool Covers(MappingPreviewSurface surface) => _target?.Handle == surface.Window && (_overlay.IsVisible || ShowBox.IsChecked != true) &&
+    internal bool Covers(MappingPreviewSurface surface) => !_suspended && _target?.Handle == surface.Window && (_overlay.IsVisible || ShowBox.IsChecked != true) &&
         _target.Device == surface.Device && _target.Session == surface.Session;
 
     private void RenameMarker(object sender, RoutedEventArgs e)
@@ -333,7 +448,7 @@ internal partial class MarkerPanel : UserControl
     private MarkerEditorWindow? _editor;
     private void OpenEditor(Marker marker)
     {
-        if (_editing || _closing || _host.HasMappingEditor) return;
+        if (_editing || _closing || _host.HasMappingEditor || !IsEnabled) return;
         var area = _overlay.CurrentBounds;
         // Only standalone labels may be saved as drafts. Bound positions are committed once on finish.
         bool changed = false;
@@ -349,14 +464,14 @@ internal partial class MarkerPanel : UserControl
         var dialog = new MarkerEditorWindow(marker, area?.Width ?? Math.Max(_profile.ReferenceWidthPx, 1),
             area?.Height ?? Math.Max(_profile.ReferenceHeightPx, 1), Preview);
         _editing = true; _editor = dialog;
-        var panel = (FrameworkElement)_host.Content;
+        var panel = _host.MappingRoot;
         panel.IsEnabled = false;
         _overlay.DraftMoved += dialog.MoveDraft;
-        if (_library.Locked && area != null) _overlay.SetPassThrough(false);
+        if (_library.Locked && area != null) _overlay.IsEnabled = true;
         dialog.FollowCanvas(area);
         dialog.Topmost = _host.Topmost || area != null;
-        if (_host.WindowState != WindowState.Minimized) dialog.Owner = _host;
-        if (area is { } r)
+        if (_host.WindowState != WindowState.Minimized) dialog.Owner = _host.DialogOwner;
+        if (!_host.IsDocked && area is { } r)
         {
             dialog.WindowStartupLocation = WindowStartupLocation.Manual;
             void Position() => WindowInterop.PlaceEditor(new WindowInteropHelper(dialog).Handle, r, marker);
@@ -368,7 +483,7 @@ internal partial class MarkerPanel : UserControl
         {
             if (_editor != dialog) return;
             _overlay.DraftMoved -= dialog.MoveDraft;
-            _overlay.SetPreview(null); _overlay.SetPassThrough(_library.Locked);
+            _overlay.SetPreview(null); _overlay.IsEnabled = !_library.Locked;
             _editing = false; _editor = null; panel.IsEnabled = true;
             if (dialog.DeleteRequested) _overlay.DeleteSelected();
             else if (dialog.EditedMarker is { } edited &&
@@ -388,11 +503,13 @@ internal partial class MarkerPanel : UserControl
         }
         dialog.Closed += (_, _) => Finish();
         // A modal WPF dialog would also disable the separate overlay HWND.
-        try { dialog.Show(); } catch { Finish(); throw; }
+        try { _host.ShowDetail(dialog); } catch { Finish(); throw; }
     }
     private void DeleteSelected_OnClick(object sender, RoutedEventArgs e)
     {
-        if (!_overlay.DeleteSelected()) SetStatus(L.Get("MarkerSelect"));
+        if (MarkerList.SelectedItem is MarkerListRow { Binding: { } row })
+            _host.DeleteBinding(row);
+        else if (!_overlay.DeleteSelected()) SetStatus(L.Get("MarkerSelect"));
     }
     private void Undo_OnClick(object sender, RoutedEventArgs e) => _overlay.Undo();
     private void SetStatus(string text) => StatusText.Text = text;

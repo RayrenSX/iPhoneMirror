@@ -49,17 +49,22 @@ internal partial class MarkerPanel
     private QuickNameWindow? _rename;
     private void BeginRename(Marker original)
     {
+        if (_host.IsDocked)
+        {
+            OpenEditor(original);
+            return;
+        }
         var before = original.Copy();
         var dialog = new QuickNameWindow(before.Label);
-        bool fromCanvas = _overlay.IsActive;
-        if (_host.WindowState != WindowState.Minimized) dialog.Owner = _host;
+        bool fromCanvas = _overlay.IsKeyboardFocusWithin;
+        if (_host.WindowState != WindowState.Minimized) dialog.Owner = _host.DialogOwner;
         if (_overlay.CurrentBounds is { } area)
         {
             dialog.WindowStartupLocation = WindowStartupLocation.Manual;
             dialog.Loaded += (_, _) => WindowInterop.PlaceEditor(new WindowInteropHelper(dialog).Handle, area, before);
         }
         else dialog.WindowStartupLocation = dialog.Owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner;
-        _editing = true; _rename = dialog; var panel = (FrameworkElement)_host.Content; panel.IsEnabled = false;
+        _editing = true; _rename = dialog; var panel = _host.MappingRoot; panel.IsEnabled = false;
         void Finish()
         {
             if (_rename != dialog) return;
@@ -70,7 +75,7 @@ internal partial class MarkerPanel
                 before.Label = name; _overlay.ReplaceMarker(before);
                 if (!_dirty) SetStatus(L.Get("MarkerSaved"));
             }
-            if (!_closing && fromCanvas && _overlay.IsActive) _overlay.Focus();
+            if (!_closing && fromCanvas && _overlay.IsKeyboardFocusWithin) _overlay.Focus();
         }
         dialog.Closed += (_, _) => Finish();
         try { dialog.Show(); } catch { Finish(); throw; }

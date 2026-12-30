@@ -94,8 +94,10 @@ public partial class KeyboardMappingWindow
     private void SetLibraryPage(bool library)
     {
         ProfilePage.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
-        MappingTabs.Visibility = ProfileButton.Visibility = HelpButton.Visibility =
+        Workspace.Visibility = HelpButton.Visibility =
             library ? Visibility.Collapsed : Visibility.Visible;
+        DoneButton.SetResourceReference(ContentControl.ContentProperty, library ? "MappingBack" : "MarkerFinish");
+        PageTitle.SetResourceReference(TextBlock.TextProperty, library ? "MappingLibrary" : "MappingTitle");
         if (!library) return;
         ProfileStatus.Text = "";
         ProfileError.Text = _libraryError ?? "";
@@ -104,18 +106,16 @@ public partial class KeyboardMappingWindow
         ProfileSearch.SelectAll();
     }
 
-    private void ShowProfiles(object sender, RoutedEventArgs e)
+    internal void ShowProfiles(object sender, RoutedEventArgs e)
     {
         if (_editor != null || _pickingGame) return;
-        if (ProfilePage.Visibility != Visibility.Visible) _markers?.LeaveTab();
+        if (ProfilePage.Visibility != Visibility.Visible) _markers?.Suspend();
         SetLibraryPage(true);
     }
 
-    private void BackToEditor(object sender, RoutedEventArgs e) => SetLibraryPage(false);
-
     private void LibraryKeys(object sender, KeyEventArgs e)
     {
-        if (_editor != null || _pickingGame || !IsEnabled || !((FrameworkElement)Content).IsEnabled) return;
+        if (_editor != null || _pickingGame || !IsEnabled || !MappingRoot.IsEnabled) return;
         if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
             ShowProfiles(this, e);
         else if (ProfilePage.IsVisible && e.Key == Key.Escape && ProfileSearch.Text.Length != 0)
@@ -187,7 +187,7 @@ public partial class KeyboardMappingWindow
     private void NameProfile(GameProfile? source, bool rename)
     {
         string title = rename ? "MarkerRename" : source == null ? "MappingNewProfile" : "MappingCopyProfile";
-        var name = TextInputWindow.Show(this, title, "MappingProfileName",
+        var name = TextInputWindow.Show(DialogOwner, title, "MappingProfileName",
             source == null ? "" : rename ? source.Name : L.Format("MarkerDuplicateName", source.Name));
         if (name == null) return;
         if (name.Length > 80 || name.Any(char.IsControl) || _library.Profiles.Any(p =>
@@ -225,7 +225,7 @@ public partial class KeyboardMappingWindow
             menu.Items.Add(MenuEntry(L.Get("MappingDelete"), () =>
             {
                 if (!AppPromptWindow.ConfirmDestructive(L.Get("MappingLibrary"), L.Format("MappingDeleteProfile", profile.Name),
-                    L.Get("MappingDelete"), this)) return;
+                    L.Get("MappingDelete"), DialogOwner)) return;
                 ChangeLibrary(lib =>
                 {
                     lib.Profiles.RemoveAll(item => item.Id == profile.Id);
@@ -240,7 +240,7 @@ public partial class KeyboardMappingWindow
     private void ImportProfiles(object sender, RoutedEventArgs e)
     {
         var open = new OpenFileDialog { Title = L.Get("FlowImport"), Filter = JsonFilter, Multiselect = true };
-        if (open.ShowDialog(this) != true) return;
+        if (open.ShowDialog(DialogOwner) != true) return;
         try
         {
             var items = open.FileNames.SelectMany(path => ProfileStore.Parse(File.ReadAllText(path))).ToList();
@@ -257,7 +257,7 @@ public partial class KeyboardMappingWindow
     {
         string name = profile == null ? "Mirract-keyboard" : string.Join("_", profile.Name.Split(Path.GetInvalidFileNameChars()));
         var save = new SaveFileDialog { Title = L.Get("FlowExport"), Filter = JsonFilter, FileName = name + ".json" };
-        if (save.ShowDialog(this) != true) return;
+        if (save.ShowDialog(DialogOwner) != true) return;
         try
         {
             if (string.Equals(_legacyPath, save.FileName, StringComparison.OrdinalIgnoreCase) ||

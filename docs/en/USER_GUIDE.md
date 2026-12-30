@@ -145,7 +145,13 @@ If the phone appears in the list but you cannot select it, keep the pairing wind
 
 ### Keyboard mapping
 
-Open **Settings → Control → Manage keyboard mappings**. Choose **Add mapping** under **Touch mappings**. Use the location icon beside a binding to select its marker in **Key markers**.
+Open **Settings → Control → Manage keyboard mappings**. The editor replaces the settings panel on the right, leaving the preview in place. Without a mirror, the preview becomes a practice canvas. Practice edits the current profile, so make a copy first to keep the original.
+
+1. Click an empty spot in the preview, then press and release a key to bind a tap.
+2. Drag a path, then press a key to bind a swipe. Press Esc after releasing the mouse to cancel key capture.
+3. Select a key in the preview or list to rebind, edit, style or delete it. Drag a marker to move its touch target. Ctrl+Z undoes a move.
+4. Choose **Add gesture** for a long press, hold until release, double tap or directional swipe. Set the target in the preview and confirm.
+5. Review the keys, turn on **Enable** and click **Finish editing**. With USB or wireless touch control ready, click the preview to use your keys. Mapping is off by default.
 
 #### Key profiles
 
@@ -153,19 +159,13 @@ Click the current profile name or press Ctrl+F to search by name, key or marker 
 
 #### Key markers
 
-1. Choose a mirror or **Practice offline**. Practice edits the current profile. Save a copy first if you want to keep the original. The independent mirror menu and optional toolbar action open this tab directly.
-2. Click a circle, rectangle or joystick to add a visual guide. Drag to move, scroll to resize and double-click to edit. Select **Bind key** to use the current position in a new touch mapping. Swipes still need a full gesture.
-3. Bound markers show their physical keys. Moving them updates the touch location. Ctrl+Z undoes the move. Use **Edit binding** to change the key. Remove bindings in **Touch mappings**.
-4. Choose **Finish editing** to pass clicks through, or minimize the window to keep the overlay visible. W/A/S/D adjust position, Q/E adjust opacity and Ctrl+C and Ctrl+V copy a visual marker. Choose **Shortcuts** to change the editor keys.
+Click the circle, rectangle or joystick icon to add a visual guide. Select **Bind key** to use its position for a tap. Scroll to resize and double-click to edit the style. W/A/S/D adjust position, Q/E adjust opacity and Ctrl+C and Ctrl+V copy a visual guide. Click the keyboard icon to change these shortcuts.
+
+The independent mirror menu and optional preview toolbar action open the same editor. With multiple mirrors, check which preview is selected. Finish editing to restore normal mouse input.
 
 Profiles save with Mirract settings. Existing marker layouts are read on first use and the original file is preserved. Key profiles and automation workflows are stored separately.
 
 ### Key mapping
-
-1. Select a device with a ready USB or Wi-Fi touch session.
-2. Under **Manage keyboard mappings → Touch mappings**, add a mapping and press and release the desired physical key.
-3. Choose tap, long press, hold until release, double tap, or swipe. Set the target or record the gesture in the existing preview, then click **Finish**.
-4. Enable key mapping and focus the preview to use the binding. Use the list to edit, disable, or remove individual bindings.
 
 Mappings pause while editing, entering text, or switching devices. Mappings, the mouse, and the touchscreen share five touch contacts. Suppressing a mapped key's normal Windows action is optional.
 

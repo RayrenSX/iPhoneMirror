@@ -101,7 +101,8 @@ internal sealed class KeyboardMappingWizardState : INotifyPropertyChanged
     {
         // Copy geometry only: an asynchronous pick cannot overwrite the key or parameters.
         _draft = _draft with { X = result.X, Y = result.Y, EndX = result.EndX, EndY = result.EndY,
-            DeviceCoordinates = result.DeviceCoordinates, DurationMs = IsSwipe ? result.DurationMs : _draft.DurationMs };
+            DeviceCoordinates = result.DeviceCoordinates, Distance = result.Distance,
+            DurationMs = IsSwipe ? result.DurationMs : _draft.DurationMs };
         HasPosition = true;
         InvalidateFrom(MappingWizardStep.Position);
         Notify();
