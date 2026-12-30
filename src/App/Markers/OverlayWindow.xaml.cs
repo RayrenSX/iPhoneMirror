@@ -195,6 +195,12 @@ internal partial class OverlayWindow : Window
                 break;
             default: return false;
         }
+        if (m.GameTarget != null)
+        {
+            // Game centers use integer percentage steps in the input controller.
+            if (x != m.XRatio) x = m.XRatio + Math.Sign(x - m.XRatio) * .01f;
+            if (y != m.YRatio) y = m.YRatio + Math.Sign(y - m.YRatio) * .01f;
+        }
         if (x == m.XRatio && y == m.YRatio && opacity == m.Opacity) return true;
         if (!repeat || _lastAction != action) PushUndo();
         ResetWheel(); _lastAction = action; _lastDown = null;
@@ -254,6 +260,8 @@ internal partial class OverlayWindow : Window
         if (!CanEditSelection || _clipboard == null) return false;
         Marker copy = _clipboard.Copy();
         copy.Id = Guid.NewGuid().ToString();
+        copy.BindingId = null;
+        copy.GameTarget = null;
         _lastDown = null; ResetWheel(); PushUndo();
         _markers.Add(copy);
         SelectMarker(copy.Id);
@@ -264,7 +272,7 @@ internal partial class OverlayWindow : Window
     public bool DeleteSelected()
     {
         var marker = _markers.FirstOrDefault(item => item.Id == _selectedMarkerId);
-        if (marker is null) return false;
+        if (marker is null || marker.Linked) return false;
         PushUndo();
         _markers.Remove(marker);
         _lastDown = null;
@@ -273,6 +281,8 @@ internal partial class OverlayWindow : Window
         MarkerDeleted?.Invoke();
         return true;
     }
+
+    internal bool CanUndo => _undo.Count > 0;
 
     public void Undo()
     {
@@ -404,7 +414,20 @@ internal partial class OverlayWindow : Window
 
     internal void AddAtCenter()
     {
-        if (CanEditSelection) AddMarker(new Point(Surface.ActualWidth / 2, Surface.ActualHeight / 2));
+        if (!CanEditSelection) return;
+        // Prefer the center, then nearby empty slots. Pasting deliberately keeps
+        // the original position, but each shape button should create a visible item.
+        var center = new Point(Surface.ActualWidth / 2, Surface.ActualHeight / 2);
+        foreach (var row in new[] { 0, -1, 1 })
+        foreach (var column in new[] { 0, -1, 1, -2, 2 })
+        {
+            var point = new Point(center.X + column * Surface.ActualWidth * .19,
+                center.Y + row * Surface.ActualHeight * .28);
+            if (HitTest(point) != null) continue;
+            AddMarker(point);
+            return;
+        }
+        AddMarker(center);
     }
 
     private void AddMarker(Point point)
@@ -515,7 +538,7 @@ internal partial class OverlayWindow : Window
         var height = Math.Max(1, Surface.ActualHeight);
         // The selected marker's × is drawn last and must also win hit testing at overlaps.
         if (!_passThrough && _selectedMarkerId != null && _markers.FirstOrDefault(m => m.Id == _selectedMarkerId) is { } selected &&
-            Distance(point, DeleteHandle(selected, width, height)) <= 10) return new Hit(selected, HandleKind.Delete);
+            !selected.Linked && Distance(point, DeleteHandle(selected, width, height)) <= 10) return new Hit(selected, HandleKind.Delete);
         foreach (var marker in _markers.AsEnumerable().Reverse())
         {
             if (!_passThrough && _preview == null && marker.Id == _selectedMarkerId)
@@ -558,82 +581,13 @@ internal partial class OverlayWindow : Window
         foreach (var stored in _markers)
         {
             var marker = _preview?.Id == stored.Id ? _preview : stored;
-            var color = ParseColor(marker.ColorHex);
-            var alpha = Math.Clamp(marker.Opacity * totalOpacity, 0f, 1f);
-            var stroke = new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * alpha), color.R, color.G, color.B));
-            var fill = new SolidColorBrush(Color.FromArgb((byte)Math.Round(42 * alpha), color.R, color.G, color.B));
-            var cx = marker.XRatio * width;
-            var cy = marker.YRatio * height;
-            var w = marker.WRatio * width;
-            var h = marker.HRatio * height;
-            var thickness = Math.Clamp(marker.StrokeWidthDp, 1f, 6f);
-
-            if (marker.Type == MarkerType.RECT)
-            {
-                AddShape(new Rectangle
-                {
-                    Width = w,
-                    Height = h,
-                    RadiusX = Math.Clamp(marker.CornerRadiusRatio ?? 0, 0f, .5f) * Math.Min(w, h),
-                    RadiusY = Math.Clamp(marker.CornerRadiusRatio ?? 0, 0f, .5f) * Math.Min(w, h),
-                    Fill = fill,
-                    Stroke = stroke,
-                    StrokeThickness = thickness,
-                    StrokeDashArray = marker.StrokeStyle == MarkerStrokeStyle.SOLID ? null : new DoubleCollection { marker.DashStyle.DashLengthDp / thickness, marker.DashStyle.GapLengthDp / thickness }
-                }, cx - w / 2, cy - h / 2);
-            }
-            else
-            {
-                var diameter = w;
-                AddShape(new Ellipse
-                {
-                    Width = diameter,
-                    Height = diameter,
-                    Fill = fill,
-                    Stroke = stroke,
-                    StrokeThickness = thickness,
-                    StrokeDashArray = marker.StrokeStyle == MarkerStrokeStyle.SOLID ? null : new DoubleCollection { marker.DashStyle.DashLengthDp / thickness, marker.DashStyle.GapLengthDp / thickness }
-                }, cx - diameter / 2, cy - diameter / 2);
-                if (marker.Type == MarkerType.JOYSTICK)
-                {
-                    var innerDiameter = diameter * Math.Clamp(marker.InnerRatio ?? 0.45f, 0.05f, 0.9f);
-                    var innerCx = cx + (marker.InnerOffsetXRatio ?? 0f) * width;
-                    var innerCy = cy + (marker.InnerOffsetYRatio ?? 0f) * height;
-                    AddShape(new Ellipse
-                    {
-                        Width = innerDiameter,
-                        Height = innerDiameter,
-                        Fill = new SolidColorBrush(Color.FromArgb((byte)Math.Round(75 * alpha), color.R, color.G, color.B)),
-                        Stroke = stroke,
-                        StrokeThickness = thickness,
-                        StrokeDashArray = marker.StrokeStyle == MarkerStrokeStyle.SOLID ? null : new DoubleCollection { marker.DashStyle.DashLengthDp / thickness, marker.DashStyle.GapLengthDp / thickness }
-                    }, innerCx - innerDiameter / 2, innerCy - innerDiameter / 2);
-                }
-            }
-
-            if (!string.IsNullOrWhiteSpace(marker.Label))
-            {
-                var label = new TextBlock
-                {
-                    Text = marker.Label,
-                    Width = Math.Max(w, 48),
-                    Height = 22,
-                    FontSize = Math.Clamp(w / Math.Max(marker.Label.Length, 1) * 1.8, 10, 13),
-                    Foreground = Brushes.White,
-                    Opacity = alpha,
-                    TextAlignment = TextAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    IsHitTestVisible = false
-                };
-                AddShape(label, cx - label.Width / 2, cy - label.Height / 2);
-            }
+            var stroke = MarkerDrawing.Draw(Surface, marker, width, height, totalOpacity);
 
             if (!_passThrough && _preview == null && marker.Id == _selectedMarkerId)
             {
                 foreach (var handle in ResizeHandles(marker, width, height))
                     AddHandle(handle.Point, stroke);
-                deletePoint = DeleteHandle(marker, width, height);
+                if (!marker.Linked) deletePoint = DeleteHandle(marker, width, height);
             }
         }
         if (deletePoint is { } point) AddDeleteHandle(point);
@@ -689,11 +643,5 @@ internal partial class OverlayWindow : Window
             (new Point(l, t), HandleKind.TopLeft), (new Point(r, t), HandleKind.TopRight),
             (new Point(l, b), HandleKind.BottomLeft), (new Point(r, b), HandleKind.BottomRight)
         ];
-    }
-
-    private static Color ParseColor(string hex)
-    {
-        try { return (Color)ColorConverter.ConvertFromString(hex); }
-        catch { return Color.FromRgb(0x61, 0xFA, 0x7A); }
     }
 }

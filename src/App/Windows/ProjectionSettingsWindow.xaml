@@ -422,12 +422,8 @@
                 <Border Margin="0,12,0,0">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource MappingTitle}" Style="{StaticResource ControlSectionTitle}"/>
-                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource MappingDescription}"
-                            TextWrapping="Wrap"
-                            Margin="0,6,0,0"
-                            Foreground="{DynamicResource MutedTextBrush}"
-                            FontSize="{DynamicResource CaptionFontSize}"/>
-                        <Button Command="{Binding ManageKeyboardMappingCommand}"
+                        <TextBlock Text="{DynamicResource MappingDescription}" Style="{StaticResource SettingsDescription}"/>
+                        <Button x:Name="OpenKeyboardMappingButton" Command="{Binding ManageKeyboardMappingCommand}"
                             Style="{StaticResource SettingsActionButton}"
                             Margin="0,10,0,0"
                             AutomationProperties.AutomationId="OpenKeyboardMappingButton">
@@ -445,20 +441,6 @@
                             Margin="0,6,0,0"
                             Foreground="{DynamicResource MutedTextBrush}"
                             FontSize="{DynamicResource CaptionFontSize}"/>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource ControlSectionCard}">
-                    <StackPanel>
-                        <TextBlock Text="{DynamicResource MarkerTitle}" Style="{StaticResource ControlSectionTitle}"/>
-                        <TextBlock x:Name="MarkerDescription" Text="{DynamicResource MarkerDescription}" Style="{StaticResource SettingsDescription}"/>
-                        <Button x:Name="OpenMarkersButton" Command="{Binding OpenMarkersCommand}"
-                                Style="{StaticResource SettingsActionButton}" Margin="0,10,0,0"
-                                AutomationProperties.AutomationId="OpenMarkersButton">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="Edit20" Style="{StaticResource ButtonSymbolIcon}" Margin="0,0,8,0"/>
-                                <TextBlock Text="{DynamicResource MarkerOpen}"/>
-                            </StackPanel>
-                        </Button>
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource ControlSectionCard}">

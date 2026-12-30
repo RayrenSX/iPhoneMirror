@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using IPhoneMirror.App.Services;
 
 using L = IPhoneMirror.App.Localization.LocalizationService;
 
@@ -31,6 +32,9 @@ internal sealed class DashStyleData
 internal sealed class Marker
 {
     public string Id { get; set; } = Guid.NewGuid().ToString();
+    public Guid? BindingId { get; set; }
+    public string? GameTarget { get; set; }
+    [JsonIgnore] internal bool Linked => BindingId != null || GameTarget != null;
     public MarkerType Type { get; set; } = MarkerType.CIRCLE;
     public string Label { get; set; } = L.Get("MarkerDefault");
     public float XRatio { get; set; } = 0.5f;
@@ -51,6 +55,8 @@ internal sealed class Marker
     public Marker Copy() => new()
     {
         Id = Id,
+        BindingId = BindingId,
+        GameTarget = GameTarget,
         Type = Type,
         Label = Label,
         XRatio = XRatio,
@@ -96,6 +102,9 @@ internal sealed class GameProfile
 {
     public string Id { get; set; } = Guid.NewGuid().ToString();
     public string Name { get; set; } = L.Get("MarkerLayout");
+    public bool UseMarkerStyles { get; set; }
+    public bool ShowMarkers { get; set; } = true;
+    public MappingSnapshot? Controls { get; set; }
     public string PackageName { get; set; } = "";
     public int ReferenceWidthPx { get; set; }
     public int ReferenceHeightPx { get; set; }
@@ -108,6 +117,9 @@ internal sealed class GameProfile
     {
         Id = Id,
         Name = Name,
+        UseMarkerStyles = UseMarkerStyles,
+        ShowMarkers = ShowMarkers,
+        Controls = Controls?.Copy(),
         PackageName = PackageName,
         ReferenceWidthPx = ReferenceWidthPx,
         ReferenceHeightPx = ReferenceHeightPx,

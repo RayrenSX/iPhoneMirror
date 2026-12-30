@@ -6,14 +6,14 @@ using System.Windows.Input;
 using L = IPhoneMirror.App.Localization.LocalizationService;
 namespace IPhoneMirror.App.Markers;
 
-internal partial class MarkerWindow
+internal partial class MarkerPanel
 {
     // Routed keys only: no keyboard hook, polling or system-wide shortcut registration.
     private void HandleEditKey(object sender, KeyEventArgs e)
     {
         if (e.Handled || _loading || _editing || _closing || _library.Locked || !IsEnabled ||
             e.OriginalSource is TextBoxBase or PasswordBox or ComboBox || Keyboard.FocusedElement is TextBoxBase or PasswordBox ||
-            TargetWindowBox.IsDropDownOpen || ProfileBox.IsDropDownOpen || MarkerTypeBox.IsDropDownOpen) return;
+            TargetWindowBox.IsDropDownOpen) return;
         if (EditCommand(e.Key, Keyboard.Modifiers, e.IsRepeat)) { e.Handled = true; return; }
         if (Keyboard.Modifiers != ModifierKeys.None) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
@@ -42,7 +42,7 @@ internal partial class MarkerWindow
         if (key == Key.Return && modifiers == ModifierKeys.None &&
             _overlay.Markers.FirstOrDefault(m => m.Id == _overlay.SelectedMarkerId) is { } selected)
         {
-            if (!repeat) BeginRename(selected);
+            if (!repeat && !selected.Linked) BeginRename(selected);
             return true;
         }
         return false;
@@ -53,7 +53,7 @@ internal partial class MarkerWindow
         _editing = true;
         try
         {
-            var dialog = new ShortcutWindow(_library.Shortcuts) { Owner = this };
+            var dialog = new ShortcutWindow(_library.Shortcuts) { Owner = _host };
             if (dialog.ShowDialog() != true) return;
             _library.Shortcuts = dialog.Result;
             RefreshShortcutHelp();
@@ -62,10 +62,12 @@ internal partial class MarkerWindow
         finally { _editing = false; }
     }
 
+    internal string ShortcutHelp { get; private set; } = "";
+
     private void RefreshShortcutHelp()
     {
         var b = _library.Shortcuts;
-        ShortcutHelp.Text = L.Format("MarkerShortcutHelp",
+        ShortcutHelp = L.Format("MarkerShortcutHelp",
             string.Join(" / ", ShortcutBindings.Actions.Take(4).Select(a => ShortcutBindings.Label(b[a]))),
             ShortcutBindings.Label(b.Increase), ShortcutBindings.Label(b.Decrease), ShortcutBindings.Label(b.Delete));
     }

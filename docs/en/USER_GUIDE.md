@@ -143,21 +143,27 @@ On iPhone, enable **Settings → Accessibility → Touch → AssistiveTouch**. Y
 
 If the phone appears in the list but you cannot select it, keep the pairing window open. The list updates when the phone subscribes to the PC’s HID service. You can also select **Refresh devices**. Check the device ID and connection time before confirming. Other Bluetooth accessories connected only to Windows stay unavailable. If a bound phone disconnects, Mirract waits for the same device to reconnect.
 
-### Key markers
+### Keyboard mapping
 
-Open **Settings → Control → Key markers → Open key markers**, right-click an independent mirror and choose **Key markers**, or add the action to your custom toolbar. Markers are local visual guides. They send no input to the phone and work without a control connection.
+Open **Settings → Control → Manage keyboard mappings**. Choose **Add mapping** under **Touch mappings**. Use the location icon beside a binding to select its marker in **Key markers**.
 
-1. Choose the target preview or select **Practice offline**. Practice edits the current layout, so duplicate it first to keep the original.
-2. Turn on **Edit markers** and choose a circle, rectangle or joystick. Double-click empty space to add a marker. Drag to move, scroll to resize and double-click to edit the label or style. Close to keep changes or press Esc to cancel.
-3. Select a marker and use W/A/S/D to move it, Q/E to adjust opacity, Enter to rename and Delete to remove. Ctrl+C and Ctrl+V paste a copy in place. Ctrl+Z undoes an edit. Change single-key bindings under **Shortcuts**.
-4. Turn off editing to pass clicks through, or turn off **Show markers** to hide them. Returning from practice turns off editing. With editing off, hold Alt and drag an independent mirror to move it without disconnecting control.
+#### Key profiles
 
-Layouts save automatically in %LOCALAPPDATA%\iPhoneMirror\Markers\profiles.json. Export one layout or all layouts. Importing JSON adds layouts and preserves local shortcuts. If another program changes the file, export all layouts before reopening.
+Click the current profile name or press Ctrl+F to search by name, key or marker label. Create a blank profile or use **…** to save a copy, rename, export or delete. Esc clears the search and then returns to the editor. Each profile includes touch actions, WASD and mouse look settings, and marker styles. Switching pauses input until you enable mapping again. JSON imports append profiles without changing the active profile or local editor shortcuts.
+
+#### Key markers
+
+1. Choose a mirror or **Practice offline**. Practice edits the current profile. Save a copy first if you want to keep the original. The independent mirror menu and optional toolbar action open this tab directly.
+2. Click a circle, rectangle or joystick to add a visual guide. Drag to move, scroll to resize and double-click to edit. Select **Bind key** to use the current position in a new touch mapping. Swipes still need a full gesture.
+3. Bound markers show their physical keys. Moving them updates the touch location. Ctrl+Z undoes the move. Use **Edit binding** to change the key. Remove bindings in **Touch mappings**.
+4. Choose **Finish editing** to pass clicks through, or minimize the window to keep the overlay visible. W/A/S/D adjust position, Q/E adjust opacity and Ctrl+C and Ctrl+V copy a visual marker. Choose **Shortcuts** to change the editor keys.
+
+Profiles save with Mirract settings. Existing marker layouts are read on first use and the original file is preserved. Key profiles and automation workflows are stored separately.
 
 ### Key mapping
 
 1. Select a device with a ready USB or Wi-Fi touch session.
-2. Under **Settings → Control → Keyboard mapping**, add a mapping and press and release the desired physical key.
+2. Under **Manage keyboard mappings → Touch mappings**, add a mapping and press and release the desired physical key.
 3. Choose tap, long press, hold until release, double tap, or swipe. Set the target or record the gesture in the existing preview, then click **Finish**.
 4. Enable key mapping and focus the preview to use the binding. Use the list to edit, disable, or remove individual bindings.
 

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Services;
+using IPhoneMirror.App.Markers;
 
 namespace IPhoneMirror.App.Windows;
 
@@ -20,15 +21,20 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
     private readonly Func<MappingPreviewSurface?>? _previewSurface;
     private KeyboardMappingEditorWindow? _editor;
     private bool _pickingGame;
-    internal bool IsEditing => _editor is not null || _pickingGame;
-    private string _statusKey = "MappingOff";
+    private readonly Func<KeyboardMappingWindow, MarkerPanel>? _markerFactory;
+    private readonly Func<string?>? _markerDevice;
+    private MarkerPanel? _markers;
+    internal bool HasMappingEditor => _editor != null || _pickingGame;
+    internal bool IsEditing => _editor is not null || _pickingGame || _markers?.IsEditingMarkers == true;
     public ObservableCollection<KeyboardMappingRow> Rows { get; } = [];
     internal KeyboardMappingWindow(KeyboardMappingSettings settings,
         Func<KeyboardMappingSettings, string?> apply, Func<MappedKey, string?> conflict,
         Func<Action<MappedKey>, string?> beginCapture, Action endCapture, Func<string> runtimeStatus,
         Func<string?>? targetName = null,
         Func<KeyboardMappingEntry, Action<KeyboardMappingEntry?>, string?>? beginPick = null, Action? cancelPick = null,
-        Func<MappingPreviewSurface?>? previewSurface = null)
+        Func<MappingPreviewSurface?>? previewSurface = null,
+        Func<KeyboardMappingWindow, MarkerPanel>? markerFactory = null, Func<string?>? markerDevice = null,
+        string? profileDirectory = null, Func<KeyboardMappingSettings, string?>? saveVisuals = null)
     {
         _settings = settings.Clone();
         (_apply, _conflict, _beginCapture, _endCapture, _runtimeStatus) =
@@ -37,17 +43,60 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         _beginPick = beginPick;
         _cancelPick = cancelPick;
         _previewSurface = previewSurface;
+        _markerFactory = markerFactory;
+        _markerDevice = markerDevice;
         InitializeComponent();
         DataContext = this;
+        _saveVisuals = saveVisuals ?? apply;
+        LoadProfiles(profileDirectory);
+        PreviewKeyDown += LibraryKeys;
         Closing += (_, e) => { if (!e.Cancel) e.Cancel = !TryCloseEditor(Close); };
         Refresh();
         LocalizationService.RefreshWhenLanguageChanges(this, Refresh);
     }
 
+    internal void ShowManager()
+    {
+        if (_pickingGame || _editor is { IsVisible: false }) return;
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (_editor != null) _editor.Activate();
+        else Activate();
+    }
+
+    private MarkerPanel Markers => _markers ??= _markerFactory?.Invoke(this)
+        ?? new MarkerPanel(this, () => [], _ => null);
+
+    internal void OpenMarkers(string? device, bool independent)
+    {
+        if (_editor != null || _pickingGame || !((FrameworkElement)Content).IsEnabled) { ShowManager(); return; }
+        SetLibraryPage(false);
+        ShowManager();
+        MarkersTab.Content ??= Markers;
+        Markers.OpenFor(device, independent);
+        MarkersTab.IsSelected = true;
+    }
+
+    private void OnMappingTabChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (e.OriginalSource != MappingTabs || MarkersTab == null) return;
+        if (MarkersTab.IsSelected)
+        {
+            if (MarkersTab.Content == null)
+            {
+                MarkersTab.Content = Markers;
+                Markers.OpenFor(_markerDevice?.Invoke(), independent: false);
+            }
+        }
+        else _markers?.LeaveTab();
+    }
+
     internal void SetRuntimeStatus(string key)
     {
-        _statusKey = key;
-        RuntimeStatus.Text = _targetName() is { Length: > 0 } name
+        var target = _targetName();
+        if (key == "MappingOff" && !_settings.HasActiveMappings)
+            RuntimeStatus.Text = target ?? "";
+        else RuntimeStatus.Text = target is { Length: > 0 } name
             ? LocalizationService.Format("MappingTargetStatus", name, LocalizationService.Get(key))
             : LocalizationService.Get(key);
     }
@@ -55,6 +104,7 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
     private void Refresh()
     {
         ErrorText.Text = LocalizationService.RefreshText(ErrorText.Text);
+        RefreshProfileHeader();
         EnabledBox.IsChecked = _settings.Enabled;
         SuppressBox.IsChecked = _settings.SuppressOriginalKey;
         var game = _settings.Game;
@@ -67,7 +117,9 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
             : "";
         InvertBox.IsChecked = game.InvertY;
         StickCenter.Text = $"X {game.StickX}%    Y {game.StickY}%";
+        System.Windows.Automation.AutomationProperties.SetItemStatus(PickStick, StickCenter.Text);
         LookCenter.Text = $"X {game.LookX}%    Y {game.LookY}%";
+        System.Windows.Automation.AutomationProperties.SetItemStatus(PickLook, LookCenter.Text);
         StickSlider.Value = game.StickRadius;
         LookSlider.Value = game.LookSpeed;
         StickValue.Text = $"{game.StickRadius}%";
@@ -80,11 +132,11 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
 
     private string? Save(KeyboardMappingSettings next, string eventName)
     {
-        var error = _apply(next);
+        var error = Commit(next, _library, visualOnly: false);
         ErrorText.Text = error ?? string.Empty;
         if (error is null)
         {
-            _settings = next.Clone();
+            _markers?.RefreshBindings();
             DiagnosticLogger.ReverseControl("keyboard_mapping", eventName, ("count", next.Mappings.Count));
         }
         Refresh();
@@ -204,6 +256,13 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
     {
         if ((sender as FrameworkElement)?.DataContext is KeyboardMappingRow row) Edit(row.Entry);
     }
+    private void LocateMarker(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not KeyboardMappingRow row) return;
+        MarkersTab.IsSelected = true;
+        Markers.SelectBinding(row.Entry.Id);
+    }
+
     private void OnDeleteClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not KeyboardMappingRow row) return;
@@ -214,19 +273,37 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         next.Mappings.RemoveAll(entry => entry.Id == row.Entry.Id);
         Save(next, "mapping_deleted");
     }
-    private void Edit(KeyboardMappingEntry? entry)
+    private void Edit(KeyboardMappingEntry? entry) => OpenMappingEditor(entry, null);
+
+    private void OpenMappingEditor(KeyboardMappingEntry? entry, Marker? marker)
     {
         if (_editor is not null) { _editor.Activate(); return; }
         var editor = new KeyboardMappingEditorWindow(entry, _settings.Mappings, _conflict,
             _beginCapture, _endCapture, (edited, replacedId) =>
             {
                 var next = _settings.Clone();
-                next.Mappings.RemoveAll(m => m.Id == edited.Id || m.Id == replacedId);
-                next.Mappings.Add(edited);
-                return Save(next, _settings.Mappings.Any(m => m.Id == edited.Id) ? "mapping_edited" : "mapping_created");
+                next.Mappings.RemoveAll(m => m.Id == replacedId);
+                int index = next.Mappings.FindIndex(m => m.Id == edited.Id);
+                if (index >= 0) next.Mappings[index] = edited;
+                else next.Mappings.Add(edited);
+                if (marker == null || edited.Id != entry?.Id)
+                    return Save(next, index >= 0 ? "mapping_edited" : "mapping_created");
+                var previous = marker.BindingId;
+                marker.BindingId = edited.Id;
+                var error = Save(next, "mapping_marker_bound");
+                if (error != null) marker.BindingId = previous;
+                return error;
             }, BeginPick, _cancelPick, _previewSurface) { Owner = this };
+        if (marker != null) editor.Wizard.SetPosition(entry!);
         _editor = editor;
-        editor.Closed += (_, _) => { _editor = null; _endCapture(); _cancelPick?.Invoke(); };
+        MappingTabs.IsEnabled = ProfileButton.IsEnabled = HelpButton.IsEnabled = false;
+        editor.Closed += (_, _) =>
+        {
+            MappingTabs.IsEnabled = ProfileButton.IsEnabled = HelpButton.IsEnabled = true;
+            _editor = null;
+            _endCapture();
+            _cancelPick?.Invoke();
+        };
         editor.Show();
     }
 
@@ -265,6 +342,13 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
     }
     internal bool TryCloseEditor(Action resumeClose)
     {
+        if (_markers?.CanClose() == false)
+        {
+            SetLibraryPage(false);
+            MarkersTab.IsSelected = true;
+            ShowManager();
+            return false;
+        }
         if (_pickingGame)
         {
             _pickingGame = false;
@@ -282,6 +366,14 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         });
         return false;
     }
+    private void OnHelpClick(object sender, RoutedEventArgs e)
+    {
+        var sections = MarkersTab.IsSelected
+            ? new[] { LocalizationService.Get("MarkerDescription"), LocalizationService.Get("MarkerEditHelp"), Markers.ShortcutHelp }
+            : new[] { LocalizationService.Get("MappingGlobalHelp"), LocalizationService.Get("MappingAutoSave"), LocalizationService.Get("MappingGameGuide") };
+        AppPromptWindow.Inform(LocalizationService.Get("MappingGuide"), string.Join("\n\n", sections), this);
+    }
+
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 }
 

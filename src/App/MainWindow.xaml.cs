@@ -3185,11 +3185,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Action resumeClose = _exitRequested ? ExitApplication : Close;
         if (Application.Current is not App { IsSystemSessionEnding: true } &&
             _mappingWindow?.TryCloseEditor(resumeClose) == false) return;
-        if (_markerWindow is { } markers)
-        {
-            markers.Close();
-            if (_markerWindow != null) return;
-        }
         _viewModel.MarkersRequested -= ShowMarkers;
         _secondaryMirrors.MarkersRequested -= ShowIndependentMarkers;
         _shutdownStarted = true;

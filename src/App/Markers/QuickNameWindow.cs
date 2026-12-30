@@ -44,7 +44,7 @@ internal sealed class QuickNameWindow : Window
     }
 }
 
-internal partial class MarkerWindow
+internal partial class MarkerPanel
 {
     private QuickNameWindow? _rename;
     private void BeginRename(Marker original)
@@ -52,14 +52,14 @@ internal partial class MarkerWindow
         var before = original.Copy();
         var dialog = new QuickNameWindow(before.Label);
         bool fromCanvas = _overlay.IsActive;
-        if (WindowState != WindowState.Minimized) dialog.Owner = this;
+        if (_host.WindowState != WindowState.Minimized) dialog.Owner = _host;
         if (_overlay.CurrentBounds is { } area)
         {
             dialog.WindowStartupLocation = WindowStartupLocation.Manual;
             dialog.Loaded += (_, _) => WindowInterop.PlaceEditor(new WindowInteropHelper(dialog).Handle, area, before);
         }
         else dialog.WindowStartupLocation = dialog.Owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner;
-        _editing = true; _rename = dialog; var panel = (FrameworkElement)Content; panel.IsEnabled = false;
+        _editing = true; _rename = dialog; var panel = (FrameworkElement)_host.Content; panel.IsEnabled = false;
         void Finish()
         {
             if (_rename != dialog) return;

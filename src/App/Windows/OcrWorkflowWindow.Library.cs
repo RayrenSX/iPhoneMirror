@@ -6,6 +6,8 @@ using System.Windows.Input;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Services;
 
+using static IPhoneMirror.App.Windows.ProfileLibraryActions;
+
 namespace IPhoneMirror.App.Windows;
 
 internal partial class OcrWorkflowWindow
@@ -96,18 +98,6 @@ internal partial class OcrWorkflowWindow
         var changed = HasChanges();
         ProfileLabel.Text = changed ? $"{L("FlowUnsaved")} · {title}" : title;
         ProfileLabel.ToolTip = ProfileLabel.Text;
-    }
-
-    private static ContextMenu MakeMenu(FrameworkElement anchor) => new()
-    {
-        PlacementTarget = anchor, Placement = PlacementMode.Bottom, MaxHeight = Math.Max(180, SystemParameters.WorkArea.Height / 2)
-    };
-
-    private static MenuItem MenuEntry(string title, Action? select = null)
-    {
-        var item = new MenuItem { Header = title };
-        if (select != null) item.Click += (_, _) => select();
-        return item;
     }
 
     private void HotkeyFocusChanged(object sender, KeyboardFocusChangedEventArgs e)

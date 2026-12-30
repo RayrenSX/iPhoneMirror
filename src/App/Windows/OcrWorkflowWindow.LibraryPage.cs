@@ -3,6 +3,8 @@ using System.Windows.Controls;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Services;
 
+using static IPhoneMirror.App.Windows.ProfileLibraryActions;
+
 namespace IPhoneMirror.App.Windows;
 
 internal partial class OcrWorkflowWindow
@@ -12,6 +14,7 @@ internal partial class OcrWorkflowWindow
         public Visibility ShortcutVisibility => ShowShortcut ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    internal TextBox LibrarySearch => LibraryFilter.Input;
     private bool _inLibrary;
     private bool _loadFailed;
 
@@ -81,9 +84,7 @@ internal partial class OcrWorkflowWindow
             var target = _fixedDevice != null ? DeviceName(_fixedDevice) : profile.Targets.Length == 0
                 ? L("FlowCurrentDevice") : string.Join(" · ", profile.Targets.Select(DeviceName));
             var shortcut = _fixedDevice == null && profile.Hotkey.Length > 0;
-            if (!profile.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) &&
-                !target.Contains(query, StringComparison.CurrentCultureIgnoreCase) &&
-                !(shortcut && profile.Hotkey.Contains(query, StringComparison.OrdinalIgnoreCase))) continue;
+            if (!Matches(query, profile.Name, target, shortcut ? profile.Hotkey : "")) continue;
             rows.Add(new(profile, LocalizationService.Format("FlowRowDetails", profile.Plan.Steps.Length, target), shortcut));
         }
         LibraryItems.ItemsSource = rows;
@@ -93,8 +94,6 @@ internal partial class OcrWorkflowWindow
         EmptyHelpPanel.Visibility = !_loadFailed && _saved.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         DraftBar.Visibility = HasChanges() ? Visibility.Visible : Visibility.Collapsed;
         DraftTitle.Text = ProfileLabel.Text;
-        SearchPlaceholder.Visibility = LibrarySearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ClearSearchButton.Visibility = LibrarySearch.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void FilterLibrary(object sender, TextChangedEventArgs e)

@@ -490,7 +490,8 @@ internal static partial class Program
             vm.ManageKeyboardMappingCommand.Execute(null);
             var manager = app.Windows.OfType<KeyboardMappingWindow>().Single();
             MappingAssert(manager.IsVisible, "Settings command did not open mapping management.");
-            manager.Dispatcher.BeginInvoke(() =>
+            manager.AddMappingButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
             {
                 var editor = app.Windows.OfType<KeyboardMappingEditorWindow>().Single();
                 if (!editor.Wizard.Capturing)
@@ -512,9 +513,13 @@ internal static partial class Program
                         "Captured key release was not paired.");
                 }
                 finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(data); }
-                AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
-                MappingAssert(((Button)editor.FindName("CaptureButton")).Content.ToString()!.Contains("J"),
-                    "Native key data did not update the editor.");
+                var button = (Button)editor.FindName("CaptureButton");
+                var delivery = Stopwatch.StartNew();
+                while (editor.Wizard.Capturing && delivery.Elapsed < TimeSpan.FromSeconds(2))
+                    AdvanceDispatcher(TimeSpan.FromMilliseconds(16));
+                DrainDispatcher();
+                MappingAssert(editor.Wizard.Draft.Key == MappingTestKey && Equals(button.Content, KeyboardMappingKeys.Display(MappingTestKey)),
+                    $"Native key did not reach editor. Capturing={editor.Wizard.Capturing}, key={editor.Wizard.Draft.Key}, text={button.Content}.");
                 // Transport-free test of saving a confirmed position. Real
                 // overlay mouse selection is covered by the interaction probe.
                 KeyboardCall(editor, "LoadEntry", MappingEntry());
@@ -522,8 +527,7 @@ internal static partial class Program
                 // is covered separately with a deterministic frame provider.
                 while (editor.Wizard.Current != MappingWizardStep.Confirmation) editor.Wizard.MoveNext();
                 ((Button)editor.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            });
-            KeyboardCall(manager, "OnAddClick", manager, new RoutedEventArgs());
+            }
             AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
             MappingAssert(manager.Rows.Count == 1 && app.UpdateSettings.KeyboardMapping.Mappings.Single().Key == MappingTestKey,
                 "Add did not persist real captured scan/VK data.");

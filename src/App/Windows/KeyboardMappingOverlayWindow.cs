@@ -8,6 +8,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using IPhoneMirror.App.Localization;
+using IPhoneMirror.App.Markers;
 using IPhoneMirror.App.Services;
 
 namespace IPhoneMirror.App.Windows;
@@ -17,6 +18,8 @@ namespace IPhoneMirror.App.Windows;
 internal sealed partial class KeyboardMappingOverlayWindow : Window
 {
     private readonly MappingVisual _visual;
+    private readonly Canvas _styledMarkers = new() { IsHitTestVisible = false, ClipToBounds = true };
+    private (GameProfile? Profile, KeyboardMappingSettings? Settings, MappingPreviewSurface Surface, Rect Bounds)? _drawn;
     private HwndSource? _source;
     private MappingPositionPick? _pick;
     private (double X, double Y)? _start, _cursor;
@@ -47,6 +50,7 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
         _visual = new MappingVisual(this) { IsHitTestVisible = false };
         var root = new Grid();
         root.Children.Add(_visual);
+        root.Children.Add(_styledMarkers);
         InitializePickingToolbar();
         Content = root;
         new WindowInteropHelper(this).Owner = surface.Owner;
@@ -121,7 +125,8 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
         _ => end,
     };
 
-    internal void Update(MappingPreviewSurface surface, IReadOnlyList<KeyboardMappingEntry> entries)
+    internal void Update(MappingPreviewSurface surface, IReadOnlyList<KeyboardMappingEntry> entries,
+        GameProfile? style = null, KeyboardMappingSettings? settings = null)
     {
         var cancel = IsPicking && Surface != surface;
         if (!ReferenceEquals(Surface.Frame, surface.Frame))
@@ -132,12 +137,39 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
         if (_closed) return;
         if (!UpdateBounds()) { _pickingToolbar?.Hide(); Hide(); if (IsPicking) Complete(null); return; }
         if (!IsVisible) Show();
+        UpdateStyledMarkers(style, settings);
         if (!IsPicking && GetCursorPos(out var cursor))
         {
             ScreenToClient(Surface.Window, ref cursor);
             _cursor = NormalizePixels(cursor.X, cursor.Y);
         }
         RefreshDrawing();
+    }
+
+    private void UpdateStyledMarkers(GameProfile? profile, KeyboardMappingSettings? settings)
+    {
+        if (profile is not { UseMarkerStyles: true, ShowMarkers: true } || settings == null || IsPicking)
+        {
+            _drawn = null;
+            _styledMarkers.Children.Clear();
+            return;
+        }
+        var bounds = new Rect(Project(0, 0), Project(1, 1));
+        if (_drawn == (profile, settings, Surface, bounds)) return;
+        _styledMarkers.Children.Clear();
+        _drawn = null;
+        if (bounds.Width < 1 || bounds.Height < 1) return;
+        var copy = profile.Copy();
+        MappingMarkers.Project(copy, settings, Surface);
+        var enabled = _entries.Where(m => m.Enabled).Select(m => m.Id).ToHashSet();
+        var layer = new Canvas { Width = bounds.Width, Height = bounds.Height, ClipToBounds = true };
+        Canvas.SetLeft(layer, bounds.Left);
+        Canvas.SetTop(layer, bounds.Top);
+        _styledMarkers.Children.Add(layer);
+        foreach (var marker in copy.Markers)
+            if (marker.BindingId is not { } id || enabled.Contains(id))
+                MarkerDrawing.Draw(layer, marker, bounds.Width, bounds.Height, copy.ScreenshotOverallOpacity ?? copy.OverallOpacity);
+        _drawn = (profile, settings, Surface, bounds);
     }
 
     internal void BeginPick(MappingPositionPick pick)
@@ -289,6 +321,7 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
                     if (entry.DeviceCoordinates) endpoint = owner.Surface.ToPreview(endpoint.X, endpoint.Y);
                     DrawPath(dc, start, owner.Project(endpoint.X, endpoint.Y), accent, scale);
                 }
+                if (owner._drawn != null && !owner.IsPicking) { dc.Pop(); continue; }
                 var label = new FormattedText(entry.PickLabel ?? KeyboardMappingKeys.Display(entry.Key), CultureInfo.CurrentUICulture,
                     FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12 * scale, foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
                 var width = Math.Min(ActualWidth, Math.Max(28 * scale, label.Width + 14 * scale));

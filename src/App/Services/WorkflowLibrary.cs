@@ -72,14 +72,7 @@ internal sealed class WorkflowLibrary(string? path = null)
         try
         {
             var updated = change(Load());
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions));
-                File.Move(temporary, _path, overwrite: true);
-            }
-            finally { File.Delete(temporary); }
+            LibraryFile.Write(_path, JsonSerializer.SerializeToUtf8Bytes(updated, JsonOptions));
         }
         finally { mutex.ReleaseMutex(); }
     }

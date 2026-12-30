@@ -94,6 +94,9 @@ internal sealed class KeyboardMappingSettings
     public int SchemaVersion { get; set; } = 1;
     public bool Enabled { get; set; }
     public bool SuppressOriginalKey { get; set; }
+    // The active route and its library commit in the same settings transaction.
+    // Keep the visual editor schema out of the input router and legacy readers.
+    internal JsonElement? ProfileLibrary { get; set; }
     public List<KeyboardMappingEntry> Mappings { get; set; } = [];
     [JsonIgnore] public bool HadInvalidEntries { get; set; }
     public GameMappingSettings Game { get; set; } = new();
@@ -103,7 +106,7 @@ internal sealed class KeyboardMappingSettings
     {
         SchemaVersion = SchemaVersion, Enabled = Enabled, Game = Game,
         SuppressOriginalKey = SuppressOriginalKey, Mappings = [.. Mappings],
-        HadInvalidEntries = HadInvalidEntries,
+        HadInvalidEntries = HadInvalidEntries, ProfileLibrary = ProfileLibrary,
     };
 }
 
@@ -130,6 +133,8 @@ internal sealed class KeyboardMappingSettingsConverter : JsonConverter<KeyboardM
                     result.Enabled = property.Value.GetBoolean();
                 else if (property.Name.Equals(nameof(result.SuppressOriginalKey), StringComparison.OrdinalIgnoreCase))
                     result.SuppressOriginalKey = property.Value.GetBoolean();
+                else if (property.Name.Equals(nameof(result.ProfileLibrary), StringComparison.OrdinalIgnoreCase))
+                    result.ProfileLibrary = property.Value.Clone();
                 else if (property.Name.Equals(nameof(result.Game), StringComparison.OrdinalIgnoreCase))
                 {
                     try
@@ -197,6 +202,11 @@ internal sealed class KeyboardMappingSettingsConverter : JsonConverter<KeyboardM
         JsonSerializer.Serialize(writer, value.Game, options);
         writer.WritePropertyName(nameof(value.Mappings));
         JsonSerializer.Serialize(writer, value.Mappings, options);
+        if (value.ProfileLibrary is { } library)
+        {
+            writer.WritePropertyName(nameof(value.ProfileLibrary));
+            library.WriteTo(writer);
+        }
         writer.WriteEndObject();
     }
 }

@@ -119,6 +119,7 @@ internal partial class OcrWorkflowWindow : IPhoneMirror.UI.Controls.RoundedWindo
         _delete = delete;
         _listApps = listApps;
         InitializeComponent();
+        LibrarySearch.TextChanged += FilterLibrary;
         TargetsButton.IsEnabled = fixedDevice == null;
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);

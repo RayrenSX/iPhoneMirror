@@ -8,7 +8,6 @@ namespace IPhoneMirror.App;
 
 public partial class MainWindow
 {
-    private MarkerWindow? _markerWindow;
     private readonly string _markerDirectory = Path.Combine(UpdateSettingsStore.UserDataDirectory, "Markers");
 
     private void ShowIndependentMarkers(string device) => OpenMarkers(device, independent: true);
@@ -16,14 +15,9 @@ public partial class MainWindow
 
     private void OpenMarkers(string? device, bool independent)
     {
-        if (_shutdownStarted) return;
-        if (_markerWindow is null)
-        {
-            var editor = new MarkerWindow(_markerDirectory, MarkerTargets, MarkerBounds);
-            editor.Closed += (_, _) => _markerWindow = null;
-            _markerWindow = editor;
-        }
-        _markerWindow.OpenFor(device, independent);
+        if (_shutdownStarted || _mappingClosing) return;
+        var mapping = GetKeyboardMappingWindow();
+        mapping.OpenMarkers(device, independent);
     }
 
     private List<WindowChoice> MarkerTargets()
@@ -33,14 +27,21 @@ public partial class MainWindow
         var main = MappingSurfaces().FirstOrDefault(s => s.Window != s.Owner);
         if (main != null && _viewModel.SelectedDevice is { } selected)
             result.Add(new(main.Window, main.Owner, main.Device, main.Session,
-                selected.DisplayName + " · " + LocalizationService.Get("MarkerMain")));
+                selected.DisplayName + " · " + LocalizationService.Get("MarkerMain")) { Geometry = main });
         foreach (var device in _viewModel.Devices)
         {
             var handle = _secondaryMirrors.GetWindowHandle(device.Udid);
             if (handle == 0 || _secondaryMirrors.FindWindow(handle) is not { } preview ||
                 !_viewModel.CanCopyDeviceScreenText(device.Udid, preview.SessionHandle)) continue;
+            if (!_secondaryMirrors.TryGetControlGeometry(device.Udid, out var w, out var h, out var turns)) continue;
+            var prefs = _viewModel.ControlPreferencesFor(device.Udid);
             result.Add(new(handle, handle, device.Udid, preview.SessionHandle,
-                device.DisplayName + " · " + LocalizationService.Get("SeparateWindow")));
+                device.DisplayName + " · " + LocalizationService.Get("SeparateWindow"))
+            {
+                Geometry = new(handle, handle, device.Udid, preview.SessionHandle, w, h, turns,
+                    (BluetoothMouseDirection)prefs.PortraitDirection, (BluetoothMouseDirection)prefs.LandscapeDirection,
+                    prefs.ReverseHorizontal, prefs.ReverseVertical)
+            });
         }
         return result;
     }

@@ -6,6 +6,7 @@ namespace IPhoneMirror.App.Markers;
 internal sealed record WindowChoice(nint Handle, nint Root, string Device, ulong Session, string Title)
 {
     internal bool Independent => Handle == Root;
+    internal MappingPreviewSurface? Geometry { get; init; }
 }
 
 internal readonly record struct ScreenClientRect(int X, int Y, int Width, int Height);
@@ -45,6 +46,24 @@ internal static class WindowInterop
         if (fit.IsEmpty || fit.Width < 24 || fit.Height < 24) return null;
         int left = (int)Math.Round(fit.Left), top = (int)Math.Round(fit.Top);
         return new(origin.X + left, origin.Y + top, (int)Math.Round(fit.Right) - left, (int)Math.Round(fit.Bottom) - top);
+    }
+
+    // Place the practice canvas beside the editor in monitor pixels, including
+    // negative coordinates on secondary displays. Leave the user's window alone.
+    internal static void PlacePractice(nint editor, nint canvas)
+    {
+        if (!GetWindowRect(editor, out var panel) || !GetWindowRect(canvas, out var existing)) return;
+        var monitor = MonitorFromPoint(new P { X = (panel.L + panel.Rt) / 2, Y = (panel.T + panel.B) / 2 }, 2);
+        var info = new Monitor { Size = Marshal.SizeOf<Monitor>() };
+        if (!GetMonitorInfo(monitor, ref info)) return;
+        var work = info.Work;
+        int left = panel.L - work.L, right = work.Rt - panel.Rt;
+        int width = Math.Min(existing.Rt - existing.L, Math.Max(left, right) - 12);
+        if (width < 300) return;
+        int height = Math.Min(work.B - work.T, Math.Max(200, width * 9 / 16 + 44));
+        int x = left > right ? panel.L - width - 6 : panel.Rt + 6;
+        int y = Math.Clamp((panel.T + panel.B - height) / 2, work.T, work.B - height);
+        SetWindowPos(canvas, 0, x, y, width, height, NOACTIVATE | NOZORDER);
     }
 
     public static bool Place(nint overlay, WindowChoice target, ScreenClientRect r)

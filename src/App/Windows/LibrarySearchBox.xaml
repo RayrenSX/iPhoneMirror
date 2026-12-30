@@ -1,0 +1,19 @@
+<UserControl x:Class="IPhoneMirror.App.Windows.LibrarySearchBox" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml" x:Name="Root">
+    <Grid>
+        <TextBox x:Name="Input" Padding="32,5,32,5" VerticalContentAlignment="Center"
+                 AutomationProperties.Name="{Binding Prompt, ElementName=Root}"/>
+        <ui:SymbolIcon Symbol="Search20" FontSize="16" HorizontalAlignment="Left" Margin="10,0,0,0"
+                       Foreground="{DynamicResource MutedTextBrush}" IsHitTestVisible="False"/>
+        <TextBlock x:Name="Placeholder" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center"
+                   FontSize="{DynamicResource CaptionFontSize}" Margin="34,0,6,0" Text="{Binding Prompt, ElementName=Root}"
+                   TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
+        <Button x:Name="ClearButton" Style="{StaticResource IconButton}" HorizontalAlignment="Right" Width="28"
+                Margin="0,0,4,0" ToolTip="{DynamicResource FlowClearSearch}" Visibility="Collapsed"
+                AutomationProperties.Name="{DynamicResource FlowClearSearch}" Click="Clear">
+            <ui:SymbolIcon Symbol="Dismiss20" FontSize="14"/>
+        </Button>
+    </Grid>
+</UserControl>

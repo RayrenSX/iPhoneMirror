@@ -46,15 +46,22 @@ public partial class MainWindow
         ReconcileKeyboardHook();
     }
 
-    private void ShowKeyboardMapping()
+    private void ShowKeyboardMapping() => GetKeyboardMappingWindow().ShowManager();
+
+    private KeyboardMappingWindow GetKeyboardMappingWindow()
     {
-        if (_mappingWindow is not null) { _mappingWindow.Activate(); return; }
+        if (_mappingWindow != null) return _mappingWindow;
         CancelMappedGesture();
         var window = new KeyboardMappingWindow(_mappingSettings, ApplyKeyboardMapping,
             key => KeyboardMappingKeys.Conflict(key, AllConfiguredShortcutKeys),
             BeginMappingKeyCapture, EndMappingKeyCapture, () => MappingStatusKey(),
             () => _viewModel.SelectedDevice?.DisplayName, BeginMappingPositionPick, CancelMappingPositionPick,
-            () => MappingSurfaces().LastOrDefault()) { Owner = this };
+            () => MappingSurfaces().LastOrDefault(),
+            markerFactory: host => new Markers.MarkerPanel(host, MarkerTargets, MarkerBounds),
+            markerDevice: () => _viewModel.SelectedDevice?.Udid, profileDirectory: _markerDirectory,
+            saveVisuals: SaveMarkerStyles);
+        if (IsVisible && WindowState != WindowState.Minimized) window.Owner = this;
+        else window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         _mappingWindow = window;
         window.Closed += (_, _) =>
         {
@@ -62,8 +69,20 @@ public partial class MainWindow
             _mappingWindow = null;
             RefreshMappingStatus();
         };
-        window.Show();
         RefreshMappingStatus();
+        return window;
+    }
+
+    // Saving a color, shortcut or library name must not claim input ownership,
+    // reset held gestures, or re-install a global keyboard hook.
+    private string? SaveMarkerStyles(KeyboardMappingSettings next)
+    {
+        if (Application.Current is not App app || !app.TrySetUpdatePreference(
+            settings => settings.KeyboardMapping.ProfileLibrary,
+            (settings, value) => settings.KeyboardMapping.ProfileLibrary = value, next.ProfileLibrary))
+            return LocalizationService.Get("MappingSaveFailed");
+        _mappingSettings.ProfileLibrary = next.ProfileLibrary;
+        return null;
     }
 
     private string? ApplyKeyboardMapping(KeyboardMappingSettings next)

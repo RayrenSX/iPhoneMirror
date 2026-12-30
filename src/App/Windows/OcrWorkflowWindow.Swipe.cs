@@ -5,6 +5,8 @@ using System.Windows.Media;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Services;
 
+using static IPhoneMirror.App.Windows.ProfileLibraryActions;
+
 namespace IPhoneMirror.App.Windows;
 
 internal partial class OcrWorkflowWindow

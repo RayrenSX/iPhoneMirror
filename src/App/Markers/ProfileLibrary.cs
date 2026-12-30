@@ -1,4 +1,5 @@
 using System.IO;
+using IPhoneMirror.App.Services;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -14,6 +15,12 @@ internal sealed class ProfileLibrary
     public ShortcutBindings Shortcuts { get; set; } = new();
     [JsonIgnore] public GameProfile Current => Profiles.First(p => p.Id == ActiveId);
 
+    internal ProfileLibrary Copy() => new()
+    {
+        Profiles = Profiles.Select(profile => profile.Copy()).ToList(),
+        Shortcuts = Shortcuts, ActiveId = ActiveId, Locked = Locked
+    };
+
     internal GameProfile Add(GameProfile profile)
     {
         var name = string.IsNullOrWhiteSpace(profile.Name) ? L.Get("MarkerLayout") : profile.Name.Trim();
@@ -24,23 +31,6 @@ internal sealed class ProfileLibrary
         Profiles.Add(profile);
         ActiveId = profile.Id;
         return profile;
-    }
-
-    internal void Duplicate()
-    {
-        var copy = Current.Copy();
-        copy.Name = L.Format("MarkerDuplicateName", copy.Name);
-        copy.Id = Guid.NewGuid().ToString();
-        foreach (var marker in copy.Markers) marker.Id = Guid.NewGuid().ToString();
-        Add(copy);
-    }
-
-    internal void RemoveCurrent()
-    {
-        if (Profiles.Count <= 1) throw new InvalidOperationException(L.Get("MarkerInvalid"));
-        var index = Profiles.IndexOf(Current);
-        Profiles.RemoveAt(index);
-        ActiveId = Profiles[Math.Min(index, Profiles.Count - 1)].Id;
     }
 }
 
@@ -54,32 +44,50 @@ internal sealed class ProfileStore(string directory)
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
     internal string LibraryPath => Path.Combine(directory, "profiles.json");
-    private bool _writable = true;
-    private DateTime? _stamp;
 
-    public ProfileLibrary Load()
+    // Read the previous marker-only file once. Future writes go through the
+    // application's normal atomic settings transaction, never through this file.
+    internal ProfileLibrary Load(KeyboardMappingSettings settings)
     {
-        var lib = new ProfileLibrary();
+        var lib = settings.ProfileLibrary is { } data ? data.Deserialize<ProfileLibrary>(Json) :
+            File.Exists(LibraryPath) ? JsonSerializer.Deserialize<ProfileLibrary>(File.ReadAllText(LibraryPath), Json) :
+            new ProfileLibrary { Profiles = [new GameProfile { Name = L.Get("MappingDefault") }] };
+        if (lib?.Profiles is not { Count: > 0 }) throw new InvalidDataException(L.Get("MarkerInvalid"));
+        var ids = new HashSet<string>();
+        foreach (var profile in lib.Profiles)
+        {
+            Sanitize(profile);
+            if (string.IsNullOrWhiteSpace(profile.Id) || !ids.Add(profile.Id)) profile.Id = Guid.NewGuid().ToString();
+        }
+        if (!lib.Profiles.Any(p => p.Id == lib.ActiveId)) lib.ActiveId = lib.Profiles[0].Id;
+        if (lib.Shortcuts?.IsValid != true) lib.Shortcuts = new();
+        lib.Current.Controls = MappingSnapshot.From(settings);
+        return lib;
+    }
+
+    internal static GameProfile? ForDisplay(KeyboardMappingSettings settings)
+    {
+        if (settings.ProfileLibrary is not { } data) return null;
         try
         {
-            if (File.Exists(LibraryPath))
-            {
-                _stamp = File.GetLastWriteTimeUtc(LibraryPath);
-                lib = JsonSerializer.Deserialize<ProfileLibrary>(File.ReadAllText(LibraryPath), Json) ?? throw new InvalidDataException(L.Get("MarkerInvalid"));
-                if (lib.Profiles is not { Count: > 0 }) throw new InvalidDataException(L.Get("MarkerInvalid"));
-                var ids = new HashSet<string>();
-                foreach (var p in lib.Profiles)
-                {
-                    Sanitize(p);
-                    if (string.IsNullOrWhiteSpace(p.Id) || !ids.Add(p.Id)) p.Id = Guid.NewGuid().ToString();
-                }
-                if (!lib.Profiles.Any(p => p.Id == lib.ActiveId)) lib.ActiveId = lib.Profiles[0].Id;
-            }
-            else lib.Add(new GameProfile { Name = L.Get("MarkerLayout") + " 1" });
-            if (lib.Shortcuts?.IsValid != true) lib.Shortcuts = new();
-            return lib;
+            var library = data.Deserialize<ProfileLibrary>(Json);
+            var profile = library?.Profiles?.FirstOrDefault(p => p?.Id == library.ActiveId);
+            if (profile == null || (!profile.UseMarkerStyles && profile.ShowMarkers)) return null;
+            Sanitize(profile);
+            return profile;
         }
-        catch { _writable = false; throw; }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    internal static JsonElement Snapshot(ProfileLibrary library)
+    {
+        var saved = library.Copy();
+        // The current bindings are already present in KeyboardMappingSettings.
+        saved.Current.Controls = null;
+        return JsonSerializer.SerializeToElement(saved, Json);
     }
 
     public static List<GameProfile> Parse(string source)
@@ -97,39 +105,29 @@ internal sealed class ProfileStore(string directory)
                 throw new InvalidDataException(L.Get("MarkerInvalid"));
             var profile = item.Deserialize<GameProfile>(Json)!;
             if (!item.TryGetProperty("screenshotOverallOpacity", out _)) profile.ScreenshotOverallOpacity = profile.OverallOpacity;
-            Sanitize(profile); result.Add(profile);
+            Sanitize(profile);
+            if (profile.Controls == null) profile.UseMarkerStyles = true;
+            result.Add(profile);
         }
         return result;
     }
 
     private static void Sanitize(GameProfile p)
     {
-        if (p == null || string.IsNullOrWhiteSpace(p.Name)) throw new InvalidDataException(L.Get("MarkerInvalid"));
+        if (p == null || string.IsNullOrWhiteSpace(p.Name) || !float.IsFinite(p.OverallOpacity) ||
+            !float.IsFinite(p.ScreenshotOverallOpacity ?? 1) || !float.IsFinite(p.AppleVerticalOffsetRatio))
+            throw new InvalidDataException(L.Get("MarkerInvalid"));
         p.Markers ??= [];
+        if (p.Controls is { } controls && !controls.Valid) throw new InvalidDataException(L.Get("MarkerInvalid"));
         var ids = new HashSet<string>();
         foreach (var marker in p.Markers)
         {
-            if (marker == null || !Enum.IsDefined(marker.Type) || !Enum.IsDefined(marker.StrokeStyle)) throw new InvalidDataException(L.Get("MarkerInvalid"));
+            if (marker == null || !Enum.IsDefined(marker.Type) || !Enum.IsDefined(marker.StrokeStyle) ||
+                !float.IsFinite(marker.CornerRadiusRatio ?? 0)) throw new InvalidDataException(L.Get("MarkerInvalid"));
+            if (marker.BindingId != null && marker.GameTarget != null) throw new InvalidDataException(L.Get("MarkerInvalid"));
             marker.Sanitize();
             if (!ids.Add(marker.Id)) marker.Id = Guid.NewGuid().ToString();
         }
         p.ScreenshotOverallOpacity = Math.Clamp(p.ScreenshotOverallOpacity ?? p.OverallOpacity, 0, 1);
-    }
-
-    public void Save(ProfileLibrary lib)
-    {
-        if (!_writable) throw new IOException(L.Get("MarkerConflict"));
-        if ((File.Exists(LibraryPath) ? File.GetLastWriteTimeUtc(LibraryPath) : (DateTime?)null) != _stamp)
-            throw new IOException(L.Get("MarkerConflict"));
-        AtomicWrite(LibraryPath, JsonSerializer.Serialize(lib, Json));
-        _stamp = File.GetLastWriteTimeUtc(LibraryPath);
-    }
-
-    public static void AtomicWrite(string path, string json)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try { File.WriteAllText(temp, json); File.Move(temp, path, true); }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 }

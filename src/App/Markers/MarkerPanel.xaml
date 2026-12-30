@@ -1,0 +1,120 @@
+<UserControl x:Class="IPhoneMirror.App.Markers.MarkerPanel" x:ClassModifier="internal"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Foreground="{DynamicResource TextBrush}">
+    <UserControl.Resources>
+        <Style x:Key="MarkerRow" TargetType="ListBoxItem" BasedOn="{StaticResource SelectableListItem}">
+            <Setter Property="MinHeight" Value="28"/>
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="Margin" Value="0,0,0,2"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="ShapeAction" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+            <Setter Property="Margin" Value="4,0"/>
+            <Setter Property="Padding" Value="6,8"/>
+            <Setter Property="MinWidth" Value="0"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid Margin="0,12,0,0">
+        <Grid.RowDefinitions>
+            <RowDefinition/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <StackPanel Margin="2,0">
+                    <DockPanel>
+                        <Button x:Name="PracticeButton" DockPanel.Dock="Right" Content="{DynamicResource MarkerPractice}"
+                                Click="TogglePractice" Margin="12,0,0,0" AutomationProperties.AutomationId="MarkerPractice"/>
+                        <TextBlock x:Name="SurfaceText" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ComboBox x:Name="TargetWindowBox" DisplayMemberPath="Title" Margin="0,8,0,0"
+                              AutomationProperties.Name="{DynamicResource MarkerTarget}" SelectionChanged="TargetChanged"/>
+                    <TextBlock Text="{DynamicResource MarkerDescription}" Style="{StaticResource SettingsDescription}"/>
+                </StackPanel>
+                <Border Style="{StaticResource CardBorder}" Padding="14,10" Margin="0,10,0,0">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Content="{DynamicResource MarkerKeys}"
+                                    Click="Shortcuts_Click"/>
+                            <TextBlock Text="{DynamicResource MarkerAdd}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <UniformGrid x:Name="ShapeButtons" Rows="1" Margin="-4,10,-4,0">
+                            <Button x:Name="AddCircle" Style="{StaticResource ShapeAction}" Click="AddMarker" Tag="CIRCLE"
+                                    AutomationProperties.AutomationId="AddMarkerCircle" AutomationProperties.Name="{DynamicResource MarkerCircle}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Grid Width="20" Height="20" Margin="0,0,8,0">
+                                        <Ellipse Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8"/>
+                                    </Grid>
+                                    <TextBlock VerticalAlignment="Center" Text="{DynamicResource MarkerCircle}"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="AddRect" Style="{StaticResource ShapeAction}" Click="AddMarker" Tag="RECT"
+                                    AutomationProperties.AutomationId="AddMarkerRect" AutomationProperties.Name="{DynamicResource MarkerRect}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Grid Width="20" Height="20" Margin="0,0,8,0">
+                                        <Rectangle Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Height="14" RadiusX="2" RadiusY="2"/>
+                                    </Grid>
+                                    <TextBlock VerticalAlignment="Center" Text="{DynamicResource MarkerRect}"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="AddStick" Style="{StaticResource ShapeAction}" Click="AddMarker" Tag="JOYSTICK"
+                                    AutomationProperties.AutomationId="AddMarkerStick" AutomationProperties.Name="{DynamicResource MarkerStick}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Grid Width="20" Height="20" Margin="0,0,8,0">
+                                        <Ellipse Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8"/>
+                                        <Ellipse Width="8" Height="8" Fill="{DynamicResource AccentBrush}"/>
+                                    </Grid>
+                                    <TextBlock VerticalAlignment="Center" Text="{DynamicResource MarkerStick}"/>
+                                </StackPanel>
+                            </Button>
+                        </UniformGrid>
+                        <TextBlock x:Name="EditHelp" Text="{DynamicResource MarkerEditHelp}" Style="{StaticResource SettingsDescription}"/>
+                        <Grid Margin="0,8,0,0">
+                            <ListBox x:Name="MarkerList" MaxHeight="124" MinHeight="64" Padding="0" ItemContainerStyle="{StaticResource MarkerRow}"
+                                     DisplayMemberPath="DisplayName" SelectionChanged="MarkerList_OnSelectionChanged"
+                                     AutomationProperties.Name="{DynamicResource MarkerTitle}"
+                                     MouseDoubleClick="List_DoubleClick" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                            <TextBlock x:Name="EmptyLabel" Text="{DynamicResource MarkerEmpty}" Foreground="{DynamicResource MutedTextBrush}"
+                                       Margin="0,16,0,8" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"/>
+                        </Grid>
+                        <DockPanel x:Name="SelectionActions" Margin="0,6,0,0">
+                            <Button x:Name="UndoButton" Style="{StaticResource CompactButton}" Content="{DynamicResource MarkerUndo}" Click="Undo_OnClick"/>
+                            <WrapPanel HorizontalAlignment="Right">
+                                <Button x:Name="BindButton" Style="{StaticResource CompactButton}" Click="BindSelected" Margin="0,0,8,0"/>
+                                <Button x:Name="RenameMarkerButton" Style="{StaticResource CompactButton}" Content="{DynamicResource MarkerRename}"
+                                        Click="RenameMarker" Margin="0,0,8,0"/>
+                                <Button x:Name="EditSelectedButton" Style="{StaticResource CompactButton}" Content="{DynamicResource MarkerEdit}" Click="EditSelected_OnClick"/>
+                                <Button x:Name="DeleteSelectedButton" Style="{StaticResource CompactButton}" Content="{DynamicResource MappingDelete}"
+                                        Margin="8,0,0,0" Click="DeleteSelected_OnClick"/>
+                            </WrapPanel>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <DockPanel Margin="2,12,2,0">
+                    <TextBlock Text="{DynamicResource MarkerOpacity}" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="OpacityValue" DockPanel.Dock="Right" TextAlignment="Right" Width="48" VerticalAlignment="Center"/>
+                    <Slider x:Name="OpacitySlider" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                            AutomationProperties.Name="{DynamicResource MarkerOpacity}" Margin="10,0,0,0"/>
+                </DockPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <StackPanel Grid.Row="1">
+            <DockPanel>
+                <Button x:Name="RetrySave" DockPanel.Dock="Right" Content="{DynamicResource Save}" Style="{StaticResource CompactButton}"
+                        Visibility="Collapsed" Click="Save_OnClick" Margin="6,6,0,0"/>
+                <TextBlock x:Name="SaveError" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource ErrorBrush}"/>
+            </DockPanel>
+            <TextBlock x:Name="StatusText" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource AccentBrush}"/>
+            <DockPanel Margin="0,12,0,0">
+                <Button x:Name="ModeButton" DockPanel.Dock="Right" Content="{DynamicResource MarkerMode}" Click="ToggleEditing"
+                        Style="{StaticResource SecondaryButton}" MinWidth="110" AutomationProperties.AutomationId="MarkerMode"/>
+                <Button x:Name="MinimizeButton" DockPanel.Dock="Right" Content="{DynamicResource MarkerMinimize}" Click="MinimizeManager" Margin="8,0,8,0"/>
+                <WrapPanel VerticalAlignment="Center">
+                    <CheckBox x:Name="ShowBox" Content="{DynamicResource MarkerVisible}" IsChecked="True" Click="ToggleVisible" Margin="0,0,16,0"/>
+                    <CheckBox Content="{DynamicResource MarkerPin}"
+                        IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"/>
+                </WrapPanel>
+            </DockPanel>
+        </StackPanel>
+    </Grid>
+</UserControl>

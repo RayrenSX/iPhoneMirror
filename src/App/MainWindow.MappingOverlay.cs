@@ -1,5 +1,6 @@
 using System.Windows;
 using IPhoneMirror.App.Services;
+using IPhoneMirror.App.Markers;
 using IPhoneMirror.App.Windows;
 
 namespace IPhoneMirror.App;
@@ -8,6 +9,8 @@ public partial class MainWindow
 {
     private readonly Dictionary<nint, KeyboardMappingOverlayWindow> _mappingOverlays = [];
     private MappingPositionPick? _mappingPick;
+    private System.Text.Json.JsonElement? _renderedLibrary;
+    private GameProfile? _renderedProfile;
 
     private List<MappingPreviewSurface> MappingSurfaces()
     {
@@ -91,6 +94,11 @@ public partial class MainWindow
             _mappingOverlays.Remove(handle);
             overlay.Close();
         }
+        if (!Nullable.Equals(_renderedLibrary, _mappingSettings.ProfileLibrary))
+        {
+            _renderedLibrary = _mappingSettings.ProfileLibrary;
+            _renderedProfile = ProfileStore.ForDisplay(_mappingSettings);
+        }
         foreach (var surface in surfaces)
         {
             if (!_mappingOverlays.TryGetValue(surface.Window, out var overlay) || overlay.IsClosed)
@@ -98,7 +106,10 @@ public partial class MainWindow
                 overlay = new KeyboardMappingOverlayWindow(surface);
                 _mappingOverlays[surface.Window] = overlay;
             }
-            overlay.Update(surface, _mappingSettings.Enabled ? _mappingSettings.Mappings : []);
+            bool covered = _mappingPick == null && _mappingWindow?.Covers(surface) == true;
+            var style = _mappingPick == null && !covered && _mappingSettings.Enabled ? _renderedProfile : null;
+            overlay.Update(surface, _mappingSettings.Enabled && !covered && style?.ShowMarkers != false
+                ? _mappingSettings.Mappings : [], style, _mappingSettings);
         }
     }
 }

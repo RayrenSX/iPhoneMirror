@@ -77,19 +77,8 @@
                                 Click="ReloadLibrary">
                             <ui:SymbolIcon Symbol="ArrowClockwise20" FontSize="18"/>
                         </Button>
-                        <Grid DockPanel.Dock="Right" Width="280">
-                            <TextBox x:Name="LibrarySearch" TextChanged="FilterLibrary" Padding="32,5,32,5"
-                                     VerticalContentAlignment="Center" AutomationProperties.Name="{DynamicResource FlowSearch}"/>
-                            <ui:SymbolIcon Symbol="Search20" FontSize="16" HorizontalAlignment="Left" Margin="10,0,0,0"
-                                           Foreground="{DynamicResource MutedTextBrush}" IsHitTestVisible="False"/>
-                            <TextBlock x:Name="SearchPlaceholder" Style="{StaticResource Hint}" VerticalAlignment="Center"
-                                       Margin="34,0,6,0" Text="{DynamicResource FlowSearch}" TextWrapping="NoWrap"
-                                       TextTrimming="CharacterEllipsis" IsHitTestVisible="False"/>
-                            <Button x:Name="ClearSearchButton" Style="{StaticResource RowAction}" HorizontalAlignment="Right"
-                                    Margin="0,0,4,0" ToolTip="{DynamicResource FlowClearSearch}" Click="ClearSearch">
-                                <ui:SymbolIcon Symbol="Dismiss20" FontSize="14"/>
-                            </Button>
-                        </Grid>
+                        <local:LibrarySearchBox x:Name="LibraryFilter" DockPanel.Dock="Right" Width="280"
+                                                Prompt="{DynamicResource FlowSearch}"/>
                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource Section}" Text="{DynamicResource FlowLibrary}"/>
                         <TextBlock x:Name="LibraryCount" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,8,0"
                                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>

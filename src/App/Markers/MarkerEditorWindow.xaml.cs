@@ -23,8 +23,10 @@ internal partial class MarkerEditorWindow : Window
         MaxHeight = Math.Max(260, SystemParameters.WorkArea.Height - 10);
         _draft = marker.Copy().Sanitize(); _preview = preview;
         _width = width; _height = height;
-        NudgeRow.Visibility = width > 1 && height > 1 ? Visibility.Visible : Visibility.Collapsed;
+        NudgeRow.Visibility = marker.GameTarget == null && width > 1 && height > 1 ? Visibility.Visible : Visibility.Collapsed;
         LabelBox.Text = _draft.Label;
+        LabelBox.IsReadOnly = _draft.Linked;
+        ClearButton.Visibility = DeleteButton.Visibility = _draft.Linked ? Visibility.Collapsed : Visibility.Visible;
         WidthSlider.Value = _draft.WRatio * 100d;
         HeightSlider.Value = _draft.HRatio * 100d;
         InnerSlider.Value = (_draft.InnerRatio ?? .45) * 100d;

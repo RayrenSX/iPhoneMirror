@@ -7,7 +7,7 @@ All notable changes to Mirract, formerly iPhoneMirror, are documented here. The 
 
 ### Added
 
-- Add visual key markers to a mirror or a practice canvas. Edit circles, rectangles and joystick guides, customize shortcuts and exchange layouts as JSON. Available in Control settings, independent windows and the optional toolbar actions.
+- Keyboard mapping now keeps touch bindings, WASD and mouse look settings, and visual markers in searchable profiles. Drag a bound marker to move its target, or bind a new marker in the preview or practice canvas. Switching profiles pauses input.
 - Compose text with the Windows input method when using wired or wireless Universal HID with paste support. This option is off by default. A configurable keyboard shortcut or mouse side button temporarily pauses key mapping and releases mouse look. Toggle again in the same preview to restore both. Pasting can overwrite the device clipboard.
 - With USB mirroring and Windows playback, you can optionally use the device volume buttons to adjust preview volume on compatible devices.
 - Expanded the local Automation API, Python SDK and MCP tools with additional gestures, screen queries, session events and device file operations.

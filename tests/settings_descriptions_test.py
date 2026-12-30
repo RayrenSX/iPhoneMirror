@@ -43,7 +43,7 @@ class SettingsDescriptionTests(unittest.TestCase):
         self.assertEqual(visibility.get("Value"), VISIBILITY)
 
     def test_inline_settings_help_follows_preference(self):
-        files = {APP / "MainWindow.xaml", *APP.rglob("*Settings*.xaml"),
+        files = {APP / "MainWindow.xaml", APP / "Windows" / "KeyboardMappingWindow.xaml", *APP.rglob("*Settings*.xaml"),
                  *(APP / "Controls").glob("*Picker.xaml"), *(APP / "Markers").glob("*.xaml")}
         for path in sorted(files):
             if {"bin", "obj", "native"}.intersection(path.relative_to(APP).parts):
