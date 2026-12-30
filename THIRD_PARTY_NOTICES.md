@@ -8,6 +8,14 @@ remains under its upstream license.
 The root GNU General Public License v3.0 only applies to original Mirract
 material and does not replace, narrow or relicense any component listed below.
 
+## Visual key markers
+
+The marker shapes, editing gestures, shortcut bindings, and JSON layout model
+in `src/App/Markers` are adapted from 投屏键位助手 v2.3.1 by 小澜 and 月亮,
+distributed with the Mirract source and its GPL-3.0 license. Mirract supplies
+the integrated UI, preview targeting, and storage. The separate launcher,
+contact directory, and bundled binaries are excluded.
+
 ## Optional GPU frame generation
 
 [Practical-RIFE](https://github.com/hzwer/Practical-RIFE) by hzwer (MIT) is

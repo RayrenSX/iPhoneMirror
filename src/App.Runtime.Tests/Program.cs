@@ -147,6 +147,7 @@ internal static partial class Program
                 ComponentDownloadNetworkTests.RunFramesAsync(framesZip, framesOutput).GetAwaiter().GetResult();
                 return 0;
             }
+            if (args is ["--visual-markers", var markerOutput]) return RunMarkerTests(markerOutput);
             if (args is ["--interface-descriptions", var descriptionsOutput])
                 return RunInterfaceDescriptionsTests(descriptionsOutput);
             if (args is ["--workspace-scroll-focus", var focusOutput])

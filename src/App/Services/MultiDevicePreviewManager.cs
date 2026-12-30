@@ -33,6 +33,7 @@ internal sealed class MultiDevicePreviewManager : IDisposable
     internal event Action<string, nint>? WirelessControlRequested;
     internal event Action<string>? PreviewClosed;
     internal event Action<string>? WorkflowRequested;
+    internal event Action<string>? MarkersRequested;
     internal event Action<NativePreviewWindow>? PreviewCreated;
     internal event Action<string, PreviewPointerEventArgs>? PointerInput;
     internal event Action<string, PreviewKeyboardEventArgs>? KeyboardInput;
@@ -464,7 +465,8 @@ internal sealed class MultiDevicePreviewManager : IDisposable
                      preview.SetPreviewTools(() => SelectScreenTextRequested?.Invoke(device.Udid, preview),
                          paths => FilesDropped?.Invoke(device, preview.Handle, paths),
                          action => ScreenshotRequested?.Invoke(device.Udid, preview, action),
-                         () => WorkflowRequested?.Invoke(device.Udid));
+                         () => WorkflowRequested?.Invoke(device.Udid),
+                         () => MarkersRequested?.Invoke(device.Udid));
                      preview.WindowsHotkeysFor = _windowsHotkeysFor;
                      preview.ProjectionManagesWirelessControl = () => viewModel.ProjectionManagesWirelessControl(device.Udid);
                      _ = preview.UpdateDeviceAppearance(device.ProductType, FrameAppearance(device));

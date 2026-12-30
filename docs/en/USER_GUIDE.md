@@ -143,6 +143,17 @@ On iPhone, enable **Settings → Accessibility → Touch → AssistiveTouch**. Y
 
 If the phone appears in the list but you cannot select it, keep the pairing window open. The list updates when the phone subscribes to the PC’s HID service. You can also select **Refresh devices**. Check the device ID and connection time before confirming. Other Bluetooth accessories connected only to Windows stay unavailable. If a bound phone disconnects, Mirract waits for the same device to reconnect.
 
+### Key markers
+
+Open **Settings → Control → Key markers → Open key markers**, right-click an independent mirror and choose **Key markers**, or add the action to your custom toolbar. Markers are local visual guides. They send no input to the phone and work without a control connection.
+
+1. Choose the target preview or select **Practice offline**. Practice edits the current layout, so duplicate it first to keep the original.
+2. Turn on **Edit markers** and choose a circle, rectangle or joystick. Double-click empty space to add a marker. Drag to move, scroll to resize and double-click to edit the label or style. Close to keep changes or press Esc to cancel.
+3. Select a marker and use W/A/S/D to move it, Q/E to adjust opacity, Enter to rename and Delete to remove. Ctrl+C and Ctrl+V paste a copy in place. Ctrl+Z undoes an edit. Change single-key bindings under **Shortcuts**.
+4. Turn off editing to pass clicks through, or turn off **Show markers** to hide them. Returning from practice turns off editing. With editing off, hold Alt and drag an independent mirror to move it without disconnecting control.
+
+Layouts save automatically in %LOCALAPPDATA%\iPhoneMirror\Markers\profiles.json. Export one layout or all layouts. Importing JSON adds layouts and preserves local shortcuts. If another program changes the file, export all layouts before reopening.
+
 ### Key mapping
 
 1. Select a device with a ready USB or Wi-Fi touch session.

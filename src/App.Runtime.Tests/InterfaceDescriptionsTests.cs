@@ -214,7 +214,7 @@ internal static partial class Program
             proxyFeedback.Visibility = Visibility.Visible;
             var mainDescriptionKeys = new[] { "AppSubtitleConnectivity",
                 "ProjectionSettingsDescription", "UsbProjectionPerDeviceHint", "WirelessResolutionHelp", "WirelessRaopPortHelp",
-                "VideoPipelinePreferenceHelp", "MirroringAutoControlDescription", "BackgroundPreviewInputDescription", "MappingDescription", "SettingsScopeMouseDirection", "BluetoothMouseDirectionHelp", "KeepUnlocked",
+                "VideoPipelinePreferenceHelp", "MirroringAutoControlDescription", "BackgroundPreviewInputDescription", "MappingDescription", "MarkerDescription", "SettingsScopeMouseDirection", "BluetoothMouseDirectionHelp", "KeepUnlocked",
                 "NetworkProxyAddressHelp", "NetworkProxyRestartHelp", "DeviceControlSettingsScope", "NekoDropUsage",
                 "PreviewDeviceFrameColorHelp", "VideoSettingsAutomaticHelp", "IndependentWindowLayoutGlobalHelp",
                 "UsbAutoMirroringDescription", "UsbAutoPreviewDescription", "UsbAutoVirtualCameraDescription", "UsbHealthDescription" };
@@ -258,6 +258,10 @@ internal static partial class Program
                     if (hidden) InteractionAssert(text.DesiredSize.Height == 0, $"{name}: hidden description still reserves height.");
                 }
                 AssertResourceDescriptions(owner, mainDescriptionKeys, hidden);
+                AssertResourceDescriptions(projection, ["MarkerDescription"], hidden);
+                foreach (var surface in new Window[] { owner, projection })
+                    InteractionAssert(((Button)surface.FindName("OpenMarkersButton")).Visibility == Visibility.Visible,
+                        "The visual marker action must remain available with descriptions hidden.");
                 AssertResourceDescriptions(mapping, new[] { "GameHelp" }, hidden);
                 AssertResourceDescriptions(editor, new[] { "WizardHintKey", "WizardCaptureNavigation" }, hidden);
                 // Inactive wizard pages are detached from the resource tree until selected.

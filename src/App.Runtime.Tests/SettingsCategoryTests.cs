@@ -547,6 +547,10 @@ internal static partial class Program
             Console.WriteLine("PASS cleanup and ready state in main and floating windows.");
             KeyboardCall(vm, "set_IsAdvancedMode", false);
             Console.WriteLine("PASS device refresh preserves settings category and scroll offsets with advanced mode enabled.");
+            // Measure the actual rate controls after the scroll test left this window on Control.
+            ((RadioButton)frameSettings.FindName("ProjectionSettingsTab")).IsChecked = true;
+            DrainDispatcher();
+            frameSettings.UpdateLayout();
             var mainInterpolation = Find<IPhoneMirror.App.Controls.FrameInterpolationSettings>("InterpolationSettings");
             var floatingInterpolation = (IPhoneMirror.App.Controls.FrameInterpolationSettings)frameSettings.FindName("InterpolationSettings");
             var interpolationToggle = (CheckBox)mainInterpolation.FindName("EnableInterpolation");

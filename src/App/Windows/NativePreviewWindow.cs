@@ -558,8 +558,18 @@ internal sealed class NativePreviewWindow : IDisposable
     internal event EventHandler? Closed;
 
     internal void SetPreviewTools(Action selectScreenText,
-        Action<string[]>? dropFiles = null, Action<ScreenshotAction>? screenshot = null, Action? workflow = null)
+        Action<string[]>? dropFiles = null, Action<ScreenshotAction>? screenshot = null, Action? workflow = null,
+        Action? markers = null)
     {
+        if (markers is not null)
+        {
+            var item = new MenuItem();
+            item.SetResourceReference(FrameworkElement.StyleProperty, "DeviceMenuItemStyle");
+            item.SetResourceReference(HeaderedItemsControl.HeaderProperty, "MarkerTitle");
+            System.Windows.Automation.AutomationProperties.SetAutomationId(item, "PreviewMarkers");
+            item.Click += (_, _) => markers();
+            _contextMenu.Items.Insert(3, item);
+        }
         if (workflow is not null)
         {
             var item = new MenuItem();

@@ -8,6 +8,8 @@ internal sealed partial class MainViewModel
     // The main window owns capture/hook lifetime; the view model only exposes
     // selected-device status and the existing transport's guarded touch route.
     public event Action? KeyboardMappingRequested;
+    internal event Action<string?>? MarkersRequested;
+    public RelayCommand OpenMarkersCommand => new(() => MarkersRequested?.Invoke(SelectedDevice?.Udid));
     public RelayCommand ManageKeyboardMappingCommand => new(() => KeyboardMappingRequested?.Invoke());
     private string _keyboardMappingStatus = "MappingOff";
     public string KeyboardMappingStatus => Localization.LocalizationService.Get(_keyboardMappingStatus);

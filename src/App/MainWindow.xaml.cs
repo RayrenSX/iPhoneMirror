@@ -415,6 +415,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         _secondaryMirrors.UsbControlRequested += OnIndependentUsbControlRequested;
         _secondaryMirrors.WirelessControlRequested += OnIndependentWirelessControlRequested;
         _secondaryMirrors.PreviewClosed += OnIndependentPreviewClosed;
+        _viewModel.MarkersRequested += ShowMarkers;
+        _secondaryMirrors.MarkersRequested += ShowIndependentMarkers;
         _secondaryMirrors.WorkflowRequested += device => ShowWorkflow(this, device);
         _secondaryMirrors.PointerInput += OnIndependentPointerInput;
         _secondaryMirrors.KeyboardInput += OnIndependentKeyboardInput;
@@ -3183,6 +3185,13 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         Action resumeClose = _exitRequested ? ExitApplication : Close;
         if (Application.Current is not App { IsSystemSessionEnding: true } &&
             _mappingWindow?.TryCloseEditor(resumeClose) == false) return;
+        if (_markerWindow is { } markers)
+        {
+            markers.Close();
+            if (_markerWindow != null) return;
+        }
+        _viewModel.MarkersRequested -= ShowMarkers;
+        _secondaryMirrors.MarkersRequested -= ShowIndependentMarkers;
         _shutdownStarted = true;
         if (_transferWindow != null) await _transferWindow.StopAsync();
         _workflow?.Close();
