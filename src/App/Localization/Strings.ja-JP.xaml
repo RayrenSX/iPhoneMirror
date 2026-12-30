@@ -2845,6 +2845,14 @@ BluetoothとAssistiveTouchが必要です。
     <system:String x:Key="GameEnableFirst">既存の設定を確認してからキー割り当てを有効にしてください。</system:String>
     <system:String x:Key="PickStick">スティック中心を指定</system:String>
     <system:String x:Key="PickLook">視点の中心を指定</system:String>
+    <system:String x:Key="GamePickLeftButton">左クリックのタップ位置を指定</system:String>
+    <system:String x:Key="GamePickRightButton">右クリックのタップ位置を指定</system:String>
+    <system:String x:Key="GameLeftButton">左クリック</system:String>
+    <system:String x:Key="GameRightButton">右クリック</system:String>
+    <system:String x:Key="GameButtonUnbound">未割り当て</system:String>
+    <system:String x:Key="GameClearLeftButton">左クリックの割り当てを解除</system:String>
+    <system:String x:Key="GameClearRightButton">右クリックの割り当てを解除</system:String>
+    <system:String x:Key="GameButtonHelp">プレビューにフォーカスがあり、F2 で視点を固定している間だけ、クリックごとに指定位置を 1 回タップします。</system:String>
     <system:String x:Key="FlowReady">認識やタッチ操作を実行するにはミラーリングを開始し、画面を更新してください。</system:String>
     <system:String x:Key="FlowPreview">プレビュー</system:String>
     <system:String x:Key="FlowRangeHint">ドラッグで範囲を選択し、ダブルクリックで解除します。</system:String>

@@ -7,6 +7,7 @@ All notable changes to Mirract, formerly iPhoneMirror, are documented here. The 
 
 ### Added
 
+- Bind the left and right mouse buttons to separate tap positions in the preview. Each press sends one tap while the preview has focus and mouse look is locked with F2. Both buttons start unbound.
 - Compose text with the Windows input method when using wired or wireless Universal HID with paste support. This option is off by default. A configurable keyboard shortcut or mouse side button temporarily pauses key mapping and releases mouse look. Toggle again in the same preview to restore both. Pasting can overwrite the device clipboard.
 - With USB mirroring and Windows playback, you can optionally use the device volume buttons to adjust preview volume on compatible devices.
 - Expanded the local Automation API, Python SDK and MCP tools with additional gestures, screen queries, session events and device file operations.

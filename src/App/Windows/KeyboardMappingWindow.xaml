@@ -84,6 +84,33 @@
                             </StackPanel>
                         </Grid>
                         <CheckBox Margin="0,10,0,0" x:Name="InvertBox" Click="ChangeGame" Content="{DynamicResource GameInvertY}"/>
+                        <Grid Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="20"/>
+                                <ColumnDefinition/><ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <Button x:Name="PickLeftButton" Click="PickGame" AutomationProperties.Name="{DynamicResource GamePickLeftButton}">
+                                <TextBlock Text="{DynamicResource GamePickLeftButton}" TextWrapping="Wrap" TextAlignment="Center"/>
+                            </Button>
+                            <Button Grid.Column="1" x:Name="ClearLeftButton" Click="ClearGameButton" Style="{StaticResource IconButton}"
+                                    ToolTip="{DynamicResource GameClearLeftButton}" AutomationProperties.Name="{DynamicResource GameClearLeftButton}">
+                                <ui:SymbolIcon Symbol="Dismiss20" Style="{StaticResource ButtonSymbolIcon}"/>
+                            </Button>
+                            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" x:Name="LeftButtonTarget" Margin="0,4,0,0" TextWrapping="Wrap"
+                                TextAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
+                            <Button Grid.Column="3" x:Name="PickRightButton" Click="PickGame" AutomationProperties.Name="{DynamicResource GamePickRightButton}">
+                                <TextBlock Text="{DynamicResource GamePickRightButton}" TextWrapping="Wrap" TextAlignment="Center"/>
+                            </Button>
+                            <Button Grid.Column="4" x:Name="ClearRightButton" Click="ClearGameButton" Style="{StaticResource IconButton}"
+                                    ToolTip="{DynamicResource GameClearRightButton}" AutomationProperties.Name="{DynamicResource GameClearRightButton}">
+                                <ui:SymbolIcon Symbol="Dismiss20" Style="{StaticResource ButtonSymbolIcon}"/>
+                            </Button>
+                            <TextBlock Grid.Row="1" Grid.Column="3" Grid.ColumnSpan="2" x:Name="RightButtonTarget" Margin="0,4,0,0" TextWrapping="Wrap"
+                                TextAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
+                        </Grid>
+                        <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource GameButtonHelp}" TextWrapping="Wrap" Margin="0,6,0,0"
+                            Foreground="{DynamicResource MutedTextBrush}" FontSize="{DynamicResource CaptionFontSize}"/>
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource CardBorder}" Padding="14" MinHeight="66">

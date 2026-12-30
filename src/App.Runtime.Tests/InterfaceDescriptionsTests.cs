@@ -258,7 +258,7 @@ internal static partial class Program
                     if (hidden) InteractionAssert(text.DesiredSize.Height == 0, $"{name}: hidden description still reserves height.");
                 }
                 AssertResourceDescriptions(owner, mainDescriptionKeys, hidden);
-                AssertResourceDescriptions(mapping, new[] { "GameHelp" }, hidden);
+                AssertResourceDescriptions(mapping, new[] { "GameHelp", "GameButtonHelp" }, hidden);
                 AssertResourceDescriptions(editor, new[] { "WizardHintKey", "WizardCaptureNavigation" }, hidden);
                 // Inactive wizard pages are detached from the resource tree until selected.
                 InteractionAssert(editor.Wizard.Visit(MappingWizardStep.Parameters), "Could not open swipe parameters.");
