@@ -13,7 +13,11 @@ namespace IPhoneMirror.App.Windows;
 
 public partial class KeyboardMappingWindow
 {
-    private sealed record ProfileRow(GameProfile Profile, string Details, string Action);
+    private sealed record ProfileRow(GameProfile Profile, string Details, bool Current, bool Enabled)
+    {
+        public Visibility CurrentVisibility => Current ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility SwitchVisibility => Current ? Visibility.Collapsed : Visibility.Visible;
+    }
     private readonly Func<KeyboardMappingSettings, string?> _saveVisuals;
     private ProfileLibrary _library = new();
     private string? _libraryError;
@@ -86,6 +90,7 @@ public partial class KeyboardMappingWindow
     private void RefreshProfileHeader()
     {
         ProfileName.Text = _library.Current.Name;
+        NameError.Text = L.RefreshText(NameError.Text);
         ProfileError.Text = L.RefreshText(ProfileError.Text);
         ProfileStatus.Text = L.RefreshText(ProfileStatus.Text);
         if (ProfilePage.Visibility == Visibility.Visible) PopulateProfiles();
@@ -93,35 +98,54 @@ public partial class KeyboardMappingWindow
 
     private void SetLibraryPage(bool library)
     {
-        ProfilePage.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
-        Workspace.Visibility = HelpButton.Visibility =
+        if (library) _markers?.Suspend();
+        RenameCurrent.Visibility = library ? Visibility.Collapsed : Visibility.Visible;
+        PageTitle.Visibility = ProfilePage.Visibility = CloseLibrary.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
+        Workspace.Visibility = ProfileButton.Visibility = DoneButton.Visibility = HelpButton.Visibility =
             library ? Visibility.Collapsed : Visibility.Visible;
-        DoneButton.SetResourceReference(ContentControl.ContentProperty, library ? "MappingBack" : "MarkerFinish");
-        PageTitle.SetResourceReference(TextBlock.TextProperty, library ? "MappingLibrary" : "MappingTitle");
-        if (!library) return;
+        if (!library)
+        {
+            MappingScroll.ScrollToTop();
+            _markers?.Resume();
+            return;
+        }
         ProfileStatus.Text = "";
         ProfileError.Text = _libraryError ?? "";
+        ProfileSearch.Clear();
         PopulateProfiles();
-        ProfileSearch.Focus();
-        ProfileSearch.SelectAll();
+        AddProfileButton.Focus();
     }
 
     internal void ShowProfiles(object sender, RoutedEventArgs e)
     {
-        if (_editor != null || _pickingGame) return;
-        if (ProfilePage.Visibility != Visibility.Visible) _markers?.Suspend();
+        if (HasMappingEditor || !MappingRoot.IsEnabled || NamePage.IsVisible) return;
+        if (_markers?.Flush() == false) return;
         SetLibraryPage(true);
+        if (e is KeyEventArgs) FocusSearch();
+    }
+
+    private void FocusSearch()
+    {
+        if (!ProfileFilter.IsVisible) return;
+        ProfileSearch.Focus();
+        ProfileSearch.SelectAll();
     }
 
     private void LibraryKeys(object sender, KeyEventArgs e)
     {
-        if (_editor != null || _pickingGame || !IsEnabled || !MappingRoot.IsEnabled) return;
+        if (HasMappingEditor || !IsEnabled || !MappingRoot.IsEnabled) return;
         if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
-            ShowProfiles(this, e);
+        {
+            if (ProfilePage.IsVisible) FocusSearch();
+            else ShowProfiles(this, e);
+        }
+        else if (ProfilePage.IsVisible && e.Key == Key.N && Keyboard.Modifiers == ModifierKeys.Control)
+            NewProfile(this, e);
         else if (ProfilePage.IsVisible && e.Key == Key.Escape && ProfileSearch.Text.Length != 0)
-            ClearSearch(this, e);
-        else if (ProfilePage.IsVisible && (e.Key == Key.Escape ||
-            e.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt)) SetLibraryPage(false);
+            ProfileSearch.Clear();
+        else if (ProfilePage.IsVisible && e.Key == Key.Escape) Close();
+        else if (!ProfilePage.IsVisible && e.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt)
+            ShowProfiles(this, e);
         else if (ProfilePage.IsVisible && e.Key == Key.Enter && ProfileSearch.IsKeyboardFocusWithin &&
                  ProfileItems.Items.Count == 1) SwitchTo(((ProfileRow)ProfileItems.Items[0]).Profile);
         else return;
@@ -140,20 +164,31 @@ public partial class KeyboardMappingWindow
             var keys = string.Join(" ", bindings.Select(m => KeyboardMappingKeys.Display(m.Key)));
             if (controls?.Game.Enabled == true) keys += " WASD F2";
             if (!Matches(query, profile.Name, string.Join(" ", profile.Markers.Select(m => m.Label)), keys)) continue;
-            var count = profile.Markers.Count(m => !m.Linked) + bindings.Length + (controls?.Game.Enabled == true ? 2 : 0);
-            var details = L.Format("MappingProfileDetails", bindings.Length, count);
+            int guides = profile.Markers.Count(m => !m.Linked);
+            var details = guides == 0 ? L.Format("MappingKeyCount", bindings.Length) :
+                L.Format("MappingProfileDetails", bindings.Length, guides);
             if (profile == _library.Current) details = L.Get("MappingCurrent") + "  ·  " + details;
             if (keys.Length > 0) details += "  ·  " + keys.Trim();
-            rows.Add(new(profile, details, L.Get(profile == _library.Current ? "MappingEdit" : "MappingUse")));
+            bool current = profile == _library.Current;
+            rows.Add(new(profile, details, current, current && _settings.Enabled));
         }
         ProfileItems.ItemsSource = rows;
-        NoProfiles.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool empty = _library.Profiles.Count == 0;
+        LibraryCount.Text = _library.Profiles.Count.ToString();
+        EmptyLibrary.Visibility = empty && _libraryError == null ? Visibility.Visible : Visibility.Collapsed;
+        ProfileFilter.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        NoProfiles.Visibility = !empty && rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void FilterProfiles(object sender, TextChangedEventArgs e) => PopulateProfiles();
-    private void ClearSearch(object sender, RoutedEventArgs e) { ProfileSearch.Clear(); ProfileSearch.Focus(); }
+    private void ToggleCurrent(object sender, RoutedEventArgs e)
+    {
+        var next = _settings.Clone();
+        next.Enabled = ((CheckBox)sender).IsChecked == true;
+        ProfileError.Text = Save(next, next.Enabled ? "enabled" : "disabled") ?? "";
+    }
 
-    private bool ChangeLibrary(Action<ProfileLibrary> change, bool switchProfile)
+    private bool ChangeLibrary(Action<ProfileLibrary> change, bool switchProfile, bool edit = true)
     {
         if (_markers?.Flush() == false)
         {
@@ -172,42 +207,109 @@ public partial class KeyboardMappingWindow
         ProfileError.Text = ProfileStatus.Text = "";
         ProfileSearch.Clear();
         Refresh();
-        if (switchProfile) SetLibraryPage(false);
+        if (switchProfile && edit) SetLibraryPage(false);
         return true;
     }
 
-    private void UseProfile(object sender, RoutedEventArgs e) => SwitchTo(((ProfileRow)((Button)sender).DataContext).Profile);
+    private void EditProfile(object sender, RoutedEventArgs e) => SwitchTo(((ProfileRow)((Button)sender).DataContext).Profile);
+    private void UseProfile(object sender, RoutedEventArgs e)
+    {
+        var row = (ProfileRow)((Button)sender).DataContext;
+        if (!row.Current) ChangeLibrary(lib => lib.ActiveId = row.Profile.Id, true, edit: false);
+    }
     private void SwitchTo(GameProfile profile)
     {
         if (_library.Current == profile) SetLibraryPage(false);
         else ChangeLibrary(lib => lib.ActiveId = profile.Id, true);
     }
 
-    private void NewProfile(object sender, RoutedEventArgs e) => NameProfile(null, false);
-    private void NameProfile(GameProfile? source, bool rename)
+    private void NewProfile(object sender, RoutedEventArgs e)
     {
-        string title = rename ? "MarkerRename" : source == null ? "MappingNewProfile" : "MappingCopyProfile";
-        var name = TextInputWindow.Show(DialogOwner, title, "MappingProfileName",
-            source == null ? "" : rename ? source.Name : L.Format("MarkerDuplicateName", source.Name));
-        if (name == null) return;
-        if (name.Length > 80 || name.Any(char.IsControl) || _library.Profiles.Any(p =>
-            (!rename || p != source) && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
+        if (!ProfilePage.IsVisible) return;
+        // A usable name immediately. Only ask for text when the user chooses Rename.
+        int number = 1;
+        string name;
+        do { name = $"{L.Get("MarkerLayout")} {number++}"; }
+        while (_library.Profiles.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)));
+        ChangeLibrary(lib => lib.Add(new GameProfile { Name = name }), true);
+    }
+
+    private GameProfile? _nameSource;
+    private bool _rename;
+    private void RenameActive(object sender, RoutedEventArgs e) => NameProfile(_library.Current, true);
+
+    private void NameProfile(GameProfile source, bool rename)
+    {
+        if (_markers?.Flush() == false) return;
+        _nameSource = source;
+        _rename = rename;
+        NameTitle.SetResourceReference(TextBlock.TextProperty, rename ? "MarkerRename" : "MappingCopyProfile");
+        NameInput.Text = rename ? source.Name : L.Format("MarkerDuplicateName", source.Name);
+        NameError.Text = "";
+        MappingRoot.IsEnabled = false;
+        MappingRoot.Opacity = 0;
+        _markers?.EnableCanvas(false);
+        NamePage.Visibility = Visibility.Visible;
+        NameInput.Focus();
+        NameInput.SelectAll();
+    }
+
+    private void NameKeys(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) CancelName(sender, e);
+        else if (e.Key == Key.Enter) SaveName(sender, e);
+        else return;
+        e.Handled = true;
+    }
+
+    private void CancelName(object sender, RoutedEventArgs e)
+    {
+        _nameSource = null;
+        NamePage.Visibility = Visibility.Collapsed;
+        MappingRoot.IsEnabled = true;
+        MappingRoot.Opacity = 1;
+        _markers?.EnableCanvas(true);
+    }
+
+    private void SaveName(object sender, RoutedEventArgs e)
+    {
+        if (_nameSource is not { } source) return;
+        var name = NameInput.Text.Trim();
+        if (name.Length is 0 or > 80 || name.Any(char.IsControl) || _library.Profiles.Any(p =>
+            (!_rename || p != source) && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
         {
-            ProfileError.Text = L.Get("MarkerNameError");
+            NameError.Text = L.Get("MarkerNameError");
+            NameInput.Focus();
             return;
         }
-        ChangeLibrary(lib =>
+        if (!ChangeLibrary(lib =>
         {
-            if (rename) lib.Profiles.Single(p => p.Id == source!.Id).Name = name;
+            if (_rename) lib.Profiles.Single(p => p.Id == source.Id).Name = name;
             else
             {
-                var profile = source?.Copy() ?? new GameProfile();
+                var profile = source.Copy();
                 profile.Id = Guid.NewGuid().ToString();
                 foreach (var marker in profile.Markers) marker.Id = Guid.NewGuid().ToString();
                 profile.Name = name;
                 lib.Add(profile);
             }
-        }, !rename);
+        }, !_rename))
+        {
+            NameError.Text = ProfileError.Text;
+            return;
+        }
+        CancelName(sender, e);
+    }
+
+    private void DeleteProfile(GameProfile profile)
+    {
+        if (!AppPromptWindow.ConfirmDestructive(L.Get("MappingLibrary"), L.Format("MappingDeleteProfile", profile.Name),
+            L.Get("MappingDelete"), DialogOwner)) return;
+        ChangeLibrary(lib =>
+        {
+            lib.Profiles.RemoveAll(item => item.Id == profile.Id);
+            if (profile == _library.Current) lib.ActiveId = lib.Profiles.FirstOrDefault()?.Id ?? "";
+        }, profile == _library.Current, edit: false);
     }
 
     private void MoreProfileActions(object sender, RoutedEventArgs e)
@@ -219,20 +321,8 @@ public partial class KeyboardMappingWindow
         menu.Items.Add(MenuEntry(L.Get("MarkerRename"), () => NameProfile(profile, true)));
         menu.Items.Add(MenuEntry(L.Get("FlowExport"), () => ExportProfiles(profile)));
         menu.Items.Add(MenuEntry(L.Get("MarkerExportAll"), () => ExportProfiles(null)));
-        if (_library.Profiles.Count > 1)
-        {
-            menu.Items.Add(new Separator());
-            menu.Items.Add(MenuEntry(L.Get("MappingDelete"), () =>
-            {
-                if (!AppPromptWindow.ConfirmDestructive(L.Get("MappingLibrary"), L.Format("MappingDeleteProfile", profile.Name),
-                    L.Get("MappingDelete"), DialogOwner)) return;
-                ChangeLibrary(lib =>
-                {
-                    lib.Profiles.RemoveAll(item => item.Id == profile.Id);
-                    if (profile == _library.Current) lib.ActiveId = lib.Profiles[0].Id;
-                }, profile == _library.Current);
-            }));
-        }
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry(L.Get("MappingDelete"), () => DeleteProfile(profile)));
         menu.IsOpen = true;
     }
 
@@ -244,13 +334,20 @@ public partial class KeyboardMappingWindow
         try
         {
             var items = open.FileNames.SelectMany(path => ProfileStore.Parse(File.ReadAllText(path))).ToList();
-            if (ChangeLibrary(lib =>
-                {
-                    foreach (var item in items) lib.Add(item);
-                    lib.ActiveId = _library.ActiveId;
-                }, false)) ProfileStatus.Text = L.Format("MarkerImported", items.Count);
+            if (AppendProfiles(items)) ProfileStatus.Text = L.Format("MarkerImported", items.Count);
         }
         catch (Exception error) { ProfileError.Text = L.ErrorMessage(error, "MarkerInvalid"); }
+    }
+
+    internal bool AppendProfiles(List<GameProfile> items)
+    {
+        if (items.Count == 0) return false;
+        bool first = _library.Profiles.Count == 0;
+        return ChangeLibrary(lib =>
+        {
+            foreach (var item in items) lib.Add(item);
+            lib.ActiveId = first ? lib.Profiles[0].Id : _library.ActiveId;
+        }, first, edit: false);
     }
 
     private void ExportProfiles(GameProfile? profile)

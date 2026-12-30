@@ -59,9 +59,13 @@ internal static partial class Program
                 MarkerPanel.ChooseTarget([a, b], null, false) == null, "Markers moved to a different phone.");
             var store = new ProfileStore(Path.Combine(path, "profiles"));
             var lib = store.Load(new());
+            InteractionAssert(lib.Profiles.Count == 0, "A new installation should not contain a generated layout.");
+            var stale = store.Load(new KeyboardMappingSettings { Mappings = [MappingEntry()] });
+            InteractionAssert(stale.Profiles.Count == 1 && stale.Current.Controls!.Mappings.Length == 1,
+                "Legacy bindings must not disappear behind an empty library.");
             var pack = ProfileStore.Parse("""{"profiles":[{"name":"A","markers":[{"type":"JOYSTICK"}]},{"name":"A"}]}""");
             foreach (var profile in pack) lib.Add(profile);
-            InteractionAssert(lib.Profiles.Count == 3 && lib.Profiles[2].Name == "A (2)", "Import overwrote a layout.");
+            InteractionAssert(lib.Profiles.Count == 2 && lib.Profiles[1].Name == "A (2)", "Import overwrote a layout.");
             lib.ActiveId = pack[0].Id;
             var duplicate = lib.Current.Copy();
             duplicate.Markers[0].Id = Guid.NewGuid().ToString();
@@ -72,7 +76,7 @@ internal static partial class Program
             var restored = store.Load(JsonSerializer.Deserialize<KeyboardMappingSettings>(JsonSerializer.Serialize(roundtrip))!);
             InteractionAssert(restored.Shortcuts.Delete == "X", "Shortcut lost on reload.");
             var loaded = ProfileStore.Parse(JsonSerializer.Serialize(lib, ProfileStore.Json));
-            InteractionAssert(loaded.Count == 4, "Export lost profiles.");
+            InteractionAssert(loaded.Count == 3, "Export lost profiles.");
             var fixture = new KeyboardMappingSettings { Mappings = [MappingEntry()], Game = new() { Enabled = true } };
             var surface = new MappingPreviewSurface(1, 1, "A", 42, 1200, 800, 1, 0, 0, true, false);
             fixture.Mappings[0] = fixture.Mappings[0] with { X = .23, Y = .65, DeviceCoordinates = true };
@@ -120,6 +124,39 @@ internal static partial class Program
             var sidebar = (Border)owner.FindName("MappingSidebar");
             var settings = (Border)owner.FindName("ControlPanelContent");
             var previewArea = (Border)owner.FindName("PreviewPanel");
+            InteractionAssert(manager.ProfilePage.IsVisible && manager.EmptyLibrary.IsVisible && manager.AddProfileButton.IsVisible &&
+                !manager.ProfileSearch.IsVisible && !panel.IsVisible && !overlay.IsVisible && !manager.IsEditing &&
+                manager.Profiles.Profiles.Count == 0 && app.UpdateSettings.KeyboardMapping.ProfileLibrary == null,
+                "Mapping entry must open an empty library without taking over the preview or saving a placeholder.");
+            ThemeService.Apply(AppTheme.Light);
+            Pump();
+            SaveWindowRender(owner, Path.Combine(output, "first-open.png"));
+            foreach (var language in new[] { "en-US", "es-ES", "ja-JP", "zh-TW", "zh-HK", "zh-CN" })
+            {
+                LocalizationService.SetLanguage(language);
+                app.RefreshInterfaceDescriptionVisibility(true);
+                DrainDispatcher();
+                InteractionAssert(manager.EmptyTitle.Text == LocalizationService.Get("MappingLibraryEmpty") &&
+                    !manager.EmptyHelp.IsVisible && manager.AddProfileButton.IsVisible && manager.CloseLibrary.IsVisible,
+                    "Library prompt or required controls failed " + language);
+                app.RefreshInterfaceDescriptionVisibility(false);
+            }
+            app.IsUiPreviewMode = false;
+            Click(manager.AddProfileButton);
+            Pump();
+            InteractionAssert(manager.Profiles.Profiles.Count == 1 && manager.Workspace.IsVisible &&
+                !manager.ProfilePage.IsVisible && !manager.NamePage.IsVisible && !app.UpdateSettings.KeyboardMapping.Enabled,
+                "New must create one paused profile and enter the editor immediately. " + manager.ProfileError.Text);
+            Click(manager.RenameCurrent);
+            Pump();
+            manager.NameInput.Text = "   ";
+            Click(manager.ConfirmName);
+            InteractionAssert(manager.NamePage.IsVisible && manager.NameError.Text.Length > 0, "Invalid name accepted.");
+            manager.NameInput.Text = "横屏练习";
+            Click(manager.ConfirmName);
+            Pump();
+            InteractionAssert(manager.Profiles.Current.Name == "横屏练习" && !manager.NamePage.IsVisible,
+                "Inline rename failed.");
             InteractionAssert(manager.IsDocked && !manager.IsVisible && panel.IsVisible && !settings.IsVisible &&
                 sidebar.IsVisible && sidebar.ActualWidth == settings.ActualWidth &&
                 sidebar.PointToScreen(new Point()).X >= previewArea.PointToScreen(new Point(previewArea.ActualWidth, 0)).X - 1 &&
@@ -228,9 +265,28 @@ internal static partial class Program
             Pump();
             InteractionAssert(!overlay.IsVisible && manager.ProfilePage.IsVisible, "Library must suspend editing.");
             SaveWindowRender(owner, Path.Combine(output, "library.png"));
-            Click(manager.DoneButton);
+            Click(FindVisualDescendants<Button>(manager.ProfileItems).Single(b => Equals(b.Content, LocalizationService.Get("MappingEdit"))));
             Pump();
             InteractionAssert(overlay.IsVisible, "Returning to the editor did not resume the preview.");
+            foreach (var tool in new[] { panel.ToolTap, panel.ToolSwipe, panel.ToolLongPress, panel.ToolHoldUntilRelease })
+            {
+                Click(tool);
+                InteractionAssert(panel.Pending.IsVisible && !panel.GestureChoices.IsVisible && overlay.Picking,
+                    "The selected gesture did not prompt for a target.");
+                panel.FinishPick();
+                InteractionAssert(!panel.Pending.IsVisible && panel.GestureChoices.IsVisible && !overlay.Picking,
+                    "Cancelling placement failed to restore gesture choices.");
+            }
+            Click(panel.ToolDoubleTap);
+            Pump();
+            InteractionAssert(panel.Pending.IsVisible && overlay.Picking, "Guided placement was not started.");
+            SaveWindowRender(owner, Path.Combine(output, "choose-gesture.png"));
+            Place(.37, .25, 0x47, 0x22);
+            InteractionAssert(manager.Rows.Count == 3 && manager.Rows.Last().Entry.Action == MappedTouchAction.DoubleTap,
+                "Gesture selection was not applied.");
+            ThemeService.Apply(AppTheme.Dark);
+            Pump();
+            SaveWindowRender(owner, Path.Combine(output, "dark-editor.png"));
             overlay.PointerDown(midpoint, 200);
             overlay.PointerUp(midpoint, 240);
             InteractionAssert(rekey.Waiting, "Missing pending capture before close.");
@@ -238,6 +294,67 @@ internal static partial class Program
             Pump();
             InteractionAssert(!rekey.Waiting && !sidebar.IsVisible && settings.IsVisible && !overlay.IsVisible && entry.IsVisible,
                 "Closing must restore settings and release preview.");
+            entry.Command.Execute(null);
+            Pump();
+            var again = (KeyboardMappingWindow)KeyboardField(owner, "_mappingWindow");
+            InteractionAssert(again.ProfilePage.IsVisible && again.ProfileItems.Items.Count == 1 &&
+                again.Profiles.Current.Name == "横屏练习" && !again.IsEditing && !again.EmptyLibrary.IsVisible,
+                "Existing profiles did not reopen at the library.");
+            Click(again.AddProfileButton);
+            Pump();
+            Click(again.ProfileButton);
+            Pump();
+            InteractionAssert(again.ProfileItems.Items.Count == 2, "Creating a second profile discarded the first.");
+            SaveWindowRender(owner, Path.Combine(output, "library-dark.png"));
+            var switchButton = FindVisualDescendants<Button>(again.ProfileItems).Single(b => b.IsVisible &&
+                Equals(b.Content, LocalizationService.Get("MappingUse")));
+            Click(switchButton);
+            Pump();
+            InteractionAssert(again.ProfilePage.IsVisible && !again.IsEditing && !again.CurrentMapping.Enabled &&
+                again.CurrentMapping.Mappings.Count == 3 && again.Profiles.Current.Name == "横屏练习",
+                "Switch must leave the library visible and the new profile paused.");
+            ThemeService.Apply(AppTheme.Light);
+            Pump();
+            SaveWindowRender(owner, Path.Combine(output, "profiles-light.png"));
+            foreach (var lang in new[] { "ja-JP", "es-ES", "en-US", "zh-TW", "zh-HK", "zh-CN" })
+            {
+                LocalizationService.SetLanguage(lang);
+                DrainDispatcher();
+                InteractionAssert(again.ProfileItems.Items.Count == 2 && again.ProfileFilter.IsVisible &&
+                    FindVisualDescendants<Button>(again.ProfileItems).Count(b => b.IsVisible &&
+                        Equals(b.Content, LocalizationService.Get("MappingEdit"))) == 2, "Profile actions lost " + lang);
+            }
+            foreach (var enabled in new[] { true, false })
+            {
+                var currentSwitch = FindVisualDescendants<CheckBox>(again.ProfileItems).Single(b => b.IsVisible);
+                currentSwitch.IsChecked = enabled;
+                currentSwitch.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                Pump();
+                InteractionAssert(again.CurrentMapping.Enabled == enabled && again.ProfilePage.IsVisible &&
+                    !again.IsEditing, "Library switch should work without entering edit mode.");
+            }
+            void RemoveActive()
+            {
+                again.Dispatcher.BeginInvoke(() =>
+                {
+                    var prompt = app.Windows.OfType<AppPromptWindow>().Single();
+                    KeyboardCall(prompt, "OnConfirmClick", prompt, new RoutedEventArgs());
+                });
+                KeyboardCall(again, "DeleteProfile", again.Profiles.Current);
+                Pump();
+            }
+            RemoveActive();
+            RemoveActive();
+            InteractionAssert(again.EmptyLibrary.IsVisible && again.Profiles.Profiles.Count == 0 &&
+                new ProfileStore(path).Load(app.UpdateSettings.KeyboardMapping).Profiles.Count == 0 &&
+                !again.CurrentMapping.Enabled, "Deleting the final profile resurrected the default.");
+            var incoming = new GameProfile { Name = "Import", Controls = MappingSnapshot.From(fixture) };
+            InteractionAssert(again.AppendProfiles([incoming]) && again.Profiles.Profiles.Count == 1 &&
+                again.Profiles.Current.Name == "Import" && !again.CurrentMapping.Enabled && again.CurrentMapping.Mappings.Count == 1 &&
+                !again.IsEditing && again.ProfilePage.IsVisible, "First import should select its own bindings, paused.");
+            Console.WriteLine("PASS empty library, one-click creation, rename, guided gesture, library switch, delete last, first import.");
+            Click(again.CloseLibrary);
+            Pump();
             // The standalone fallback still manages independent HWNDs and pass-through.
             manager = new KeyboardMappingWindow(new(), next =>
             {
@@ -387,7 +504,7 @@ internal static partial class Program
             Pump();
             InteractionAssert(!panel.IsEditingMarkers && !practice.IsVisible && !app.UpdateSettings.KeyboardMapping.Enabled,
                 "Opening profiles must lock the overlay and close practice without enabling touch mappings.");
-            Click(manager.DoneButton);
+            Click(FindVisualDescendants<Button>(manager.ProfileItems).Single(b => Equals(b.Content, LocalizationService.Get("MappingEdit"))));
             Pump();
             InteractionAssert(!overlay.IsVisible && !panel.IsEditingMarkers, "Practice edit mode leaked to the phone.");
             // Hold a read lock through the first save and decline the destructive close prompt.
@@ -525,13 +642,11 @@ internal static partial class Program
             Pump();
             InteractionAssert(manager.ProfilePage.IsVisible && manager.ProfileItems.Items.Count == 1 && !panel.IsEditingMarkers,
                 "Profile library did not release editing.");
-            manager.Dispatcher.BeginInvoke(() =>
-            {
-                var name = app.Windows.OfType<TextInputWindow>().Single();
-                name.InputBox.Text = "横屏练习";
-                Click(name.ConfirmButton);
-            });
             Click(manager.AddProfileButton);
+            Pump();
+            Click(manager.RenameCurrent);
+            manager.NameInput.Text = "横屏练习";
+            Click(manager.ConfirmName);
             Pump();
             InteractionAssert(!persisted.Enabled && persisted.Mappings.Count == 0 && !persisted.Game.Enabled &&
                 manager.Profiles.Current.Name == "横屏练习" && overlay.Markers.Count == 0,

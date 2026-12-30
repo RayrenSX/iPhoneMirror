@@ -56,7 +56,7 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         MappingRoot.IsVisibleChanged += (_, _) =>
         {
             if (!MappingRoot.IsVisible) _markers?.Suspend();
-            else _markers?.Resume();
+            else if (Workspace.IsVisible) _markers?.Resume();
         };
         Closing += (_, e) => { if (!e.Cancel) e.Cancel = !TryCloseEditor(Close); };
         Refresh();
@@ -119,6 +119,7 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
     internal void ShowManager()
     {
         if (_pickingGame || !IsDocked && _editor is { IsVisible: false }) return;
+        if (_markers == null) SetLibraryPage(true);
         if (!IsDocked && !IsVisible) Show();
         EnsureWorkspace();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
@@ -130,7 +131,6 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
     {
         ShowManager();
         if (_editor != null || _pickingGame || !MappingRoot.IsEnabled) return;
-        SetLibraryPage(false);
         _markers!.OpenFor(device, independent);
     }
 
@@ -439,11 +439,7 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
             string.Join("\n\n", sections.Append(_markers?.ShortcutHelp)), DialogOwner);
     }
 
-    private void OnCloseClick(object sender, RoutedEventArgs e)
-    {
-        if (ProfilePage.IsVisible) SetLibraryPage(false);
-        else Close();
-    }
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 }
 
 public sealed class KeyboardMappingRow

@@ -55,13 +55,19 @@ internal partial class MarkerPanel : UserControl
             e.Handled = true;
             FinishPick();
         };
+        host.MappingRoot.PreviewKeyDown += (_, e) =>
+        {
+            if (_pick == null || e.Key != Key.Escape) return;
+            FinishPick();
+            e.Handled = true;
+        };
         _overlay.CancelRequested += CancelBinding;
         _live.Deactivated += (_, _) => CancelBinding();
         host.DialogOwner.Deactivated += OwnerDeactivated;
         host.MappingRoot.PreviewMouseDown += (_, _) =>
         {
             if (!Pending.IsMouseOver) CancelBinding();
-            if (_pick != null) FinishPick();
+            if (_pick != null && !Pending.IsMouseOver) FinishPick();
         };
         _live.HideRequested += () =>
         {
@@ -392,6 +398,7 @@ internal partial class MarkerPanel : UserControl
         {
             bool empty = _overlay.Markers.Count == 0;
             ListTitle.Text = $"{L.Get("MappingListTitle")}  ·  {_overlay.Markers.Count}";
+            ListHeader.Visibility = !empty || _overlay.CanUndo ? Visibility.Visible : Visibility.Collapsed;
             MarkerList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
             MarkerList.SelectedValuePath = nameof(MarkerListRow.Id);
             MarkerList.ItemsSource = _overlay.Markers.Select((m, i) =>

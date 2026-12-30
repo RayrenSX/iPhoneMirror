@@ -7,7 +7,7 @@ All notable changes to Mirract, formerly iPhoneMirror, are documented here. The 
 
 ### Added
 
-- Edit keyboard mappings in the settings sidebar while keeping the preview visible. Click or drag in the preview, then press a key to bind a tap or swipe. A practice canvas appears when no mirror is available.
+- Keyboard mapping opens the profile library in the right sidebar. Create a profile in one click, import a layout, or switch profiles without opening the editor. Choose a gesture, set its position in the preview and press a key. A practice canvas appears when no mirror is available.
 - Keyboard mapping now keeps touch bindings, WASD and mouse look settings, and visual markers in searchable profiles. Drag a bound marker to move its target, or bind a new marker in the preview or practice canvas. Switching profiles pauses input.
 - Compose text with the Windows input method when using wired or wireless Universal HID with paste support. This option is off by default. A configurable keyboard shortcut or mouse side button temporarily pauses key mapping and releases mouse look. Toggle again in the same preview to restore both. Pasting can overwrite the device clipboard.
 - With USB mirroring and Windows playback, you can optionally use the device volume buttons to adjust preview volume on compatible devices.

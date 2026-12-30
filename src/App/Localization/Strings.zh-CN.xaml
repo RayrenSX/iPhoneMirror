@@ -1481,7 +1481,14 @@
     <sys:String x:Key="UxPlayDownloadNotFound">此版本的组件下载地址不可用（404）。请确认对应版本的组件已发布，或稍后重试。</sys:String>
     <sys:String x:Key="UxPlayDownloadIntegrityFailed">组件完整性校验失败，未安装。请重新下载。</sys:String>
     <sys:String x:Key="UxPlayDownloadStorageFailed">无法写入组件缓存。请检查剩余磁盘空间和文件访问权限后重试。</sys:String>
-    <system:String x:Key="MappingQuickHint">在画面上点击或拖动，再按键绑定点击或滑动。</system:String>
+    <system:String x:Key="MappingKeyCount">{0} 个按键</system:String>
+    <system:String x:Key="MappingAddKey">添加按键</system:String>
+    <system:String x:Key="MappingLibraryEmpty">还没有键位方案</system:String>
+    <system:String x:Key="MappingLibraryEmptyHelp">新建一个方案，或导入已有的键位配置。</system:String>
+    <system:String x:Key="MappingToolLong">长按</system:String>
+    <system:String x:Key="MappingToolHold">按住</system:String>
+    <system:String x:Key="MappingMore">更多…</system:String>
+    <system:String x:Key="MappingQuickHint">点击或拖动画面，再按键。也可以先选手势。</system:String>
     <system:String x:Key="MappingRekey">改键</system:String>
     <system:String x:Key="MappingAdvanced">添加手势</system:String>
     <system:String x:Key="MappingActivate">启用</system:String>

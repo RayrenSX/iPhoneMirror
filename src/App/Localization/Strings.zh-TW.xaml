@@ -1481,7 +1481,14 @@
     <sys:String x:Key="UxPlayDownloadNotFound">此版本的元件下載位址不可用（404）。請確認對應版本的元件已發布，或稍後重試。</sys:String>
     <sys:String x:Key="UxPlayDownloadIntegrityFailed">元件完整性驗證失敗，未安裝。請重新下載。</sys:String>
     <sys:String x:Key="UxPlayDownloadStorageFailed">無法寫入元件快取。請檢查剩餘磁碟空間及檔案存取權限後重試。</sys:String>
-    <system:String x:Key="MappingQuickHint">在畫面上點選或拖曳，再按鍵綁定點按或滑動。</system:String>
+    <system:String x:Key="MappingKeyCount">{0} 個按鍵</system:String>
+    <system:String x:Key="MappingAddKey">新增按鍵</system:String>
+    <system:String x:Key="MappingLibraryEmpty">還沒有鍵位方案</system:String>
+    <system:String x:Key="MappingLibraryEmptyHelp">新增一個方案，或匯入已有的按鍵設定。</system:String>
+    <system:String x:Key="MappingToolLong">長按</system:String>
+    <system:String x:Key="MappingToolHold">按住</system:String>
+    <system:String x:Key="MappingMore">更多…</system:String>
+    <system:String x:Key="MappingQuickHint">點選或拖曳畫面，再按鍵。也可以先選手勢。</system:String>
     <system:String x:Key="MappingRekey">改鍵</system:String>
     <system:String x:Key="MappingAdvanced">新增手勢</system:String>
     <system:String x:Key="MappingActivate">啟用</system:String>

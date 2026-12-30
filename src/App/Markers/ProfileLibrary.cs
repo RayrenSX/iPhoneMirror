@@ -13,7 +13,10 @@ internal sealed class ProfileLibrary
     public string ActiveId { get; set; } = "";
     [JsonIgnore] public bool Locked { get; set; } = true;
     public ShortcutBindings Shortcuts { get; set; } = new();
-    [JsonIgnore] public GameProfile Current => Profiles.First(p => p.Id == ActiveId);
+    // The inactive editor still needs a model while the library is empty.
+    // Never persist that draft or include it in the profile count.
+    private readonly GameProfile _empty = new();
+    [JsonIgnore] public GameProfile Current => Profiles.Count == 0 ? _empty : Profiles.First(p => p.Id == ActiveId);
 
     internal ProfileLibrary Copy() => new()
     {
@@ -51,8 +54,21 @@ internal sealed class ProfileStore(string directory)
     {
         var lib = settings.ProfileLibrary is { } data ? data.Deserialize<ProfileLibrary>(Json) :
             File.Exists(LibraryPath) ? JsonSerializer.Deserialize<ProfileLibrary>(File.ReadAllText(LibraryPath), Json) :
-            new ProfileLibrary { Profiles = [new GameProfile { Name = L.Get("MappingDefault") }] };
-        if (lib?.Profiles is not { Count: > 0 }) throw new InvalidDataException(L.Get("MarkerInvalid"));
+            new ProfileLibrary();
+        if (lib?.Profiles == null) throw new InvalidDataException(L.Get("MarkerInvalid"));
+        if (lib.Shortcuts?.IsValid != true) lib.Shortcuts = new();
+        if (lib.Profiles.Count == 0)
+        {
+            // Only a deliberate empty list represents deletion of the last profile.
+            // A missing list may be damaged data and must not be overwritten.
+            if (settings.ProfileLibrary is { } stored &&
+                (!stored.TryGetProperty("profiles", out var profiles) || profiles.ValueKind != JsonValueKind.Array))
+                throw new InvalidDataException(L.Get("MarkerInvalid"));
+            if (settings.Enabled || settings.SuppressOriginalKey || settings.Mappings.Count != 0 ||
+                settings.HadInvalidEntries || settings.Game != new GameMappingSettings())
+                lib.Add(new GameProfile { Name = L.Get("MappingDefault"), Controls = MappingSnapshot.From(settings) });
+            return lib;
+        }
         var ids = new HashSet<string>();
         foreach (var profile in lib.Profiles)
         {
@@ -60,7 +76,6 @@ internal sealed class ProfileStore(string directory)
             if (string.IsNullOrWhiteSpace(profile.Id) || !ids.Add(profile.Id)) profile.Id = Guid.NewGuid().ToString();
         }
         if (!lib.Profiles.Any(p => p.Id == lib.ActiveId)) lib.ActiveId = lib.Profiles[0].Id;
-        if (lib.Shortcuts?.IsValid != true) lib.Shortcuts = new();
         lib.Current.Controls = MappingSnapshot.From(settings);
         return lib;
     }

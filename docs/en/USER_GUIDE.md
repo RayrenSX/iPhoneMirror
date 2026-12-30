@@ -145,17 +145,21 @@ If the phone appears in the list but you cannot select it, keep the pairing wind
 
 ### Keyboard mapping
 
-Open **Settings → Control → Manage keyboard mappings**. The editor replaces the settings panel on the right, leaving the preview in place. Without a mirror, the preview becomes a practice canvas. Practice edits the current profile, so make a copy first to keep the original.
+Open **Settings → Control → Manage keyboard mappings**. The profile library opens in the right sidebar. Choose **New profile** to start editing immediately. Click the generated name to rename it. You can also import JSON or edit an existing profile.
+
+The editor leaves the preview in place. Without a mirror, the preview becomes a practice canvas. Practice edits the current profile, so make a copy first to keep the original.
 
 1. Click an empty spot in the preview, then press and release a key to bind a tap.
 2. Drag a path, then press a key to bind a swipe. Press Esc after releasing the mouse to cancel key capture.
 3. Select a key in the preview or list to rebind, edit, style or delete it. Drag a marker to move its touch target. Ctrl+Z undoes a move.
-4. Choose **Add gesture** for a long press, hold until release, double tap or directional swipe. Set the target in the preview and confirm.
+4. Alternatively, choose **Tap**, **Double tap**, **Swipe**, **Long press** or **Hold** first. Follow the prompt to set the target, then press a key. Long press uses a fixed duration. Hold lasts until you release the key. Use **More…** for timing, intervals or a directional swipe.
 5. Review the keys, turn on **Enable** and click **Finish editing**. With USB or wireless touch control ready, click the preview to use your keys. Mapping is off by default.
 
 #### Key profiles
 
-Click the current profile name or press Ctrl+F to search by name, key or marker label. Create a blank profile or use **…** to save a copy, rename, export or delete. Esc clears the search and then returns to the editor. Each profile includes touch actions, WASD and mouse look settings, and marker styles. Switching pauses input until you enable mapping again. JSON imports append profiles without changing the active profile or local editor shortcuts.
+Click the back arrow to return to the library. Press Ctrl+F to search by name, key or marker label. Ctrl+N creates a profile. Esc clears the search and then closes the library. Use **…** to save a copy, rename, export or delete.
+
+Each profile includes touch actions, WASD and mouse look settings, and marker styles. Switching pauses input until you enable mapping again. **Switch** keeps the library open. **Edit** selects the profile and opens the editor. JSON imports append profiles without changing an existing selection or local editor shortcuts. Importing into an empty library selects the first profile with mapping off.
 
 #### Key markers
 

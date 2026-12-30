@@ -69,6 +69,8 @@ internal static partial class Program
             MappingAssert(manager.MappingRoot.IsVisible && !enabled.IsChecked.GetValueOrDefault(),
                 "The production keyboard mapping command did not open an initially disabled manager.");
 
+            MappingAssert(manager.ProfilePage.IsVisible, "Missing profile library.");
+            manager.AddProfileButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var blockedPath = Path.Combine(output, "block-mapping-save");
             File.WriteAllText(blockedPath, "fixture");
             SetKeyboardField(app, "_settingsStore", new UpdateSettingsStore(Path.Combine(blockedPath, "settings.json")));
@@ -95,6 +97,7 @@ internal static partial class Program
             var reopened = (KeyboardMappingWindow)KeyboardField(main, "_mappingWindow");
             MappingAssert(reopened.MappingRoot.IsVisible && ((CheckBox)reopened.FindName("EnabledBox")).IsChecked == true,
                 "The manager did not restore its saved switch after reopening.");
+            KeyboardCall(reopened, "SwitchTo", reopened.Profiles.Current);
             ((CheckBox)reopened.FindName("EnabledBox")).IsChecked = false;
             ((CheckBox)reopened.FindName("EnabledBox")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             MappingAssert(!app.UpdateSettings.KeyboardMapping.Enabled, "Disabling keyboard mapping did not save.");
@@ -671,6 +674,9 @@ internal static partial class Program
             vm.ManageKeyboardMappingCommand.Execute(null);
             AdvanceDispatcher(TimeSpan.FromMilliseconds(320));
             var manager = (KeyboardMappingWindow)KeyboardField(main, "_mappingWindow");
+            MappingAssert(manager.ProfilePage.IsVisible && !manager.IsEditing, "Profile library captured the preview.");
+            manager.AddProfileButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(280));
             var panel = (MarkerPanel)manager.MarkerHost.Content;
             var canvas = (MappingCanvas)KeyboardField(panel, "_overlay");
             var live = (CanvasWindow)KeyboardField(panel, "_live");

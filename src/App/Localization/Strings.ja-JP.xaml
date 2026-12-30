@@ -1481,7 +1481,14 @@
     <sys:String x:Key="UxPlayDownloadNotFound">このバージョン用のコンポーネントを利用できません（404）。対応するコンポーネントが公開されているか確認するか、後でもう一度お試しください。</sys:String>
     <sys:String x:Key="UxPlayDownloadIntegrityFailed">コンポーネントの整合性を検証できませんでした。何もインストールされていません。もう一度ダウンロードしてください。</sys:String>
     <sys:String x:Key="UxPlayDownloadStorageFailed">コンポーネントのキャッシュに書き込めません。ディスクの空き容量とファイルのアクセス許可を確認して、再試行してください。</sys:String>
-    <system:String x:Key="MappingQuickHint">画面をクリックまたはドラッグした後、キーを押すとタップやスワイプを割り当てられます。</system:String>
+    <system:String x:Key="MappingKeyCount">キー {0} 件</system:String>
+    <system:String x:Key="MappingAddKey">キーを追加</system:String>
+    <system:String x:Key="MappingLibraryEmpty">キー設定がありません</system:String>
+    <system:String x:Key="MappingLibraryEmptyHelp">プロファイルを新規作成するか、既存の設定を読み込んでください。</system:String>
+    <system:String x:Key="MappingToolLong">長押し</system:String>
+    <system:String x:Key="MappingToolHold">押し続ける</system:String>
+    <system:String x:Key="MappingMore">その他…</system:String>
+    <system:String x:Key="MappingQuickHint">画面をクリックまたはドラッグし、キーを押します。先に操作を選ぶこともできます。</system:String>
     <system:String x:Key="MappingRekey">キー変更</system:String>
     <system:String x:Key="MappingAdvanced">操作を追加</system:String>
     <system:String x:Key="MappingActivate">有効化</system:String>

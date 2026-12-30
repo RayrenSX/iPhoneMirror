@@ -169,6 +169,7 @@ internal static partial class Program
                 main.Title = "iPhoneMirror — keyboard mapping hardware verification";
                 vm.ManageKeyboardMappingCommand.Execute(null);
                 var manager = app.Windows.OfType<Windows.KeyboardMappingWindow>().Single();
+                manager.AddProfileButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 KeyboardCall(manager, "OnAddClick", manager, new RoutedEventArgs());
                 var editor = app.Windows.OfType<Windows.KeyboardMappingEditorWindow>().Single();
                 if (!editor.Wizard.Capturing) KeyboardCall(editor, "OnCaptureClick", editor, new RoutedEventArgs());
