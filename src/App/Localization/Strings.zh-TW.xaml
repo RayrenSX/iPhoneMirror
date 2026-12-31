@@ -1445,6 +1445,7 @@
     <system:String x:Key="CompactShortcutCreated">已建立捷徑：{0}</system:String>
     <system:String x:Key="IndependentWindowStyle">樣式</system:String>
     <system:String x:Key="IndependentWindowStyleTitle">獨立視窗樣式</system:String>
+    <system:String x:Key="IndependentDeviceWindowStyleScope">透明度、游標停留時不透明和滑鼠穿透會依裝置儲存。</system:String>
     <system:String x:Key="IndependentWindowStyleSubtitle">即時調整，只套用至目前獨立視窗。</system:String>
     <system:String x:Key="IndependentWindowOpacity">視窗透明度</system:String>
     <system:String x:Key="IndependentWindowOpacityHelp">數值越低越透明，100% 為完全不透明。</system:String>

@@ -62,6 +62,17 @@ public partial class WindowStyleSettingsWindow : IPhoneMirror.UI.Controls.Rounde
         FeedbackText.Visibility = Visibility.Visible;
     }
 
+    internal void ShowStyleSaveFailure(double opacity, bool opaqueOnHover)
+    {
+        _ready = false;
+        _appliedOpacity = opacity;
+        OpacitySlider.Value = opacity * 100;
+        OpaqueOnHoverCheckBox.IsChecked = opaqueOnHover;
+        _ready = true;
+        FeedbackText.Text = LocalizationService.Get("SetupSaveFailed");
+        FeedbackText.Visibility = Visibility.Visible;
+    }
+
     internal void SetPhoneFrameEnabled(bool enabled)
     {
         var ready = _ready;

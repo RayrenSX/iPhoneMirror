@@ -110,6 +110,44 @@ internal sealed class MultiDevicePreviewManager : IDisposable
     internal IndependentWindowLayout? GetCurrentLayout(string udid) =>
         _windows.GetValueOrDefault(udid)?.GetCurrentLayout();
 
+    private static void TrackWindowStyle(string udid, NativePreviewWindow window, App app)
+    {
+        // Coalesce slider changes. Closing a preview must flush even if the timer has not fired.
+        var saved = window.WindowStyle;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        void Schedule()
+        {
+            timer.Stop();
+            timer.Start();
+        }
+        void Save()
+        {
+            timer.Stop();
+            var style = window.WindowStyle;
+            if (style == saved) return;
+            var styles = UpdateSettings.CopyDeviceSettings(app.UpdateSettings.IndependentWindowStyles);
+            styles[udid] = style;
+            if (app.TrySetUpdatePreference(s => s.IndependentWindowStyles,
+                    (s, value) => s.IndependentWindowStyles = value, styles))
+                saved = style;
+            else
+            {
+                // A failed write must not cause a recovered preview to lock again on reopen.
+                if (saved.ClickThrough && !style.ClickThrough)
+                {
+                    saved = saved with { ClickThrough = false };
+                    app.UpdateSettings.IndependentWindowStyles[udid] = saved;
+                }
+                window.StyleChanged -= Schedule;
+                try { window.RollBackStyle(saved); }
+                finally { window.StyleChanged += Schedule; }
+            }
+        }
+        timer.Tick += (_, _) => Save();
+        window.StyleChanged += Schedule;
+        window.Closed += (_, _) => { if (timer.IsEnabled) Save(); };
+    }
+
     internal static void TrackLayoutHistory(string udid, NativePreviewWindow window)
     {
         window.Closed += (_, _) =>
@@ -439,6 +477,8 @@ internal sealed class MultiDevicePreviewManager : IDisposable
         var cornerRadius = profile.IsRounded ? profile.RadiusRatio : 0;
         _ = Interop.NativeCore.SetDeviceCornerProfile(started.Handle,
             cornerRadius, profile.CurveExponent);
+        var app = System.Windows.Application.Current as App;
+        var style = app?.UpdateSettings.IndependentWindowStyles.GetValueOrDefault(device.Udid);
         if (!NativePreviewWindow.TryCreateAndShowForSession(started.Handle, width, height,
                 $"Mirract — {device.DisplayName}", cornerRadius, profile.CurveExponent,
                 () => viewModel.IsDeviceAudioEnabled(device.Udid),
@@ -468,6 +508,7 @@ internal sealed class MultiDevicePreviewManager : IDisposable
                          viewModel.CanToggleControlFor(device.Udid));
                      _ = preview.UpdateDeviceAppearance(device.ProductType, FrameAppearance(device));
                      ApplySavedPhoneFramePreference(preview);
+                     if (style is not null) preview.ApplySavedOpacity(style);
                  }, layout: GetStartupLayout(device.Udid), startupMonitor: startupMonitor,
                  sourceDimensionsKnown: haveSourceGeometry,
                  resizeRestoredLayout: GetLayoutMode() == IndependentWindowLayoutMode.Last) || window is null)
@@ -489,9 +530,12 @@ internal sealed class MultiDevicePreviewManager : IDisposable
                 viewModel.ObserveRenderedPanel(device, window.SessionHandle, width, height);
         };
         PreviewCreated?.Invoke(window);
+        // The main window installs the recovery hotkey/tray callback during PreviewCreated.
+        if (style?.ClickThrough == true) window.RestoreClickThroughPreference();
+        if (app is not null) TrackWindowStyle(device.Udid, window, app);
         window.ActivationChanged += active =>
             KeyboardFocusChanged?.Invoke(device.Udid, window.Handle, active);
-        KeyboardFocusChanged?.Invoke(device.Udid, window.Handle, true);
+        KeyboardFocusChanged?.Invoke(device.Udid, window.Handle, !window.IsClickThrough);
         if (_protectionStates.TryGetValue(device.Udid, out var protection))
             window.SetProtectedContent(protection.IsProtected,
                 protection.AudioDisplay);

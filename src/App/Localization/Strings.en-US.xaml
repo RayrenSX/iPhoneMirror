@@ -1445,6 +1445,7 @@
     <system:String x:Key="CompactShortcutCreated">Shortcut created: {0}</system:String>
     <system:String x:Key="IndependentWindowStyle">Style</system:String>
     <system:String x:Key="IndependentWindowStyleTitle">Independent window style</system:String>
+    <system:String x:Key="IndependentDeviceWindowStyleScope">Opacity, opaque on hover and click-through are saved per device.</system:String>
     <system:String x:Key="IndependentWindowStyleSubtitle">Changes apply immediately to this window only.</system:String>
     <system:String x:Key="IndependentWindowOpacity">Window opacity</system:String>
     <system:String x:Key="IndependentWindowOpacityHelp">Lower values are more transparent. 100% is fully opaque.</system:String>

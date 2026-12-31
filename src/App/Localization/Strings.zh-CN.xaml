@@ -1445,6 +1445,7 @@
     <system:String x:Key="CompactShortcutCreated">已创建快捷方式：{0}</system:String>
     <system:String x:Key="IndependentWindowStyle">样式</system:String>
     <system:String x:Key="IndependentWindowStyleTitle">独立窗口样式</system:String>
+    <system:String x:Key="IndependentDeviceWindowStyleScope">透明度、悬停不透明和鼠标穿透按设备保存。</system:String>
     <system:String x:Key="IndependentWindowStyleSubtitle">实时调整，仅应用于当前独立窗口。</system:String>
     <system:String x:Key="IndependentWindowOpacity">窗口透明度</system:String>
     <system:String x:Key="IndependentWindowOpacityHelp">数值越低越透明，100% 为完全不透明。</system:String>

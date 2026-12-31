@@ -21,7 +21,7 @@
         <Grid Style="{StaticResource SubWindowHeader}" animations:WindowDragBehavior.IsEnabled="True">
             <StackPanel Margin="0,0,48,0">
                 <TextBlock Text="{DynamicResource IndependentWindowStyleTitle}" Style="{StaticResource SubWindowTitle}"/>
-                <TextBlock Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource IndependentWindowStyleSubtitle}" Style="{StaticResource SubWindowSubtitle}"/>
+                <TextBlock x:Name="StyleSubtitle" Visibility="{DynamicResource InterfaceDescriptionsVisibility}" Text="{DynamicResource IndependentWindowStyleSubtitle}" Style="{StaticResource SubWindowSubtitle}"/>
             </StackPanel>
             <Button Style="{StaticResource SubWindowCloseButton}" Click="OnCloseClick">
                 <ui:SymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Dismiss20" FontSize="18"/>
