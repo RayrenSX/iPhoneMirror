@@ -7,12 +7,13 @@
         <Style x:Key="MappingField" TargetType="TextBox" BasedOn="{StaticResource KeyCaptureField}">
             <Setter Property="Template" Value="{StaticResource KeyCaptureTemplate}"/>
             <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="TextWrapping" Value="NoWrap"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Text" Value="{Binding Title, Mode=OneWay}"/>
-            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
-            <Setter Property="Width" Value="108"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding FieldName}"/>
+            <Setter Property="MaxHeight" Value="48"/>
             <Setter Property="Padding" Value="5,3"/>
-            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Margin" Value="0"/>
             <Setter Property="ContextMenu" Value="{x:Null}"/>
             <Setter Property="InputMethod.IsInputMethodEnabled" Value="False"/>
             <Setter Property="AutomationProperties.LiveSetting" Value="Polite"/>
@@ -21,10 +22,8 @@
             <EventSetter Event="LostKeyboardFocus" Handler="LeaveKeyField"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Binding}" Value="{x:Null}">
-                    <Setter Property="Text" Value="{DynamicResource MappingClickToSet}"/>
                     <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
                     <Setter Property="FontWeight" Value="Normal"/>
-                    <Setter Property="AutomationProperties.Name" Value="{DynamicResource MappingBind}"/>
                 </DataTrigger>
                 <Trigger Property="Tag" Value="Recording">
                     <Setter Property="Text" Value="{DynamicResource MappingListening}"/>
@@ -100,8 +99,15 @@
                                     AutomationProperties.Name="{DynamicResource DeviceHubPanelMore}" ToolTip="{DynamicResource DeviceHubPanelMore}">
                                 <ui:SymbolIcon Symbol="MoreHorizontal20" FontSize="18"/>
                             </Button>
-                            <TextBox x:Name="KeyField" Style="{StaticResource MappingField}"
-                                     ToolTip="{DynamicResource MappingRekey}"/>
+                            <Grid x:Name="KeyArea" Width="108" Margin="0,0,8,0" Background="Transparent">
+                                <TextBox x:Name="KeyField" Style="{StaticResource MappingField}" ToolTip="{Binding FieldName}"/>
+                                <Button x:Name="ClearKeyButton" Style="{StaticResource IconButton}" Visibility="Collapsed"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center" Width="26" Height="26"
+                                        MinWidth="0" MinHeight="0" Padding="2" Margin="0,0,3,0" Click="ClearKey"
+                                        ToolTip="{DynamicResource MappingClearKey}" AutomationProperties.Name="{Binding ClearName}">
+                                    <ui:SymbolIcon Symbol="Dismiss20" FontSize="13"/>
+                                </Button>
+                            </Grid>
                             <Button x:Name="GameKey" Visibility="Collapsed" Style="{StaticResource CompactButton}" Click="ShowActionMenu"
                                     Content="{Binding Title}" ToolTip="{DynamicResource MappingOptions}" Width="108" Margin="0,0,8,0"/>
                             <TextBlock x:Name="OffLabel" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center"
@@ -120,15 +126,29 @@
                                 <Setter TargetName="OffLabel" Property="Visibility" Value="Visible"/>
                                 <Setter TargetName="KeyField" Property="Opacity" Value="0.6"/>
                             </DataTrigger>
+                            <Trigger SourceName="KeyArea" Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ClearKeyButton" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="KeyField" Property="Padding" Value="5,3,29,3"/>
+                            </Trigger>
                             <DataTrigger Binding="{Binding Binding}" Value="{x:Null}">
-                                <Setter TargetName="KeyField" Property="ToolTip" Value="{DynamicResource MappingBind}"/>
+                                <Setter TargetName="OffLabel" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="OffLabel" Property="Text" Value="{DynamicResource ShortcutSettingsUnbound}"/>
+                                <Setter TargetName="ClearKeyButton" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="KeyField" Property="Padding" Value="5,3"/>
                             </DataTrigger>
                             <DataTrigger Binding="{Binding IsGame}" Value="True">
-                                <Setter TargetName="KeyField" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="KeyArea" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="OffLabel" Property="Visibility" Value="Collapsed"/>
                                 <Setter TargetName="GameKey" Property="Visibility" Value="Visible"/>
                                 <Setter TargetName="ActionButton" Property="ToolTip" Value="{DynamicResource MappingOptions}"/>
                                 <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed"/>
                             </DataTrigger>
+                            <Trigger SourceName="KeyField" Property="Tag" Value="Recording">
+                                <Setter TargetName="OffLabel" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="KeyField" Property="Opacity" Value="1"/>
+                                <Setter TargetName="ClearKeyButton" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="KeyField" Property="Padding" Value="5,3"/>
+                            </Trigger>
                         </DataTemplate.Triggers>
                     </DataTemplate>
                 </ListBox.ItemTemplate>

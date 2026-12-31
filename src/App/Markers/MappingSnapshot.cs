@@ -33,7 +33,8 @@ internal static class MappingMarkers
         var seen = new HashSet<Guid>();
         var gameTargets = new HashSet<string>();
         markers.RemoveAll(m => m.BindingId is { } id ? !entries.ContainsKey(id) || !seen.Add(id) :
-            m.GameTarget is { } target && (!settings.Game.Enabled || target is not ("stick" or "look") || !gameTargets.Add(target)));
+            m.GameTarget is { } target && (target is not ("stick" or "look") || !gameTargets.Add(target)));
+        foreach (var marker in markers) marker.ProjectGuide(surface);
         foreach (var entry in settings.Mappings)
         {
             var marker = markers.FirstOrDefault(m => m.BindingId == entry.Id);
@@ -69,7 +70,11 @@ internal static class MappingMarkers
     {
         foreach (var marker in markers)
         {
-            if (!marker.Linked) continue;
+            if (!marker.Linked)
+            {
+                marker.UpdateGuidePosition(surface);
+                continue;
+            }
             if (marker.GameTarget is { } target)
             {
                 bool stick = target == "stick";

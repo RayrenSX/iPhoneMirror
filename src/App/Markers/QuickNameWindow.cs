@@ -72,7 +72,7 @@ internal partial class MarkerPanel
             var name = dialog.Input.Text.Trim();
             if (!dialog.Cancelled && name != before.Label)
             {
-                before.Label = name; _overlay.ReplaceMarker(before);
+                before.Label = name; before.AutomaticLabel = false; _overlay.ReplaceMarker(before);
                 if (!_dirty) SetStatus(L.Get("MarkerSaved"));
             }
             if (!_closing && fromCanvas && _overlay.IsKeyboardFocusWithin) _overlay.Focus();

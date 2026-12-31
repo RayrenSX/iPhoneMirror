@@ -150,8 +150,8 @@ Open **Settings → Control → Manage keyboard mappings**. The profile library 
 The editor leaves the preview in place. Without a mirror, the preview becomes a practice canvas. Practice edits the current profile, so make a copy first to keep the original.
 
 1. Click an empty spot in the preview or drag a swipe path. The position is saved automatically. Leave the key field blank to show a label without sending touches.
-2. Select **Click to set** and press a key to bind it. Esc cancels recording. Click an existing key to rebind it or its action name to change the gesture.
-3. Choose **… → Clear key** to keep the label, style and gesture without a binding. Use **…** to change the style, disable the binding or delete the point. Drag to move it in the preview. Ctrl+Z undoes a move.
+2. Click the label in a row marked **Unbound** and press a key to bind it. Esc cancels recording. Click an existing key to rebind it or its action name to change the gesture.
+3. Hover over the key field and click × or choose **… → Clear key** to keep the label, style and gesture without a binding. Use **…** to change the style, disable the binding or delete the point. Drag to move it in the preview. Ctrl+Z undoes a move.
 4. Use the arrow beside **Add key** to choose a double tap, long press or hold before placing a key. Long press uses a fixed duration. Hold lasts until key release. Choose **Advanced…** for custom timing or a directional swipe.
 5. Turn on keyboard mapping and click **Done**. With USB or wireless touch control ready, click the preview to use your keys. Mapping is off by default.
 
@@ -163,7 +163,7 @@ Each profile includes touch actions, WASD and mouse look settings, and marker st
 
 #### Key markers
 
-Double-click a key in the preview to choose a circle, rectangle or joystick. A bound key shows its physical key name. A label without a binding can have any name. Scroll to resize, use W/A/S/D to adjust position and Q/E to adjust opacity. Ctrl+C and Ctrl+V paste a copy without an action. Open **WASD, mouse and display** at the bottom of the editor. You can change shortcuts, label visibility, opacity, WASD and mouse look here.
+Double-click a key in the preview to choose a circle, rectangle or joystick. Clearing a key restores its custom label or, if unnamed, the last key name. Unbound swipe arrows remain visible after editing. Switching WASD off and back on preserves the joystick and mouse look styles. Scroll to resize, use W/A/S/D to adjust position and Q/E to adjust opacity. Ctrl+C and Ctrl+V paste a copy without an action. Open **WASD, mouse and display** at the bottom of the editor. You can change shortcuts, label visibility, opacity, WASD and mouse look here.
 
 The independent mirror menu and optional preview toolbar action open the same editor. With multiple mirrors, check which preview is selected. Finish editing to restore normal mouse input.
 

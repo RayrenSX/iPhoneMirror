@@ -395,9 +395,14 @@ internal partial class MarkerPanel : UserControl
             bool empty = _overlay.Markers.Count == 0;
             MarkerList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
             MarkerList.SelectedValuePath = nameof(MarkerListRow.Id);
+            var duplicateLabels = _overlay.Markers.Where(m => !m.Linked)
+                .GroupBy(m => m.Label).Where(group => group.Count() > 1)
+                .SelectMany(group => group.Select((m, i) => (m.Id, Number: i + 1)))
+                .ToDictionary(x => x.Id, x => x.Number);
             MarkerList.ItemsSource = _overlay.Markers.Select(m =>
             {
                 string label = string.IsNullOrWhiteSpace(m.Label) ? L.Get("MarkerDefault") : m.Label;
+                if (duplicateLabels.TryGetValue(m.Id, out var number)) label = $"{label} {number}";
                 var entry = _host.CurrentMapping.Mappings.FirstOrDefault(b => b.Id == m.BindingId);
                 var binding = entry == null ? null : new KeyboardMappingRow(entry);
                 var action = binding?.ActionText ?? L.Get(m.GameTarget != null ? "GameControl" :
@@ -444,7 +449,9 @@ internal partial class MarkerPanel : UserControl
             if (_editor == null || _closing || draft.Linked) return;
             int index = _profile.Markers.FindIndex(m => m.Id == draft.Id);
             if (index < 0) return;
-            _profile.Markers[index] = draft.Copy().Sanitize();
+            var saved = draft.Copy().Sanitize();
+            saved.UpdateGuidePosition(_target?.Geometry);
+            _profile.Markers[index] = saved;
             changed = true; _dirty = true; _flush.Stop(); _flush.Start();
         }
         var dialog = new MarkerEditorWindow(marker, area?.Width ?? Math.Max(_profile.ReferenceWidthPx, 1),
@@ -483,7 +490,7 @@ internal partial class MarkerPanel : UserControl
             else if (changed)
             {
                 // Explicit cancellation also restores a draft that already reached disk.
-                _profile.Markers = _overlay.Markers.Select(x => x.Copy()).ToList();
+                _profile.StoreCanvas(_overlay.Markers, _host.CurrentMapping.Game.Enabled);
                 if (SaveLocal()) SetStatus(L.Get("MarkerCancelled"));
             }
         }

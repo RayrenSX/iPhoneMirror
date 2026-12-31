@@ -222,9 +222,10 @@ internal sealed class MappingCanvas : Canvas
         if (!CanEditSelection || _clipboard == null) return false;
         Marker copy = _clipboard.Copy();
         copy.Id = Guid.NewGuid().ToString();
+        if (copy.Linked) copy.AutomaticLabel = true;
         copy.BindingId = null;
         copy.GameTarget = null;
-         ResetWheel(); PushUndo();
+        ResetWheel(); PushUndo();
         _markers.Add(copy);
         SelectMarker(copy.Id);
         MarkersChanged?.Invoke();
@@ -360,12 +361,18 @@ internal sealed class MappingCanvas : Canvas
         FinishGesture(); ResetWheel();  RenderMarkers();
     }
 
-    internal void AddGuide(Point location, GuideGesture? gesture = null)
+    internal void AddGuide(Point location, GuideGesture? gesture = null, GuideGeometry? device = null)
     {
         if (!CanEditSelection) return;
         PushUndo();
         var marker = Marker.AtPoint(location.X, location.Y);
         marker.Gesture = gesture;
+        marker.DeviceGuide = device;
+        marker.AutomaticLabel = true;
+        var prefix = marker.Label;
+        var number = 1;
+        do { marker.Label = $"{prefix} {number++}"; }
+        while (_markers.Any(m => m.Label == marker.Label));
         _markers.Add(marker);
         SelectMarker(marker.Id);
         MarkersChanged?.Invoke();
@@ -478,7 +485,8 @@ internal sealed class MappingCanvas : Canvas
         {
             var marker = _preview?.Id == stored.Id ? _preview : stored;
             if (SwipeEnd?.Invoke(marker) is { } endpoint)
-                DrawPath(new Point(marker.XRatio * width, marker.YRatio * height), new Point(endpoint.X * width, endpoint.Y * height));
+                MarkerDrawing.DrawPath(this, new Point(marker.XRatio * width, marker.YRatio * height),
+                    new Point(endpoint.X * width, endpoint.Y * height), totalOpacity * marker.Opacity, marker.WRatio * width / 2);
             var stroke = MarkerDrawing.Draw(this, marker, width, height, totalOpacity);
 
             if (_preview == null && marker.Id == _selectedMarkerId)
@@ -489,19 +497,7 @@ internal sealed class MappingCanvas : Canvas
             }
         }
         if (deletePoint is { } point) AddDeleteHandle(point);
-        if (_start is { } start && _end is { } end) DrawPath(start, end);
-    }
-
-    private void DrawPath(Point a, Point b)
-    {
-        var delta = b - a;
-        if (delta.Length < 8) return;
-        delta.Normalize();
-        var side = new Vector(-delta.Y, delta.X);
-        Children.Add(new Line { X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y,
-            Stroke = Brushes.DeepSkyBlue, StrokeThickness = 2, IsHitTestVisible = false });
-        Children.Add(new Polygon { Points = [b, b - delta * 12 + side * 6, b - delta * 12 - side * 6],
-            Fill = Brushes.DeepSkyBlue, IsHitTestVisible = false });
+        if (_start is { } start && _end is { } end) MarkerDrawing.DrawPath(this, start, end);
     }
 
     private void AddShape(UIElement element, double left, double top)

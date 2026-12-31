@@ -395,9 +395,12 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         var oldLabel = marker.Label;
         var guideLabel = marker.GuideLabel;
         var gesture = marker.Gesture;
-        if (!marker.Linked && !added && oldLabel != LocalizationService.Get("MarkerDefault"))
-            marker.GuideLabel = oldLabel;
+        var geometry = marker.DeviceGuide;
+        if (!marker.Linked)
+            marker.GuideLabel = !added && !marker.AutomaticLabel && oldLabel != LocalizationService.Get("MarkerDefault")
+                ? oldLabel : null;
         marker.Gesture = null;
+        marker.DeviceGuide = null;
         var previousX = marker.XRatio;
         var previousY = marker.YRatio;
         var (x, y) = entry.DeviceCoordinates && CurrentSurface() is { } surface
@@ -415,6 +418,7 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         marker.Label = oldLabel;
         marker.GuideLabel = guideLabel;
         marker.Gesture = gesture;
+        marker.DeviceGuide = geometry;
         marker.XRatio = previousX;
         marker.YRatio = previousY;
         return error;
@@ -431,13 +435,18 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         _library.Current.UseMarkerStyles = true;
         var previousLabel = marker.Label;
         marker.BindingId = null;
-        marker.Label = marker.GuideLabel ?? previousLabel;
+        var automatic = marker.AutomaticLabel;
+        marker.AutomaticLabel = marker.GuideLabel == null;
+        marker.Label = marker.GuideLabel ?? KeyboardMappingKeys.Display(entry.Key);
+        marker.DeviceGuide = GuideGeometry.From(entry);
         marker.Gesture = GuideGesture.From(entry, CurrentSurface());
         var error = Save(next, "mapping_unbound");
         if (error != null)
         {
             marker.BindingId = id;
             marker.Label = previousLabel;
+            marker.AutomaticLabel = automatic;
+            marker.DeviceGuide = null;
             marker.Gesture = null;
             _library.Current.UseMarkerStyles = styled;
         }

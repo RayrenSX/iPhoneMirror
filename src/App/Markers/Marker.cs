@@ -35,6 +35,11 @@ internal sealed class Marker
     public Guid? BindingId { get; set; }
     public GuideGesture? Gesture { get; set; }
     public string? GuideLabel { get; set; }
+    // Only real mirrors have a device coordinate system. Legacy guides and
+    // offline practice points keep their original preview-relative semantics.
+    public GuideGeometry? DeviceGuide { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AutomaticLabel { get; set; }
     public string? GameTarget { get; set; }
     [JsonIgnore] internal bool Linked => BindingId != null || GameTarget != null;
     public MarkerType Type { get; set; } = MarkerType.CIRCLE;
@@ -59,8 +64,38 @@ internal sealed class Marker
         XRatio = (float)x, YRatio = (float)y, WRatio = .085f, HRatio = .085f, ColorHex = "#69B1F8"
     };
 
+    internal void ProjectGuide(MappingPreviewSurface? surface)
+    {
+        if (Linked || DeviceGuide is not { } device) return;
+        var (x, y) = surface?.ToPreview(device.X, device.Y) ?? (device.X, device.Y);
+        XRatio = (float)x;
+        YRatio = (float)y;
+        if (Gesture is not { IsSwipe: true } g) return;
+        var (ex, ey) = surface?.ToPreview(device.EndX, device.EndY) ?? (device.EndX, device.EndY);
+        Gesture = g with { Dx = ex - x, Dy = ey - y };
+    }
+
+    internal void UpdateGuidePosition(MappingPreviewSurface? surface)
+    {
+        if (Linked || DeviceGuide is not { } device) return;
+        var (x, y) = surface?.ToDevice(XRatio, YRatio) ?? ((double)XRatio, (double)YRatio);
+        if (Math.Abs(x - device.X) < .000001 && Math.Abs(y - device.Y) < .000001) return;
+        var (px, py) = Gesture is { IsSwipe: true } gesture ? gesture.End(this) : ((double)XRatio, (double)YRatio);
+        var (ex, ey) = surface?.ToDevice(px, py) ?? (px, py);
+        DeviceGuide = new(x, y, ex, ey);
+    }
+
     internal KeyboardMappingEntry Draft(MappingPreviewSurface? surface)
     {
+        if (DeviceGuide is { } device)
+        {
+            var gesture = Gesture ?? new GuideGesture(MappedTouchAction.Tap);
+            return new KeyboardMappingEntry
+            {
+                X = device.X, Y = device.Y, EndX = device.EndX, EndY = device.EndY, DeviceCoordinates = true,
+                Action = gesture.Action, DurationMs = gesture.DurationMs, IntervalMs = gesture.IntervalMs, Distance = gesture.Distance
+            };
+        }
         var (x, y) = surface?.ToDevice(XRatio, YRatio) ?? ((double)XRatio, (double)YRatio);
         var draft = new KeyboardMappingEntry { X = x, Y = y, DeviceCoordinates = surface != null };
         if (Gesture is not { } g) return draft;
@@ -76,6 +111,8 @@ internal sealed class Marker
         BindingId = BindingId,
         Gesture = Gesture,
         GuideLabel = GuideLabel,
+        AutomaticLabel = AutomaticLabel,
+        DeviceGuide = DeviceGuide,
         GameTarget = GameTarget,
         Type = Type,
         Label = Label,
@@ -114,9 +151,23 @@ internal sealed class Marker
         Label ??= "";
         if (GuideLabel?.Length > 128) GuideLabel = null;
         if (Linked || Gesture is { IsValid: false }) Gesture = null;
+        if (Linked || DeviceGuide is { IsValid: false }) DeviceGuide = null;
         InnerRatio = Math.Clamp(InnerRatio ?? .45f, .05f, .9f);
         if (Label.Length > 128) Label = Label[..(char.IsHighSurrogate(Label[127]) ? 127 : 128)];
         return this;
+    }
+}
+
+internal sealed record GuideGeometry(double X, double Y, double EndX, double EndY)
+{
+    internal bool IsValid => X is >= 0 and <= 1 && Y is >= 0 and <= 1 &&
+        EndX is >= 0 and <= 1 && EndY is >= 0 and <= 1;
+
+    internal static GuideGeometry? From(KeyboardMappingEntry entry)
+    {
+        if (!entry.DeviceCoordinates) return null;
+        var (ex, ey) = entry.IsSwipe ? entry.EndPoint : (entry.X, entry.Y);
+        return new(entry.X, entry.Y, ex, ey);
     }
 }
 
@@ -125,6 +176,7 @@ internal sealed class Marker
 internal sealed record GuideGesture(MappedTouchAction Action, double Dx = 0, double Dy = 0,
     int DurationMs = 400, int IntervalMs = 100, double Distance = .25)
 {
+    internal bool IsSwipe => Action is >= MappedTouchAction.Swipe and <= MappedTouchAction.SwipeRight;
     internal bool IsValid => Enum.IsDefined(Action) && Math.Abs(Dx) <= 1 && Math.Abs(Dy) <= 1 &&
         DurationMs is >= 50 and <= 10000 && IntervalMs is >= 40 and <= 1000 && Distance is > 0 and <= 1;
 
@@ -161,6 +213,16 @@ internal sealed class GameProfile
     public float OverallOpacity { get; set; } = 1f;
     public float? ScreenshotOverallOpacity { get; set; } = 1f;
 
+    internal IEnumerable<Marker> VisibleMarkers(bool gameEnabled) =>
+        Markers.Where(marker => gameEnabled || marker.GameTarget == null);
+
+    internal void StoreCanvas(IEnumerable<Marker> canvas, bool gameEnabled)
+    {
+        var next = canvas.Select(m => m.Copy()).ToList();
+        if (!gameEnabled) next.AddRange(Markers.Where(m => m.GameTarget != null));
+        Markers = next;
+    }
+
     public GameProfile Copy() => new()
     {
         Id = Id,
@@ -178,4 +240,8 @@ internal sealed class GameProfile
     };
 }
 
-internal sealed record MarkerListRow(string Id, string Title, string Detail, Windows.KeyboardMappingRow? Binding, bool IsGame);
+internal sealed record MarkerListRow(string Id, string Title, string Detail, Windows.KeyboardMappingRow? Binding, bool IsGame)
+{
+    public string FieldName => Title + " · " + L.Get(Binding == null ? "MappingBind" : "MappingRekey");
+    public string ClearName => L.Get("MappingClearKey") + " · " + Title;
+}

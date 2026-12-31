@@ -39,6 +39,18 @@ internal partial class MarkerPanel
         else OpenActions((Button)sender, marker);
     }
 
+    private void ClearKey(object sender, RoutedEventArgs e)
+    {
+        CancelBinding();
+        if (SelectRow(sender) is { BindingId: not null } marker) ClearKey(marker);
+    }
+
+    private void ClearKey(Marker marker)
+    {
+        if (!Flush()) return;
+        SetStatus(_host.KeepGuide(marker) ?? "");
+    }
+
     private void ShowRowMenu(object sender, RoutedEventArgs e)
     {
         if (SelectRow(sender) is not { } marker) return;
@@ -49,10 +61,7 @@ internal partial class MarkerPanel
         {
             menu.Items.Add(MenuEntry(L.Get(row.Enabled ? "MappingDeactivate" : "MappingActivate"),
                 () => _host.ToggleBinding(row, !row.Enabled)));
-            menu.Items.Add(MenuEntry(L.Get("MappingClearKey"), () =>
-            {
-                if (Flush() && _host.KeepGuide(marker) is { } error) SetStatus(error);
-            }));
+            menu.Items.Add(MenuEntry(L.Get("MappingClearKey"), () => ClearKey(marker)));
         }
         if (marker.GameTarget == null)
         {
@@ -104,7 +113,7 @@ internal partial class MarkerPanel
             ChooseGesture(action, marker, draft);
             return;
         }
-        if (old == null) SaveGuide(new Point(marker.XRatio, marker.YRatio), GuideGesture.From(draft, _target?.Geometry), marker);
+        if (old == null) SaveGuide(new Point(marker.XRatio, marker.YRatio), GuideGesture.From(draft, _target?.Geometry), marker, GuideGeometry.From(draft));
         else if (_host.SaveQuick(draft, marker) is { } error) SetStatus(error);
     }
 
@@ -127,7 +136,7 @@ internal partial class MarkerPanel
                 return;
             }
             var (x, y) = _target?.Geometry?.ToPreview(result.X, result.Y) ?? (result.X, result.Y);
-            SaveGuide(new Point(x, y), GuideGesture.From(result, _target?.Geometry), existing);
+            SaveGuide(new Point(x, y), GuideGesture.From(result, _target?.Geometry), existing, GuideGeometry.From(result));
         }) is { } error)
         {
             SetStatus(error);
@@ -155,19 +164,26 @@ internal partial class MarkerPanel
         SyncSelection(_overlay.SelectedMarkerId);
     }
 
-    private void SaveGuide(Point point, GuideGesture? gesture, Marker? existing = null)
+    private void SaveGuide(Point point, GuideGesture? gesture, Marker? existing = null, GuideGeometry? device = null)
     {
         if (_editing || _closing || _suspended || !IsEnabled || !Flush() ||
             _target?.Geometry != null && !_surfaces().Contains(_target) || _inline != null && !Inline) return;
         _host.SetOptions(false);
         SetStatus("");
-        if (existing == null) _overlay.AddGuide(point, gesture);
+        if (device == null && _target?.Geometry is { } surface)
+        {
+            var (x, y) = surface.ToDevice(point.X, point.Y);
+            var (ex, ey) = surface.ToDevice(point.X + (gesture?.Dx ?? 0), point.Y + (gesture?.Dy ?? 0));
+            device = new GuideGeometry(x, y, ex, ey);
+        }
+        if (existing == null) _overlay.AddGuide(point, gesture, device);
         else
         {
             var updated = existing.Copy();
             updated.XRatio = (float)point.X;
             updated.YRatio = (float)point.Y;
             updated.Gesture = gesture;
+            updated.DeviceGuide = device;
             _overlay.ReplaceMarker(updated);
             _overlay.SelectMarker(updated.Id);
         }
@@ -248,11 +264,6 @@ internal partial class MarkerPanel
 
     private Point? SwipeEnd(Marker marker)
     {
-        if (!marker.Linked && marker.Gesture is { Action: >= MappedTouchAction.Swipe and <= MappedTouchAction.SwipeRight } guide)
-        {
-            var end = guide.End(marker);
-            return new Point(end.X, end.Y);
-        }
         if (marker.BindingId is not { } id ||
             _host.CurrentMapping.Mappings.FirstOrDefault(b => b.Id == id) is not { IsSwipe: true } entry) return null;
         var (x, y) = entry.EndPoint;

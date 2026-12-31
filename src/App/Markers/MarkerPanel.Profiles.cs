@@ -54,7 +54,7 @@ internal partial class MarkerPanel
     {
         var selected = _overlay.SelectedMarkerId;
         MappingMarkers.Project(_profile, _host.CurrentMapping, _target?.Geometry);
-        _overlay.SetMarkers(_profile.Markers);
+        _overlay.SetMarkers(_profile.VisibleMarkers(_host.CurrentMapping.Game.Enabled));
         if (_profile.Markers.Any(m => m.Id == selected)) _overlay.SelectMarker(selected);
         UpdateList();
     }
@@ -74,7 +74,7 @@ internal partial class MarkerPanel
         var previous = _profile.Markers;
         var usedStyles = _profile.UseMarkerStyles;
         _profile.UseMarkerStyles = true;
-        _profile.Markers = _overlay.Markers.Select(m => m.Copy()).ToList();
+        _profile.StoreCanvas(_overlay.Markers, next.Game.Enabled);
         if (_overlay.CurrentBounds is { } area && (_profile.ReferenceWidthPx <= 0 || _profile.ReferenceHeightPx <= 0))
         {
             _profile.ReferenceWidthPx = area.Width;

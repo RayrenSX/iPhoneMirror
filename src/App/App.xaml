@@ -24,7 +24,8 @@
             <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="1" CornerRadius="{StaticResource ControlCornerRadius}">
                 <TextBlock Text="{TemplateBinding Text}" Margin="{TemplateBinding Padding}"
-                           VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="{TemplateBinding TextAlignment}"
+                           VerticalAlignment="Center" TextWrapping="{TemplateBinding TextWrapping}" TextTrimming="CharacterEllipsis"
+                           TextAlignment="{TemplateBinding TextAlignment}"
                            FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}"
                            FontWeight="{TemplateBinding FontWeight}" Foreground="{TemplateBinding Foreground}"/>
             </Border>

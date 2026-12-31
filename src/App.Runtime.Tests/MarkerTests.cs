@@ -61,10 +61,49 @@ internal static partial class Program
         overlay.PointerDown(point, 100);
         overlay.PointerUp(point, 180);
         InteractionAssert(panel.FindName("GuideButton") == null && !panel.IsRecording && !panel.Pending.IsVisible &&
-            RowKey(panel).Text == LocalizationService.Get("MappingClickToSet"), "A guide should be saved immediately with an empty field.");
+            RowKey(panel).Text == overlay.Markers.Last().Label, "A guide should be saved immediately with an empty field.");
         var item = overlay.Markers.Last();
         InteractionAssert(!item.Linked && Math.Abs(item.XRatio - x) < .0001 && Math.Abs(item.YRatio - y) < .0001 &&
             !panel.Pending.IsVisible, "Visual-only placement lost the chosen point or left capture active.");
+    }
+
+    private static void VerifyGuideRotation(ProfileStore store)
+    {
+        var original = new MappingPreviewSurface(1, 1, "A", 42, 1080, 1920, 0, 0, 0, false, false);
+        foreach (var action in new[] { MappedTouchAction.Tap, MappedTouchAction.Swipe, MappedTouchAction.SwipeRight })
+        {
+            var entry = new KeyboardMappingEntry { X = .2, Y = .3, EndX = .6, EndY = .3, Distance = .4,
+                Action = action, DurationMs = 240, DeviceCoordinates = true, Key = MappingTestKey };
+            var state = new KeyboardMappingSettings { Mappings = [entry] };
+            var manager = new KeyboardMappingWindow(state, next => { state = next.Clone(); return null; },
+                _ => null, _ => null, () => { }, () => "MappingOff", previewSurface: () => original);
+            try
+            {
+                var profile = manager.Profiles.Current;
+                MappingMarkers.Project(profile, state, original);
+                InteractionAssert(manager.KeepGuide(profile.Markers.Single()) == null && state.Mappings.Count == 0,
+                    "Clearing should remove the active mapping.");
+                var loaded = store.Load(JsonSerializer.Deserialize<KeyboardMappingSettings>(JsonSerializer.Serialize(state))!).Current;
+                var guide = loaded.Markers.Single();
+                foreach (int rotation in new[] { 1, 2, 3, 0 })
+                {
+                    var surface = original with { Rotation = rotation, ReverseX = rotation == 2, ReverseY = rotation == 3 };
+                    MappingMarkers.Project(loaded, state, surface);
+                    var expected = surface.ToPreview(entry.X, entry.Y);
+                    var draft = guide.Draft(surface);
+                    InteractionAssert(!guide.Linked && draft.Key == null && Math.Abs(guide.XRatio - expected.X) < .00001 &&
+                        Math.Abs(guide.YRatio - expected.Y) < .00001 && draft.X == entry.X && draft.Y == entry.Y &&
+                        draft.Action == action && (!entry.IsSwipe || draft.EndPoint == entry.EndPoint && draft.DurationMs == 240),
+                        $"Changed device coordinates after clearing and rotation {rotation} for {action}");
+                }
+                guide.XRatio += .1f;
+                MappingMarkers.ApplyPositions(state, loaded.Markers, original);
+                var moved = guide.Draft(original);
+                InteractionAssert(Math.Abs(moved.X - .3) < .00001 && (!entry.IsSwipe || Math.Abs(moved.EndX - .7) < .00001),
+                    "Moving an unbound point lost the device path.");
+            }
+            finally { manager.Close(); }
+        }
     }
 
     private static int RunMarkerTests(string output)
@@ -87,7 +126,7 @@ internal static partial class Program
             using (var context = drawing.RenderOpen())
             {
                 var rect = new Rect(element.RenderSize);
-                if (file is "sidebar.png" or "idle-dark.png" or "keys-dark.png" or "options-dark.png" or "capture-dark.png" or "entry.png" or "style.png" or "toolbar.png" or "shortcuts.png")
+                if (file is "guides-dark.png" or "sidebar.png" or "idle-dark.png" or "keys-dark.png" or "options-dark.png" or "capture-dark.png" or "entry.png" or "style.png" or "toolbar.png" or "shortcuts.png")
                     context.DrawRectangle((Brush)app.FindResource("WindowBackgroundBrush"), null, rect);
                 context.DrawRectangle(new VisualBrush(element) { Stretch = Stretch.Fill }, null, rect);
             }
@@ -141,6 +180,7 @@ internal static partial class Program
                 Math.Abs(fixture.Mappings[0].X - location.X) < .00001 &&
                 Math.Abs(fixture.Mappings[0].Y - location.Y) < .00001 && fixture.Game.StickX == 20,
                 "Moving a bound marker lost orientation or failed to move the joystick.");
+            VerifyGuideRotation(store);
             var prior = new GameProfile { Name = "Legacy", Markers = [new Marker { Label = "Old" }] };
             LibraryFile.Write(store.LibraryPath, JsonSerializer.SerializeToUtf8Bytes(new ProfileLibrary { Profiles = [prior] }, ProfileStore.Json));
             InteractionAssert(store.Load(fixture).Current.Markers.Single().Label == "Old", "Legacy markers were lost.");
@@ -276,7 +316,7 @@ internal static partial class Program
                     (dx == 0 || saved.Draft(null) is { IsSwipe: true, DurationMs: 250 }),
                     "The marker or swipe did not persist before key capture.");
                 InteractionAssert(!panel.EditHelp.IsVisible && !panel.Pending.IsVisible && field.IsVisible &&
-                    !capture.Waiting && field.Text == LocalizationService.Get("MappingClickToSet"),
+                    !capture.Waiting && field.Text == saved.Label && AutomationProperties.GetName(field).Contains(saved.Label),
                     "Placing a point must leave keyboard input alone until the field receives focus.");
                 app.RefreshInterfaceDescriptionVisibility(false);
                 ClickKeyField(field);
@@ -348,6 +388,32 @@ internal static partial class Program
                 !overlay.Markers.Last().Linked && manager.Rows.Count == 1 && overlay.Markers.Last().Label == "T",
                 "Converting to visual only lost the label or left a live mapping.");
             SaveWindowRender(owner, Path.Combine(output, "label.png"));
+            FocusRowKey(panel);
+            var alternate = new MappedKey(0x51, 0x10, false);
+            rekey.Process(alternate, true, true, a => a());
+            rekey.Process(alternate, false, true, a => a());
+            Pump();
+            var clear = FindVisualDescendants<Button>(panel.MarkerList).Single(b => b.Name == "ClearKeyButton" &&
+                b.DataContext is MarkerListRow { Id: var id } && id == same);
+            var keyField = RowKey(panel);
+            if (WindowDragGetCursorPos(out var originalPointer))
+            {
+                var centre = keyField.PointToScreen(new Point(keyField.ActualWidth / 2, keyField.ActualHeight / 2));
+                try
+                {
+                    MappingSetCursorPos((int)centre.X, (int)centre.Y);
+                    Pump();
+                    InteractionAssert(clear.IsVisible && AutomationProperties.GetName(clear).Contains("Q"),
+                        "Hover did not reveal a named clear action.");
+                    SaveWindowRender(owner, Path.Combine(output, "clear-hover.png"));
+                    Click(clear);
+                }
+                finally { MappingSetCursorPos(originalPointer.X, originalPointer.Y); }
+            }
+            else Click(clear);
+            Pump();
+            InteractionAssert(overlay.Markers.Last().Label == "Q" && RowKey(panel).Text == "Q" &&
+                !overlay.Markers.Last().Linked && manager.Rows.Count == 1, "Clearing Q resurrected the previous T label.");
             FocusRowKey(panel);
             rekey.Process(replacement, true, true, a => a());
             rekey.Process(replacement, false, true, a => a());
@@ -442,6 +508,44 @@ internal static partial class Program
                 "A new guide should appear immediately in the same list.");
             Pump();
             Render(sidebar, "idle-dark.png");
+            var guide = overlay.Markers.Last().Copy();
+            guide.AutomaticLabel = false;
+            guide.Label = "开火";
+            overlay.ReplaceMarker(guide);
+            overlay.AddGuide(new Point(.68, .23), new GuideGesture(MappedTouchAction.Swipe, .2, .04));
+            var second = overlay.Markers.Last().Copy();
+            second.Label = "跳跃";
+            second.AutomaticLabel = false;
+            overlay.ReplaceMarker(second);
+            Pump();
+            var fields = FindVisualDescendants<TextBox>(panel.MarkerList).Where(box => box.Name == "KeyField" && box.IsVisible).ToList();
+            foreach (var title in new[] { "开火", "跳跃" })
+                InteractionAssert(fields.Any(box => box.Text == title && AutomationProperties.GetName(box).Contains(title)),
+                    "Missing distinct guide label " + title);
+            SaveWindowRender(owner, Path.Combine(output, "named-guides.png"));
+            Render(sidebar, "guides-dark.png");
+            var longLabel = second.Copy();
+            longLabel.Label = new string('X', 80);
+            overlay.ReplaceMarker(longLabel);
+            foreach (var language in new[] { "en-US", "es-ES", "ja-JP", "zh-TW", "zh-HK", "zh-CN" })
+            {
+                LocalizationService.SetLanguage(language);
+                app.RefreshInterfaceDescriptionVisibility(true);
+                DrainDispatcher();
+                var named = RowKey(panel);
+                InteractionAssert(named.Text == longLabel.Label && named.ActualHeight <= 48 &&
+                    named.ToolTip.ToString()!.Contains(longLabel.Label) && !panel.EditHelp.IsVisible &&
+                    FindVisualDescendants<TextBlock>(panel.MarkerList).Count(t => t.IsVisible &&
+                        t.Text == LocalizationService.Get("ShortcutSettingsUnbound")) == 2,
+                    "Hidden descriptions, long label or unbound state failed " + language);
+                if (language == "es-ES") SaveWindowRender(owner, Path.Combine(output, "long-label-es.png"));
+            }
+            app.RefreshInterfaceDescriptionVisibility(false);
+            overlay.Undo();
+            overlay.Undo();
+            overlay.Undo();
+            overlay.SelectMarker(guide.Id);
+            Pump();
             InteractionAssert(RowKey(panel).Foreground.ToString() == app.FindResource("MutedTextBrush").ToString(),
                 "Idle capture did not follow the current theme.");
             ClickKeyField(RowKey(panel));
@@ -779,6 +883,34 @@ internal static partial class Program
                 "Existing mappings were not projected into the same editor.");
             Click(panel.PracticeButton);
             Pump();
+            var stick = overlay.Markers.Single(m => m.GameTarget == "stick").Copy();
+            stick.ColorHex = "#FF0000";
+            stick.WRatio = .23f;
+            overlay.ReplaceMarker(stick);
+            var look = overlay.Markers.Single(m => m.GameTarget == "look").Copy();
+            look.Opacity = .6f;
+            overlay.ReplaceMarker(look);
+            Click(manager.OptionsButton);
+            manager.GameBox.IsChecked = false;
+            manager.GameBox.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            Pump();
+            InteractionAssert(overlay.Markers.All(m => m.GameTarget == null) && panel.MarkerList.Items.Count == 1,
+                "Disabled game controls stayed visible.");
+            Click(manager.BackToKeys);
+            PlaceGuide(panel, overlay, .75, .32);
+            overlay.Undo();
+            var paused = new ProfileStore(profilePath).Load(persisted).Current;
+            InteractionAssert(paused.Markers.Single(m => m.GameTarget == "stick").ColorHex == "#FF0000" &&
+                paused.Markers.Single(m => m.GameTarget == "look").Opacity == .6f,
+                "Edits with game controls off discarded hidden styles.");
+            Click(manager.OptionsButton);
+            manager.GameBox.IsChecked = true;
+            manager.GameBox.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            Click(manager.BackToKeys);
+            Pump();
+            InteractionAssert(overlay.Markers.Single(m => m.GameTarget == "stick") is { WRatio: .23f, ColorHex: "#FF0000" } &&
+                overlay.Markers.Single(m => m.GameTarget == "look").Opacity == .6f,
+                "Re-enabling WASD lost custom styles.");
             var move = overlay.Markers[0].Copy();
             move.XRatio = .42f;
             overlay.ReplaceMarker(move);
@@ -797,6 +929,7 @@ internal static partial class Program
             PlaceGuide(panel, overlay, .5, .5);
             SelectKeyAction(RowButton(panel, "RowMenu"), "MarkerAppearance");
             var appearance = (MarkerEditorWindow)KeyboardField(panel, "_editor");
+            appearance.LabelBox.Text = "跳跃";
             appearance.Rectangle.IsChecked = true;
             Click(appearance.DoneButton);
             var placed = overlay.Markers.Last().Copy();
@@ -818,7 +951,7 @@ internal static partial class Program
             var linkedRect = overlay.Markers.Last();
             InteractionAssert(manager.KeepGuide(manager.Profiles.Current.Markers.Last()) == null &&
                 overlay.Markers.Last() is { Type: MarkerType.RECT, Linked: false } retainedRect &&
-                retainedRect.Id == linkedRect.Id && persisted.Mappings.Count == 1, "Unbinding lost rectangle style or position.");
+                retainedRect.Id == linkedRect.Id && retainedRect.Label == "跳跃" && persisted.Mappings.Count == 1, "Unbinding lost rectangle style or position.");
             FocusRowKey(panel);
             capture!(new MappedKey(0x45, 0x12, false));
             InteractionAssert(overlay.Markers.Last().Id == linkedRect.Id && overlay.Markers.Last().Type == MarkerType.RECT &&
@@ -847,6 +980,36 @@ internal static partial class Program
                 live.Update(liveSurface, [], styles!.Copy(), new KeyboardMappingSettings());
                 Pump();
                 InteractionAssert(MappingOverlayPixelCount(live) == 0, "Deleted bindings left ghost markers.");
+                var guides = styles.Copy();
+                guides.Markers.Add(new Marker { XRatio = .25f, YRatio = .5f, Gesture = new(MappedTouchAction.Swipe, .4, -.25),
+                    Opacity = .5f });
+                guides.ScreenshotOverallOpacity = .6f;
+                live.Update(liveSurface, [], guides, new KeyboardMappingSettings());
+                Pump();
+                InteractionAssert(FindVisualDescendants<System.Windows.Shapes.Line>(live).Any(l =>
+                    l.X2 > l.X1 && l.Y2 < l.Y1 && Math.Abs(l.Opacity - .3) < .001 && !l.IsHitTestVisible) &&
+                    FindVisualDescendants<System.Windows.Shapes.Polygon>(live).Any(),
+                    "Passive swipe guide lost the line, direction, opacity or click-through.");
+                SaveWindowRender(live, Path.Combine(output, "passive-swipe.png"));
+                var swipe = MappingEntry(MappedTouchAction.Swipe) with { X = .15, Y = .22, EndX = .68, EndY = .72 };
+                var active = new KeyboardMappingSettings { Enabled = true, Mappings = [swipe] };
+                var styledSwipe = new GameProfile { Name = "swipe", UseMarkerStyles = true, OverallOpacity = .4f };
+                styledSwipe.ScreenshotOverallOpacity = null;
+                live.Update(liveSurface, active.Mappings, styledSwipe, active);
+                Pump();
+                InteractionAssert(FindVisualDescendants<System.Windows.Shapes.Line>(live).Single() is { Opacity: > .39 and < .41 },
+                    "Bound arrow ignored overall opacity.");
+                var invisible = styledSwipe.Copy();
+                invisible.OverallOpacity = 0;
+                live.Update(liveSurface, active.Mappings, invisible, active);
+                Pump();
+                InteractionAssert(MappingOverlayPixelCount(live) == 0, "An invisible swipe left a ghost arrow.");
+                guides = guides.Copy();
+                guides.ShowMarkers = false;
+                live.Update(liveSurface, [], guides, new KeyboardMappingSettings());
+                Pump();
+                InteractionAssert(!FindVisualDescendants<System.Windows.Shapes.Line>(live).Any(),
+                    "Hiding guides left the swipe arrow visible.");
             }
             finally { live.Close(); liveTarget.Close(); }
             Click(manager.ProfileButton);

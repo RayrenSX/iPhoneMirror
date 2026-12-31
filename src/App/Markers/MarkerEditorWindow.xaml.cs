@@ -10,6 +10,7 @@ namespace IPhoneMirror.App.Markers;
 internal partial class MarkerEditorWindow : Window
 {
     private readonly Marker _draft;
+    private readonly string _initialLabel;
     private readonly Action<Marker>? _preview;
     private int _width, _height;
     internal bool DeleteRequested { get; private set; }
@@ -24,7 +25,7 @@ internal partial class MarkerEditorWindow : Window
         _draft = marker.Copy().Sanitize(); _preview = preview;
         _width = width; _height = height;
         NudgeRow.Visibility = marker.GameTarget == null && width > 1 && height > 1 ? Visibility.Visible : Visibility.Collapsed;
-        LabelBox.Text = _draft.Label;
+        LabelBox.Text = _initialLabel = _draft.Label;
         LabelBox.IsReadOnly = _draft.Linked;
         LabelRow.Visibility = DeleteButton.Visibility = _draft.Linked ? Visibility.Collapsed : Visibility.Visible;
         WidthSlider.Value = _draft.WRatio * 100d;
@@ -53,7 +54,12 @@ internal partial class MarkerEditorWindow : Window
             button.Click += (_, _) => { _draft.ColorHex = hex; Preview(); };
             Palette.Children.Add(button);
         }
-        LabelBox.TextChanged += (_, _) => { _draft.Label = LabelBox.Text; Preview(); };
+        LabelBox.TextChanged += (_, _) =>
+        {
+            _draft.Label = LabelBox.Text;
+            _draft.AutomaticLabel = marker.AutomaticLabel && _draft.Label == _initialLabel;
+            Preview();
+        };
         Handles.Click += (_, _) => { _draft.ShowResizeHandles = Handles.IsChecked == true; Preview(); };
         WidthSlider.ValueChanged += (_, _) =>
         {
@@ -133,6 +139,8 @@ internal partial class MarkerEditorWindow : Window
     private void Delete_OnClick(object sender, RoutedEventArgs e) { DeleteRequested = true; Close(); }
     private void Save_OnClick(object sender, RoutedEventArgs e)
     {
-        _draft.Label = LabelBox.Text.Trim(); Close();
+        _draft.Label = LabelBox.Text.Trim();
+        if (!LabelBox.IsReadOnly && _draft.Label != _initialLabel) _draft.AutomaticLabel = false;
+        Close();
     }
 }

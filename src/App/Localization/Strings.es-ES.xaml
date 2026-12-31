@@ -1484,9 +1484,8 @@
     <system:String x:Key="MappingDone">Listo</system:String>
     <system:String x:Key="MappingDeactivate">Desactivar</system:String>
     <system:String x:Key="MappingInactive">Inactiva</system:String>
-    <system:String x:Key="MappingClickToSet">Asignar</system:String>
     <system:String x:Key="MappingListening">Pulsa tecla…</system:String>
-    <system:String x:Key="MappingQuickHint">Haz clic o arrastra en la vista previa. Sin tecla, solo se muestra la etiqueta.</system:String>
+    <system:String x:Key="MappingQuickHint">Haz clic o arrastra en la vista previa. Pulsa el nombre de la etiqueta para asignar una tecla.</system:String>
     <system:String x:Key="MappingRekey">Cambiar tecla</system:String>
     <system:String x:Key="MappingActivate">Activar</system:String>
     <system:String x:Key="MappingTitle">Mapeo de teclado</system:String>

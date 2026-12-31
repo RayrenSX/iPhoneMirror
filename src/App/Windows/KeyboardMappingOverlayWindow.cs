@@ -161,14 +161,27 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
         if (bounds.Width < 1 || bounds.Height < 1) return;
         var copy = profile.Copy();
         MappingMarkers.Project(copy, settings, Surface);
-        var enabled = _entries.Where(m => m.Enabled).Select(m => m.Id).ToHashSet();
+        var enabled = _entries.Where(m => m.Enabled).ToDictionary(m => m.Id);
         var layer = new Canvas { Width = bounds.Width, Height = bounds.Height, ClipToBounds = true };
         Canvas.SetLeft(layer, bounds.Left);
         Canvas.SetTop(layer, bounds.Top);
         _styledMarkers.Children.Add(layer);
-        foreach (var marker in copy.Markers)
-            if (marker.BindingId is not { } id || enabled.Contains(id))
-                MarkerDrawing.Draw(layer, marker, bounds.Width, bounds.Height, copy.ScreenshotOverallOpacity ?? copy.OverallOpacity);
+        var opacity = copy.ScreenshotOverallOpacity ?? copy.OverallOpacity;
+        foreach (var marker in copy.VisibleMarkers(settings.Game.Enabled))
+        {
+            if (marker.BindingId is { } id)
+            {
+                if (!enabled.TryGetValue(id, out var entry)) continue;
+                if (entry.IsSwipe)
+                {
+                    var (x, y) = entry.EndPoint;
+                    if (entry.DeviceCoordinates) (x, y) = Surface.ToPreview(x, y);
+                    MarkerDrawing.DrawPath(layer, new Point(marker.XRatio * bounds.Width, marker.YRatio * bounds.Height),
+                        new Point(x * bounds.Width, y * bounds.Height), opacity * marker.Opacity, marker.WRatio * bounds.Width / 2);
+                }
+            }
+            MarkerDrawing.Draw(layer, marker, bounds.Width, bounds.Height, opacity);
+        }
         _drawn = (profile, settings, Surface, bounds);
     }
 
@@ -306,6 +319,7 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
             var background = owner.TryFindResource("PreviewPanelAltBrush") as Brush ?? Brushes.DimGray;
             var foreground = owner.TryFindResource("PreviewTextBrush") as Brush ?? Brushes.White;
             var scale = Math.Clamp(Math.Min(ActualWidth, ActualHeight) / 400, .8, 1.25);
+            if (owner._drawn != null && !owner.IsPicking) return;
             var entries = owner._pick?.Entry is { PickLabel: not null } center
                 ? owner._entries.Append(center) : owner._entries;
             foreach (var entry in entries.Where(e => e.Enabled))
@@ -321,7 +335,6 @@ internal sealed partial class KeyboardMappingOverlayWindow : Window
                     if (entry.DeviceCoordinates) endpoint = owner.Surface.ToPreview(endpoint.X, endpoint.Y);
                     DrawPath(dc, start, owner.Project(endpoint.X, endpoint.Y), accent, scale);
                 }
-                if (owner._drawn != null && !owner.IsPicking) { dc.Pop(); continue; }
                 var label = new FormattedText(entry.PickLabel ?? KeyboardMappingKeys.Display(entry.Key), CultureInfo.CurrentUICulture,
                     FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12 * scale, foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
                 var width = Math.Min(ActualWidth, Math.Max(28 * scale, label.Width + 14 * scale));

@@ -8,6 +8,20 @@ namespace IPhoneMirror.App.Markers;
 // Both the editable canvas and the live pass-through mapping layer use these shapes.
 internal static class MarkerDrawing
 {
+    internal static void DrawPath(Canvas canvas, Point a, Point b, double opacity = 1, double inset = 0)
+    {
+        var delta = b - a;
+        if (opacity <= 0 || delta.Length < 8) return;
+        var offset = Math.Min(inset, Math.Max(0, delta.Length - 14));
+        delta.Normalize();
+        a += delta * offset;
+        var side = new Vector(-delta.Y, delta.X);
+        canvas.Children.Add(new Line { X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y,
+            Stroke = Brushes.DeepSkyBlue, StrokeThickness = 2, Opacity = opacity, IsHitTestVisible = false });
+        canvas.Children.Add(new Polygon { Points = [b, b - delta * 12 + side * 6, b - delta * 12 - side * 6],
+            Fill = Brushes.DeepSkyBlue, Opacity = opacity, IsHitTestVisible = false });
+    }
+
     internal static Brush Draw(Canvas canvas, Marker marker, double width, double height, float totalOpacity)
     {
         void AddShape(UIElement element, double left, double top)
@@ -27,6 +41,12 @@ internal static class MarkerDrawing
         var w = marker.WRatio * width;
         var h = marker.HRatio * height;
         var thickness = Math.Clamp(marker.StrokeWidthDp, 1f, 6f);
+
+        if (!marker.Linked && marker.Gesture is { IsSwipe: true } gesture)
+        {
+            var (x, y) = gesture.End(marker);
+            DrawPath(canvas, new Point(cx, cy), new Point(x * width, y * height), alpha, w / 2);
+        }
 
         if (marker.Type == MarkerType.RECT)
         {
