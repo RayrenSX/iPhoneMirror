@@ -116,7 +116,8 @@ public partial class MainWindow
     private void EnsurePreviewInteractionRecovery()
     {
         UpdatePreviewInteractionRecovery();
-        if (!HasPreviewInteractionRecovery) RestorePreviewInteraction();
+        if (!HasPreviewInteractionRecovery)
+            foreach (var window in _clickThroughWindows.ToArray()) window.SuspendClickThrough();
     }
 
     private void DisposePreviewInteractionRecovery()

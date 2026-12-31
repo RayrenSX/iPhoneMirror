@@ -52,6 +52,7 @@ internal sealed class UpdateSettings
     public Dictionary<string, string> DeviceFrameColors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public IndependentWindowLayoutMode? IndependentWindowStartupMode { get; set; } = IndependentWindowLayoutMode.Last;
     public int IndependentWindowLayoutSchema { get; set; }
+    public Dictionary<string, IndependentWindowStyle> IndependentWindowStyles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, IndependentWindowLayout> IndependentWindowLayouts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, IndependentWindowLayoutHistory> IndependentWindowLayoutHistoryByDevice { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, DeviceControlPreferences> DeviceControlPreferences { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -240,6 +241,7 @@ internal sealed class UpdateSettings
         DeviceFrameColors = CopyDeviceSettings(DeviceFrameColors),
         IndependentWindowStartupMode = IndependentWindowStartupMode,
         IndependentWindowLayoutSchema = IndependentWindowLayoutSchema,
+        IndependentWindowStyles = CopyDeviceSettings(IndependentWindowStyles),
         IndependentWindowLayouts = CopyDeviceSettings(IndependentWindowLayouts),
         IndependentWindowLayoutHistoryByDevice = CopyDeviceSettings(IndependentWindowLayoutHistoryByDevice),
         DeviceVideoPreferences = CopyDeviceSettings(DeviceVideoPreferences),
@@ -367,6 +369,7 @@ internal sealed class UpdateSettingsStore
             new DeviceSettingsConverter<ControlInputMode>(),
             new DeviceSettingsConverter<int>(),
             new JsonStringEnumConverter<ControlInputMode>(allowIntegerValues: false),
+            new DeviceSettingsConverter<IndependentWindowStyle>(),
             new DeviceSettingsConverter<IndependentWindowLayout>(),
             new DeviceSettingsConverter<IndependentWindowLayoutHistory>(),
         },
@@ -508,6 +511,7 @@ internal sealed class UpdateSettingsStore
             migrationChanged |= WasRepaired(settings.DeviceControlPreferences) ||
                 WasRepaired(settings.ControlInputModes) ||
                 WasRepaired(settings.ControlPrerequisiteShows) ||
+                WasRepaired(settings.IndependentWindowStyles) ||
                 WasRepaired(settings.IndependentWindowLayouts) ||
                 WasRepaired(settings.IndependentWindowLayoutHistoryByDevice) ||
                 WasRepaired(settings.DeviceVideoPreferences) ||

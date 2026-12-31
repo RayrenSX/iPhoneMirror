@@ -1750,6 +1750,41 @@ internal sealed class NativePreviewWindow : IDisposable
         Log("independent_window_image_settings", ("mode", WindowMode));
     }
 
+    internal event Action? StyleChanged;
+    private bool _deferredClickThrough;
+    internal IndependentWindowStyle WindowStyle =>
+        new(_windowOpacity, _opaqueOnHover, IsClickThrough || _deferredClickThrough);
+
+    internal void RestoreClickThroughPreference()
+    {
+        _deferredClickThrough = CanEnableClickThrough && ClickThroughRequested?.Invoke(true) != true;
+    }
+
+    internal void SuspendClickThrough()
+    {
+        // Losing both recovery paths is temporary. Never leave a window inaccessible.
+        if (IsClickThrough && SetClickThrough(false)) _deferredClickThrough = true;
+    }
+
+    internal void ApplySavedOpacity(IndependentWindowStyle style)
+    {
+        if (style.Opacity is >= 0.1 and <= 1 && SetWindowOpacity(style.Opacity))
+            _ = SetOpaqueOnHover(style.OpaqueOnHover);
+    }
+
+    internal void RollBackStyle(IndependentWindowStyle saved)
+    {
+        if (_disposed) return;
+        // Never re-enable click-through after the user recovered input.
+        if (!saved.ClickThrough)
+        {
+            _deferredClickThrough = false;
+            if (IsClickThrough) _ = SetClickThrough(false);
+        }
+        ApplySavedOpacity(saved);
+        _styleWindow?.ShowStyleSaveFailure(_windowOpacity, _opaqueOnHover);
+    }
+
     private void ShowStyleSettings()
     {
         if (_disposed || _handle == 0) return;
@@ -1765,6 +1800,8 @@ internal sealed class NativePreviewWindow : IDisposable
             _managedContent is null && _sessionHandle != 0 ? enabled => PhoneFramePreferenceRequested?.Invoke(enabled) ?? SetPhoneFrame(enabled) : null,
             PhoneFrameDescription, PhoneFramePreferenceRequested is not null || CanShowPhoneFrame,
             ClickThroughRequested);
+        if (StyleChanged is not null)
+            window.StyleSubtitle.SetResourceReference(TextBlock.TextProperty, "IndependentDeviceWindowStyleScope");
         window.SetClickThroughState(IsClickThrough, CanEnableClickThrough);
         _ = new WindowInteropHelper(window) { Owner = _handle };
         _styleWindow = window;
@@ -1846,6 +1883,8 @@ internal sealed class NativePreviewWindow : IDisposable
         _windowOpacity = opacity;
         if (!ApplyWindowOpacity(EffectiveWindowOpacity)) { _windowOpacity = previous; return false; }
         _styleWindow?.SetClickThroughState(IsClickThrough, CanEnableClickThrough);
+        if (opacity >= ClickThroughOpacityLimit) _deferredClickThrough = false;
+        if (previous != opacity) StyleChanged?.Invoke();
         return true;
     }
 
@@ -1901,7 +1940,11 @@ internal sealed class NativePreviewWindow : IDisposable
         if (_disposed) return false;
         var wasEnabled = _opaqueOnHover;
         _opaqueOnHover = enabled;
-        if (ApplyHoverOpacity()) return true;
+        if (ApplyHoverOpacity())
+        {
+            if (wasEnabled != enabled) StyleChanged?.Invoke();
+            return true;
+        }
         _opaqueOnHover = wasEnabled;
         return false;
     }
@@ -2019,7 +2062,9 @@ internal sealed class NativePreviewWindow : IDisposable
             UpdateHoverState(false);
         }
         _styleWindow?.SetClickThroughState(IsClickThrough, CanEnableClickThrough);
+        _deferredClickThrough = false;
         ClickThroughChanged?.Invoke(enabled);
+        StyleChanged?.Invoke();
         Log("independent_window_click_through", ("mode", WindowMode), ("enabled", enabled));
         return true;
     }

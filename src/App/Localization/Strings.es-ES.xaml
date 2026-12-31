@@ -1436,6 +1436,7 @@
     <system:String x:Key="CompactShortcutCreated">Acceso directo creado: {0}</system:String>
     <system:String x:Key="IndependentWindowStyle">Estilo</system:String>
     <system:String x:Key="IndependentWindowStyleTitle">Estilo de la ventana independiente</system:String>
+    <system:String x:Key="IndependentDeviceWindowStyleScope">La opacidad, la opacidad al pasar el ratón y el paso de clics se guardan por dispositivo.</system:String>
     <system:String x:Key="IndependentWindowStyleSubtitle">Los cambios se aplican al instante solo a esta ventana.</system:String>
     <system:String x:Key="IndependentWindowOpacity">Opacidad de la ventana</system:String>
     <system:String x:Key="IndependentWindowOpacityHelp">Mientras más bajo, más transparente. 100% es totalmente opaca.</system:String>

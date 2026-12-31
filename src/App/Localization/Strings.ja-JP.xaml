@@ -1445,6 +1445,7 @@
     <system:String x:Key="CompactShortcutCreated">ショートカットを作成しました: {0}</system:String>
     <system:String x:Key="IndependentWindowStyle">スタイル</system:String>
     <system:String x:Key="IndependentWindowStyleTitle">独立ウィンドウのスタイル</system:String>
+    <system:String x:Key="IndependentDeviceWindowStyleScope">不透明度、マウスを重ねたときの表示、クリックの透過はデバイスごとに保存されます。</system:String>
     <system:String x:Key="IndependentWindowStyleSubtitle">変更はこのウィンドウにだけ、すぐに反映されます。</system:String>
     <system:String x:Key="IndependentWindowOpacity">ウィンドウの不透明度</system:String>
     <system:String x:Key="IndependentWindowOpacityHelp">値が小さいほど透明になります。100%で完全に不透明です。</system:String>

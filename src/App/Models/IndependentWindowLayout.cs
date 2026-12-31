@@ -28,6 +28,9 @@ internal sealed record IndependentWindowLayout(int? X = null, int? Y = null,
         Width is null or (>= 96 and <= 32767) && Height is null or (>= 96 and <= 32767);
 }
 
+internal sealed record IndependentWindowStyle(double Opacity = 1, bool OpaqueOnHover = false,
+    bool ClickThrough = false);
+
 internal enum IndependentWindowLayoutMode { Automatic, Last, Preset, Custom }
 
 internal sealed record IndependentWindowLayoutHistory(bool UseLastLayout = false,
