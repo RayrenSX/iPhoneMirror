@@ -263,7 +263,7 @@ internal static partial class Program
                     InteractionAssert(surface.FindName("OpenMarkersButton") == null &&
                         ((Button)surface.FindName("OpenKeyboardMappingButton")).Visibility == Visibility.Visible,
                         "The single keyboard mapping entry must remain available with descriptions hidden.");
-                AssertResourceDescriptions(mapping, new[] { "GameHelp" }, hidden);
+                AssertResourceDescriptions(mapping, new[] { "GameHelp", "GameButtonHelp" }, hidden);
                 AssertResourceDescriptions(editor, new[] { "WizardHintKey", "WizardCaptureNavigation" }, hidden);
                 // Inactive wizard pages are detached from the resource tree until selected.
                 InteractionAssert(editor.Wizard.Visit(MappingWizardStep.Parameters), "Could not open swipe parameters.");

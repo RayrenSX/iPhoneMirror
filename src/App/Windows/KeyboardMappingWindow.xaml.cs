@@ -163,6 +163,10 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         System.Windows.Automation.AutomationProperties.SetItemStatus(PickStick, StickCenter.Text);
         LookCenter.Text = $"X {game.LookX}%    Y {game.LookY}%";
         System.Windows.Automation.AutomationProperties.SetItemStatus(PickLook, LookCenter.Text);
+        LeftButtonTarget.Text = ButtonPosition(game.LeftButton);
+        RightButtonTarget.Text = ButtonPosition(game.RightButton);
+        ClearLeftButton.IsEnabled = game.LeftButton is not null;
+        ClearRightButton.IsEnabled = game.RightButton is not null;
         StickSlider.Value = game.StickRadius;
         LookSlider.Value = game.LookSpeed;
         StickValue.Text = $"{game.StickRadius}%";
@@ -242,6 +246,19 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         else _cancelPick?.Invoke();
     }
 
+    private static string ButtonPosition(GameButtonTarget? target) => target is { } point
+        ? LocalizationService.Format("MappingPointSummary", point.X * 100, point.Y * 100)
+        : LocalizationService.Get("GameButtonUnbound");
+
+    private void ClearGameButton(object sender, RoutedEventArgs e) => SetGameButton(sender == ClearLeftButton, null);
+
+    private void SetGameButton(bool left, GameButtonTarget? target)
+    {
+        var next = _settings.Clone();
+        next.Game = left ? next.Game with { LeftButton = target } : next.Game with { RightButton = target };
+        Save(next, "game_button_changed");
+    }
+
     private void PickGame(object sender, RoutedEventArgs e)
     {
         if (_pickingGame || _editor != null) return;
@@ -251,8 +268,17 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
             return;
         }
         var stick = sender == PickStick;
+        var left = sender == PickLeftButton;
+        var button = left || sender == PickRightButton;
         var game = _settings.Game;
-        var entry = new KeyboardMappingEntry
+        var target = left ? game.LeftButton : game.RightButton;
+        var entry = button ? new KeyboardMappingEntry
+        {
+            X = target?.X ?? .5,
+            Y = target?.Y ?? .5,
+            DeviceCoordinates = true,
+            PickLabel = LocalizationService.Get(left ? "GameLeftButton" : "GameRightButton")
+        } : new KeyboardMappingEntry
         {
             X = (stick ? game.StickX : game.LookX) / 100d,
             Y = (stick ? game.StickY : game.LookY) / 100d,
@@ -267,6 +293,12 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
             _pickingGame = false;
             RestoreAfterPick();
             if (result == null || surface != CurrentSurface()) return;
+            if (button)
+            {
+                var (deviceX, deviceY) = result.DeviceCoordinates ? (result.X, result.Y) : surface.ToDevice(result.X, result.Y);
+                SetGameButton(left, new GameButtonTarget(deviceX, deviceY));
+                return;
+            }
             var (x, y) = result.DeviceCoordinates ? surface.ToPreview(result.X, result.Y) : (result.X, result.Y);
             int Percent(double v) => Math.Clamp((int)Math.Round(v * 100), stick ? 2 : 10, stick ? 98 : 90);
             var next = _settings.Clone();

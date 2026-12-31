@@ -2857,6 +2857,14 @@
     <system:String x:Key="GameEnableFirst">已有按键映射，请先检查并开启上方的键盘映射。</system:String>
     <system:String x:Key="PickStick">定位摇杆中心</system:String>
     <system:String x:Key="PickLook">定位视角中心</system:String>
+    <system:String x:Key="GamePickLeftButton">选择左键点击位置</system:String>
+    <system:String x:Key="GamePickRightButton">选择右键点击位置</system:String>
+    <system:String x:Key="GameLeftButton">鼠标左键</system:String>
+    <system:String x:Key="GameRightButton">鼠标右键</system:String>
+    <system:String x:Key="GameButtonUnbound">未绑定</system:String>
+    <system:String x:Key="GameClearLeftButton">清除左键绑定</system:String>
+    <system:String x:Key="GameClearRightButton">清除右键绑定</system:String>
+    <system:String x:Key="GameButtonHelp">预览获得焦点且视角锁定（F2）时，按下鼠标键会点击对应位置一次。</system:String>
     <system:String x:Key="FlowReady">请开始投屏并刷新画面，再运行识别或触控步骤。</system:String>
     <system:String x:Key="FlowPreview">画面预览</system:String>
     <system:String x:Key="FlowRangeHint">在画面上拖动框选，双击恢复全屏。</system:String>

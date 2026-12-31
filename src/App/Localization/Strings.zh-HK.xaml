@@ -2857,6 +2857,14 @@
     <system:String x:Key="GameEnableFirst">已有按鍵對應，請先檢查並啟用上方的鍵盤映射。</system:String>
     <system:String x:Key="PickStick">定位搖桿中心</system:String>
     <system:String x:Key="PickLook">定位視角中心</system:String>
+    <system:String x:Key="GamePickLeftButton">選擇左鍵點按位置</system:String>
+    <system:String x:Key="GamePickRightButton">選擇右鍵點按位置</system:String>
+    <system:String x:Key="GameLeftButton">滑鼠左鍵</system:String>
+    <system:String x:Key="GameRightButton">滑鼠右鍵</system:String>
+    <system:String x:Key="GameButtonUnbound">未綁定</system:String>
+    <system:String x:Key="GameClearLeftButton">清除左鍵綁定</system:String>
+    <system:String x:Key="GameClearRightButton">清除右鍵綁定</system:String>
+    <system:String x:Key="GameButtonHelp">預覽畫面取得焦點且視角鎖定（F2）時，按下滑鼠鍵會點按對應位置一次。</system:String>
     <system:String x:Key="FlowReady">請開始投影並重新整理畫面，再執行辨識或觸控步驟。</system:String>
     <system:String x:Key="FlowPreview">畫面預覽</system:String>
     <system:String x:Key="FlowRangeHint">拖曳選取範圍，連按兩下恢復全螢幕。</system:String>

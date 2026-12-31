@@ -42,6 +42,7 @@ internal static partial class Program
             TestMappingWindowsKeyChords();
             TestMappingVisualCoordinates();
             AwaitMapping(TestMappingGesturesAsync());
+            AwaitMapping(TestGameButtonTapsAsync());
             AwaitMapping(TestMappingHoldUntilReleaseAsync());
             AwaitMapping(TestMappingFrameCancellationAsync());
             TestMappingRoutes(app);
@@ -77,6 +78,10 @@ internal static partial class Program
         var initial = new UpdateSettingsStore(Path.Combine(output, $"missing-{Guid.NewGuid():N}.json")).Load();
         MappingAssert(!initial.KeyboardMapping.Enabled && initial.KeyboardMapping.Mappings.Count == 0,
             "Fresh installs must have no default bindings and no capture.");
+        var legacy = JsonSerializer.Deserialize<KeyboardMappingSettings>(
+            """{"Enabled":true,"Game":{"Enabled":true}}""")!;
+        MappingAssert(legacy.Enabled && legacy.Game is { Enabled: true, LeftButton: null, RightButton: null },
+            "Loading older game settings must leave both buttons unbound.");
         var enabledEmpty = JsonSerializer.Deserialize<KeyboardMappingSettings>(
             "{\"Enabled\":true,\"Mappings\":[]}")!;
         MappingAssert(enabledEmpty.Enabled && !enabledEmpty.HasActiveMappings,
@@ -87,11 +92,13 @@ internal static partial class Program
         MappingAssert(enabledEmpty.HasActiveMappings, "The first enabled binding must activate keyboard mapping.");
         initial.Language = "zh-HK";
         initial.KeyboardMapping = new() { Enabled = true, SuppressOriginalKey = true,
+            Game = new() { LeftButton = new(.035, .96), RightButton = new(.75, 0) },
             Mappings = Enum.GetValues<MappedTouchAction>().Select((a, i) => MappingEntry(a) with
                 { Key = new MappedKey(0x41 + i, 0x10 + i, false) }).ToList() };
         store.Save(initial);
         var loaded = store.Load();
         MappingAssert(loaded.KeyboardMapping.Enabled && loaded.KeyboardMapping.SuppressOriginalKey &&
+            loaded.KeyboardMapping.Game == initial.KeyboardMapping.Game &&
             loaded.KeyboardMapping.Mappings.SequenceEqual(initial.KeyboardMapping.Mappings), "Mappings did not survive restart.");
         var clone = loaded.Clone();
         clone.KeyboardMapping.Mappings.Clear();
@@ -99,6 +106,8 @@ internal static partial class Program
         var valid = JsonSerializer.Serialize(MappingEntry());
         var corruptCases = new[]
         {
+            """{"Enabled":true,"Game":{"LeftButton":{"X":0.1}}}""",
+            """{"Enabled":true,"Game":{"RightButton":{"X":1.1,"Y":0.2}}}""",
             "null", "42", "{\"Mappings\":null}", "{\"SchemaVersion\":9,\"Enabled\":true}",
             "{\"Enabled\":true,\"Mappings\":[" + valid + "," + valid + ",null,{}]}",
             "{\"Mappings\":[{\"Key\":{\"VirtualKey\":65,\"ScanCode\":30},\"Action\":999}]}"
@@ -163,6 +172,51 @@ internal static partial class Program
         MappingAssert(KeyboardMappingKeys.Conflict(new(0x7B, 0x58, false), []) is null, "F12 cannot be mapped.");
         MappingAssert(KeyboardMappingKeys.Conflict(new(0x7A, 0x57, false), []) is not null, "Fullscreen collision missed.");
         Console.WriteLine($"PASS {families.Length} key cases, physical layout identity, extended keys, modifiers, system keys, conflict and repeat policy.");
+    }
+
+    private static async Task TestGameButtonTapsAsync()
+    {
+        using var executor = new KeyboardMappingExecutor();
+        var events = new List<(string Action, double X, double Y)>();
+        var first = new GameButtonTarget(.032, .975);
+        var second = new GameButtonTarget(.84, .25);
+        var game = new GameMappingSettings { LeftButton = first, RightButton = second };
+        MappingAssert(MainWindow.DecodeGameMouse(0x05, game, false) == (first, second, false) &&
+            MainWindow.DecodeGameMouse(0x01, game, true) == (first, null, true) &&
+            MainWindow.DecodeGameMouse(0x04, game, false) == (null, second, false) &&
+            MainWindow.DecodeGameMouse(0x00, game, true) == (null, null, true) &&
+            MainWindow.DecodeGameMouse(0x0A, game, true) == (null, null, true) &&
+            MainWindow.DecodeGameMouse(0x05, new(), false) == (null, null, false),
+            "Only bound down transitions should tap, including packets with coalesced movement.");
+        TaskCompletionSource? releaseGate = null;
+        MappedTouchRoute Route() => new("preview", () => true, (action, x, y, _) =>
+        {
+            events.Add((action, x, y));
+            return action == "up" && releaseGate != null ? releaseGate.Task : Task.CompletedTask;
+        }, (x, y) => (1 - y, x));
+        await using var look = new RelativeMouseLookController(Route, (_, _) => { }, new());
+        MappingAssert(!await look.TapButtonAsync(first, executor) && events.Count == 0,
+            "An unlocked camera accepted a button tap.");
+        look.Lock(1);
+        var taps = await Task.WhenAll(look.TapButtonAsync(first, executor), look.TapButtonAsync(second, executor));
+        MappingAssert(taps.All(sent => sent) && events.Count == 4 && new[] { first, second }.All(point =>
+            events.Where(e => e.X == point.X && e.Y == point.Y).Select(e => e.Action).SequenceEqual(["down", "up"])),
+            "Concurrent button taps must use independent contacts without rotating device coordinates again.");
+
+        events.Clear();
+        releaseGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var active = look.TapButtonAsync(first, executor);
+        var unlock = look.UnlockAsync();
+        look.Lock(1);
+        var next = look.TapButtonAsync(second, executor);
+        bool waiting = !unlock.IsCompleted && events.Count(e => e.Action == "down") == 1;
+        releaseGate.SetResult();
+        await unlock;
+        MappingAssert(waiting && await next, "Relocking must wait for the previous contact to release.");
+        try { await active; throw new InvalidOperationException("The previous lock retained an active tap."); }
+        catch (OperationCanceledException) { }
+        MappingAssert(!executor.IsBusy && events.Select(e => e.Action).SequenceEqual(["down", "up", "down", "up"]),
+            "Unlocking mid-tap must release the contact exactly once.");
     }
 
     private static async Task TestMappingGesturesAsync()

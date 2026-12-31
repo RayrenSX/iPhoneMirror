@@ -361,13 +361,16 @@ internal sealed class RelativeMouseLookController : IAsyncDisposable
         _applyPlatformLock(true, previewHwnd);
     }
 
+    private readonly HashSet<Task> _buttonReleases = [];
+    private Task _previousReleases = Task.CompletedTask;
+
     internal async Task UnlockAsync()
     {
         CancellationTokenSource? cts;
         Task? task;
+        Task releases;
         lock (_stateLock)
         {
-            if (!_isLocked && _loopCts is null) return;
             _isLocked = false;
             _pendingDx = 0;
             _pendingDy = 0;
@@ -375,13 +378,53 @@ internal sealed class RelativeMouseLookController : IAsyncDisposable
             task = _loopTask;
             _loopCts = null;
             _loopTask = null;
+            if (_buttonReleases.Count != 0)
+                _previousReleases = Task.WhenAll(_buttonReleases);
+            releases = _previousReleases;
         }
 
-        _applyPlatformLock(false, 0);
+        if (cts is not null)
+        {
+            _applyPlatformLock(false, 0);
+            try { cts.Cancel(); } catch { }
+            if (task is not null) { try { await task; } catch { } }
+            cts.Dispose();
+        }
+        await releases;
+    }
 
-        if (cts is not null) { try { cts.Cancel(); } catch { } }
-        if (task is not null) { try { await task; } catch { } }
-        cts?.Dispose();
+    internal async Task<bool> TapButtonAsync(GameButtonTarget target, KeyboardMappingExecutor executor)
+    {
+        CancellationToken token;
+        Task previous;
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_stateLock)
+        {
+            if (!_isLocked || _loopCts is null || !target.IsValid) return false;
+            token = _loopCts.Token;
+            previous = _previousReleases;
+            _buttonReleases.Add(released.Task);
+        }
+
+        try
+        {
+            // Capture the route at press time. Only wait for earlier locks, never sibling taps.
+            var route = _routeFactory();
+            if (route is null) return false;
+            await previous.WaitAsync(token);
+            token.ThrowIfCancellationRequested();
+            var tap = new TouchGesture(Guid.NewGuid(), MappedTouchAction.Tap, target.X, target.Y, target.X, target.Y, 0);
+            return await executor.ExecuteGestureAsync(tap, route with { Transform = static (x, y) => (x, y) }, token);
+        }
+        finally
+        {
+            // The executor has finished its up attempt even on cancellation or failure.
+            lock (_stateLock)
+            {
+                _buttonReleases.Remove(released.Task);
+                released.SetResult();
+            }
+        }
     }
 
     internal void AccumulateRawMouse(nint device, ushort flags, int x, int y, int screenWidth, int screenHeight)

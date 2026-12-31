@@ -2857,6 +2857,14 @@ Pair, select and save.</system:String>
     <system:String x:Key="GameEnableFirst">Review your existing key bindings and enable keyboard mapping first.</system:String>
     <system:String x:Key="PickStick">Pick joystick center</system:String>
     <system:String x:Key="PickLook">Pick look center</system:String>
+    <system:String x:Key="GamePickLeftButton">Pick left-click target</system:String>
+    <system:String x:Key="GamePickRightButton">Pick right-click target</system:String>
+    <system:String x:Key="GameLeftButton">Left click</system:String>
+    <system:String x:Key="GameRightButton">Right click</system:String>
+    <system:String x:Key="GameButtonUnbound">Unbound</system:String>
+    <system:String x:Key="GameClearLeftButton">Clear left-click binding</system:String>
+    <system:String x:Key="GameClearRightButton">Clear right-click binding</system:String>
+    <system:String x:Key="GameButtonHelp">Each press taps its target once while the preview has focus and mouse look is locked (F2).</system:String>
     <system:String x:Key="FlowReady">Start mirroring and refresh the preview before running OCR or touch steps.</system:String>
     <system:String x:Key="FlowPreview">Preview</system:String>
     <system:String x:Key="FlowRangeHint">Drag to select an area. Double-click to reset.</system:String>

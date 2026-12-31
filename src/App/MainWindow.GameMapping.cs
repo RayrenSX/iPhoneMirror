@@ -183,6 +183,11 @@ public partial class MainWindow
                 portrait, landscape, reverseX, reverseY));
     }
 
+    internal static (GameButtonTarget? Left, GameButtonTarget? Right, bool Move) DecodeGameMouse(
+        ushort flags, GameMappingSettings game, bool includeMouseMovement) =>
+        ((flags & RawMouseLeftDown) != 0 ? game.LeftButton : null,
+         (flags & RawMouseRightDown) != 0 ? game.RightButton : null, includeMouseMovement);
+
     private bool TryHandleGameRawMouseInput(RawInput input, bool includeMouseMovement)
     {
         if (_look is null || !_look.IsLocked)
@@ -190,7 +195,11 @@ public partial class MainWindow
 
         var virtualDesktop = (input.Mouse.Flags & 2) != 0;
         if (!GameInputAllowed) { ReleaseGameMapping(); return true; }
-        if (includeMouseMovement) _look.AccumulateRawMouse(
+        // Movement may be coalesced, but each raw button transition is delivered once.
+        var packet = DecodeGameMouse(input.Mouse.ButtonFlags, _mappingSettings.Game, includeMouseMovement);
+        if (packet.Left is { } left) _ = TapGameButtonAsync(_look, left);
+        if (packet.Right is { } right) _ = TapGameButtonAsync(_look, right);
+        if (packet.Move) _look.AccumulateRawMouse(
             input.Header.Device,
             input.Mouse.Flags,
             input.Mouse.LastX,
@@ -199,6 +208,19 @@ public partial class MainWindow
             GetSystemMetrics(virtualDesktop ? 79 : 1));
 
         return true;
+    }
+
+    private async Task TapGameButtonAsync(RelativeMouseLookController look, GameButtonTarget target)
+    {
+        try { await look.TapButtonAsync(target, _mappingExecutor); }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            DiagnosticLogger.ReverseControlWarning("keyboard_mapping", "game_button_failed",
+                ("error", error.GetType().Name));
+            _viewModel.SetKeyboardMappingStatus("MappingSendFailed");
+            _mappingWindow?.SetRuntimeStatus("MappingSendFailed");
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

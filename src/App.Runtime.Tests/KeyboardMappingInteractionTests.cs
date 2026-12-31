@@ -27,6 +27,7 @@ internal static partial class Program
             if (!lifecycleOnly)
             {
                 TestMappingCaptureTransactions(); TestMappingWindowsKeyChords(); TestMappingVisualCoordinates();
+                TestGameButtonPicking();
                 TestMappingNativePreviewFocus(app); TestMappingOverlayInteraction(app, output);
             }
             TestMappingSurfaceLifecycle(app);
@@ -133,6 +134,50 @@ internal static partial class Program
             app.RestoreUpdateSettings(snapshot);
             CloseWorkspaceTestWindow(main);
         }
+    }
+
+    private static void TestGameButtonPicking()
+    {
+        var surface = new MappingPreviewSurface(1, 1, "fixture", 1, 1120, 800, 0, 0, 0, true, false);
+        var profile = new KeyboardMappingSettings { Enabled = true, Game = new() { Enabled = true } };
+        KeyboardMappingEntry? result = null;
+        var mapping = new KeyboardMappingWindow(profile, next => { profile = next.Clone(); return null; },
+            _ => null, _ => null, () => { }, () => "MappingReady",
+            beginPick: (_, complete) => { complete(result); return null; }, previewSurface: () => surface);
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            mapping.Show();
+            var unbound = LocalizationService.Get("GameButtonUnbound");
+            MappingAssert(!mapping.ClearLeftButton.IsEnabled && !mapping.ClearRightButton.IsEnabled &&
+                mapping.LeftButtonTarget.Text == unbound && mapping.RightButtonTarget.Text == unbound,
+                "Both mouse buttons should start unbound.");
+
+            result = new() { X = .037, Y = .956, DeviceCoordinates = true };
+            Click(mapping.PickLeftButton);
+            result = new() { X = .25, Y = .42 };
+            Click(mapping.PickRightButton);
+            var right = surface.ToDevice(.25, .42);
+            MappingAssert(profile.Game.LeftButton is { X: .037, Y: .956 } &&
+                profile.Game.RightButton is { } target && target.X == right.X && target.Y == right.Y &&
+                mapping.ClearLeftButton.IsEnabled && mapping.ClearRightButton.IsEnabled,
+                "Picking must preserve device coordinates and transform preview coordinates exactly once.");
+
+            var saved = profile;
+            result = null;
+            Click(mapping.PickLeftButton);
+            MappingAssert(ReferenceEquals(profile, saved) && mapping.IsVisible && !mapping.IsEditing,
+                "Cancelling a new pick should restore the manager without saving.");
+            Click(mapping.ClearLeftButton);
+            MappingAssert(profile.Game.LeftButton is null && profile.Game.RightButton == saved.Game.RightButton &&
+                mapping.LeftButtonTarget.Text == unbound && !mapping.ClearLeftButton.IsEnabled &&
+                mapping.RightButtonTarget.Text != unbound && mapping.ClearRightButton.IsEnabled,
+                "Clearing the left button changed the right binding or left stale controls.");
+            Click(mapping.ClearRightButton);
+            MappingAssert(profile.Game.RightButton is null && profile.Game.Enabled && !mapping.ClearRightButton.IsEnabled,
+                "Clearing the right button should leave joystick and camera controls enabled.");
+        }
+        finally { mapping.Close(); }
     }
 
     private static void ActivateMappingTestWindow(Window window)
@@ -685,6 +730,16 @@ internal static partial class Program
                 "Main renderer must edit in place and keep the practice canvas hidden.");
             ActivateMappingTestWindow(live);
             var position = new Point(canvas.ActualWidth * .4, canvas.ActualHeight * .6);
+            manager.PickLeftButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            MappingAssert(canvas.Picking, "The docked mouse picker did not capture the preview.");
+            canvas.PointerDown(position, 100);
+            canvas.PointerUp(position, 210);
+            MappingAssert(!canvas.Picking && manager.CurrentMapping.Game.LeftButton is not null &&
+                manager.CurrentMapping.Game.RightButton is null && manager.ClearLeftButton.IsEnabled &&
+                canvas.Markers.Count == 0, "Picking a mouse target must not create a keyboard marker.");
+            manager.ClearLeftButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            MappingAssert(manager.CurrentMapping.Game.LeftButton is null, "Docked clear did not persist.");
+            ActivateMappingTestWindow(live);
             canvas.PointerDown(position, 100);
             canvas.PointerUp(position, 210);
             ActivateMappingTestWindow(main);

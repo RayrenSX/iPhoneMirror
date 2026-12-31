@@ -72,6 +72,12 @@ internal sealed record KeyboardMappingEntry
     private static bool Coordinate(double value) => double.IsFinite(value) && value is >= 0 and <= 1;
 }
 
+// Preview picks are stored in normalized device space, independent of window rotation.
+internal sealed record GameButtonTarget([property: JsonRequired] double X, [property: JsonRequired] double Y)
+{
+    internal bool IsValid => X is >= 0 and <= 1 && Y is >= 0 and <= 1;
+}
+
 internal sealed record GameMappingSettings
 {
     public bool Enabled { get; init; }
@@ -82,9 +88,14 @@ internal sealed record GameMappingSettings
     public int LookX { get; init; } = 65;
     public int LookY { get; init; } = 45;
     public int LookSpeed { get; init; } = 100;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GameButtonTarget? LeftButton { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GameButtonTarget? RightButton { get; init; }
     internal bool IsValid => StickX is >= 2 and <= 98 && StickY is >= 2 and <= 98 &&
         StickRadius is >= 2 and <= 30 && LookX is >= 10 and <= 90 && LookY is >= 10 and <= 90 &&
-        LookSpeed is >= 20 and <= 300;
+        LookSpeed is >= 20 and <= 300 &&
+        LeftButton is not { IsValid: false } && RightButton is not { IsValid: false };
     internal static bool UsesKey(int vk) => vk is 0x57 or 0x41 or 0x53 or 0x44 or 0x71;
 }
 
