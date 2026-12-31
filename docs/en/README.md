@@ -2,7 +2,7 @@
 
 [English README](../../README.en.md) · [简体中文文档](../README.md)
 
-See the [release notes](RELEASE_NOTES.md) for Mirract 1.8.5 stable and 1.8.6-pre3 preview. Features marked `main` require a development build that includes the corresponding [unreleased changes](../../CHANGELOG.md#unreleased).
+See the [release notes](RELEASE_NOTES.md) for Mirract 1.8.5 stable and 1.8.6-pre4 preview. Features marked `main` require a development build that includes the corresponding [unreleased changes](../../CHANGELOG.md#unreleased).
 
 | Topic | Guide |
 | --- | --- |

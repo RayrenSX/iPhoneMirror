@@ -49,7 +49,7 @@ Mirract 是一款开源的 Windows iPhone / iPad 投屏工具。用数据线连�
 | 版本 | 安装版 | 便携版 | 校验 | 更新内容 |
 | --- | :---: | :---: | :---: | :---: |
 | **稳定版（推荐）**<br>[1.8.5](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) | **[下载 EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe)** · [镜像](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe)<br>194.1 MiB | **[下载 ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip)** · [镜像](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip)<br>304.0 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt) | [发布说明](docs/releases/v1.8.5.zh-CN.md) |
-| **预览版**<br>[1.8.6-pre3](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre3) | **[下载 EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-Setup-v1.8.6-pre3-x64.exe)** · [镜像](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-Setup-v1.8.6-pre3-x64.exe)<br>194.4 MiB | **[下载 ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-v1.8.6-pre3-win-x64.zip)** · [镜像](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-v1.8.6-pre3-win-x64.zip)<br>304.5 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/SHA256SUMS.txt) | [发布说明](docs/releases/v1.8.6-pre3.zh-CN.md) |
+| **预览版**<br>[1.8.6-pre4](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre4) | **[下载 EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-Setup-v1.8.6-pre4-x64.exe)** · [镜像](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-Setup-v1.8.6-pre4-x64.exe) | **[下载 ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-v1.8.6-pre4-win-x64.zip)** · [镜像](https://ghproxy.net/https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-v1.8.6-pre4-win-x64.zip) | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/SHA256SUMS.txt) | [发布说明](docs/releases/v1.8.6-pre4.zh-CN.md) |
 
 - **首次使用** — 推荐下载稳定版 EXE。使用便携版时，请完整解压 ZIP，再运行 `iPhoneMirror.exe`。
 - **预览版新功能** — 本版改善了 RIFE 补帧时的静态文字闪抖，以及取消投屏后的 USB 恢复。
@@ -101,7 +101,7 @@ Mirract 是一款开源的 Windows iPhone / iPad 投屏工具。用数据线连�
 - 在 **iPhone** 上前往「设置 → 辅助功能 → 触控 → 辅助触控」并开启辅助触控。**iPad** 可跳过这一步。两种设备都需要按提示完成 HID 配对和设备绑定。
 - **与触控反控的区别**：不依赖上述 17.4 门槛、开发者模式或 DDI；无需在手机安装额外 App 或越狱。主要提供鼠标指针和键盘操作，不支持真正的多指触控，也不支持键位映射。[蓝牙配置与兼容条件](docs/USER_GUIDE.md#蓝牙反向控制)
 
-> **仅开发版**　`main` 支持在有线或无线 Universal HID 反控时[使用电脑输入法](docs/KEYBOARD_MAPPING.md#游戏中临时使用电脑输入法)，可用自定义键盘快捷键或鼠标侧键临时切换。
+> **预览版**　1.8.6-pre4 支持在有线或无线 Universal HID 反控时[使用电脑输入法](docs/KEYBOARD_MAPPING.md#游戏中临时使用电脑输入法)，可用自定义键盘快捷键或鼠标侧键临时切换。
 
 ## 你可以用它做什么
 

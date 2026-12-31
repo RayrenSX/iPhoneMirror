@@ -49,7 +49,7 @@ Mirract 是一款開放原始碼的 Windows 螢幕鏡像工具。透過 USB 傳�
 | 版本 | 安裝版 | 可攜式版本 | 驗證 | 更新內容 |
 | --- | :---: | :---: | :---: | :---: |
 | **穩定版（建議）**<br>[1.8.5](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) | **[下載 EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe)**<br>194.1 MiB | **[下載 ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip)**<br>304.0 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt) | [版本說明](docs/releases/v1.8.5.zh-TW.md) |
-| **預覽版**<br>[1.8.6-pre3](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre3) | **[下載 EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-Setup-v1.8.6-pre3-x64.exe)**<br>194.4 MiB | **[下載 ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-v1.8.6-pre3-win-x64.zip)**<br>304.5 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/SHA256SUMS.txt) | [版本說明](docs/releases/v1.8.6-pre3.zh-TW.md) |
+| **預覽版**<br>[1.8.6-pre4](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre4) | **[下載 EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-Setup-v1.8.6-pre4-x64.exe)** | **[下載 ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-v1.8.6-pre4-win-x64.zip)** | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/SHA256SUMS.txt) | [版本說明](docs/releases/v1.8.6-pre4.zh-TW.md) |
 
 - **首次安裝**建議下載穩定版 EXE。若使用可攜式版本，請將 ZIP 完整解壓縮，再執行 `iPhoneMirror.exe`。
 - **預覽版**改善了 RIFE 補幀時靜態文字閃爍的問題，並改善取消啟動鏡像後的 USB 連線復原流程。

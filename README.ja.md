@@ -49,7 +49,7 @@ QQ グループで使用体験の共有、質問、機能の提案について�
 | バージョン | インストーラー | ポータブル版 | 検証 | 変更点 |
 | --- | :---: | :---: | :---: | :---: |
 | **安定版（推奨）**<br>[1.8.5](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) | **[EXE をダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe)**<br>194.1 MiB | **[ZIP をダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip)**<br>304.0 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt) | [リリースノート](docs/releases/v1.8.5.ja-JP.md) |
-| **プレビュー版**<br>[1.8.6-pre3](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre3) | **[EXE をダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-Setup-v1.8.6-pre3-x64.exe)**<br>194.4 MiB | **[ZIP をダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-v1.8.6-pre3-win-x64.zip)**<br>304.5 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/SHA256SUMS.txt) | [リリースノート](docs/releases/v1.8.6-pre3.ja-JP.md) |
+| **プレビュー版**<br>[1.8.6-pre4](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre4) | **[EXE をダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-Setup-v1.8.6-pre4-x64.exe)** | **[ZIP をダウンロード](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-v1.8.6-pre4-win-x64.zip)** | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/SHA256SUMS.txt) | [リリースノート](docs/releases/v1.8.6-pre4.ja-JP.md) |
 
 - **初めての方** — 安定版の EXE をおすすめします。ポータブル版は ZIP をすべて展開し、`iPhoneMirror.exe` を実行してください。
 - **プレビュー版** — RIFE 補間時の静止文字のちらつきを抑え、投影をキャンセルした後の USB 復旧を改善しました。

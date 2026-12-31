@@ -49,7 +49,7 @@ Join our QQ group to share your experience, ask questions, and discuss feature i
 | Version | Installer | Portable | Verify | Changes |
 | --- | :---: | :---: | :---: | :---: |
 | **Stable (recommended)**<br>[1.8.5](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.5) | **[Download EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-Setup-v1.8.5-x64.exe)**<br>194.1 MiB | **[Download ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/Mirract-v1.8.5-win-x64.zip)**<br>304.0 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.5/SHA256SUMS.txt) | [Release notes](docs/releases/v1.8.5.md) |
-| **Preview**<br>[1.8.6-pre3](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre3) | **[Download EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-Setup-v1.8.6-pre3-x64.exe)**<br>194.4 MiB | **[Download ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/Mirract-v1.8.6-pre3-win-x64.zip)**<br>304.5 MiB | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre3/SHA256SUMS.txt) | [Release notes](docs/releases/v1.8.6-pre3.md) |
+| **Preview**<br>[1.8.6-pre4](https://github.com/RayrenSX/iPhoneMirror/releases/tag/v1.8.6-pre4) | **[Download EXE](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-Setup-v1.8.6-pre4-x64.exe)** | **[Download ZIP](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-v1.8.6-pre4-win-x64.zip)** | [SHA-256](https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/SHA256SUMS.txt) | [Release notes](docs/releases/v1.8.6-pre4.md) |
 
 - **First install** — Choose the stable EXE. For the portable version, extract the entire ZIP and run `iPhoneMirror.exe`.
 - **Preview** — This preview reduces flicker in static text with RIFE and improves USB recovery after cancellation.
@@ -101,7 +101,7 @@ Mirroring and control are configured separately. **A working mirror does not gua
 - On **iPhone**, turn on **Settings → Accessibility → Touch → AssistiveTouch**. On **iPad**, you can skip this step. Follow the prompts on either device to complete HID pairing and device binding.
 - **How it differs**: Does not depend on the 17.4 threshold above, Developer Mode, or a DDI; no extra phone app or jailbreak is needed. It provides pointer and keyboard input, without true multi-touch or key mapping. [Bluetooth setup and compatibility](docs/en/USER_GUIDE.md#bluetooth-control)
 
-> **Development builds only.** On `main`, you can [use the PC input method](docs/en/USER_GUIDE.md#reverse-control) with wired or wireless Universal HID and assign a keyboard shortcut or mouse side button to switch temporarily.
+> **Preview.** In 1.8.6-pre4, you can [use the PC input method](docs/en/USER_GUIDE.md#reverse-control) with wired or wireless Universal HID and assign a keyboard shortcut or mouse side button to switch temporarily.
 
 ## What you can do
 

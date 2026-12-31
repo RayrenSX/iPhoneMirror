@@ -5,6 +5,10 @@ All notable changes to Mirract, formerly iPhoneMirror, are documented here. The 
 
 ## [Unreleased]
 
+## [1.8.6-pre4] - 2026-12-31
+
+**Mirract 1.8.6-pre4** is a Windows x64 preview. The stable channel stays on 1.8.5.
+
 ### Added
 
 - Start or stop control with one button. Choose the default connection, swap backup methods and manage connection prompts in Control settings. Existing automatic connection preferences are preserved.
@@ -28,6 +32,8 @@ All notable changes to Mirract, formerly iPhoneMirror, are documented here. The 
 - Keep DLSS from lowering its multiplier solely because a newer source frame arrived. Recovery after sustained overload now raises the multiplier in steps.
 - If initialization of the optional third-party DLSS proxy is interrupted unexpectedly, the next launch skips the proxy and restores native mode without removing the imported ZIP. Re-enabling it requires an explicit action and restart.
 - DLSS automatic display refresh matching now selects a whole multiplier for the current monitor and bypasses generation when the input already meets or nears its refresh rate, except when opt-in 90 FPS streaming needs generated frames. Manual multipliers and preview-following recording are retained.
+
+- Updated the developer image to 27C47 for iOS 17.6 USB touch. Improved USB recovery, audio-only AirPlay playback, independent windows, location entry and localized text.
 
 ## [1.8.6-pre3] - 2026-12-22
 
