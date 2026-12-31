@@ -4,6 +4,8 @@ Mirract（原名 iPhoneMirror）的重要變更均記錄於此。已發布版本
 
 ## [Unreleased]
 
+目前沒有待發布的變更。
+
 ## [1.8.6-pre4] - 2026-12-31
 
 **Mirract 1.8.6-pre4** 為 Windows x64 預覽版，穩定版維持 1.8.5。

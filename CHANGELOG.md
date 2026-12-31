@@ -5,6 +5,8 @@ All notable changes to Mirract, formerly iPhoneMirror, are documented here. The 
 
 ## [Unreleased]
 
+No pending changes.
+
 ## [1.8.6-pre4] - 2026-12-31
 
 **Mirract 1.8.6-pre4** is a Windows x64 preview. The stable channel stays on 1.8.5.
