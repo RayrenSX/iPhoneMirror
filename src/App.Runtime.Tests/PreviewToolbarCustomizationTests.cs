@@ -274,15 +274,19 @@ internal static partial class Program
                 }
                 KeyboardCall(render, "OnCancel", render, new RoutedEventArgs()); Settle();
             }
+            var unified = JsonSerializer.Deserialize<PreviewToolbarSettings>(
+                """{"Items":["QuickScreenshotButton","BluetoothControlButton","QuickFullScreenButton","WirelessControlButton","UsbControlButton"]}""")!;
+            InteractionAssert(unified.Items.SequenceEqual(["QuickScreenshotButton", "ReverseControlButton", "QuickFullScreenButton"]),
+                "Legacy control buttons did not merge in place.");
             var migrated = JsonSerializer.Deserialize<PreviewToolbarSettings>("""{"Items":["group:1","separator:1","QuickScreenshotButton"],"Groups":{"group:1":["QuickFullScreenButton","QuickRefreshFrameButton","WirelessControlButton"]},"IconsOnly":true}""")!;
-            InteractionAssert(migrated.Items.SequenceEqual(["QuickFullScreenButton", "WirelessControlButton", "QuickScreenshotButton"]) && migrated.IconsOnly &&
+            InteractionAssert(migrated.Items.SequenceEqual(["QuickFullScreenButton", "ReverseControlButton", "QuickScreenshotButton"]) && migrated.IconsOnly &&
                 !JsonSerializer.Serialize(migrated).Contains("Groups"), "Experimental container configuration was not flattened to basic settings.");
             InteractionAssert(JsonSerializer.Deserialize<PreviewToolbarSettings>("""{"Items":[]}""")!.Items.Count == 0 &&
                 JsonSerializer.Deserialize<PreviewToolbarSettings>("""{"Items":[42,null]}""")!.Items.Count == PreviewToolbarSettings.DefaultItems.Length,
                 "Empty/damaged settings are not handled independently.");
             var complete = new PreviewToolbarSettings { Items = PreviewToolbarSettings.AvailableItems.ToList() };
             InteractionAssert(JsonSerializer.Deserialize<PreviewToolbarSettings>(JsonSerializer.Serialize(complete))!.Items.SequenceEqual(complete.Items),
-                "Saving every optional action must not reset a customized toolbar to the six defaults.");
+                "Saving every optional action must not reset a customized toolbar to the defaults.");
             Console.WriteLine("PASS basic toolbar: whole-interface uniform zoom/dimming, input gates, basic visibility/reorder/icons, save/failure/cancel/clone/migration, hidden/empty/reduced-motion, reverse/early close, five-language layouts, basic action library, no containers/window manager.");
             return 0;
         }

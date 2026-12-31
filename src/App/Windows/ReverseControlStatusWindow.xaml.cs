@@ -479,6 +479,7 @@ public partial class ReverseControlStatusWindow : IPhoneMirror.UI.Controls.Round
         _countdownElapsed = countdownElapsed;
         _viewModel = new(service) { CancelRequested = cancel, RetryRequested = retry };
         _viewModel.CountdownElapsed += OnCountdownElapsed;
+        _service.StatusChanged += OnConnectionStatusChanged;
         DataContext = _viewModel;
         InitializeComponent();
         DiagnosticLogger.ReverseControl("status_window", "wired_control_status_window_created",
@@ -488,6 +489,7 @@ public partial class ReverseControlStatusWindow : IPhoneMirror.UI.Controls.Round
         Closed += (_, _) =>
         {
             _closed = true;
+            _service.StatusChanged -= OnConnectionStatusChanged;
             _service.ResolvePrompt(new(ControlPromptAction.Cancel));
             DiagnosticLogger.ReverseControl("status_window", "wired_control_window_closed",
                 ("window_id", _viewModel.WindowId), ("handle", _nativeHandle));
@@ -500,6 +502,19 @@ public partial class ReverseControlStatusWindow : IPhoneMirror.UI.Controls.Round
             if (ReferenceEquals(_active, this)) _active = null;
         };
     }
+    private void OnConnectionStatusChanged(object? sender, ControlStatusSnapshot snapshot)
+    {
+        // A prompt may temporarily open a quiet connection window. Dismiss
+        // only that service once no further action is required.
+        if (!(_service.QuietConnection || _service.QuietAutomaticStartup) || snapshot.Prompt != null ||
+            Dispatcher.HasShutdownStarted) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_closed && !_service.ShouldShowWindow && _service.Current?.Prompt == null)
+                CloseWithReason("quiet");
+        });
+    }
+
     internal static void Show(Window owner, ControlStatusService service, Action? cancel = null,
         Action? retry = null, Action? countdownElapsed = null)
     {
@@ -556,6 +571,13 @@ public partial class ReverseControlStatusWindow : IPhoneMirror.UI.Controls.Round
             window.CloseWithReason("active");
         }
     }
+    internal static void CloseForService(ControlStatusService service)
+    {
+        foreach (var window in Application.Current.Windows.OfType<ReverseControlStatusWindow>()
+            .Where(window => ReferenceEquals(window._service, service)).ToArray())
+            window.CloseWithReason("transport_change");
+    }
+
     internal static void CloseForOwner(Window owner, ControlStatusService service)
     {
         foreach (var window in Application.Current.Windows.OfType<ReverseControlStatusWindow>()

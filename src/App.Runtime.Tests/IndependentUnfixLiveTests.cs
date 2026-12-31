@@ -79,7 +79,9 @@ internal static partial class Program
             var status = vm.GetControlStatus(ControlStatusMode.Wireless, device.Udid);
             status.StatusChanged += (_, s) => Console.WriteLine($"CONTROL {s.Stage}: {s.Description}");
             // Exactly the same handler invoked by the independent-window menu.
-            KeyboardCall(main, "OnIndependentWirelessControlRequested", device.Udid, hwnd);
+            vm.DefaultControlMethod = vm.ControlMethods.Single(x => x.Mode == ReverseControlMode.Wireless);
+            vm.ControlFallback = false;
+            KeyboardCall(main, "OnIndependentReverseControlRequested", device.Udid, hwnd);
             MappingAssert(Wait(() => vm.IsWirelessControlTarget(device.Udid) || status.Current?.Stage == ControlStage.Failed, 180),
                 "Wireless startup timeout.");
             var wireless = vm.IsWirelessControlTarget(device.Udid);

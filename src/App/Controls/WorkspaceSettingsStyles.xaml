@@ -348,6 +348,66 @@
         </Border>
     </DataTemplate>
 
+    <DataTemplate x:Key="ControlConnectionSettings">
+        <Border Style="{StaticResource ControlSectionCard}">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="{DynamicResource ControlDefaultMethod}" Style="{StaticResource ControlSectionTitle}"
+                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ComboBox Grid.Column="1" AutomationProperties.AutomationId="DefaultControlMethodComboBox"
+                          AutomationProperties.Name="{DynamicResource ControlDefaultMethod}"
+                          ItemsSource="{Binding ControlMethods}" DisplayMemberPath="Label"
+                          SelectedItem="{Binding DefaultControlMethod, Mode=TwoWay}"/>
+                </Grid>
+                <Border Style="{StaticResource SettingsOptionsCard}">
+                    <StackPanel>
+                        <CheckBox Style="{StaticResource SettingsSwitchRow}" MinHeight="38" Padding="12,6" IsChecked="{Binding AutoControlEnabled, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="AutoControlEnabled" AutomationProperties.Name="{DynamicResource MirroringAutoControlTitle}">
+                            <TextBlock Text="{DynamicResource MirroringAutoControlTitle}" TextWrapping="Wrap"/>
+                        </CheckBox>
+                        <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
+                        <CheckBox Style="{StaticResource SettingsSwitchRow}" MinHeight="38" Padding="12,6" AutomationProperties.AutomationId="ControlFallback"
+                                  AutomationProperties.Name="{DynamicResource ControlFallbackLabel}" IsChecked="{Binding ControlFallback, Mode=TwoWay}">
+                            <TextBlock Text="{DynamicResource ControlFallbackLabel}" TextWrapping="Wrap"/>
+                        </CheckBox>
+                        <DockPanel Margin="12,0,12,8" IsEnabled="{Binding ControlFallback}">
+                            <DockPanel.Style>
+                                <Style TargetType="DockPanel">
+                                    <Style.Triggers>
+                                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </DockPanel.Style>
+                            <Button DockPanel.Dock="Right" Command="{Binding SwapBackupsCommand}" IsEnabled="{Binding CanSwapBackups}"
+                                    Style="{StaticResource GhostButton}" Margin="4,0,0,0" AutomationProperties.AutomationId="SwapControlBackups"
+                                    Content="{DynamicResource ControlSwapBackups}" Padding="6,2" MinHeight="28" Foreground="{DynamicResource AccentBrush}"/>
+                            <TextBlock Text="{Binding ControlBackupOrder}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                       AutomationProperties.AutomationId="ControlBackupOrder"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <TextBlock Text="{DynamicResource MirroringAutoControlDescription}" Style="{StaticResource SettingsDescription}"/>
+                <TextBlock Text="{Binding MirroringAutoControlStatus}" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource ErrorBrush}"/>
+                <TextBlock Text="{DynamicResource ControlPromptSettings}" Style="{StaticResource ControlSectionTitle}" Margin="0,16,0,0"/>
+                <Border Style="{StaticResource SettingsOptionsCard}">
+                    <StackPanel>
+                        <CheckBox Style="{StaticResource SettingsSwitchRow}" MinHeight="38" Padding="12,6" IsChecked="{Binding ShowControlConfirmation, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="ShowControlConfirmation" AutomationProperties.Name="{DynamicResource ControlConfirmLabel}">
+                            <TextBlock Text="{DynamicResource ControlConfirmLabel}" TextWrapping="Wrap"/>
+                        </CheckBox>
+                        <Border Height="1" Margin="12,0" Background="{DynamicResource BorderSoftBrush}"/>
+                        <CheckBox Style="{StaticResource SettingsSwitchRow}" MinHeight="38" Padding="12,6" IsChecked="{Binding QuietControlConnection, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="QuietControlConnection" AutomationProperties.Name="{DynamicResource QuietControlLabel}">
+                            <TextBlock Text="{DynamicResource QuietControlLabel}" TextWrapping="Wrap"/>
+                        </CheckBox>
+                    </StackPanel>
+                </Border>
+                <TextBlock Text="{DynamicResource ControlPromptDescription}" Style="{StaticResource SettingsDescription}"/>
+            </StackPanel>
+        </Border>
+    </DataTemplate>
+
     <DataTemplate x:Key="UsbAutoMirroringSettings">
         <Border Style="{StaticResource ControlSectionCard}">
             <StackPanel>

@@ -65,7 +65,7 @@ internal static partial class Program
 
     private static void TestBluetoothToolbarStop(MainWindow main, MainViewModel vm)
     {
-        var button = (System.Windows.Controls.Button)main.FindName("BluetoothControlButton");
+        var button = (System.Windows.Controls.Button)main.FindName("ReverseControlButton");
         KeyboardCall(vm, "NotifyBluetoothControlStateChanged");
         AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
         MappingAssert(button.IsEnabled && vm.BluetoothConnectionActionText == IPhoneMirror.App.Localization.LocalizationService.Get("StopBluetoothControl"),

@@ -48,10 +48,16 @@ internal static class WiredControlLiveCountdownTest
             // explicitly requested hardware test. No phone trust, pairing,
             // Developer Mode, driver or other security setting is changed.
             Program.MarkPrerequisitesShown((IPhoneMirror.App.ViewModels.MainViewModel)model);
-            typeof(MainWindow).GetMethod("OnStartUsbControlClick", Instance)!
+            var vm = (IPhoneMirror.App.ViewModels.MainViewModel)model;
+            vm.DefaultControlMethod = vm.ControlMethods.Single(x => x.Mode == IPhoneMirror.App.Services.ReverseControlMode.Usb);
+            vm.ControlFallback = false;
+            vm.QuietControlConnection = false;
+            if (!vm.HasMirroringVideo && vm.StartCommand.CanExecute(null)) vm.StartCommand.Execute(null);
+            if (!WaitUntil(() => vm.CanToggleControl, TimeSpan.FromSeconds(60))) return 2;
+            typeof(MainWindow).GetMethod("OnToggleControlClick", Instance)!
                 .Invoke(main, [main, new RoutedEventArgs()]);
             var window = app.Windows.Cast<Window>().Single(w => w is ReverseControlStatusWindow);
-            var service = modelType.GetProperty("ControlStatus", Instance)!.GetValue(model)!;
+            var service = vm.GetControlStatus(IPhoneMirror.App.Services.ControlStatusMode.Usb);
             var current = service.GetType().GetProperty("Current", Instance)!;
             string? Stage() => current.GetValue(service)?.GetType().GetProperty("Stage")!
                 .GetValue(current.GetValue(service))?.ToString();

@@ -95,7 +95,7 @@ internal static partial class Program
                 if (operation == "toolbar-stop")
                 {
                     Focus(hwnd);
-                    var button = (System.Windows.Controls.Button)main.FindName("BluetoothControlButton");
+                    var button = (System.Windows.Controls.Button)main.FindName("ReverseControlButton");
                     MappingAssert(button.IsEnabled, "The real connected Bluetooth toolbar button is disabled.");
                     button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                     var untilStopped = DateTime.UtcNow.AddSeconds(8);

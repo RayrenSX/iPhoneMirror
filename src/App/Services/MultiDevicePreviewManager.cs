@@ -29,8 +29,6 @@ internal sealed class MultiDevicePreviewManager : IDisposable
     private int _bindingRefreshQueued;
 
     internal event Action<string, nint>? ReverseControlRequested;
-    internal event Action<string, nint>? UsbControlRequested;
-    internal event Action<string, nint>? WirelessControlRequested;
     internal event Action<string>? PreviewClosed;
     internal event Action<string>? WorkflowRequested;
     internal event Action<string>? MarkersRequested;
@@ -458,8 +456,6 @@ internal sealed class MultiDevicePreviewManager : IDisposable
                  args => KeyboardInput?.Invoke(device.Udid, args),
                  hwnd => ReverseControlRequested?.Invoke(device.Udid, hwnd),
                  () => viewModel.IsUsbControlTarget(device.Udid),
-                 hwnd => UsbControlRequested?.Invoke(device.Udid, hwnd),
-                 hwnd => WirelessControlRequested?.Invoke(device.Udid, hwnd),
                  beforeShow: preview =>
                  {
                      preview.SetPreviewTools(() => SelectScreenTextRequested?.Invoke(device.Udid, preview),
@@ -468,7 +464,8 @@ internal sealed class MultiDevicePreviewManager : IDisposable
                          () => WorkflowRequested?.Invoke(device.Udid),
                          () => MarkersRequested?.Invoke(device.Udid));
                      preview.WindowsHotkeysFor = _windowsHotkeysFor;
-                     preview.ProjectionManagesWirelessControl = () => viewModel.ProjectionManagesWirelessControl(device.Udid);
+                     preview.ControlAction = () => (viewModel.ControlCaption(device.Udid),
+                         viewModel.CanToggleControlFor(device.Udid));
                      _ = preview.UpdateDeviceAppearance(device.ProductType, FrameAppearance(device));
                      ApplySavedPhoneFramePreference(preview);
                  }, layout: GetStartupLayout(device.Udid), startupMonitor: startupMonitor,

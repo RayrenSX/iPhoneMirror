@@ -47,6 +47,17 @@ internal static partial class Program
                 DrainDispatcher();
                 InteractionAssert(Visible() == 1, $"Manual {mode} retry lost its progress window.");
                 CloseStatus();
+                service.QuietConnection = true;
+                service.Begin(mode, "Quiet manual fixture");
+                ReverseControlStatusWindow.Show(owner, service);
+                InteractionAssert(Visible() == 0, "Manual quiet preference opened progress.");
+                var confirmation = service.RequestPromptAsync(new(ControlPromptType.Confirmation, "Before connecting", "Check USB"));
+                ReverseControlStatusWindow.Show(owner, service);
+                InteractionAssert(Visible() == 1, "Quiet connection must still allow explicit confirmation.");
+                service.ResolvePrompt(new(ControlPromptAction.Primary));
+                DrainDispatcher();
+                InteractionAssert(confirmation.IsCompleted && Visible() == 0, "Quiet connection left a window after confirmation.");
+                service.QuietConnection = false;
                 service.QuietAutomaticStartup = true;
                 service.Begin(mode, "Action required fixture");
                 var prompt = service.RequestPromptAsync(new(ControlPromptType.UserActionRequired,

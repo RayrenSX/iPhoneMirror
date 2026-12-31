@@ -67,7 +67,7 @@ function Send-Release {
 function Read-FinalConnectedState {
  $limit=(Get-Date).AddSeconds(10)
  do {
-  $wired=Find-Control 'UsbControlButton'
+  $wired=Find-Control 'ReverseControlButton'
   $capture=Find-Control 'CaptureActionButton'
   if($wired -and $capture) {
    $status=$wired.Current.ItemStatus
@@ -104,14 +104,17 @@ try {
   if($initialCapture -notmatch 'video_output n=240 ') {throw 'Capture did not produce the initial 240 frames'}
   Record 'UI Automation: actual capture frames confirmed before wired-control startup'
   Start-Sleep -Seconds 3
-  Invoke-Control 'UsbControlButton'
-  Invoke-Control 'ControlPromptPrimaryButton'
+  $control = Wait-Control 'ReverseControlButton'
+  if ($control.Current.Name -match 'Start control|开启反控') { Invoke-Control 'ReverseControlButton' }
+  Start-Sleep -Milliseconds 400
+  if (Find-Control 'ControlPromptPrimaryButton') { Invoke-Control 'ControlPromptPrimaryButton' }
  }
  $limit=(Get-Date).AddSeconds(80)
- do { $wired=Find-Control 'UsbControlButton'; if($wired -and $wired.Current.ItemStatus -match 'enabled|\u5df2\u542f\u7528') {break}; Start-Sleep -Seconds 1 } while((Get-Date)-lt $limit)
+ do { $wired=Find-Control 'ReverseControlButton'; if($wired -and $wired.Current.ItemStatus -match 'enabled|\u5df2\u542f\u7528') {break}; Start-Sleep -Seconds 1 } while((Get-Date)-lt $limit)
  if(!$wired -or $wired.Current.ItemStatus -notmatch 'enabled|\u5df2\u542f\u7528') {throw 'Wired control did not reach Connected'}
  Record "UI Automation: Connected status=$($wired.Current.ItemStatus)"
- if(!$ContinueConnected) { Invoke-Control 'ControlStatusCloseButton' }
+ if($wired.Current.Name -notmatch '· wired$|· 有线$') { throw 'Expected a wired connection. Check the default control method.' }
+ if(!$ContinueConnected -and (Find-Control 'ControlStatusCloseButton')) { Invoke-Control 'ControlStatusCloseButton' }
  $started=Get-Date; $lastSample=[datetime]::MinValue; $lastRecoveryCount=0; $lastRefreshCount=0
  if($ContinueConnected) {
   $previous=Get-Content (Join-Path $runDir 'reverse-control.log') -Raw
@@ -138,7 +141,7 @@ try {
   if($reverse -match 'event=control_cancel_invoked ') {throw 'Wired control was explicitly cancelled through its status dialog'}
   if($app.HasExited -or !(Get-Process -Id $bridgePid -ErrorAction SilentlyContinue)) {throw 'Application or bridge exited during the recovery test'}
   if(((Get-Date)-$lastSample).TotalSeconds -ge 30) {
-   $wired=Find-Control 'UsbControlButton';$fps=Find-Control 'FrameRateValue';$capture=Find-Control 'CaptureActionButton'
+   $wired=Find-Control 'ReverseControlButton';$fps=Find-Control 'FrameRateValue';$capture=Find-Control 'CaptureActionButton'
    Record "Sample elapsed_s=$([int]((Get-Date)-$started).TotalSeconds) status=$($wired.Current.ItemStatus) fps=$($fps.Current.Name) capture=$($capture.Current.Name) app_alive=$(!$app.HasExited) bridge_alive=$([bool](Get-Process -Id $bridgePid -ErrorAction SilentlyContinue))"
    $lastSample=Get-Date
   }

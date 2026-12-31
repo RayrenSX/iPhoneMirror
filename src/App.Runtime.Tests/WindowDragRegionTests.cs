@@ -70,7 +70,7 @@ internal static partial class Program
                 KeyboardCall(window, "SetLeftWorkspacePanel", Enum.Parse(panelType, "Mirroring"));
                 FinishWorkspaceReveal(window); DrainDispatcher(); window.UpdateLayout();
                 CheckPoint("MirroringPanelHeader", new Point(20, 16), true);
-                CheckCenter("SidebarBluetoothControlButton", false);
+                CheckCenter("SidebarReverseControlButton", false);
                 Console.WriteLine($"PASS {mode}: shell gaps and card headers drag; window buttons, navigation, settings and preview retain input.");
             }
             KeyboardCall(window, "ToggleFullScreen"); DrainDispatcher(); window.UpdateLayout();

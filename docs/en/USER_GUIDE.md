@@ -94,7 +94,13 @@ Select the original wireless receiver from the music app’s AirPlay audio picke
 
 ## Reverse control
 
-Under **Settings → Control → Automatically enable reverse control when mirroring**, select **Match mirroring (USB or Wi-Fi)**. Each USB source, including wired AirPlay, uses USB control. LAN AirPlay and paired network devices use Wi-Fi control. Check the connection status if setup fails. Mirract keeps the selected transport and never falls back to Bluetooth. The default is manual. Changing the setting attempts control once for existing streams without active control. Choosing Off leaves active connections alone.
+Click **Start control** on the toolbar or the independent preview menu. Click **Stop control** to keep mirroring without forwarding input. The button shows the active method. Existing toolbar layouts keep one control button at the first previous position.
+
+Under **Settings → Control**, the wired and wireless input picker determines touch capabilities. **Default connection** selects the first method. The default order is USB → Wi-Fi → Bluetooth. Use **Swap backups** to swap the last two. **Match mirroring** starts with the mirroring transport.
+
+- **Switch if connection fails** tries available methods bound to the same device. Bluetooth waits up to 30 seconds if a backup is available. Cancelling, changing the device binding or needing authorization stops the sequence.
+- **Connect when mirroring** is off by default. Existing preferences are preserved. Enabling it also tries current streams. A manual stop prevents automatic retries for that session.
+- Turn off **Confirm before connecting** to skip routine startup confirmations. **Hide progress and success notices** leaves pairing, permission requests and final errors visible.
 
 ### Multi-finger mouse gestures
 
@@ -114,7 +120,7 @@ Target the window directly with left-button down, move and up messages or native
 
 ### USB and Wi-Fi touch control
 
-Select the device and start **Wired control** or **Wireless control**. Follow the status-window prompts and wait for the ready state. The first DDI preparation can take minutes. Universal HID supports the mouse, keyboard, key mapping, and up to five concurrent touch contacts. On supported devices, reverse-control settings can show or hide the phone's keyboard.
+Choose USB or Wi-Fi under **Default connection** and click **Start control**. Follow the status-window prompts and wait for the ready state. The first DDI preparation can take minutes. Universal HID supports the mouse, keyboard, key mapping, and up to five concurrent touch contacts. On supported devices, reverse-control settings can show or hide the phone's keyboard.
 
 **PC input method (`main`).** For local composition, enable **Settings → Control → Keyboard and shortcuts → Use the PC input method** (off by default). With wired or wireless Universal HID that supports paste, click a text field on the device and choose a candidate on the PC. Only committed text is pasted. This may replace the device clipboard. Avoid typing passwords.
 
@@ -139,7 +145,7 @@ Right-click a device in the main list and choose **Rename device** to set its di
 
 ### Bluetooth control
 
-On iPhone, enable **Settings → Accessibility → Touch → AssistiveTouch**. You can skip this step when pairing an iPad. Select the device profile in Device Binder, start Bluetooth pairing and choose the PC on the phone. If no Windows prompt appears, press Win+N and open the Add a device notification. Compare the codes on both screens, confirm the pairing, then bind the matching client in Mirract. Start mirroring and Bluetooth control. In relative mouse mode, pause with the configured release shortcut, usually `F9`. Absolute mouse positioning is experimental. Bluetooth provides pointer and keyboard input. Touch key mapping and real multi-touch require USB or Wi-Fi control.
+On iPhone, enable **Settings → Accessibility → Touch → AssistiveTouch**. You can skip this step when pairing an iPad. Select the device profile in Device Binder, start Bluetooth pairing and choose the PC on the phone. If no Windows prompt appears, press Win+N and open the Add a device notification. Compare the codes on both screens, confirm the pairing, then bind the matching client in Mirract. Choose Bluetooth under **Default connection**, start mirroring and click **Start control**. In relative mouse mode, pause with the configured release shortcut, usually `F9`. Absolute mouse positioning is experimental. Bluetooth provides pointer and keyboard input. Touch key mapping and real multi-touch require USB or Wi-Fi control.
 
 If the phone appears in the list but you cannot select it, keep the pairing window open. The list updates when the phone subscribes to the PC’s HID service. You can also select **Refresh devices**. Check the device ID and connection time before confirming. Other Bluetooth accessories connected only to Windows stay unavailable. If a bound phone disconnects, Mirract waits for the same device to reconnect.
 

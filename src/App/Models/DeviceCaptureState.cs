@@ -28,6 +28,7 @@ internal sealed class DeviceCaptureState
     internal bool IsStopping { get; set; }
     internal NativeSessionHandle? AutoCameraAttemptedSession { get; set; }
     internal bool AutoControlAttempted { get; set; }
+    internal long ControlRequestVersion { get; set; }
     internal bool AutoControlStreaming { get; set; }
     internal bool HasMirroringVideo { get; set; }
     internal bool HasAudioBeforeFirstFrame { get; set; }

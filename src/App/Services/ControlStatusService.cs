@@ -152,9 +152,14 @@ internal sealed class ControlStatusService
 
     internal event EventHandler<ControlStatusSnapshot>? StatusChanged;
     internal bool QuietAutomaticStartup { get; set; }
-    internal bool ShouldShowWindow => !QuietAutomaticStartup || Current is
-        { Stage: ControlStage.Failed or ControlStage.WaitingForDeveloperMode } or
-        { Prompt: { IsBlocking: true } };
+    internal bool QuietConnection { get; set; }
+    internal bool DeferFailure { get; set; }
+    internal bool ShouldShowWindow => Current switch
+    {
+        { Prompt: { IsBlocking: true } } or { Stage: ControlStage.WaitingForDeveloperMode } => true,
+        { Stage: ControlStage.Failed } => !DeferFailure,
+        _ => !QuietAutomaticStartup && !QuietConnection
+    };
     internal IReadOnlyList<ControlDiagnosticEntry> Diagnostics
     {
         get { lock (_gate) return _diagnostics.ToArray(); }

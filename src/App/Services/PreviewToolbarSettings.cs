@@ -6,9 +6,9 @@ namespace IPhoneMirror.App.Services;
 [JsonConverter(typeof(PreviewToolbarSettingsConverter))]
 internal sealed class PreviewToolbarSettings
 {
-    internal static readonly string[] DefaultItems = ["UsbControlButton", "WirelessControlButton", "BluetoothControlButton",
+    internal static readonly string[] DefaultItems = ["ReverseControlButton",
         "QuickPreviewWindowButton", "QuickScreenshotButton", "QuickFullScreenButton"];
-    internal static readonly string[] AvailableItems = ["WirelessControlButton", "UsbControlButton", "BluetoothControlButton",
+    internal static readonly string[] AvailableItems = ["ReverseControlButton",
         "QuickMediaOutputButton", "QuickImageSettingsButton", "QuickPreviewWindowButton", "QuickScreenshotButton",
         "QuickCopyScreenTextButton", "QuickSendPreviewFilesButton", "QuickMarkersButton", "QuickFullScreenButton"];
     internal static readonly string[] StatusItems = ["Resolution", "FrameRate", "PreviewRate", "Latency", "Audio", "Battery", "Temperature"];
@@ -21,7 +21,11 @@ internal sealed class PreviewToolbarSettings
     {
         var defaults = IsStatusBar ? StatusItems : DefaultItems;
         var available = IsStatusBar ? StatusItems : AvailableItems;
-        var valid = (Items ?? defaults.ToList()).Where(id => available.Contains(id, StringComparer.Ordinal))
+        // Merge the three old entries in place. A deliberately empty toolbar stays empty.
+        var valid = (Items ?? defaults.ToList())
+            .Select(id => !IsStatusBar && id is ("UsbControlButton" or "WirelessControlButton" or "BluetoothControlButton")
+                ? "ReverseControlButton" : id)
+            .Where(id => available.Contains(id, StringComparer.Ordinal))
             .Distinct(StringComparer.Ordinal).ToList();
         if (Items is { Count: > 0 } && valid.Count == 0) valid = defaults.ToList();
         return new() { Items = valid, IconsOnly = IconsOnly, IsStatusBar = IsStatusBar };

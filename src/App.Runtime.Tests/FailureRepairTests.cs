@@ -140,7 +140,7 @@ internal static partial class Program
             var device = vm.Devices.Single(Wired);
             vm.SelectedDevice = device;
             vm.SelectedUsbProjectionMode = vm.UsbProjectionModes.Single(option => option.Mode == UsbProjectionMode.AirPlay);
-            vm.SelectedMirroringAutoControlMode = vm.MirroringAutoControlModes[0];
+            vm.AutoControlEnabled = false;
             InteractionAssert(vm.StartCommand.CanExecute(null), "The wired test device cannot start mirroring.");
             vm.StartCommand.Execute(null);
             WaitUntil(() => vm.HasMirroringVideo, TimeSpan.FromSeconds(65), "AirPlay did not display a real frame.");

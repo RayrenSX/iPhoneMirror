@@ -67,10 +67,10 @@ internal static class ReverseControlCountdownTests
         Window? status = null;
         try
         {
-            // This is the real independent-window entry. A missing device exits
-            // after showing status, before any transport or hardware is started.
-            typeof(MainWindow).GetMethod("OnIndependentUsbControlRequested", Instance)!
-                .Invoke(main, ["native-owner-fixture-missing-device", native.Handle]);
+            // Exercise the same native owner routing used by the unified command
+            // without a physical device or transport startup.
+            typeof(MainWindow).GetMethod("ShowReverseControlStatus", Instance)!
+                .Invoke(main, [Enum.Parse(ModeType, "Usb"), "native-owner-fixture-missing-device", native.Handle]);
             status = app.Windows.OfType<ReverseControlStatusWindow>().Single();
             var statusHandle = new WindowInteropHelper(status).Handle;
             Require(GetWindow(statusHandle, 4) == native.Handle,
@@ -147,8 +147,8 @@ internal static class ReverseControlCountdownTests
             Require(ReferenceEquals(status.Owner, main), "An explicit main-window start must replace the previous native route.");
             using var replacement = new HwndSource(new HwndSourceParameters("Replacement independent owner fixture")
             { WindowStyle = 0x10CF0000, Width = 240, Height = 340, PositionX = 1080, PositionY = 120 });
-            typeof(MainWindow).GetMethod("OnIndependentUsbControlRequested", Instance)!
-                .Invoke(main, ["native-owner-fixture-missing-device", replacement.Handle]);
+            typeof(MainWindow).GetMethod("ShowReverseControlStatus", Instance)!
+                .Invoke(main, [Enum.Parse(ModeType, "Usb"), "native-owner-fixture-missing-device", replacement.Handle]);
             status = app.Windows.OfType<ReverseControlStatusWindow>().Single();
             Require(GetWindow(new WindowInteropHelper(status).Handle, 4) == replacement.Handle,
                 "Another explicit independent start must rebind the native owner.");

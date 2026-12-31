@@ -51,8 +51,6 @@ internal static partial class Program
                     Array.Copy(required, values, required.Length);
                     void Set(string parameter, object value) => values[Array.FindIndex(constructor.GetParameters(), p => p.Name == parameter)] = value;
                     Set("requestReverseControl", (Action<nint>)(_ => { }));
-                    Set("requestUsbControl", (Action<nint>)(_ => { }));
-                    Set("requestWirelessControl", (Action<nint>)(_ => { }));
                     Set("showImageSettings", (Action<nint>)(_ => { }));
                     Set("showProjectionSettings", (Action)(() => { }));
                     Set("isAudioEnabled", (Func<bool>)(() => true));
@@ -66,6 +64,10 @@ internal static partial class Program
                     var menu = (ContextMenu)type.GetField("_contextMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(preview)!;
                     Call("ShowContextMenu");
                     menu.UpdateLayout();
+                    var controlItem = (MenuItem)type.GetField("_reverseControlMenuItem", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(preview)!;
+                    if (!menu.Items.Contains(controlItem) || controlItem.HasItems ||
+                        !Equals(controlItem.Header, Application.Current.FindResource("ControlTurnOn")))
+                        throw new InvalidOperationException("The independent preview must expose one control action.");
                     var menuFrame = Visuals(menu).OfType<Border>().First(b => b.Child is ItemsPresenter);
                     if (menuFrame.CornerRadius != new CornerRadius(12))
                         throw new InvalidOperationException("Preview menu did not use the shared popup radius.");

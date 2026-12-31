@@ -346,20 +346,7 @@
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
             <StackPanel Margin="0,0,0,8">
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ControlInputSettings}"/>
-                <Border Style="{StaticResource ControlSectionCard}">
-                    <StackPanel>
-                        <TextBlock Text="{DynamicResource MirroringAutoControlTitle}" Style="{StaticResource ControlSectionTitle}"/>
-                        <ComboBox AutomationProperties.Name="{DynamicResource MirroringAutoControlTitle}"
-                            AutomationProperties.AutomationId="MirroringAutoControlComboBox"
-                            ItemsSource="{Binding MirroringAutoControlModes}"
-                            DisplayMemberPath="Label"
-                            SelectedItem="{Binding SelectedMirroringAutoControlMode, Mode=TwoWay}"
-                            Margin="0,8,0,0"/>
-                        <TextBlock Text="{DynamicResource MirroringAutoControlDescription}" Style="{StaticResource SettingsDescription}"/>
-                        <TextBlock Text="{Binding MirroringAutoControlStatus}" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource ErrorBrush}"
-                                   FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap"/>
-                    </StackPanel>
-                </Border>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ControlConnectionSettings}"/>
                 <Border Style="{StaticResource ControlSectionCard}">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource FlowTitle}" Style="{StaticResource ControlSectionTitle}"/>

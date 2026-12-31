@@ -155,9 +155,6 @@ internal sealed class NativePreviewWindow : IDisposable
     private readonly MenuItem _fixedItem;
     private readonly MenuItem _styleItem;
     private readonly MenuItem? _reverseControlMenuItem;
-    private readonly MenuItem? _bluetoothControlItem;
-    private readonly MenuItem? _usbControlItem;
-    private readonly MenuItem? _wirelessControlItem;
     private readonly MenuItem? _cornerItem;
     private readonly MenuItem _muteMenuItem;
     private readonly MenuItem _muteThisItem;
@@ -178,8 +175,6 @@ internal sealed class NativePreviewWindow : IDisposable
     private readonly Action<PreviewKeyboardEventArgs>? _keyboardInput;
     private readonly Action<nint>? _requestReverseControl;
     private readonly Func<bool>? _isUsbControlEnabled;
-    private readonly Action<nint>? _requestUsbControl;
-    private readonly Action<nint>? _requestWirelessControl;
     private readonly Action<string>? _logDiagnostic;
     private ulong _sessionHandle;
     private double _cornerRadius;
@@ -345,8 +340,6 @@ internal sealed class NativePreviewWindow : IDisposable
            Action<PreviewKeyboardEventArgs>? keyboardInput = null,
            Action<nint>? requestReverseControl = null,
            Func<bool>? isUsbControlEnabled = null,
-           Action<nint>? requestUsbControl = null,
-           Action<nint>? requestWirelessControl = null,
            FrameworkElement? managedContent = null, Action? managedContentDetached = null,
          Action<string>? logDiagnostic = null,
          Func<ulong, nint, double, double, bool>? setCornerProfile = null)
@@ -369,8 +362,6 @@ internal sealed class NativePreviewWindow : IDisposable
         _keyboardInput = keyboardInput;
         _requestReverseControl = requestReverseControl;
         _isUsbControlEnabled = isUsbControlEnabled;
-        _requestUsbControl = requestUsbControl;
-        _requestWirelessControl = requestWirelessControl;
         _logDiagnostic = logDiagnostic;
         _managedContent = managedContent;
         _managedContentOriginalLayoutTransform = managedContent?.LayoutTransform;
@@ -407,22 +398,8 @@ internal sealed class NativePreviewWindow : IDisposable
         _styleItem.Click += (_, _) => ShowStyleSettings();
         if (_requestReverseControl is not null)
         {
-            _reverseControlMenuItem = new MenuItem { Style = submenuStyle };
-            _bluetoothControlItem = new MenuItem { Style = itemStyle };
-            _bluetoothControlItem.Click += (_, _) => EnableReverseControl();
-            _reverseControlMenuItem.Items.Add(_bluetoothControlItem);
-        }
-        if (_requestUsbControl is not null)
-        {
-            _usbControlItem = new MenuItem { Style = itemStyle };
-            _usbControlItem.Click += (_, _) => _requestUsbControl(_handle);
-            _reverseControlMenuItem?.Items.Add(_usbControlItem);
-        }
-        if (_requestWirelessControl is not null)
-        {
-            _wirelessControlItem = new MenuItem { Style = itemStyle };
-            _wirelessControlItem.Click += (_, _) => _requestWirelessControl(_handle);
-            _reverseControlMenuItem?.Items.Add(_wirelessControlItem);
+            _reverseControlMenuItem = new MenuItem { Style = itemStyle };
+            _reverseControlMenuItem.Click += (_, _) => EnableReverseControl();
         }
         _windowMenuItem.Items.Add(_topMostItem);
         _windowMenuItem.Items.Add(_fixedItem);
@@ -599,7 +576,7 @@ internal sealed class NativePreviewWindow : IDisposable
     internal IndependentWindowLayout? ClosedLayout { get; private set; }
     internal Func<nint, PreviewWindowsHotkeyPolicy?>? WindowsHotkeysFor { get; set; }
     internal Func<bool>? BackgroundInputEnabled { get; set; }
-    internal Func<bool>? ProjectionManagesWirelessControl { get; set; }
+    internal Func<(string Text, bool Enabled)>? ControlAction { get; set; }
     internal Action<PreviewPointerEventArgs>? BackgroundPointerInput { get; set; }
     internal bool AcceptsBackgroundPointer => !_disposed && _handle != 0 && _managedContent is null &&
         !IsAltPointerMode && AllowsControlInput && IsUsbControlEnabledForWindow &&
@@ -686,8 +663,6 @@ internal sealed class NativePreviewWindow : IDisposable
         Action<PreviewKeyboardEventArgs>? keyboardInput = null,
         Action<nint>? requestReverseControl = null,
         Func<bool>? isUsbControlEnabled = null,
-        Action<nint>? requestUsbControl = null,
-        Action<nint>? requestWirelessControl = null,
         Action<NativePreviewWindow>? beforeShow = null,
         IndependentWindowLayout? layout = null, nint startupMonitor = 0, bool sourceDimensionsKnown = false,
         bool resizeRestoredLayout = false)
@@ -704,8 +679,7 @@ internal sealed class NativePreviewWindow : IDisposable
                  connectedDeviceCount, setAudioEnabled, muteOtherWindows,
                   showImageSettings, showProjectionSettings,
                   isReverseControlEnabled, pointerInput, keyboardInput, requestReverseControl,
-                  isUsbControlEnabled, requestUsbControl,
-                  requestWirelessControl,
+                  isUsbControlEnabled,
                   logDiagnostic: logDiagnostic);
             if (!candidate._attachPreview(candidate._handle))
             {
@@ -1719,28 +1693,9 @@ internal sealed class NativePreviewWindow : IDisposable
         _fixedItem.IsEnabled = !_isFullScreen;
         if (_reverseControlMenuItem is not null)
         {
-            _reverseControlMenuItem.Header = LocalizationService.Get(
-                "IndependentWindowReverseControl");
-            _reverseControlMenuItem.IsEnabled = !_isFullScreen;
-        }
-        if (_bluetoothControlItem is not null)
-        {
-            _bluetoothControlItem.Header = LocalizationService.Get(
-                "IndependentWindowBluetoothControl");
-            _bluetoothControlItem.IsEnabled = !_isFullScreen;
-        }
-        if (_usbControlItem is not null)
-        {
-            _usbControlItem.Header = LocalizationService.Get(
-                "IndependentWindowWiredProjection");
-            _usbControlItem.IsEnabled = !_isFullScreen;
-        }
-        if (_wirelessControlItem is not null)
-        {
-            var managed = ProjectionManagesWirelessControl?.Invoke() == true;
-            _wirelessControlItem.Header = LocalizationService.Get(
-                managed ? "ReverseControlWirelessEnabled" : "IndependentWindowWirelessProjection");
-            _wirelessControlItem.IsEnabled = !_isFullScreen && !managed;
+            var action = ControlAction?.Invoke() ?? (LocalizationService.Get("ControlTurnOn"), true);
+            _reverseControlMenuItem.Header = action.Item1;
+            _reverseControlMenuItem.IsEnabled = !_isFullScreen && action.Item2;
         }
         if (_cornerItem is not null)
         {

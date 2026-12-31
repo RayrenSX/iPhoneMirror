@@ -2,8 +2,8 @@
 param(
     [string]$Exe = '',
     [int]$ControlTimeoutSeconds = 120,
-    [ValidateSet('UsbControlButton', 'WirelessControlButton')]
-    [string]$ControlAutomationId = 'UsbControlButton',
+    [ValidateSet('UsbControlButton', 'WirelessControlButton', 'ReverseControlButton')]
+    [string]$ControlAutomationId = 'ReverseControlButton',
     [int]$ExistingProcessId = 0,
     [switch]$SkipCaptureStart,
     [string]$EvidenceDirectory = ''
@@ -98,39 +98,26 @@ try {
         } while ([DateTime]::UtcNow -lt $captureDeadline)
     }
 
-    $control = Wait-Control $process.Id $ControlAutomationId $ControlTimeoutSeconds
-    $wirelessAlreadyReady = $ControlAutomationId -eq 'WirelessControlButton' -and
-        $control.Current.HelpText -match 'Disable|关闭|關閉'
-    if (-not $wirelessAlreadyReady) {
-        Invoke-Control $control
-    }
-    $prompt = Find-Control $process.Id 'ControlPromptPrimaryButton'
-    if ($null -ne $prompt -and $prompt.Current.IsEnabled) { Invoke-Control $prompt }
+    $control = Wait-Control $process.Id 'ReverseControlButton' $ControlTimeoutSeconds
+    if ($control.Current.Name -match 'Start control|开启反控|開啟反向控制') { Invoke-Control $control }
     $statusDeadline = [DateTime]::UtcNow.AddSeconds($ControlTimeoutSeconds)
     $controlReady = $false
-    if ($ControlAutomationId -eq 'WirelessControlButton') {
-        $statusDeadline = [DateTime]::UtcNow.AddSeconds($ControlTimeoutSeconds)
-        do {
-            Start-Sleep -Milliseconds 500
-            $control = Find-Control $process.Id $ControlAutomationId
-            $controlReady = $null -ne $control -and $control.Current.IsEnabled -and
-                $control.Current.HelpText -match 'Disable|关闭|關閉'
-            if ($controlReady) { break }
-        } while ([DateTime]::UtcNow -lt $statusDeadline)
-    } else {
-        do {
-            Start-Sleep -Milliseconds 500
-            $control = Find-Control $process.Id $ControlAutomationId
-            if ($null -ne $control) { $controlReady = ($control.Current.ItemStatus -match 'enabled|Connected') }
-            if ($controlReady) { break }
-        } while ([DateTime]::UtcNow -lt $statusDeadline)
-    }
-    if (-not $controlReady) {
-        $status = 'missing'
-        if ($null -ne $control -and $ControlAutomationId -eq 'WirelessControlButton') { $status = $control.Current.Name }
-        elseif ($null -ne $control) { $status = $control.Current.ItemStatus }
-        throw "$ControlAutomationId did not become ready: $status"
-    }
+    do {
+        Start-Sleep -Milliseconds 500
+        $control = Find-Control $process.Id 'ReverseControlButton'
+        $prompt = Find-Control $process.Id 'ControlPromptPrimaryButton'
+        if ($null -ne $prompt -and $prompt.Current.IsEnabled -and $prompt.Current.Name -match '^(Continue|继续|繼續)$') { Invoke-Control $prompt }
+        if ($null -eq $control -or $control.Current.Name -notmatch 'Stop control|关闭反控|關閉反向控制') { continue }
+        $expected = switch ($ControlAutomationId) {
+            'UsbControlButton' { '· (wired|有线|有線)$' }
+            'WirelessControlButton' { '· (wireless|无线|無線)$' }
+            default { '· (wired|wireless|有线|无线|有線|無線)$' }
+        }
+        if ($control.Current.Name -notmatch $expected) { throw "Unexpected control method. Check the default connection in Settings." }
+        $controlReady = $true
+        break
+    } while ([DateTime]::UtcNow -lt $statusDeadline)
+    if (-not $controlReady) { throw "Control did not become ready: $($control.Current.ItemStatus)" }
 
     $preview = Wait-Control $process.Id 'MainPreviewHost' 30
     $payloads = @('iPhoneMirror-Test-001', 'iPhoneMirror-Test-002', 'iPhoneMirror-Test-003')

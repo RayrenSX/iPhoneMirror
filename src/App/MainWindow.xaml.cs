@@ -412,8 +412,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
                  (_activeControlWindow == window && IsBluetoothControlActiveFor(udid))),
             PreviewWindowsHotkeysFor);
         _secondaryMirrors.ReverseControlRequested += OnIndependentReverseControlRequested;
-        _secondaryMirrors.UsbControlRequested += OnIndependentUsbControlRequested;
-        _secondaryMirrors.WirelessControlRequested += OnIndependentWirelessControlRequested;
         _secondaryMirrors.PreviewClosed += OnIndependentPreviewClosed;
         _viewModel.MarkersRequested += ShowMarkers;
         _secondaryMirrors.MarkersRequested += ShowIndependentMarkers;
@@ -1598,133 +1596,35 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
     }
 
-    private async void OnIndependentReverseControlRequested(string udid, nint window)
+    private async void OnIndependentReverseControlRequested(string udid, nint window) =>
+        await ToggleControlForPreviewAsync(udid, window);
+
+    private async void OnToggleControlClick(object sender, RoutedEventArgs e)
     {
-        Interlocked.Exchange(ref _bluetoothRouteChanging, 1);
-        await _bluetoothRouteGate.WaitAsync();
+        if (_viewModel.SelectedDevice is { } device) await ToggleControlForPreviewAsync(device.Udid, 0);
+    }
+
+    private async Task ToggleControlForPreviewAsync(string udid, nint window)
+    {
         try
         {
-            ShowReverseControlStatus(ControlStatusMode.Bluetooth, udid, window);
-            ResetControlRouteState();
-            if (_viewModel.IsBluetoothControlEnabled && _activeControlWindow == window)
+            await _viewModel.ToggleControlAsync(udid, mode => ShowReverseControlStatus(mode, udid, window));
+            if (_shutdownStarted || _mappingClosing) return;
+            if (window != 0 && _secondaryMirrors.GetWindowHandle(udid) == window)
             {
-                // The independent-window menu is a toggle.  The complete
-                // workspace already exposes a stop action, so the tray
-                // projection must be able to stop the same session from its
-                // context menu instead of only starting it.
-                await _viewModel.DisableBluetoothControlAsync();
-                _activeControlWindow = 0;
-                _activeControlUdid = null;
-            }
-            else
-            {
-                if (_viewModel.IsBluetoothControlEnabled)
-                    await _viewModel.DisableBluetoothControlAsync();
-                _activeControlWindow = window;
-                _activeControlUdid = udid;
-                await _viewModel.EnableBluetoothControlAsync(udid);
-                if (_viewModel.IsBluetoothControlEnabled)
+                if (_viewModel.IsBluetoothControlTarget(udid))
                     _secondaryMirrors.PrepareBluetoothControlWindow(udid);
-                if (!_viewModel.IsBluetoothControlEnabled)
-                {
-                    _activeControlWindow = 0;
-                    _activeControlUdid = null;
-                }
-            }
-            if (IsBluetoothControlActiveFor(udid))
-            {
-                // Independent HWNDs can receive focus before the asynchronous
-                // view-model notification reaches the main window. Apply the
-                // same raw-input, cursor clipping, and hidden-cursor policy
-                // used by the main preview so the pointer cannot escape this
-                // surface and click another application.
-                ApplyBluetoothControlInputState(activateIndependentWindow: false);
-            }
-            else
-                ClearBluetoothControlInputState();
-            // The first pointer event in the newly activated native window
-            // establishes the relative-motion anchor.
-            _controlPointerInitialized = false;
-            _lastControlSourceX = 0;
-            _lastControlSourceY = 0;
-            _controlRemainderX = 0;
-            _controlRemainderY = 0;
-            _controlWheelRemainder = 0;
-        }
-        catch (Exception error)
-        {
-            _activeControlWindow = 0;
-            _activeControlUdid = null;
-            ClearBluetoothControlInputState();
-            _viewModel.AddDiagnosticLog(AppLog.Event(
-                "independent_reverse_control_request_failed",
-                ("device", AppLog.Device(udid)),
-                ("window", AppLog.Handle((ulong)window.ToInt64())),
-                ("error", AppLog.Error(error))));
-        }
-        finally
-        {
-            ResetControlRouteState();
-            Volatile.Write(ref _bluetoothRouteChanging, 0);
-            _bluetoothRouteGate.Release();
-        }
-    }
-
-    private async void OnIndependentUsbControlRequested(string udid, nint window)
-    {
-        try
-        {
-            ShowReverseControlStatus(ControlStatusMode.Usb, udid, window);
-            var device = _viewModel.Devices.FirstOrDefault(candidate =>
-                DeviceViewModel.UdidEquals(candidate.Udid, udid));
-            if (device is null || device.IsMediaCast) return;
-            if (_viewModel.IsUsbControlTarget(udid))
-            {
-                await _viewModel.ToggleWiredControlAsync(udid);
-                ClearBluetoothControlInputState();
-                return;
-            }
-            await _viewModel.StartUsbControlAsync(udid);
-            if (_viewModel.IsUsbControlTarget(udid))
-            {
+                else if (_viewModel.IsDeviceControlEnabled(udid))
+                    _secondaryMirrors.PrepareUsbControlWindow(udid);
                 if (_keyboardForegroundWindow() == window) FocusControlDevice(udid, window);
-                _secondaryMirrors.PrepareUsbControlWindow(udid);
-                ApplyBluetoothControlInputState(activateIndependentWindow: false);
             }
-        }
-        catch (Exception error)
-        {
-            _viewModel.AddUiLog(LocalizationService.Format("UsbControlOperationFailedFormat", error.Message));
-            _viewModel.AddDiagnosticLog(AppLog.Event(
-                "independent_usb_control_request_failed",
-                ("device", AppLog.Device(udid)), ("error", AppLog.Error(error))));
-        }
-    }
-
-    private async void OnIndependentWirelessControlRequested(string udid, nint window)
-    {
-        try
-        {
-            if (_viewModel.ProjectionManagesWirelessControl(udid)) return;
-            ShowReverseControlStatus(ControlStatusMode.Wireless, udid, window);
-            if (_viewModel.IsWirelessControlTarget(udid))
-            {
-                await _viewModel.ToggleWirelessControlAsync(udid);
-                ClearBluetoothControlInputState();
-                return;
-            }
-            await _viewModel.StartWirelessControlAsync(udid);
-            if (!_viewModel.IsWirelessControlTarget(udid)) return;
-            if (_keyboardForegroundWindow() == window) FocusControlDevice(udid, window);
-            _secondaryMirrors.PrepareUsbControlWindow(udid);
             ApplyBluetoothControlInputState(activateIndependentWindow: false);
         }
         catch (Exception error)
         {
-            _viewModel.AddUiLog(LocalizationService.Format("WirelessControlOperationFailedFormat", error.Message));
-            _viewModel.AddDiagnosticLog(AppLog.Event(
-                "independent_wireless_control_request_failed",
-                ("device", AppLog.Device(udid)), ("error", AppLog.Error(error))));
+            DiagnosticLogger.Exception("control", "preview_control_toggle_failed", error);
+            if (!_shutdownStarted) AppPromptWindow.Warn(LocalizationService.Get("ReverseControlTitle"),
+                LocalizationService.ErrorMessage(error, "ControlOperationFailed"), this);
         }
     }
 
@@ -6387,68 +6287,6 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     private void OnReturnToMainPreviewClick(object sender, RoutedEventArgs e) => ReturnToMainPreview();
 
-    private async void OnStartBluetoothControlClick(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            if (!_viewModel.CanToggleBluetoothControl) return;
-            if (_viewModel.IsBluetoothControlEnabled)
-            {
-                await _viewModel.DisableBluetoothControlAsync();
-                return;
-            }
-            ShowReverseControlStatus(ControlStatusMode.Bluetooth);
-            _viewModel.AddDiagnosticLog(AppLog.Event("bluetooth_control_toolbar_start",
-                ("device", AppLog.Device(_viewModel.SelectedDevice?.Udid))));
-            await _viewModel.StartBluetoothControlAsync();
-        }
-        catch (Exception error)
-        {
-            _viewModel.AddUiLog(LocalizationService.Format("BluetoothControlStartFailedFormat", error.Message));
-            _viewModel.AddDiagnosticLog(AppLog.Event("bluetooth_control_toolbar_failed",
-                ("error", AppLog.Error(error))));
-        }
-    }
-
-    private async void OnStartUsbControlClick(object sender, RoutedEventArgs e)
-    {
-        if (!_viewModel.CanToggleWiredControl) return;
-        try
-        {
-            ShowReverseControlStatus(ControlStatusMode.Usb);
-            _viewModel.AddDiagnosticLog(AppLog.Event("usb_control_toolbar_toggle",
-                ("device", AppLog.Device(_viewModel.SelectedDevice?.Udid)),
-                ("wireless", _viewModel.IsWirelessSelected)));
-            await _viewModel.ToggleWiredControlAsync();
-        }
-        catch (Exception error)
-        {
-            var message = LocalizationService.Format("UsbControlOperationFailedFormat", error.Message);
-            _viewModel.AddUiLog(message);
-            AppPromptWindow.Warn(LocalizationService.Get("UsbControlTitle"), message, this);
-            _viewModel.AddDiagnosticLog(AppLog.Event("usb_control_toolbar_failed",
-                ("error", AppLog.Error(error))));
-        }
-    }
-
-    private async void OnStartWirelessControlClick(object sender, RoutedEventArgs e)
-    {
-        if (!_viewModel.CanToggleWirelessControl) return;
-        try
-        {
-            ShowReverseControlStatus(ControlStatusMode.Wireless);
-            _viewModel.AddDiagnosticLog(AppLog.Event("wireless_control_toolbar_toggle",
-                ("device", AppLog.Device(_viewModel.SelectedDevice?.Udid))));
-            await _viewModel.ToggleWirelessControlAsync();
-        }
-        catch (Exception error)
-        {
-            _viewModel.AddUiLog(LocalizationService.Format("WirelessControlOperationFailedFormat", error.Message));
-            _viewModel.AddDiagnosticLog(AppLog.Event("wireless_control_toolbar_failed",
-                ("error", AppLog.Error(error))));
-        }
-    }
-
     private async Task TogglePreviewWindowAsync()
     {
         try
@@ -8098,6 +7936,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         // updates keep this route; an explicit main-window start clears it.
         ReverseControlStatusWindow.SetOwnerRoute(this, status, sourceWindow);
         status.QuietAutomaticStartup = false;
+        status.QuietConnection = _viewModel.QuietControlConnection;
         if (status.Current is not { IsTerminal: false } &&
             !_viewModel.IsUsbControlTarget(target))
             status.Begin(mode, _viewModel.Devices.FirstOrDefault(d =>

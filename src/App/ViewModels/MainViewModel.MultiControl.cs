@@ -34,7 +34,7 @@ internal sealed partial class MainViewModel
             // Its failure remains visible when this device is selected again.
             if (_disposed || AutomationControlStartup.Contains(udid) ||
                 (control.WiredFinalRetryInProgress && snapshot.Prompt is null) ||
-                (snapshot.Prompt is null && snapshot.Stage != ControlStage.Failed)) return;
+                (snapshot.Prompt is null && snapshot.Stage is not (ControlStage.Failed or ControlStage.WaitingForDeveloperMode))) return;
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher is null || dispatcher.HasShutdownStarted) return;
             void ShowCurrentStatus()
@@ -81,6 +81,7 @@ internal sealed partial class MainViewModel
         var control = GetOrCreateControl(target);
         var mode = wireless ? ControlStatusMode.Wireless : ControlStatusMode.Usb;
         if (control.Enabled || control.Starting || control.Stopping) return Task.CompletedTask;
+        control.ControlStatus.QuietConnection = QuietControlConnection;
         control.ControlStatus.QuietAutomaticStartup = reconnect ||
             _mirroringControlStartup.Contains(target) || _deviceHubConnectionStartup.Contains(target);
         if (IsDeviceControlBusy(target))
@@ -191,6 +192,7 @@ internal sealed partial class MainViewModel
         if (IsControlBindingCurrent(control, device, mode)) return true;
         control.Router.Stop();
         control.Failed = true;
+        BlockFallback(control.DeviceUdid);
         control.Status = LocalizationService.Get("ControlBindingRequired");
         control.ControlStatus.Failed(mode, device?.Name ?? "iPhone",
             ControlBindingFailureMessage(),

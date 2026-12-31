@@ -472,7 +472,7 @@ internal static partial class Program
     {
         var paths = new HashSet<string>
         {
-            "SelectedMirroringAutoControlMode", "SelectedUsbProjectionMode", "SelectedWirelessReceiverBackend",
+            "DefaultControlMethod", "SelectedUsbProjectionMode", "SelectedWirelessReceiverBackend",
             "SelectedWirelessDisplayProfile", "SelectedWirelessFrameRate", "SelectedResolutionPreset", "SelectedFrameRate",
             "SelectedDecoderPreference", "SelectedBluetoothPortraitMouseDirection", "SelectedBluetoothLandscapeMouseDirection",
         };

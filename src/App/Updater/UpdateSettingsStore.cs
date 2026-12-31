@@ -74,6 +74,11 @@ internal sealed class UpdateSettings
     public string PreviewWindowsHotkeyAllowList { get; set; } = "";
     public string PreviewWindowsHotkeyBlockList { get; set; } = "";
     public ReverseControlMode MirroringAutoControlMode { get; set; } = ReverseControlMode.None;
+    public ReverseControlMode? PreferredControl { get; set; }
+    public bool ReverseBackupOrder { get; set; }
+    public bool ControlFallback { get; set; } = true;
+    public bool ShowControlConfirmation { get; set; } = true;
+    public bool QuietControlConnection { get; set; }
     public Dictionary<string, ControlInputMode> ControlInputModes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, int> ControlPrerequisiteShows { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool ShowNativeKeyboard { get; set; } = true;
@@ -212,6 +217,11 @@ internal sealed class UpdateSettings
         PreviewWindowsHotkeyAllowList = PreviewWindowsHotkeyAllowList ?? "",
         PreviewWindowsHotkeyBlockList = PreviewWindowsHotkeyBlockList ?? "",
         MirroringAutoControlMode = MirroringAutoControlMode,
+        PreferredControl = PreferredControl,
+        ReverseBackupOrder = ReverseBackupOrder,
+        ControlFallback = ControlFallback,
+        ShowControlConfirmation = ShowControlConfirmation,
+        QuietControlConnection = QuietControlConnection,
         ControlInputModes = CopyDeviceSettings(ControlInputModes),
         ControlPrerequisiteShows = CopyDeviceSettings(ControlPrerequisiteShows),
         ShowNativeKeyboard = ShowNativeKeyboard,

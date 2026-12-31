@@ -214,7 +214,7 @@ internal static partial class Program
             proxyFeedback.Visibility = Visibility.Visible;
             var mainDescriptionKeys = new[] { "AppSubtitleConnectivity",
                 "ProjectionSettingsDescription", "UsbProjectionPerDeviceHint", "WirelessResolutionHelp", "WirelessRaopPortHelp",
-                "VideoPipelinePreferenceHelp", "MirroringAutoControlDescription", "BackgroundPreviewInputDescription", "MappingDescription", "SettingsScopeMouseDirection", "BluetoothMouseDirectionHelp", "KeepUnlocked",
+                "VideoPipelinePreferenceHelp", "MirroringAutoControlDescription", "ControlPromptDescription", "BackgroundPreviewInputDescription", "MappingDescription", "SettingsScopeMouseDirection", "BluetoothMouseDirectionHelp", "KeepUnlocked",
                 "NetworkProxyAddressHelp", "NetworkProxyRestartHelp", "DeviceControlSettingsScope", "NekoDropUsage",
                 "PreviewDeviceFrameColorHelp", "VideoSettingsAutomaticHelp", "IndependentWindowLayoutGlobalHelp",
                 "UsbAutoMirroringDescription", "UsbAutoPreviewDescription", "UsbAutoVirtualCameraDescription", "UsbHealthDescription" };
@@ -304,7 +304,7 @@ internal static partial class Program
                     "Developer workspace/window item descriptions did not follow the preference.");
                 AssertResourceDescriptions(windowStyle!, new[] { "IndependentWindowPhoneFrameHelp" }, hidden);
                 AssertResourceDescriptions(component!, new[] { "UxPlayDownloadDescription" }, hidden);
-                AssertResourceDescriptions(projection!, new[] { "MirroringAutoControlDescription", "BackgroundPreviewInputDescription", "UsbAutoMirroringDescription", "UsbAutoPreviewDescription",
+                AssertResourceDescriptions(projection!, new[] { "MirroringAutoControlDescription", "ControlPromptDescription", "BackgroundPreviewInputDescription", "UsbAutoMirroringDescription", "UsbAutoPreviewDescription",
                     "UsbAutoVirtualCameraDescription", "UsbHealthDescription" }, hidden);
                 AssertResourceDescriptions(outputWindow!, new[] { "VirtualCameraUseHint" }, hidden);
                 var visibleCameraStatus = (TextBlock)outputWindow!.FindName("VirtualCameraState");

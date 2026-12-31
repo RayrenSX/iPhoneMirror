@@ -1264,41 +1264,16 @@
                                        Style="{StaticResource InterfaceDescription}" Margin="0,0,0,14"/>
                             <Border x:Name="MirroringActionsPanel" Background="Transparent" BorderThickness="0">
                                 <StackPanel x:Name="MirroringActions">
-                            <Button Click="OnStartWirelessControlClick"
-                                    IsEnabled="{Binding CanToggleWirelessControl}"
-                                    Style="{StaticResource MirroringActionButton}"
-                                    ToolTip="{Binding WirelessControlActionText}" ToolTipService.ShowOnDisabled="True"
-                                    AutomationProperties.Name="{Binding WirelessControlButtonText}"
-                                    AutomationProperties.AutomationId="SidebarWirelessControlButton">
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <controls:ThemedSymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Wifi120" FontSize="18" Width="24" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{Binding WirelessControlButtonText}" Grid.Column="1" Margin="10,0,0,0" TextWrapping="Wrap"/>
-                                </Grid>
-                            </Button>
-                            <Button Click="OnStartUsbControlClick"
-                                    IsEnabled="{Binding CanToggleWiredControl}"
-                                    Style="{StaticResource MirroringActionButton}"
-                                    ToolTip="{Binding WiredControlActionText}" ToolTipService.ShowOnDisabled="True"
-                                    AutomationProperties.Name="{DynamicResource WiredControlLabel}"
-                                    AutomationProperties.AutomationId="SidebarUsbControlButton"
-                                    AutomationProperties.ItemStatus="{Binding UsbControlStatus}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <controls:ThemedSymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="UsbPlug24" FontSize="18" Width="24" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{DynamicResource WiredControlLabel}" Grid.Column="1" Margin="10,0,0,0" TextWrapping="Wrap"/>
-                                </Grid>
-                            </Button>
-                            <Button x:Name="SidebarBluetoothControlButton" Click="OnStartBluetoothControlClick"
-                                    IsEnabled="{Binding CanToggleBluetoothControl}"
-                                    Style="{StaticResource MirroringActionButton}"
-                                    ToolTip="{Binding BluetoothConnectionActionText}"
-                                    AutomationProperties.Name="{DynamicResource BluetoothControlLabel}"
-                                    AutomationProperties.AutomationId="SidebarBluetoothControlButton">
+                            <Button x:Name="SidebarReverseControlButton" Click="OnToggleControlClick"
+                                    IsEnabled="{Binding CanToggleControl}" Style="{StaticResource MirroringActionButton}"
+                                    ToolTip="{Binding ControlButtonStatus}" ToolTipService.ShowOnDisabled="True"
+                                    AutomationProperties.Name="{Binding ControlButtonText}"
+                                    AutomationProperties.ItemStatus="{Binding ControlButtonStatus}"
+                                    AutomationProperties.AutomationId="SidebarReverseControlButton">
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                     <controls:ThemedSymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Cursor20" FontSize="18" Width="24" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                                    <TextBlock Text="{DynamicResource BluetoothControlLabel}" Grid.Column="1" Margin="10,0,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding ControlButtonText}" Grid.Column="1" Margin="10,0,0,0" TextWrapping="Wrap"/>
                                 </Grid>
                             </Button>
                             <Border Style="{StaticResource MirroringActionSeparator}"/>
@@ -1447,38 +1422,15 @@
                                       Style="{StaticResource HorizontalContentScrollViewer}">
                         <StackPanel x:Name="PreviewQuickActions"
                                     Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Click="OnStartWirelessControlClick"
-                                    IsEnabled="{Binding CanToggleWirelessControl}"
-                                    Style="{StaticResource PreviewToolButton}"
-                                    ToolTip="{Binding WirelessControlActionText}" ToolTipService.ShowOnDisabled="True"
-                                    AutomationProperties.Name="{Binding WirelessControlButtonText}"
-                                    AutomationProperties.AutomationId="WirelessControlButton">
-                                <StackPanel Orientation="Horizontal">
-                                    <controls:ThemedSymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Wifi120" FontSize="15"/>
-                                    <TextBlock Text="{Binding WirelessControlButtonText}" Margin="6,0,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Click="OnStartUsbControlClick"
-                                    IsEnabled="{Binding CanToggleWiredControl}"
-                                    Style="{StaticResource PreviewToolButton}"
-                                    ToolTip="{Binding WiredControlActionText}" ToolTipService.ShowOnDisabled="True"
-                                    AutomationProperties.Name="{DynamicResource WiredControlLabel}"
-                                    AutomationProperties.AutomationId="UsbControlButton"
-                                    AutomationProperties.ItemStatus="{Binding UsbControlStatus}">
-                                <StackPanel Orientation="Horizontal">
-                                    <controls:ThemedSymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="UsbPlug24" FontSize="15"/>
-                                    <TextBlock Text="{DynamicResource WiredControlLabel}" Margin="6,0,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="BluetoothControlButton" Click="OnStartBluetoothControlClick"
-                                    IsEnabled="{Binding CanToggleBluetoothControl}"
-                                    Style="{StaticResource PreviewToolButton}"
-                                    ToolTip="{Binding BluetoothConnectionActionText}"
-                                    AutomationProperties.Name="{DynamicResource BluetoothControlLabel}"
-                                    AutomationProperties.AutomationId="BluetoothControlButton">
+                            <Button x:Name="ReverseControlButton" Click="OnToggleControlClick"
+                                    IsEnabled="{Binding CanToggleControl}" Style="{StaticResource PreviewToolButton}"
+                                    ToolTip="{Binding ControlButtonStatus}" ToolTipService.ShowOnDisabled="True"
+                                    AutomationProperties.Name="{Binding ControlButtonText}"
+                                    AutomationProperties.AutomationId="ReverseControlButton"
+                                    AutomationProperties.ItemStatus="{Binding ControlButtonStatus}">
                                 <StackPanel Orientation="Horizontal">
                                     <controls:ThemedSymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Cursor20" FontSize="15"/>
-                                    <TextBlock Text="{DynamicResource BluetoothControlLabel}" Margin="6,0,0,0"/>
+                                    <TextBlock Text="{Binding ControlButtonText}" Margin="6,0,0,0"/>
                                 </StackPanel>
                             </Button>
                             <Button x:Name="QuickMediaOutputButton"
@@ -2857,20 +2809,7 @@
                             </ScrollViewer.Resources>
                             <StackPanel Margin="0,0,0,8">
                                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ControlInputSettings}"/>
-                                <Border Style="{StaticResource ControlSectionCard}">
-                                    <StackPanel>
-                                        <TextBlock Text="{DynamicResource MirroringAutoControlTitle}" Style="{StaticResource ControlSectionTitle}"/>
-                                        <ComboBox AutomationProperties.Name="{DynamicResource MirroringAutoControlTitle}"
-                                            AutomationProperties.AutomationId="MirroringAutoControlComboBox"
-                                            ItemsSource="{Binding MirroringAutoControlModes}"
-                                            DisplayMemberPath="Label"
-                                            SelectedItem="{Binding SelectedMirroringAutoControlMode, Mode=TwoWay}"
-                                            Margin="0,8,0,0"/>
-                                        <TextBlock Text="{DynamicResource MirroringAutoControlDescription}" Style="{StaticResource SettingsDescription}"/>
-                                        <TextBlock Text="{Binding MirroringAutoControlStatus}" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource ErrorBrush}"
-                                                   FontSize="{DynamicResource CaptionFontSize}" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                </Border>
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ControlConnectionSettings}"/>
                                 <Border Style="{StaticResource ControlSectionCard}">
                                     <StackPanel>
                                         <TextBlock Text="{DynamicResource FlowTitle}" Style="{StaticResource ControlSectionTitle}"/>

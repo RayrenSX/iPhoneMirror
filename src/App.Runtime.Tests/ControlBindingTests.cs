@@ -54,6 +54,10 @@ internal static partial class Program
             }
             BindingAssert(!Request(wired, false, new CancellationToken(true)).Result &&
                 app.UpdateSettings.ControlPrerequisiteShows.Count == 0, "A cancelled request consumed a prompt.");
+            vm.ShowControlConfirmation = false;
+            BindingAssert(Request(wired, false).Result && Request(air, true).Result &&
+                app.UpdateSettings.ControlPrerequisiteShows.Count == 0, "Hidden confirmations consumed the per-device count.");
+            vm.ShowControlConfirmation = true;
             Respond(wired, false, ControlPromptAction.Primary);
             Respond(air, true, ControlPromptAction.Cancel);
             app.RestoreUpdateSettings(store.Load());
@@ -99,8 +103,7 @@ internal static partial class Program
         // Read the existing XAML buttons from their logical parent; realizing the
         // preview toolbar normally requires an active capture session.
         var buttons = ((Panel)main.FindName("PreviewQuickActions")).Children.OfType<Button>().ToArray();
-        var wired = buttons.Single(b => AutomationProperties.GetAutomationId(b) == "UsbControlButton");
-        var wireless = buttons.Single(b => AutomationProperties.GetAutomationId(b) == "WirelessControlButton");
+        var toggle = buttons.Single(b => AutomationProperties.GetAutomationId(b) == "ReverseControlButton");
         var controls = (Dictionary<string, DeviceControlSession>)KeyboardField(vm, "_deviceControls");
         var sessions = (DeviceSessionManager)KeyboardField(vm, "_sessions");
         using var previewHandle = new NativeSessionHandle(815, ownsHandle: false);
@@ -153,7 +156,7 @@ internal static partial class Program
                     DeviceIdentityType.AirPlay, device.Udid, null).Profile : null;
                 vm.Devices.Add(device);
                 Select(device);
-                BindingAssert(!wired.IsEnabled && !wireless.IsEnabled && !vm.ToggleUsbControlCommand.CanExecute(null),
+                BindingAssert(!toggle.IsEnabled && !vm.ToggleUsbControlCommand.CanExecute(null),
                     "A connected device without mirroring enabled a control entry.");
                 KeyboardCall(main, "HandleConfiguredShortcut", BluetoothShortcutAction.WiredControl);
                 KeyboardCall(main, "HandleConfiguredShortcut", BluetoothShortcutAction.WirelessControl);
@@ -169,27 +172,27 @@ internal static partial class Program
                 }
                 var pending = new NativeCaptureStatus { State = CaptureState.Streaming, Message = "VIDEO_FRAME_PENDING" };
                 Observe(pending);
-                BindingAssert(!wired.IsEnabled, "An empty stream enabled wired control.");
+                BindingAssert(!toggle.IsEnabled, "An empty stream enabled wired control.");
                 pending.AudioPackets = 14;
                 foreach (var encodedFrames in new ulong[] { 0, 1 })
                 {
                     pending.VideoFrames = encodedFrames;
                     Observe(pending);
-                    BindingAssert(wired.IsEnabled == !airplay && vm.CanToggleMirroringControl(device.Udid, false) == !airplay &&
-                        !wireless.IsEnabled && !vm.CanToggleMirroringControl(device.Udid, true) &&
+                    BindingAssert(toggle.IsEnabled == !airplay && vm.CanToggleMirroringControl(device.Udid, false) == !airplay &&
+                        !vm.CanToggleMirroringControl(device.Udid, true) &&
                         !vm.ToggleUsbControlCommand.CanExecute(null) && !vm.HasMirroringVideo,
                         $"Expected only manual USB control while waiting for decode ({encodedFrames} encoded frames).");
                 }
                 session.UpdateProtectionState(true, true, 48000, 2);
                 Observe(pending);
-                BindingAssert(!wired.IsEnabled, "Protected video enabled pre-frame control.");
+                BindingAssert(!toggle.IsEnabled, "Protected video enabled pre-frame control.");
                 session.UpdateProtectionState(false, false, 0, 0);
                 Observe(pending);
                 Observe(new NativeCaptureStatus { State = CaptureState.Error });
-                BindingAssert(!wired.IsEnabled, "A failed stream retained pre-frame control.");
+                BindingAssert(!toggle.IsEnabled, "A failed stream retained pre-frame control.");
                 sessions.Set(new DeviceCaptureState { Udid = device.Udid, Handle = previewHandle, HasMirroringVideo = true });
                 Select(device);
-                BindingAssert(wired.IsEnabled && wireless.IsEnabled && vm.CanStartUsbControl && vm.CanStartWirelessControl &&
+                BindingAssert(toggle.IsEnabled && vm.CanStartUsbControl && vm.CanStartWirelessControl &&
                     vm.ToggleUsbControlCommand.CanExecute(null), "Binding disabled a control entry.");
                 var status = vm.GetControlStatus(network ? ControlStatusMode.Wireless : ControlStatusMode.Usb);
                 var stages = new List<ControlStage>();
@@ -200,7 +203,9 @@ internal static partial class Program
                     if (snapshot.Stage == ControlStage.Failed)
                         windowPresentAtFailure = app.Windows.OfType<ReverseControlStatusWindow>().Any(w => w.IsVisible);
                 };
-                (network ? wireless : wired).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                vm.DefaultControlMethod = vm.ControlMethods.Single(x => x.Mode ==
+                    (network ? ReverseControlMode.Wireless : ReverseControlMode.Usb));
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 PumpBinding(TimeSpan.FromMilliseconds(100));
                 var control = controls[device.Udid];
                 Failed(control);
@@ -362,7 +367,7 @@ internal static partial class Program
             {
                 PumpBinding(TimeSpan.FromMilliseconds(30));
                 BindingAssert(!recovery.IsCompleted && cleanupControl.Stopping && !cleanupControl.Starting &&
-                    !wired.IsEnabled && !wireless.IsEnabled, "Recovery cleanup must keep both transport entries busy.");
+                    !toggle.IsEnabled, "Recovery cleanup must keep both transport entries busy.");
                 Failed(cleanupControl);
                 cleanupStatus = (ReverseControlStatusViewModel)app.Windows.OfType<ReverseControlStatusWindow>().Single().DataContext;
                 BindingAssert(cleanupStatus.RetryVisibility == Visibility.Visible && cleanupStatus.RetryRequested is not null,
@@ -388,7 +393,7 @@ internal static partial class Program
                 cleanupRelease.TrySetResult();
                 AwaitBinding(recovery);
             }
-            BindingAssert(!cleanupControl.Stopping && !cleanupControl.Starting && wired.IsEnabled && wireless.IsEnabled &&
+            BindingAssert(!cleanupControl.Stopping && !cleanupControl.Starting && toggle.IsEnabled &&
                 cleanupControl.Status == LocalizationService.Get("ControlBindingRequired"),
                 "Completed cleanup left controls busy or overwrote binding guidance.");
             cleanupStatus!.RetryRequested!();
@@ -505,17 +510,17 @@ internal static partial class Program
             Reset();
             var invalid = Device("removed");
             Select(invalid);
-            BindingAssert(!wired.IsEnabled && !wireless.IsEnabled, "Removed/stale device enabled toolbar.");
+            BindingAssert(!toggle.IsEnabled, "Removed/stale device enabled toolbar.");
             vm.Devices.Add(invalid);
             invalid.UpdateFrom(DeviceViewModel.FromNative(new NativeDeviceInfo { Udid = invalid.Udid, State = ConnectionState.Disconnected }));
             Select(invalid);
-            BindingAssert(!wired.IsEnabled && !wireless.IsEnabled, "Disconnected device enabled toolbar.");
+            BindingAssert(!toggle.IsEnabled, "Disconnected device enabled toolbar.");
             Select(null);
-            BindingAssert(!wired.IsEnabled && !wireless.IsEnabled, "No selection enabled toolbar.");
+            BindingAssert(!toggle.IsEnabled, "No selection enabled toolbar.");
             var media = DeviceViewModel.CreateMediaCast();
             vm.Devices.Add(media);
             Select(media);
-            BindingAssert(!wired.IsEnabled && !wireless.IsEnabled, "Media-only source enabled reverse control.");
+            BindingAssert(!toggle.IsEnabled, "Media-only source enabled reverse control.");
 
             Reset();
             var btDevice = Device("bluetooth-unbound");

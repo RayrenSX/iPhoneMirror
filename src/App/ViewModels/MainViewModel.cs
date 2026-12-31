@@ -1943,10 +1943,13 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                             () => _bluetoothConfigurationCancellation?.Cancel());
                     return;
                 }
-                if (SetupActive) return;
+                if (SetupActive || !ReferenceEquals(ControlStatus.Current, snapshot)) return;
                 if (Application.Current?.MainWindow is { } owner)
+                {
+                    var btTarget = _connectingBluetoothDevice ?? _bluetoothControlDeviceUdid;
                     ReverseControlStatusWindow.Show(owner, ControlStatus,
-                        () => _ = CancelReverseControlAsync(snapshot.Mode));
+                        () => _ = CancelReverseControlAsync(snapshot.Mode, btTarget));
+                }
             }
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher is null || dispatcher.HasShutdownStarted) return;
@@ -2424,6 +2427,9 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         var startupToken = startupCancellation.Token;
         startupToken.ThrowIfCancellationRequested();
         var controlDeviceUdid = targetDeviceUdid ?? SelectedDevice?.Udid;
+        if (_connectingBluetoothDevice != null && !DeviceViewModel.UdidEquals(_connectingBluetoothDevice, controlDeviceUdid))
+            return;
+        ControlStatus.QuietConnection = QuietControlConnection && !fromReverseControl;
         ControlStatus.QuietAutomaticStartup = controlDeviceUdid is not null &&
             _mirroringControlStartup.Contains(controlDeviceUdid);
         var statusDeviceName = Devices.FirstOrDefault(device =>
@@ -2461,9 +2467,17 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             return;
         }
         startupToken.ThrowIfCancellationRequested();
+        if (_connectingBluetoothDevice != null &&
+            (!DeviceViewModel.UdidEquals(_connectingBluetoothDevice, controlDeviceUdid) ||
+             !string.Equals(savedBinding, GetBluetoothControlBinding(controlDeviceUdid), StringComparison.OrdinalIgnoreCase) ||
+             !CanEnableBluetoothControlFor(controlDeviceUdid)))
+        {
+            ControlStatus.Cancelled(ControlStatusMode.Bluetooth, statusDeviceName);
+            return;
+        }
         _bluetoothControlDeviceUdid = controlDeviceUdid;
         _reverseControlSetupActive = fromReverseControl && configurationOnly;
-        _bluetoothControlNoticePending = !fromReverseControl && _bluetoothNoticePolicy.ShouldShowForDevice(
+        _bluetoothControlNoticePending = ShowControlConfirmation && !fromReverseControl && _bluetoothNoticePolicy.ShouldShowForDevice(
             controlDeviceUdid);
         // The status window owns a five-second hand-off. Never allow a new
         // Bluetooth route to consume input before that hand-off completes.
@@ -3110,36 +3124,34 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
 
     internal async Task ToggleUsbControlAsync()
     {
-        if (!CanToggleUsbControl) return;
+        if (!CanToggleUsbControl || ProjectionManagesWirelessControl(SelectedDevice?.Udid)) return;
         if (_usbControlEnabled) await StopWiredControlByUserAsync(SelectedDevice?.Udid);
-        else if (_wirelessControlEnabled) await DisableWirelessControlAsync();
+        else if (_wirelessControlEnabled)
+            await CancelReverseControlAsync(ControlStatusMode.Wireless, SelectedDevice?.Udid);
         else if (CanEnableWirelessControlFor(SelectedDevice)) await EnableWirelessControlAsync();
         else await EnableUsbControlAsync();
     }
 
-    // Toolbar commands start a selected transport directly. Independent preview
-    // windows use the target-specific toggle methods below so their context
-    // menus can both enable and disable control from the tray.
+    // Transport-specific shortcuts and setup tools use these same start paths.
     internal Task StartBluetoothControlAsync(string? targetDeviceUdid = null) =>
         EnableBluetoothControlAsync(targetDeviceUdid);
 
-    internal Task CancelReverseControlAsync(ControlStatusMode mode, string? targetDeviceUdid = null) => mode switch
+    internal Task CancelReverseControlAsync(ControlStatusMode mode, string? targetDeviceUdid = null)
     {
-        ControlStatusMode.Bluetooth => DisableBluetoothControlAsync(),
-        ControlStatusMode.Wireless => DisableDeviceControlAsync(targetDeviceUdid, wireless: true),
-        _ => StopWiredControlByUserAsync(targetDeviceUdid ?? SelectedDevice?.Udid),
-    };
-
-    private Task StopWiredControlByUserAsync(string? target)
-    {
-        // A manual stop can precede the first poll that sees an active route.
-        // Consume this session's automatic attempt before asynchronous cleanup.
-        if (FindControl(target) is { WiredEnabled: true } or { Starting: true, RequestedWireless: false } &&
-            _sessions.Get(target) is { HasSession: true, IsStopping: false } state &&
-            SelectedMirroringAutoControlMode.Mode != ReverseControlMode.None)
-            state.AutoControlAttempted = true;
-        return DisableDeviceControlAsync(target, wireless: false);
+        var target = targetDeviceUdid ?? (mode == ControlStatusMode.Bluetooth ? _bluetoothControlDeviceUdid : SelectedDevice?.Udid);
+        UserStoppedControl(target);
+        if (mode == ControlStatusMode.Bluetooth)
+        {
+            if (_bluetoothControlDeviceUdid != null && target != null &&
+                !DeviceViewModel.UdidEquals(_bluetoothControlDeviceUdid, target)) return Task.CompletedTask;
+            ControlStatus.ResolvePrompt(new(ControlPromptAction.Cancel));
+            return DisableBluetoothControlAsync();
+        }
+        return DisableDeviceControlAsync(target, mode == ControlStatusMode.Wireless);
     }
+
+    private Task StopWiredControlByUserAsync(string? target) =>
+        CancelReverseControlAsync(ControlStatusMode.Usb, target);
 
     internal async Task ToggleWiredControlAsync(string? targetDeviceUdid = null)
     {
@@ -3152,7 +3164,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     {
         var target = targetDeviceUdid ?? SelectedDevice?.Udid;
         if (ProjectionManagesWirelessControl(target)) return;
-        if (FindControl(target)?.WirelessEnabled == true) await DisableDeviceControlAsync(target, true);
+        if (FindControl(target)?.WirelessEnabled == true) await CancelReverseControlAsync(ControlStatusMode.Wireless, target);
         else if (CanToggleMirroringControl(target, wireless: true)) await StartWirelessControlAsync(target);
     }
 
@@ -3229,11 +3241,14 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         }
         catch (Exception error)
         {
-            control.ControlStatus.Failed(ControlStatusMode.Wireless, device?.Name ?? "iPhone", LocalizationService.Get("ControlWirelessStartupFailed"), error.Message);
+            CheckControlFailure(control.DeviceUdid, error, bridge.LastErrorCode);
+            if (!cancellationToken.IsCancellationRequested)
+                control.ControlStatus.Failed(ControlStatusMode.Wireless, device?.Name ?? "iPhone", LocalizationService.Get("ControlWirelessStartupFailed"), error.Message);
             if (ReferenceEquals(control.WirelessBridge, bridge)) control.WirelessBridge = null;
             try { await bridge.DisposeAsync(); }
             catch (Exception cleanupError)
             {
+                BlockFallback(control.DeviceUdid);
                 DiagnosticLogger.ReverseControlError("wireless", "startup_cleanup_failed",
                     ("error", AppLog.Error(cleanupError)));
             }
@@ -3571,6 +3586,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                     ("error", AppLog.Error(cleanupError)));
             }
             if (cancellationToken.IsCancellationRequested) return;
+            CheckControlFailure(control.DeviceUdid, error, bridge.LastErrorCode);
             if (error is BridgeUserActionRequiredException { Code: "developer_mode_revealed" })
             {
                 SetDeveloperModeWaiting(control, device?.Name ?? "iPhone");
@@ -3614,10 +3630,12 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
 
     private async Task<bool> ConfirmReverseControlPrerequisitesAsync(DeviceControlSession control, bool wireless, CancellationToken cancellationToken)
     {
-        if (control.WiredFinalRetryInProgress || control.ControlStatus.QuietAutomaticStartup ||
+        if (cancellationToken.IsCancellationRequested) return false;
+        _controlRequests.TryGetValue(control.DeviceUdid, out var request);
+        if (!ShowControlConfirmation || request?.Confirmed == true ||
+            control.WiredFinalRetryInProgress || control.ControlStatus.QuietAutomaticStartup ||
             AutomationControlStartup.Contains(control.DeviceUdid) ||
             _mirroringControlStartup.Contains(control.DeviceUdid)) return true;
-        if (cancellationToken.IsCancellationRequested) return false;
         // Both transports share the bound physical device, even for an AirPlay mirror.
         var app = Application.Current as App;
         var key = string.IsNullOrWhiteSpace(control.AppleUdid) ? null : AppleDeviceIdentity.Key(control.AppleUdid);
@@ -3649,6 +3667,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             return false;
         }
 
+        if (request != null) request.Confirmed = true;
         DiagnosticLogger.ReverseControl(wireless ? "wireless" : "usb",
             "prerequisites_acknowledged");
         return true;
@@ -3982,6 +4001,11 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         Func<Task>? retryOperation = null, DeviceControlSession? control = null)
     {
         var status = control?.ControlStatus ?? ControlStatus;
+        if (status.DeferFailure && titleKey == "ReverseControlStartErrorTitle")
+        {
+            status.FailCurrent(detail ?? LocalizationService.Get("ControlOperationFailed"), technicalDetails);
+            return;
+        }
         var target = control?.DeviceUdid ?? SelectedDevice?.Udid;
         if (Interlocked.Exchange(ref _reverseControlErrorPromptInFlight, 1) != 0)
             return;
@@ -4427,7 +4451,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         // The model fallback can win the race with the status window's
         // DispatcherTimer. Close the window first so live input never starts
         // while the UI still shows the final countdown second.
-        ReverseControlStatusWindow.CloseActive();
+        ReverseControlStatusWindow.CloseForService(ControlStatus);
         AllowBluetoothControlInput();
         NotifyBluetoothControlStateChanged();
     }
@@ -8038,7 +8062,9 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         foreach (var preset in ResolutionPresets) preset.NotifyLanguageChanged();
         foreach (var profile in WirelessDisplayProfiles) profile.NotifyLanguageChanged();
         foreach (var backend in WirelessReceiverBackends) backend.NotifyLanguageChanged();
-        foreach (var mode in MirroringAutoControlModes) mode.NotifyLanguageChanged();
+        foreach (var mode in ControlMethods) mode.NotifyLanguageChanged();
+        OnPropertyChanged(nameof(ControlBackupOrder));
+        NotifyUnifiedControl();
         foreach (var mode in ControlInputModes) mode.NotifyLanguageChanged();
         foreach (var mode in UsbProjectionModes) mode.NotifyLanguageChanged();
         foreach (var preference in DecoderPreferences) preference.NotifyLanguageChanged();
@@ -9459,6 +9485,9 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
     private void OnPropertyChanged([CallerMemberName] string? name = null)
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        if (name is nameof(SelectedDevice) or nameof(CanToggleBluetoothControl) or nameof(CanToggleWiredControl)
+            or nameof(UsbControlStatus) or nameof(BluetoothControlStatus) or nameof(HasMirroringVideo))
+            NotifyUnifiedControl();
         if (name is nameof(SelectedName) or nameof(SelectedControlCapabilities))
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ClipboardTarget)));
         if (name is nameof(CanUseVisualPreviewTools) or nameof(IsVirtualCameraOutputRunning))

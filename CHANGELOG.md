@@ -7,6 +7,7 @@ All notable changes to Mirract, formerly iPhoneMirror, are documented here. The 
 
 ### Added
 
+- Start or stop control with one button. Choose the default connection, swap backup methods and manage connection prompts in Control settings. Existing automatic connection preferences are preserved.
 - Bind the left and right mouse buttons to separate tap positions in the preview. Each press sends one tap while the preview has focus and mouse look is locked with F2. Both buttons start unbound.
 - Keyboard mapping opens the profile library in the right sidebar. Create a profile in one click, import a layout, or switch profiles without opening the editor. Click or drag in the preview to save a guide. Assign a key in its row to turn it into a mapping. Clear a key with × to keep its label, style and gesture. Device coordinates survive rotation, and unbound swipe arrows remain visible after editing. A practice canvas appears when no mirror is available.
 - Click a key field to rebind it or its action name to change the gesture. Open **WASD, mouse and display** at the bottom of the editor for game controls, shortcuts and display options. WASD and mouse look retain their marker styles when disabled. Switching profiles pauses input.

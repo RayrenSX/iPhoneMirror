@@ -230,7 +230,11 @@ internal static partial class Program
             type.GetMethod("WindowProcedure", InteractionMembers)!.Invoke(preview, cursor);
             InteractionAssert(!(bool)cursor[4], "touch control must leave the resize cursor to Windows");
             if (absolute) preview.PrepareForBluetoothControl();
-            else preview.PrepareForUsbControl();
+            else
+            {
+                preview.PrepareForUsbControl();
+                if (!(bool)KeyboardField(preview, "_freezeFixedBounds")) preview.ToggleFixedWindow();
+            }
             Message(0x231);
             pointers.Clear(); keys.Clear();
             Message(0x201);
@@ -256,19 +260,25 @@ internal static partial class Program
                 }
             }
             KeyboardCall(preview, "ToggleFixedWindow");
-            InteractionAssert(!preview.AllowsControlInput &&
+            InteractionAssert(preview.AllowsControlInput == !absolute &&
                 pointers.Any(p => p.Kind == Controls.PreviewPointerKind.Reset) &&
                 keys.Any(k => k.Kind == Controls.PreviewKeyboardKind.Reset) &&
                 (byte)KeyboardField(preview, "_capturedMouseButtons") == 0,
-                "unfix must revoke input and release held touch/keyboard state");
-            InteractionAssert(Message(0x84, Point(x, y)) == 2,
-                "unfix must restore caption dragging while transport stays enabled");
+                "Unfix must release held inputs and pause only absolute Bluetooth.");
+            InteractionAssert(Message(0x84, Point(x, y)) == (absolute ? 2 : 1),
+                "Unfixed USB/Wi-Fi should admit touch, absolute Bluetooth should allow dragging.");
+            altHeld = true;
+            InteractionAssert(Message(0x84, Point(x, y)) == 2, "Alt must allow moving the unfixed preview.");
+            altHeld = false;
+            Message(0x84, Point(x, y));
             InteractionAssert(Message(0x84, Point(right, y)) == 11,
                 "unfix must restore edge resizing while transport stays enabled");
             pointers.Clear(); keys.Clear();
             foreach (var message in new[] { 0x200, 0x201, 0x202, 0x20a, 0x100, 0x101 }) Message(message);
-            InteractionAssert(pointers.Count == 0 && keys.Count == 0,
-                "unfixed touch window must stop forwarding mouse and keyboard input");
+            InteractionAssert(absolute ? pointers.Count == 0 && keys.Count == 0 :
+                pointers.Any(p => p.Kind == Controls.PreviewPointerKind.ButtonDown) &&
+                pointers.Any(p => p.Kind == Controls.PreviewPointerKind.ButtonUp),
+                "Unfixed USB/Wi-Fi lost fresh input or absolute Bluetooth continued forwarding.");
             KeyboardCall(preview, "ToggleFullScreen");
             Message(0x201);
             pointers.Clear(); keys.Clear();
@@ -284,7 +294,7 @@ internal static partial class Program
                 "fixing again must restore fresh touch input");
             enabled = false;
         }
-        Console.WriteLine("PASS unfix wired/wireless/absolute Bluetooth: drag/resize restored, held inputs reset, forwarding blocked, full-screen exit and refix resume correctly.");
+        Console.WriteLine("PASS unfix wired/wireless/absolute Bluetooth: drag/resize restored, held inputs reset, touch forwarding preserved, full-screen exit and refix resume correctly.");
     }
 
     private static void TestUnfixMappingAdmission(App app, bool absolute = false)
@@ -313,17 +323,21 @@ internal static partial class Program
         try
         {
             if (absolute) manager.PrepareBluetoothControlWindow(device.Udid);
-            else preview.PrepareForUsbControl();
+            else
+            {
+                preview.PrepareForUsbControl();
+                if (!(bool)KeyboardField(preview, "_freezeFixedBounds")) preview.ToggleFixedWindow();
+            }
             InteractionAssert((bool)KeyboardCall(main, "MappingFocusAllows")!, "fixed independent window must admit key mappings");
             KeyboardCall(preview, "ToggleFixedWindow");
-            InteractionAssert(!(bool)KeyboardCall(main, "MappingFocusAllows")!, "unfixed independent window must pause key mappings");
+            InteractionAssert((bool)KeyboardCall(main, "MappingFocusAllows")! == !absolute, "Unfix should pause mappings only for absolute Bluetooth.");
             KeyboardCall(preview, "ToggleFullScreen");
             InteractionAssert((bool)KeyboardCall(main, "MappingFocusAllows")!, "fullscreen must admit mappings on the control surface");
             KeyboardCall(preview, "ToggleFullScreen");
-            InteractionAssert(!(bool)KeyboardCall(main, "MappingFocusAllows")!, "leaving fullscreen must restore unfixed mapping pause");
+            InteractionAssert((bool)KeyboardCall(main, "MappingFocusAllows")! == !absolute, "Leaving fullscreen must restore the prior mapping policy.");
             KeyboardCall(preview, "ToggleFixedWindow");
             InteractionAssert((bool)KeyboardCall(main, "MappingFocusAllows")!, "refix must restore mapping admission");
-            Console.WriteLine("PASS unfix key mappings: paused while unfixed, restored on refix/fullscreen.");
+            Console.WriteLine("PASS unfix key mappings: unfixed touch remains active, absolute Bluetooth resumes on refix/fullscreen.");
         }
         finally
         {

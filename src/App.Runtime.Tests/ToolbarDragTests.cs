@@ -67,7 +67,7 @@ internal static partial class Program
                 var press = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 { RoutedEvent = Mouse.PreviewMouseDownEvent };
                 firstCard.RaiseEvent(press);
-                InteractionAssert(press.Handled && list.IsMouseCaptureWithin && list.SelectedItem is ToolbarRow { Id: "UsbControlButton" },
+                InteractionAssert(press.Handled && list.IsMouseCaptureWithin && list.SelectedItem is ToolbarRow { Id: "ReverseControlButton" },
                     "The routed press did not select the actual card and capture the row for dragging.");
                 editor.EndToolbarDrag(cancel: false);
                 var order = editor.Draft.Items.ToArray(); var origin = Center(first);
@@ -143,7 +143,7 @@ internal static partial class Program
                 }
                 finally { SetKeyboardField(render, "_focusCanClose", true); render.Close(); }
             }
-            Console.WriteLine("PASS simple toolbar: original theme background; no visual settings/arrows/scrolling; compact footer; drag threshold, insert both directions, mouse release, capture loss, Escape rollback, persistence and command identity; five languages/two themes at 150% with all six default tools visible.");
+            Console.WriteLine("PASS simple toolbar: original theme background; no visual settings/arrows/scrolling; compact footer; drag threshold, insert both directions, mouse release, capture loss, Escape rollback, persistence and command identity; five languages/two themes at 150% with all four default tools visible.");
             return 0;
         }
         finally { CloseWorkspaceTestWindow(main); app.Shutdown(); }

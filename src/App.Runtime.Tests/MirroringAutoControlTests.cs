@@ -140,17 +140,22 @@ internal static partial class Program
             state.ResetRuntimeObservations();
             InteractionAssert(new UpdateSettings().MirroringAutoControlMode == ReverseControlMode.None,
                 "Existing users must default to manual control.");
-            foreach (var option in vm.MirroringAutoControlModes)
+            InteractionAssert(vm.DefaultControlMethod.Mode == ReverseControlMode.Usb && !vm.AutoControlEnabled &&
+                vm.ControlFallback && vm.ShowControlConfirmation && !vm.QuietControlConnection, "Unexpected connection defaults.");
+            app.UpdateSettings.MirroringAutoControlMode = ReverseControlMode.Bluetooth;
+            InteractionAssert(vm.AutoControlEnabled && vm.DefaultControlMethod.Mode == ReverseControlMode.Bluetooth,
+                "The old automatic Bluetooth preference did not migrate.");
+            foreach (var option in vm.ControlMethods)
             {
                 app.IsUiPreviewMode = false;
-                try { vm.SelectedMirroringAutoControlMode = option; }
+                try { vm.DefaultControlMethod = option; }
                 finally { app.IsUiPreviewMode = true; }
                 InteractionAssert(store.Load().MirroringAutoControlMode == option.Mode &&
                     app.UpdateSettings.Clone().MirroringAutoControlMode == option.Mode,
                     "Control mode did not survive save/load/clone.");
             }
             app.UpdateSettings.MirroringAutoControlMode = (ReverseControlMode)999;
-            InteractionAssert(vm.SelectedMirroringAutoControlMode.Mode == ReverseControlMode.None,
+            InteractionAssert(!vm.AutoControlEnabled,
                 "Invalid saved mode did not fall back to manual.");
             app.UpdateSettings.MirroringAutoControlMode = ReverseControlMode.None;
             Observe(streaming);
@@ -291,6 +296,10 @@ internal static partial class Program
             app.IsUiPreviewMode = true;
             TestAutoControlLiveSelection(vm, app, state, sessions, controls, streaming, store, window, output);
             SaveWindowRender(window, Path.Combine(output, "mirroring-auto-control.png"));
+            vm.AutoControlEnabled = false;
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
+            SaveWindowRender(window, Path.Combine(output, "control-default.png"));
+            TestUnifiedControl(vm, app, state, sessions, bindings, controls, store);
             TestInputModeSelection(vm, app, store, bindings, controls, window, output);
             window.Close();
             Console.WriteLine("PASS auto control: persisted modes, manual default, invalid mode, streaming gate, exact target, once per session, stale handle and no Continue prompt.");
@@ -301,6 +310,150 @@ internal static partial class Program
             sessions.Remove(state.Udid);
             WaitReviewTask(vm.ShutdownAsync());
             app.Shutdown();
+        }
+    }
+
+    private static void TestUnifiedControl(MainViewModel vm, App app, DeviceCaptureState state,
+        DeviceSessionManager sessions, DeviceBindingManager bindings, Dictionary<string, DeviceControlSession> controls,
+        UpdateSettingsStore store)
+    {
+        var settings = app.UpdateSettings.Clone();
+        var originalSelection = vm.SelectedDevice;
+        var source = vm.Devices.Single(d => d.Udid == state.Udid);
+        var originalHandle = state.Handle!;
+        var profile = bindings.CreateProfileFromIdentity("Priority", DeviceIdentityType.Wired, source.Udid, null).Profile!;
+        bindings.Bind(profile.Id, DeviceIdentityType.Bluetooth, "priority-bt", "Priority", null, true);
+        var attempts = new List<ReverseControlMode>();
+        void CloseStatus()
+        {
+            foreach (var status in app.Windows.OfType<ReverseControlStatusWindow>().ToArray()) status.Close();
+        }
+        void Attempt(string id, ReverseControlMode mode)
+        {
+            InteractionAssert(id == source.Udid, "Fallback retargeted a different mirror.");
+            attempts.Add(mode);
+            var kind = mode switch { ReverseControlMode.Usb => ControlStatusMode.Usb,
+                ReverseControlMode.Wireless => ControlStatusMode.Wireless, _ => ControlStatusMode.Bluetooth };
+            var service = vm.GetControlStatus(kind, id);
+            service.Begin(kind, "Priority");
+            service.Failed(kind, "Priority", "fixture");
+        }
+        void Reset()
+        {
+            CloseStatus();
+            attempts.Clear();
+            controls.Clear();
+            state.HasMirroringVideo = true;
+            SetKeyboardField(vm, "_selectedDevice", source);
+            vm.ControlConnector = (id, mode) => { Attempt(id, mode); return Task.CompletedTask; };
+        }
+        void Verify(params ReverseControlMode[] expected) =>
+            InteractionAssert(attempts.SequenceEqual(expected), $"Priority mismatch: {string.Join(",", attempts)}");
+        try
+        {
+            Reset();
+            vm.AutoControlEnabled = false;
+            app.IsUiPreviewMode = false;
+            vm.DefaultControlMethod = vm.ControlMethods.Single(x => x.Mode == ReverseControlMode.Usb);
+            vm.ControlFallback = true;
+            vm.QuietControlConnection = true;
+            vm.ShowControlConfirmation = false;
+            WaitReviewTask(vm.ToggleControlAsync(source.Udid));
+            Verify(ReverseControlMode.Usb, ReverseControlMode.Wireless, ReverseControlMode.Bluetooth);
+            InteractionAssert(app.Windows.OfType<ReverseControlStatusWindow>().Count(w => w.IsVisible) == 1,
+                "Failed backups should leave just the final error.");
+            Reset();
+            vm.SwapBackupsCommand.Execute(null);
+            var saved = store.Load().Clone();
+            InteractionAssert(saved.ReverseBackupOrder && !saved.ShowControlConfirmation && saved.QuietControlConnection &&
+                saved.MirroringAutoControlMode == ReverseControlMode.None, "Saving priorities changed the auto-start choice.");
+            WaitReviewTask(vm.ToggleControlAsync(source.Udid));
+            Verify(ReverseControlMode.Usb, ReverseControlMode.Bluetooth, ReverseControlMode.Wireless);
+            Reset();
+            vm.ControlFallback = false;
+            WaitReviewTask(vm.ToggleControlAsync(source.Udid));
+            Verify(ReverseControlMode.Usb);
+            Reset();
+            vm.ControlFallback = true;
+            vm.DefaultControlMethod = vm.ControlMethods.Single(x => x.Mode == ReverseControlMode.Wireless);
+            vm.ControlConnector = (id, mode) =>
+            {
+                attempts.Add(mode);
+                var control = controls[id];
+                control.WirelessConnected = control.WirelessEnabled = true;
+                return Task.CompletedTask;
+            };
+            WaitReviewTask(vm.ToggleControlAsync(source.Udid));
+            Verify(ReverseControlMode.Wireless);
+            InteractionAssert(vm.ControlButtonText.Contains(Localization.LocalizationService.Get("ReverseControlTransportWireless")),
+                "Active transport missing from toolbar.");
+            WaitReviewTask(vm.ToggleControlAsync(source.Udid));
+            InteractionAssert(!vm.IsDeviceControlEnabled(source.Udid) && state.Handle == originalHandle && state.HasMirroringVideo,
+                "Stopping control must leave the mirror active.");
+            Reset();
+            vm.DefaultControlMethod = vm.ControlMethods.Single(x => x.Mode == ReverseControlMode.Usb);
+            var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            vm.ControlConnector = (id, mode) => { Attempt(id, mode); return pending.Task; };
+            var starting = vm.ToggleControlAsync(source.Udid);
+            WaitReviewTask(vm.ToggleControlAsync(source.Udid));
+            pending.SetResult();
+            WaitReviewTask(starting);
+            Verify(ReverseControlMode.Usb);
+            Reset();
+            vm.ControlConnector = (id, mode) =>
+            {
+                attempts.Add(mode);
+                vm.GetControlStatus(ControlStatusMode.Usb, id).WaitForDeveloperMode("Priority", "fixture");
+                return Task.CompletedTask;
+            };
+            WaitReviewTask(vm.ToggleControlAsync(source.Udid));
+            Verify(ReverseControlMode.Usb);
+            Reset();
+            vm.ControlConnector = (id, mode) =>
+            {
+                Attempt(id, mode);
+                KeyboardCall(vm, "CheckControlFailure", id, new InvalidOperationException(), "apple_device_not_trusted");
+                return Task.CompletedTask;
+            };
+            WaitReviewTask(vm.ToggleControlAsync(source.Udid));
+            Verify(ReverseControlMode.Usb);
+            Reset();
+            using var replacementHandle = new NativeSessionHandle(905, ownsHandle: false);
+            vm.ControlConnector = (id, mode) =>
+            {
+                Attempt(id, mode);
+                sessions.SetHandle(state, replacementHandle);
+                return Task.CompletedTask;
+            };
+            WaitReviewTask(vm.ToggleControlAsync(source.Udid));
+            Verify(ReverseControlMode.Usb);
+            sessions.SetHandle(state, originalHandle);
+            Reset();
+            vm.AutoControlEnabled = true;
+            var streaming = new NativeCaptureStatus { State = CaptureState.Streaming, Width = 720, Height = 1280 };
+            KeyboardCall(vm, "TryStartMirroringControl", state, streaming);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(90));
+            Verify(ReverseControlMode.Usb, ReverseControlMode.Wireless, ReverseControlMode.Bluetooth);
+            KeyboardCall(vm, "TryStartMirroringControl", state, streaming);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(60));
+            Verify(ReverseControlMode.Usb, ReverseControlMode.Wireless, ReverseControlMode.Bluetooth);
+            Reset();
+            state.AutoControlAttempted = false;
+            KeyboardCall(vm, "TryStartMirroringControl", state, streaming);
+            controls[state.Udid] = new DeviceControlSession(state.Udid) { WirelessEnabled = true, WirelessConnected = true };
+            WaitReviewTask(vm.ToggleControlAsync(state.Udid));
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(90));
+            Verify();
+            Console.WriteLine("PASS preferred control, fallback order, confirmation settings, quiet failure, cancel, manual stop and stale session.");
+        }
+        finally
+        {
+            vm.ControlConnector = null;
+            CloseStatus();
+            controls.Clear();
+            app.IsUiPreviewMode = true;
+            app.RestoreUpdateSettings(settings);
+            SetKeyboardField(vm, "_selectedDevice", originalSelection);
         }
     }
 
@@ -587,10 +740,11 @@ internal static partial class Program
         ((RadioButton)window.FindName("ControlSettingsTab")).IsChecked = true;
         window.UpdateLayout();
         var combo = FindVisualDescendants<ComboBox>(window).Single(box =>
-            System.Windows.Automation.AutomationProperties.GetAutomationId(box) == "MirroringAutoControlComboBox");
-        var option = vm.MirroringAutoControlModes.Single(item => item.Mode == ReverseControlMode.Usb);
+            System.Windows.Automation.AutomationProperties.GetAutomationId(box) == "DefaultControlMethodComboBox");
+        var option = vm.ControlMethods.Single(item => item.Mode == ReverseControlMode.Usb);
         void Observe() => KeyboardCall(vm, "TryStartMirroringControl", state, streaming);
-        combo.SelectedItem = vm.MirroringAutoControlModes[0];
+        vm.AutoControlEnabled = false;
+        combo.SelectedItem = vm.ControlMethods.Single(x => x.Mode == ReverseControlMode.Wireless);
         AdvanceDispatcher(TimeSpan.FromMilliseconds(30));
         state.ResetRuntimeObservations();
         Observe();
@@ -603,12 +757,14 @@ internal static partial class Program
         {
             combo.SelectedItem = option;
             AdvanceDispatcher(TimeSpan.FromMilliseconds(60));
-            InteractionAssert(vm.SelectedMirroringAutoControlMode.Mode == ReverseControlMode.None &&
-                ReferenceEquals(combo.SelectedItem, vm.MirroringAutoControlModes[0]) &&
+            InteractionAssert(vm.DefaultControlMethod.Mode == ReverseControlMode.Wireless &&
+                ReferenceEquals(combo.SelectedItem, vm.DefaultControlMethod) &&
                 vm.MirroringAutoControlStatus.Length > 0 && !controls.ContainsKey(state.Udid),
                 "A failed dropdown save must restore the visible choice, show its error and avoid starting control.");
             SetKeyboardField(app, "_settingsStore", store);
             combo.SelectedItem = option;
+            InteractionAssert(!vm.AutoControlEnabled && !controls.ContainsKey(state.Udid), "Choosing a default enabled automatic control.");
+            vm.AutoControlEnabled = true;
             AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
             InteractionAssert(store.Load().MirroringAutoControlMode == ReverseControlMode.Usb &&
                 ReferenceEquals(combo.SelectedItem, option) && vm.MirroringAutoControlStatus.Length == 0 &&
@@ -621,14 +777,15 @@ internal static partial class Program
                 "A failed automatic attempt restarted without a new preference selection.");
             controls.Clear();
             // Rapid choices must cancel old queued work, even if the final mode matches it again.
-            combo.SelectedItem = vm.MirroringAutoControlModes.Single(item => item.Mode == ReverseControlMode.Wireless);
+            combo.SelectedItem = vm.ControlMethods.Single(item => item.Mode == ReverseControlMode.Wireless);
             combo.SelectedItem = option;
-            combo.SelectedItem = vm.MirroringAutoControlModes[0];
+            vm.AutoControlEnabled = false;
             AdvanceDispatcher(TimeSpan.FromMilliseconds(60));
             InteractionAssert(controls.Count == 0, "A stale selected mode started after the user turned automatic control off.");
 
             var pending = (HashSet<string>)KeyboardField(vm, "_mirroringControlStartup");
             pending.Add(state.Udid);
+            vm.AutoControlEnabled = true;
             combo.SelectedItem = option;
             Observe();
             InteractionAssert(!state.AutoControlAttempted, "A temporarily busy device consumed its only automatic attempt.");

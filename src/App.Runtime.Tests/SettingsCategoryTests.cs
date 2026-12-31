@@ -491,11 +491,19 @@ internal static partial class Program
             foreach (var view in new Window[] { window, frameSettings })
             {
                 var modes = FindVisualDescendants<ComboBox>(view).Single(c =>
-                    AutomationProperties.GetAutomationId(c) == "MirroringAutoControlComboBox");
+                    AutomationProperties.GetAutomationId(c) == "DefaultControlMethodComboBox");
+                view.UpdateLayout();
+                var input = FindVisualDescendants<ListBox>(view).Single(list =>
+                    AutomationProperties.GetAutomationId(list) == "ControlInputModePicker");
+                InteractionAssert(input.TranslatePoint(default, view).Y < modes.TranslatePoint(default, view).Y,
+                    "The wired and wireless input picker must come first.");
+                foreach (var key in new[] { "ControlFallback", "ShowControlConfirmation", "AutoControlEnabled", "QuietControlConnection" })
+                    InteractionAssert(FindVisualDescendants<CheckBox>(view).Single(c =>
+                        AutomationProperties.GetAutomationId(c) == key).IsVisible, "Missing connection setting " + key);
                 modes.IsDropDownOpen = true;
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
                 var names = new HashSet<string>();
-                foreach (var option in vm.MirroringAutoControlModes)
+                foreach (var option in vm.ControlMethods)
                 {
                     var item = (ComboBoxItem)modes.ItemContainerGenerator.ContainerFromItem(option);
                     var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(item);

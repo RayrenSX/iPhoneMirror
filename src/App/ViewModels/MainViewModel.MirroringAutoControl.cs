@@ -4,7 +4,8 @@ using IPhoneMirror.App.Interop;
 using IPhoneMirror.App.Localization;
 using IPhoneMirror.App.Models;
 using IPhoneMirror.App.Services;
-using IPhoneMirror.App.Windows;
+using IPhoneMirror.App.Updater;
+using L = IPhoneMirror.App.Localization.LocalizationService;
 
 namespace IPhoneMirror.App.ViewModels;
 
@@ -32,45 +33,107 @@ internal sealed partial class MainViewModel
         private set => Set(ref _mirroringAutoControlStatus, value);
     }
 
-    public IReadOnlyList<MirroringControlModeOption> MirroringAutoControlModes { get; } =
+    public IReadOnlyList<MirroringControlModeOption> ControlMethods { get; } =
     [
-        new(ReverseControlMode.None, "MirroringAutoControlOff"),
-        new(ReverseControlMode.Automatic, "MirroringAutoControlAutomatic"),
-        new(ReverseControlMode.Bluetooth, "BluetoothControlLabel"),
         new(ReverseControlMode.Usb, "WiredControlLabel"),
         new(ReverseControlMode.Wireless, "WirelessControlLabel"),
+        new(ReverseControlMode.Bluetooth, "BluetoothControlLabel"),
+        new(ReverseControlMode.Automatic, "MirroringAutoControlAutomatic"),
     ];
 
-    public MirroringControlModeOption SelectedMirroringAutoControlMode
+    private static UpdateSettings? ControlSettings => (Application.Current as App)?.UpdateSettings;
+    private static ReverseControlMode SavedAutoMode => ControlSettings?.MirroringAutoControlMode is
+        ReverseControlMode.Usb or ReverseControlMode.Wireless or ReverseControlMode.Bluetooth or ReverseControlMode.Automatic
+        ? ControlSettings.MirroringAutoControlMode : ReverseControlMode.None;
+
+    public MirroringControlModeOption DefaultControlMethod
     {
-        get => MirroringAutoControlModes.FirstOrDefault(option => option.Mode ==
-            (Application.Current as App)?.UpdateSettings.MirroringAutoControlMode)
-            ?? MirroringAutoControlModes[0];
+        get => ControlMethods.FirstOrDefault(x => x.Mode == (ControlSettings?.PreferredControl ?? SavedAutoMode))
+               ?? ControlMethods[0];
         set
         {
-            if (value is null || Application.Current is not App app ||
-                !MirroringAutoControlModes.Contains(value)) return;
-            var previous = app.UpdateSettings.MirroringAutoControlMode;
-            if (previous == value.Mode) return;
-            app.UpdateSettings.MirroringAutoControlMode = value.Mode;
-            if (!app.SaveUpdateSettings())
+            if (value is null || !ControlMethods.Contains(value) || DefaultControlMethod == value) return;
+            SaveControlPreferences(settings =>
             {
-                app.UpdateSettings.MirroringAutoControlMode = previous;
-                MirroringAutoControlStatus = LocalizationService.Get("SetupSaveFailed");
-                OnPropertyChanged();
-                return;
-            }
-            MirroringAutoControlStatus = string.Empty;
-            ++_mirroringControlPreferenceGeneration;
-            OnPropertyChanged();
-            // A successful explicit choice also applies to an existing stream.
-            // Do not require reconnecting after a prior manual/off observation.
-            foreach (var state in _sessions.Values.ToArray())
+                settings.PreferredControl = value.Mode;
+                settings.ReverseBackupOrder = false;
+                if (AutoControlEnabled) settings.MirroringAutoControlMode = value.Mode;
+            }, apply: AutoControlEnabled);
+        }
+    }
+
+    public bool AutoControlEnabled
+    {
+        get => SavedAutoMode != ReverseControlMode.None;
+        set
+        {
+            if (value == AutoControlEnabled) return;
+            var preferred = DefaultControlMethod.Mode;
+            SaveControlPreferences(settings =>
             {
-                state.AutoControlAttempted = false;
-                if (state.AutoControlStreaming)
-                    TryStartMirroringControl(state, new NativeCaptureStatus { State = CaptureState.Streaming });
-            }
+                settings.PreferredControl = preferred;
+                settings.MirroringAutoControlMode = value ? preferred : ReverseControlMode.None;
+            }, apply: true);
+        }
+    }
+
+    public bool ControlFallback
+    {
+        get => ControlSettings?.ControlFallback ?? true;
+        set { if (ControlFallback != value) SaveControlPreferences(s => s.ControlFallback = value); }
+    }
+
+    public bool ShowControlConfirmation
+    {
+        get => ControlSettings?.ShowControlConfirmation ?? true;
+        set { if (ShowControlConfirmation != value) SaveControlPreferences(s => s.ShowControlConfirmation = value); }
+    }
+
+    public bool QuietControlConnection
+    {
+        get => ControlSettings?.QuietControlConnection ?? false;
+        set { if (QuietControlConnection != value) SaveControlPreferences(s => s.QuietControlConnection = value); }
+    }
+
+    public bool CanSwapBackups => ControlFallback && DefaultControlMethod.Mode != ReverseControlMode.Automatic;
+    public string ControlBackupOrder
+    {
+        get
+        {
+            if (DefaultControlMethod.Mode == ReverseControlMode.Automatic) return L.Get("ControlFollowBackup");
+            return string.Join(" → ", ControlOrder(DefaultControlMethod.Mode, true,
+                ControlSettings?.ReverseBackupOrder == true).Select(TransportLabel));
+        }
+    }
+    private RelayCommand? _swapBackupsCommand;
+    public RelayCommand SwapBackupsCommand => _swapBackupsCommand ??= new(() =>
+    {
+        if (CanSwapBackups) SaveControlPreferences(s => s.ReverseBackupOrder = !s.ReverseBackupOrder);
+    });
+
+    private void SaveControlPreferences(Action<UpdateSettings> change, bool apply = false)
+    {
+        if (Application.Current is not App app) return;
+        var settings = app.UpdateSettings;
+        var previous = (settings.PreferredControl, settings.MirroringAutoControlMode, settings.ReverseBackupOrder,
+            settings.ControlFallback, settings.ShowControlConfirmation, settings.QuietControlConnection);
+        change(settings);
+        var saved = app.SaveUpdateSettings();
+        if (!saved)
+            (settings.PreferredControl, settings.MirroringAutoControlMode, settings.ReverseBackupOrder,
+                settings.ControlFallback, settings.ShowControlConfirmation, settings.QuietControlConnection) = previous;
+        MirroringAutoControlStatus = saved ? "" : L.Get("SetupSaveFailed");
+        foreach (var name in new[] { nameof(DefaultControlMethod), nameof(AutoControlEnabled), nameof(ControlFallback),
+            nameof(ShowControlConfirmation), nameof(QuietControlConnection), nameof(ControlBackupOrder), nameof(CanSwapBackups) })
+            OnPropertyChanged(name);
+        NotifyUnifiedControl();
+        if (!saved || !apply) return;
+        ++_mirroringControlPreferenceGeneration;
+        foreach (var state in _sessions.Values)
+        {
+            state.AutoControlAttempted = false;
+            if (state.AutoControlStreaming)
+                TryStartMirroringControl(state, new NativeCaptureStatus { State = CaptureState.Streaming });
         }
     }
 
@@ -82,7 +145,8 @@ internal sealed partial class MainViewModel
         state.AutoControlStreaming = status.State == CaptureState.Streaming && !status.IsVideoFramePending;
         if (_disposed || state.AutoControlAttempted || state.IsStopping || !state.HasSession ||
             !state.AutoControlStreaming) return;
-        var selectedMode = SelectedMirroringAutoControlMode.Mode;
+        var selectedMode = SavedAutoMode;
+        if (selectedMode == ReverseControlMode.None || ProjectionManagesWirelessControl(state.Udid)) return;
         var mode = ResolveMirroringControlMode(selectedMode, state.Udid);
         if (mode == ReverseControlMode.None || SetupActive || !AutomationHumanAllowed(state.Udid)) return;
         if (HasActiveMirroringControl(state.Udid))
@@ -92,69 +156,42 @@ internal sealed partial class MainViewModel
             state.AutoControlAttempted = true;
             return;
         }
-        if (IsDeviceControlBusy(state.Udid) || _bluetoothControlEnabled || _bluetoothControlStarting ||
+        if (IsDeviceControlBusy(state.Udid) || _bluetoothControlStarting ||
             _bluetoothControlStopping || _mirroringControlStartup.Contains(state.Udid)) return;
         state.AutoControlAttempted = true;
         var handle = state.Handle!;
+        var version = state.ControlRequestVersion;
         var preferenceGeneration = _mirroringControlPreferenceGeneration;
         // Leave the capture polling/creation stack before starting control.
         Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
         {
-            if (!IsCurrentSession(state, handle) || preferenceGeneration != _mirroringControlPreferenceGeneration ||
-                SelectedMirroringAutoControlMode.Mode != selectedMode) return;
+            if (!IsCurrentSession(state, handle) || state.ControlRequestVersion != version || preferenceGeneration != _mirroringControlPreferenceGeneration ||
+                SavedAutoMode != selectedMode) return;
             // A discovery refresh or a pending frame may temporarily invalidate
             // the chosen route. No startup was attempted, so allow a later poll.
+            if (HasActiveMirroringControl(state.Udid)) return;
             if (!state.AutoControlStreaming || ResolveMirroringControlMode(selectedMode, state.Udid) != mode ||
                 SetupActive || !AutomationHumanAllowed(state.Udid) || IsDeviceControlBusy(state.Udid) ||
-                _bluetoothControlEnabled || _bluetoothControlStarting || _bluetoothControlStopping ||
+                _bluetoothControlStarting || _bluetoothControlStopping ||
                 _mirroringControlStartup.Contains(state.Udid))
             {
                 state.AutoControlAttempted = false;
                 return;
             }
-            _ = StartMirroringControlAsync(state.Udid, mode);
+            if (ProjectionManagesWirelessControl(state.Udid)) return;
+            _ = ConnectPreferredAsync(state, mode, automatic: true);
         }));
     }
 
     private ReverseControlMode ResolveMirroringControlMode(ReverseControlMode preference, string udid)
     {
-        if (preference != ReverseControlMode.Automatic) return preference;
         // USB AirPlay uses the wired source. The selected card can belong to a different stream.
         var device = Devices.FirstOrDefault(d => DeviceViewModel.UdidEquals(d.Udid, udid));
         if (device is null || device.IsMediaCast) return ReverseControlMode.None;
+        if (preference != ReverseControlMode.Automatic) return preference;
         return IsUsbMirroringDevice(device) ? ReverseControlMode.Usb : ReverseControlMode.Wireless;
     }
 
     private bool HasActiveMirroringControl(string udid) => FindControl(udid)?.Enabled == true ||
         (_bluetoothControlEnabled && DeviceViewModel.UdidEquals(_bluetoothControlDeviceUdid, udid));
-
-    private async Task StartMirroringControlAsync(string udid, ReverseControlMode mode)
-    {
-        if (_disposed || SetupActive || !AutomationHumanAllowed(udid) || IsDeviceControlBusy(udid) ||
-            _bluetoothControlEnabled || _bluetoothControlStarting || _bluetoothControlStopping ||
-            !_mirroringControlStartup.Add(udid)) return;
-        try
-        {
-            AddDiagnosticLog(AppLog.Event("mirroring_auto_control_start",
-                ("device", AppLog.Device(udid)), ("mode", mode)));
-            if (mode == ReverseControlMode.Bluetooth)
-            {
-                await StartBluetoothControlAsync(udid);
-            }
-            else if (mode == ReverseControlMode.Usb) await StartUsbControlAsync(udid);
-            else if (mode == ReverseControlMode.Wireless) await StartWirelessControlAsync(udid);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception error)
-        {
-            DiagnosticLogger.Exception("control", "mirroring_auto_control_failed", error);
-            AddUiLog(LocalizationService.Format("ReverseControlErrorBodyFormat", mode, error.Message));
-            var statusMode = mode == ReverseControlMode.Bluetooth ? ControlStatusMode.Bluetooth :
-                mode == ReverseControlMode.Wireless ? ControlStatusMode.Wireless : ControlStatusMode.Usb;
-            GetControlStatus(statusMode, udid).Failed(statusMode,
-                Devices.FirstOrDefault(device => DeviceViewModel.UdidEquals(device.Udid, udid))?.Name ?? "iPhone",
-                LocalizationService.Get("ControlOperationFailed"), error.Message);
-        }
-        finally { _mirroringControlStartup.Remove(udid); }
-    }
 }

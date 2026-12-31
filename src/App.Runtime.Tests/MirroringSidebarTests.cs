@@ -28,15 +28,14 @@ internal static partial class Program
             var scroll = (ScrollViewer)owner.FindName("MirroringActionsScrollViewer");
             var actions = (StackPanel)owner.FindName("MirroringActions");
             var buttons = actions.Children.OfType<Button>().ToArray();
-            var ids = new[] { "SidebarWirelessControlButton", "SidebarUsbControlButton", "SidebarBluetoothControlButton", "SidebarQuickMediaOutputButton",
+            var ids = new[] { "SidebarReverseControlButton", "SidebarQuickMediaOutputButton",
                 "SidebarQuickImageSettingsButton", "SidebarQuickPreviewWindowButton", "SidebarQuickScreenshotButton", "SidebarCopyScreenTextButton",
                 "SidebarQuickRefreshButton", "SidebarSendPreviewFilesButton", "SidebarQuickFullScreenButton" };
             InteractionAssert(buttons.Length == ids.Length && buttons.Select(AutomationProperties.GetAutomationId).SequenceEqual(ids),
-                "The Mirroring page must expose all eleven actions once, including copy screen text and send files.");
+                "The Mirroring page must expose all nine actions once, including copy screen text and send files.");
             var expectedBindings = new Dictionary<string, string>
             {
-                ["SidebarWirelessControlButton"] = "CanToggleWirelessControl", ["SidebarUsbControlButton"] = "CanToggleWiredControl",
-                ["SidebarBluetoothControlButton"] = "CanToggleBluetoothControl", ["SidebarQuickMediaOutputButton"] = "CanOpenPreviewMediaOutput",
+                ["SidebarReverseControlButton"] = "CanToggleControl", ["SidebarQuickMediaOutputButton"] = "CanOpenPreviewMediaOutput",
                 ["SidebarQuickImageSettingsButton"] = "HasMirroringVideo",
                 ["SidebarQuickPreviewWindowButton"] = "CanTogglePreviewWindow", ["SidebarQuickScreenshotButton"] = "CanUseVisualPreviewTools",
                 ["SidebarCopyScreenTextButton"] = "CanUseVisualPreviewTools", ["SidebarSendPreviewFilesButton"] = "CanUseVisualPreviewTools",
@@ -80,18 +79,18 @@ internal static partial class Program
             var sessions = (DeviceSessionManager)KeyboardField(vm, "_sessions");
             using var handle = new NativeSessionHandle(814, ownsHandle: false);
             var capture = new DeviceCaptureState { Udid = device.Udid, Handle = handle };
-            var gatedIds = new[] { "WirelessControlButton", "UsbControlButton", "QuickImageSettingsButton" };
+            var gatedIds = new[] { "ReverseControlButton", "QuickImageSettingsButton" };
             var gated = topActions.Children.OfType<Button>().Where(button => gatedIds.Contains(AutomationProperties.GetAutomationId(button)))
                 .Concat(buttons.Where(button => gatedIds.Any(id => AutomationProperties.GetAutomationId(button) == "Sidebar" + id))).ToArray();
             void VerifyActions(bool enabled)
             {
                 DrainDispatcher();
-                InteractionAssert(gated.Length == 6 && gated.All(button => button.IsEnabled == enabled),
+                InteractionAssert(gated.Length == 4 && gated.All(button => button.IsEnabled == enabled),
                     "Both entry points must reflect the current source's video readiness.");
             }
             ((RadioButton)owner.FindName("ApplicationSettingsTab")).IsChecked = true;
             VerifyActions(false);
-            buttons[4].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            buttons[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             InteractionAssert(((RadioButton)owner.FindName("ApplicationSettingsTab")).IsChecked == true,
                 "An unavailable picture shortcut changed the settings page.");
             sessions.Set(capture);
@@ -104,7 +103,7 @@ internal static partial class Program
                 VerifyActions(false);
                 KeyboardCall(vm, "ObserveMirroringVideo", capture, new NativeCaptureStatus { State = CaptureState.Streaming, Width = 1170, Height = 2532 });
                 VerifyActions(true);
-                buttons[4].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                buttons[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 InteractionAssert(((RadioButton)owner.FindName("ProjectionSettingsTab")).IsChecked == true,
                     "The sidebar picture shortcut must open the projection settings for a live preview.");
                 capture.IsStopping = true;
@@ -158,7 +157,7 @@ internal static partial class Program
                     }
                 }
             }
-            Console.WriteLine("PASS: all eleven sidebar actions, preserved commands/enabled bindings, six languages, both themes, narrow/short layouts and scroll reachability.");
+            Console.WriteLine("PASS: all nine sidebar actions, preserved commands/enabled bindings, six languages, both themes, narrow/short layouts and scroll reachability.");
             return 0;
         }
         finally { CloseWorkspaceTestWindow(owner); app.Shutdown(); }
