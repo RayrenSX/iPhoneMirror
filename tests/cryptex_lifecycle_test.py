@@ -130,8 +130,7 @@ class CryptexLifecycleTests(unittest.IsolatedAsyncioTestCase):
         assets = SimpleNamespace(build_identity=identity, nonce_domain=4, image=b'image',
             trustcache=b'trust', info=b'info', volumehash=b'hash',
             cryptex1_properties={'Cryptex1,NonceDomain': XpcUInt64Type(4)})
-        self.enterContext(patch.object(ddi, 'fetch_cryptex_bundle', AsyncMock(return_value=Path('mock'))))
-        self.enterContext(patch('pymobiledevice3.services.cryptexd.load_cryptex1_assets', return_value=assets))
+        self.enterContext(patch.object(ddi, 'fetch_cryptex_assets', AsyncMock(return_value=assets)))
 
         async def ticket(payload, keys):
             request = plistlib.loads(payload)
@@ -284,7 +283,7 @@ class CryptexLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_existing_image_does_not_fetch_sign_or_install(self):
         self.installed = True
-        fetch = self.enterContext(patch.object(ddi, 'fetch_cryptex_bundle', AsyncMock()))
+        fetch = self.enterContext(patch.object(ddi, 'fetch_cryptex_assets', AsyncMock()))
         self.assertEqual(await ddi.prepare_cryptex_ddi(self.rsd), 'test-ddi')
         fetch.assert_not_awaited()
         self.assertEqual(len(self.connections), 1)

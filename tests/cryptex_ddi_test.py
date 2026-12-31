@@ -29,12 +29,47 @@ class BundleTests(unittest.IsolatedAsyncioTestCase):
         payloads = {name: name.encode() for name in ddi.CRYPTEX_PAYLOAD_PATHS.values()}
         manifest = {'ProductBuildVersion': ddi.CRYPTEX_DDI_BUILD, 'BuildIdentities': [{
             'Info': {'Variant': 'iOS Customer Developer Disk Image Cryptex'},
+            'Cryptex1,UseProductClass': True,
+            'Cryptex1,SubType': 2,
+            'Cryptex1,NonceDomain': 4,
+            'Cryptex1,Version': '2.0',
+            'Cryptex1,PreauthorizationVersion': '1.0',
             'Manifest': {key: {'Info': {'Path': name}, 'Digest': hashlib.sha384(payloads[name]).digest()}
                          for key, name in ddi.CRYPTEX_PAYLOAD_PATHS.items()},
         }]}
         payloads['BuildManifest.plist'] = plistlib.dumps(manifest)
         hashes = {name: (len(data), hashlib.sha256(data).hexdigest()) for name, data in payloads.items()}
         return payloads, hashes
+
+    async def test_bridge_pin_can_differ_from_sdk_without_warning_or_payload_changes(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            payloads, hashes = self.fixture(root)
+            for name, data in payloads.items():
+                (root / name).write_bytes(data)
+            with patch.object(cryptexd, 'LATEST_DDI_BUILD_ID', ddi.CRYPTEX_DDI_BUILD):
+                expected = cryptexd.load_cryptex1_assets(root)
+            with patch.object(ddi, 'bundled_cryptex_directory', return_value=root), \
+                 patch.object(ddi, 'CRYPTEX_DDI_FILES', hashes), \
+                 patch.object(cryptexd, 'LATEST_DDI_BUILD_ID', 'older-sdk-build'), \
+                 self.assertNoLogs(cryptexd.logger, level='WARNING'):
+                actual = await ddi.fetch_cryptex_assets()
+                self.assertEqual(cryptexd.LATEST_DDI_BUILD_ID, 'older-sdk-build')
+            self.assertEqual(actual, expected)
+            for key in ('Cryptex1,SubType', 'Cryptex1,NonceDomain'):
+                self.assertIsInstance(actual.cryptex1_properties[key], cryptexd.XpcUInt64Type)
+
+    def test_matching_hashes_cannot_override_wrong_manifest_build(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch.object(ddi, 'CRYPTEX_DDI_BUILD', 'other-build'):
+                payloads, hashes = self.fixture(root)
+            for name, data in payloads.items():
+                (root / name).write_bytes(data)
+            with patch.object(ddi, 'CRYPTEX_DDI_FILES', hashes), \
+                 self.assertRaises(ddi.BridgePrerequisiteError) as caught:
+                ddi.load_verified_cryptex_assets(root)
+            self.assertEqual(caught.exception.code, 'developer_image_bundle_invalid')
 
     async def test_bundled_cryptex_is_verified_and_used_without_network_or_writable_cache(self):
         with TemporaryDirectory() as temp:
@@ -46,7 +81,7 @@ class BundleTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(ddi, 'CRYPTEX_DDI_FILES', hashes), \
                  patch.object(ddi.httpx, 'AsyncClient') as network, \
                  patch.object(ddi.Path, 'mkdir') as mkdir:
-                self.assertEqual(await ddi.fetch_cryptex_bundle(), root)
+                self.assertEqual((await ddi.fetch_cryptex_assets()).image, payloads['Image.dmg'])
                 network.assert_not_called()
                 mkdir.assert_not_called()
 
@@ -65,9 +100,11 @@ class BundleTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(ddi.httpx, 'AsyncClient', side_effect=lambda **kw:
                      real_client(transport=httpx.MockTransport(lambda request: httpx.Response(
                          200, content=payloads[request.url.path.rsplit('/', 1)[-1]])), **kw)):
-                actual = await ddi.fetch_cryptex_bundle()
-                self.assertNotEqual(actual, root)
-                ddi.validate_cryptex_bundle(actual)
+                actual = await ddi.fetch_cryptex_assets()
+                self.assertEqual(actual.image, payloads['Image.dmg'])
+                self.assertEqual((root / 'Image.dmg').read_bytes(), b'bad')
+                cache = Path(temp) / 'iPhoneMirror/DDI/Cryptex1' / ddi.CRYPTEX_DDI_REVISION
+                self.assertEqual(ddi.load_verified_cryptex_assets(cache), actual)
 
     async def test_download_validates_all_assets_and_reuses_verified_cache(self):
         with TemporaryDirectory() as temp:
@@ -81,13 +118,14 @@ class BundleTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(ddi, 'CRYPTEX_DDI_FILES', hashes), \
                  patch.object(ddi.httpx, 'AsyncClient', side_effect=lambda **kw:
                               real_client(transport=httpx.MockTransport(handler), **kw)):
-                root = await ddi.fetch_cryptex_bundle()
-                self.assertEqual(await ddi.fetch_cryptex_bundle(), root)
+                root = Path(temp) / 'iPhoneMirror/DDI/Cryptex1' / ddi.CRYPTEX_DDI_REVISION
+                assets = await ddi.fetch_cryptex_assets()
+                self.assertEqual(await ddi.fetch_cryptex_assets(), assets)
                 self.assertEqual(len(requests), 5)
                 self.assertTrue(all(ddi.CRYPTEX_DDI_REVISION in url for url in requests))
                 # A damaged cache entry is downloaded again, not trusted by size.
                 (root / 'Image.dmg').write_bytes(b'x' * len(payloads['Image.dmg']))
-                await ddi.fetch_cryptex_bundle()
+                await ddi.fetch_cryptex_assets()
                 self.assertEqual(len(requests), 6)
                 self.assertFalse(list(root.glob('*.part')))
 
@@ -100,7 +138,7 @@ class BundleTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(ddi.httpx, 'AsyncClient', side_effect=lambda **kw:
                               real_client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=b'bad')), **kw)):
                 with self.assertRaises(ddi.BridgePrerequisiteError) as raised:
-                    await ddi.fetch_cryptex_bundle()
+                    await ddi.fetch_cryptex_assets()
                 self.assertEqual(raised.exception.code, 'developer_image_download_failed')
             root = Path(temp) / 'iPhoneMirror' / 'DDI' / 'Cryptex1' / ddi.CRYPTEX_DDI_REVISION
             self.assertFalse(list(root.iterdir()))
@@ -121,8 +159,10 @@ class BundleTests(unittest.IsolatedAsyncioTestCase):
                  patch.object(ddi, 'CRYPTEX_DDI_FILES', hashes), \
                  patch.object(ddi.httpx, 'AsyncClient', side_effect=lambda **kw:
                               real_client(transport=httpx.MockTransport(handler), **kw)):
-                root = await ddi.fetch_cryptex_bundle()
-                ddi.validate_cryptex_bundle(root)
+                assets = await ddi.fetch_cryptex_assets()
+                self.assertEqual(assets.image, payloads['Image.dmg'])
+                root = Path(temp) / 'iPhoneMirror/DDI/Cryptex1' / ddi.CRYPTEX_DDI_REVISION
+                self.assertEqual(ddi.load_verified_cryptex_assets(root), assets)
                 self.assertEqual(len(requests), 10)
                 self.assertFalse(list(root.glob('*.part')))
 
@@ -145,8 +185,10 @@ class BundleTests(unittest.IsolatedAsyncioTestCase):
                      patch.object(ddi, 'CRYPTEX_DDI_FILES', hashes), \
                      patch.object(ddi.httpx, 'AsyncClient', side_effect=lambda **kw:
                         real_client(transport=httpx.MockTransport(handler), **kw)):
-                    root = await ddi.fetch_cryptex_bundle()
-                    ddi.validate_cryptex_bundle(root)
+                    assets = await ddi.fetch_cryptex_assets()
+                    self.assertEqual(assets.image, payloads['Image.dmg'])
+                    root = Path(temp) / 'iPhoneMirror/DDI/Cryptex1' / ddi.CRYPTEX_DDI_REVISION
+                    self.assertEqual(ddi.load_verified_cryptex_assets(root), assets)
                 self.assertEqual(len(requests), 10)
                 self.assertFalse(list(root.glob('*.part')))
 
@@ -163,7 +205,7 @@ class BundleTests(unittest.IsolatedAsyncioTestCase):
                 (root / name).write_bytes(data)
             with patch.object(ddi, 'CRYPTEX_DDI_FILES', hashes):
                 with self.assertRaises(ddi.BridgePrerequisiteError):
-                    ddi.validate_cryptex_bundle(root)
+                    ddi.load_verified_cryptex_assets(root)
 
     async def test_cancelled_download_removes_partial_without_publishing(self):
         entered = asyncio.Event()
@@ -178,7 +220,7 @@ class BundleTests(unittest.IsolatedAsyncioTestCase):
              patch.object(ddi, 'CRYPTEX_DDI_FILES', hashes), \
              patch.object(ddi.httpx, 'AsyncClient', side_effect=lambda **kw:
                 real_client(transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=SlowBody())), **kw)):
-            task = asyncio.create_task(ddi.fetch_cryptex_bundle())
+            task = asyncio.create_task(ddi.fetch_cryptex_assets())
             await entered.wait()
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
@@ -199,7 +241,7 @@ class BundleTests(unittest.IsolatedAsyncioTestCase):
                 real_client(transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=SlowBody())), **kw)), \
              patch.object(ddi.asyncio, 'timeout', side_effect=lambda seconds: timeout(.015 if seconds == 90 else seconds)):
             with self.assertRaises(ddi.BridgePrerequisiteError) as raised:
-                await ddi.fetch_cryptex_bundle()
+                await ddi.fetch_cryptex_assets()
             self.assertEqual(raised.exception.code, 'developer_image_download_timeout')
             root = Path(temp) / 'iPhoneMirror/DDI/Cryptex1' / ddi.CRYPTEX_DDI_REVISION
             self.assertEqual(list(root.iterdir()), [])
@@ -213,10 +255,9 @@ class InstallTests(unittest.IsolatedAsyncioTestCase):
             cryptex_nonce=AsyncMock(return_value=b'nonce'), install=AsyncMock())
         stack.enter_context(patch.object(cryptexd, 'CryptexdService', Mock(
             return_value=service, SERVICE_NAME=cryptexd.CryptexdService.SERVICE_NAME)))
-        fetch = stack.enter_context(patch.object(ddi, 'fetch_cryptex_bundle', AsyncMock(return_value=Path('verified'))))
         assets = SimpleNamespace(build_identity={'identity': True}, nonce_domain=4,
             image=b'image', trustcache=b'trust', info=b'info', volumehash=b'hash', cryptex1_properties={'uint64': True})
-        stack.enter_context(patch.object(cryptexd, 'load_cryptex1_assets', Mock(return_value=assets)))
+        fetch = stack.enter_context(patch.object(ddi, 'fetch_cryptex_assets', AsyncMock(return_value=assets)))
         request = SimpleNamespace(_request={'request': True}, add_cryptex1_tags=Mock())
         stack.enter_context(patch.object(ddi, 'TSSRequest', Mock(return_value=request)))
         ticket = stack.enter_context(patch.object(ddi, 'request_ticket', AsyncMock(return_value=b'apple-ticket')))

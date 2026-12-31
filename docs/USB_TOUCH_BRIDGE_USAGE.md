@@ -90,7 +90,8 @@ USB 模式要求 iPhone 通过数据线连接、已解锁并信任此电脑。
 
 当前源码对 iOS 27 使用 Cryptex DDI 准备流程：通过目标手机的可信 USB 连接建立
 CoreDevice/RSD 隧道，读取随包或缓存镜像，必要时从固定的上游提交下载 Cryptex 镜像，校验大小、SHA-256、
-manifest 构建号和 payload digest，再请求 Apple 个性化签名并安装。安装完成后关闭
+manifest 构建号和 payload digest，再请求 Apple 个性化签名并安装。桥接器按项目固定的构建号
+校验 Cryptex，直接用校验过的文件内容生成安装参数。pymobiledevice3 的默认下载版本不参与判断。安装完成后关闭
 准备隧道，重新建立控制会话，使 HID 服务列表刷新。已经安装的 Cryptex DDI 会保留；
 缺少真实触控 surface 时仍会报错，不会仅凭安装成功报告反控可用。
 

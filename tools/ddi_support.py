@@ -27,7 +27,9 @@ from pymobiledevice3.exceptions import (
     PasswordRequiredError, DeviceNotFoundError, ConnectionFailedToUsbmuxdError,
     ConnectionTerminatedError, MuxException, InvalidServiceError,
 )
+from pymobiledevice3.remote.xpc_message import XpcUInt64Type
 from pymobiledevice3.restore.tss import TSSRequest, TSS_CONTROLLER_ACTION_URL
+from pymobiledevice3.services.cryptexd import Cryptex1Assets
 from pymobiledevice3.services.mobile_image_mounter import PersonalizedImageMounter as UpstreamMounter
 
 log = logging.getLogger('iphoneMirror.ddi')
@@ -324,13 +326,20 @@ async def _cryptex_operation(operation, timeout, error_code):
         raise BridgePrerequisiteError(error_code, 'Cryptex DDI device operation timed out.') from error
 
 
-def validate_cryptex_bundle(root: Path) -> None:
+def load_verified_cryptex_assets(root: Path) -> Cryptex1Assets:
+    """Build SDK assets from the exact bytes verified against the bridge pin.
+
+    The SDK directory loader rereads the files and compares the manifest with
+    its own download default, which can lag the bundled DDI.
+    """
     try:
+        files = {}
         for name, (size, digest) in CRYPTEX_DDI_FILES.items():
             data = (root / name).read_bytes()
             if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError('Cryptex DDI size/hash mismatch')
-        manifest = plistlib.loads((root / 'BuildManifest.plist').read_bytes())
+            files[name] = data
+        manifest = plistlib.loads(files['BuildManifest.plist'])
         if manifest.get('ProductBuildVersion') != CRYPTEX_DDI_BUILD:
             raise ValueError('Cryptex DDI build mismatch')
         identity = next(item for item in manifest['BuildIdentities']
@@ -338,8 +347,24 @@ def validate_cryptex_bundle(root: Path) -> None:
         for key, name in CRYPTEX_PAYLOAD_PATHS.items():
             entry = identity['Manifest'][key]
             if entry['Info']['Path'] != name or \
-                    hashlib.sha384((root / name).read_bytes()).digest() != entry['Digest']:
+                    hashlib.sha384(files[name]).digest() != entry['Digest']:
                 raise ValueError('Cryptex payload path/digest mismatch')
+        # cryptexd requires unsigned XPC integers for these two properties.
+        return Cryptex1Assets(
+            image=files[CRYPTEX_PAYLOAD_PATHS['Cryptex1,GenericDmg']],
+            trustcache=files[CRYPTEX_PAYLOAD_PATHS['Cryptex1,GenericTrustCache']],
+            info=files[CRYPTEX_PAYLOAD_PATHS['Cryptex1,CryptexInfoPlist']],
+            volumehash=files[CRYPTEX_PAYLOAD_PATHS['Cryptex1,GenericVolume']],
+            build_identity=identity,
+            cryptex1_properties={
+                'Cryptex1,UseProductClass': identity['Cryptex1,UseProductClass'],
+                'MountedCryptex': False,
+                'Cryptex1,SubType': XpcUInt64Type(identity['Cryptex1,SubType']),
+                'Cryptex1,NonceDomain': XpcUInt64Type(identity['Cryptex1,NonceDomain']),
+                'Cryptex1,Version': identity['Cryptex1,Version'],
+                'Cryptex1,PreauthVersion': identity['Cryptex1,PreauthorizationVersion'],
+            },
+        )
     except (OSError, KeyError, ValueError, TypeError, AttributeError, StopIteration,
             plistlib.InvalidFileException, ExpatError) as error:
         raise BridgePrerequisiteError('developer_image_bundle_invalid',
@@ -351,12 +376,11 @@ def bundled_cryptex_directory() -> Path:
     return base / 'ddi' / 'Xcode_iOS_DDI_Cryptex'
 
 
-async def fetch_cryptex_bundle() -> Path:
+async def fetch_cryptex_assets() -> Cryptex1Assets:
     bundled = bundled_cryptex_directory()
     if bundled.is_dir():
         try:
-            validate_cryptex_bundle(bundled)
-            return bundled
+            return load_verified_cryptex_assets(bundled)
         except BridgePrerequisiteError:
             log.warning('Bundled Cryptex DDI failed validation; using verified cache/download.')
     root = Path(os.environ.get('LOCALAPPDATA') or tempfile.gettempdir()) / \
@@ -409,8 +433,7 @@ async def fetch_cryptex_bundle() -> Path:
     except (httpx.HTTPError, OSError, ValueError) as error:
         raise BridgePrerequisiteError('developer_image_download_failed',
                                       f'Cryptex DDI download failed ({type(error).__name__}).') from error
-    validate_cryptex_bundle(root)
-    return root
+    return load_verified_cryptex_assets(root)
 
 
 async def prepare_cryptex_ddi(rsd, report_status=None) -> str:
@@ -419,7 +442,7 @@ async def prepare_cryptex_ddi(rsd, report_status=None) -> str:
     The device verifies Apple's ticket. Never roll a nonce or uninstall an
     existing DDI. HID readiness is checked on a fresh RSD by the caller.
     """
-    from pymobiledevice3.services.cryptexd import CryptexdService, DDI_CRYPTEX_IDENTIFIER, load_cryptex1_assets
+    from pymobiledevice3.services.cryptexd import CryptexdService, DDI_CRYPTEX_IDENTIFIER
     if CryptexdService.SERVICE_NAME not in (rsd.peer_info or {}).get('Services', {}):
         raise BridgePrerequisiteError('developer_image_service_unavailable',
                                       'The device did not advertise the Cryptex DDI service.')
@@ -440,8 +463,7 @@ async def prepare_cryptex_ddi(rsd, report_status=None) -> str:
         if existing:
             return existing[0].version
         await phase('downloading_developer_image')
-        root = await fetch_cryptex_bundle()
-        assets = load_cryptex1_assets(root)
+        assets = await fetch_cryptex_assets()
         await phase('personalizing_developer_image')
         request = TSSRequest()
         identifiers = await _cryptex_operation(service.read_personalization_identifiers(),
