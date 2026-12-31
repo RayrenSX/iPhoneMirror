@@ -2079,7 +2079,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         OpenDriverManagerCommand = new RelayCommand(() => OpenDriverManager());
         StartBluetoothControlCommand = new RelayCommand(() => _ = EnableBluetoothControlAsync(),
             () => CanStartBluetoothControl);
-        StopBluetoothControlCommand = new RelayCommand(() => _ = StopBluetoothControlAsync(),
+        StopBluetoothControlCommand = new RelayCommand(() => _ = CancelReverseControlAsync(ControlStatusMode.Bluetooth),
             () => CanStopBluetoothControl);
         ToggleBluetoothControlCommand = new RelayCommand(
             () => _ = ToggleBluetoothControlAsync(), () => CanToggleBluetoothControl);
@@ -2121,10 +2121,13 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                     (!_bluetoothControl.IsAdvertising ||
                      _bluetoothControl.HasTransportFailure))
                 {
-                    ShowReverseControlError(LocalizationService.Get("ReverseControlTransportBluetooth"),
-                        LocalizationService.Get("ReverseControlBluetoothFailureAdvice"),
-                        technicalDetails: _bluetoothControl.Error);
-                    _ = DisableBluetoothControlAsync();
+                    _ = HandleBluetoothFailureAsync(_bluetoothControl.Error);
+                }
+                else if (connectionChanged && !connected && _bluetoothControlEnabled &&
+                    _bluetoothControlDeviceUdid is { } lostTarget &&
+                    _sessions.Get(lostTarget)?.ControlRecovery?.Active == ReverseControlMode.Bluetooth)
+                {
+                    _ = WaitForBluetoothReconnectAsync(lostTarget, ++_bluetoothDisconnectVersion);
                 }
                 if (_bluetoothControlEnabled)
                 {
@@ -2475,6 +2478,8 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             ControlStatus.Cancelled(ControlStatusMode.Bluetooth, statusDeviceName);
             return;
         }
+        if (!_controlRequests.ContainsKey(controlDeviceUdid) && _sessions.Get(controlDeviceUdid) is { } mirror)
+            mirror.ControlRecovery = null;
         _bluetoothControlDeviceUdid = controlDeviceUdid;
         _reverseControlSetupActive = fromReverseControl && configurationOnly;
         _bluetoothControlNoticePending = ShowControlConfirmation && !fromReverseControl && _bluetoothNoticePolicy.ShouldShowForDevice(
@@ -3051,6 +3056,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                 return;
             }
             _bluetoothControlCalibrated = true;
+            _pendingAutoBluetooth = null;
             RememberBluetoothHidReportMap();
             NotifyBluetoothControlStateChanged();
             AddUiLog(LocalizationService.Get("BluetoothControlConnected"));
@@ -3370,6 +3376,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             try { await oldBridge.DisposeAsync(); }
             catch (Exception error)
             {
+                BlockFallback(control.DeviceUdid);
                 DiagnosticLogger.ReverseControlError("wireless", "old_bridge_cleanup_failed",
                     ("error", AppLog.Error(error)));
             }
@@ -3430,8 +3437,9 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             {
                 if (ReferenceEquals(control.WirelessBridge, bridge)) control.WirelessBridge = null;
                 try { await bridge.DisposeAsync(); }
-                catch { /* A failed bridge must not prevent the next attempt. */ }
+                catch { BlockFallback(control.DeviceUdid); }
                 if (cancellationToken.IsCancellationRequested) return;
+                CheckControlFailure(control.DeviceUdid, error, bridge.LastErrorCode);
                 DiagnosticLogger.ReverseControlError("wireless", "recovery_failed",
                     ("device", AppLog.Device(deviceUdid)), ("attempt", attempt),
                     ("error", AppLog.Error(error)));
@@ -3447,6 +3455,12 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                     control.Status = LocalizationService.Format(
                         "ReverseControlWirelessFailedFormat",
                         GetUsbControlFailureMessage(error, bridge, wireless: true));
+                    if (lockdownGateHeld)
+                    {
+                        _lockdownHandshakeGate.Release();
+                        lockdownGateHeld = false;
+                    }
+                    if (!prerequisiteFailure && TryContinueControl(control.DeviceUdid, ReverseControlMode.Wireless)) return;
                     control.ControlStatus.Failed(ControlStatusMode.Wireless, device.Name,
                         LocalizationService.Get("ControlWirelessRecoveryFailed"), error.Message);
                     ShowDeviceControlError(control,
@@ -3454,6 +3468,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                         GetUsbControlFailureMessage(error, bridge, wireless: true),
                         "ReverseControlRecoveryErrorTitle",
                         $"{bridge.LastErrorCode}: {AppLog.Error(error)}");
+                    return;
                 }
             }
             finally
@@ -4295,6 +4310,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                         ("device", AppLog.Device(device.Udid)), ("error", AppLog.Error(cleanupError)));
                 }
                 if (cancellationToken.IsCancellationRequested) return;
+                CheckControlFailure(control.DeviceUdid, error, newBridge.LastErrorCode);
                 control.ControlStatus.Report(ControlStatusMode.Usb, ControlStage.Recovering, device.Name,
                     LocalizationService.Get("ControlAutoReconnectingChannel"), technical: error.Message);
                 control.Status = LocalizationService.Format(
@@ -4504,6 +4520,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         _bluetoothControlInputEnabled = false;
         _bluetoothControlInputPaused = false;
         _bluetoothControlNoticePending = false;
+        _pendingAutoBluetooth = null;
         _bluetoothControlDeviceUdid = null;
     }
 
@@ -5699,12 +5716,12 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             if (status.State == CaptureState.Stopped && DeviceViewModel.IsWirelessUdid(state.Udid))
             {
                 ObserveMirroringVideo(state, status);
+                TryStartMirroringControl(state, status);
                 wirelessDisconnected = true;
                 continue;
             }
             state.MirrorPaused = status.Message == "AirPlay video paused";
             state.PausedHandle = state.MirrorPaused ? state.Handle?.RawHandle : null;
-            TryStartMirroringControl(state, status);
             if (status.HasDisplayGeometry)
             {
                 state.SourceGeometry = (status.Width, status.Height);
@@ -5715,6 +5732,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
                 status.Message, status.AudioSampleRate, status.AudioChannels));
             UpdateUsbOrientationWarning(state, status);
             ObserveMirroringVideo(state, status);
+            TryStartMirroringControl(state, status);
             if (state.ErrorShown || (status.State != CaptureState.Error &&
                 !(status.State == CaptureState.Stopped && IsWaitingVirtualCameraSource(state)))) continue;
             state.ErrorShown = true;
@@ -7162,7 +7180,6 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             if (live) ObserveCaptureSession(capture, status);
             capture.MirrorPaused = status.Message == "AirPlay video paused";
             capture.PausedHandle = capture.MirrorPaused ? capture.Handle?.RawHandle : null;
-            TryStartMirroringControl(capture, status);
         }
         Set(ref _wirelessVideoStalled,
             IsWirelessSelected && status.Message == "AirPlay video stalled",
@@ -7207,6 +7224,7 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             UpdateProtectionState(currentState, protection);
             UpdateUsbOrientationWarning(currentState, status);
             ObserveMirroringVideo(currentState, status);
+            if (live) TryStartMirroringControl(currentState, status);
         }
         var captureActive = IsActiveCaptureState(status.State);
         if (captureActive && !audioOnlyAirPlay && !protectedVideo && !IsMediaCastSelected)

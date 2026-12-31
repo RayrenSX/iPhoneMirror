@@ -33,12 +33,16 @@ internal static partial class Program
         using var handle = new NativeSessionHandle(801, ownsHandle: false);
         using var replacement = new NativeSessionHandle(802, ownsHandle: false);
         var state = new DeviceCaptureState { Udid = "auto-control-phone", Handle = handle };
-        var streaming = new NativeCaptureStatus { State = CaptureState.Streaming };
+        var streaming = new NativeCaptureStatus { State = CaptureState.Streaming, Width = 720, Height = 1280 };
         sessions.Set(state);
         vm.Devices.Add(DeviceViewModel.FromNative(new NativeDeviceInfo
         { Udid = state.Udid, Name = "Auto control phone", State = ConnectionState.Ready }));
         var controls = (Dictionary<string, DeviceControlSession>)KeyboardField(vm, "_deviceControls");
-        void Observe(NativeCaptureStatus status) => KeyboardCall(vm, "TryStartMirroringControl", state, status);
+        void Observe(NativeCaptureStatus status)
+        {
+            KeyboardCall(vm, "ObserveMirroringVideo", state, status);
+            KeyboardCall(vm, "TryStartMirroringControl", state, status);
+        }
         try
         {
             var tablet = DeviceViewModel.FromNative(new NativeDeviceInfo
@@ -183,7 +187,6 @@ internal static partial class Program
             foreach (var cancelFromStatus in new[] { false, true })
             {
                 Observe(awaitingVideo);
-                KeyboardCall(vm, "ObserveMirroringVideo", state, awaitingVideo);
                 InteractionAssert(vm.CanToggleMirroringControl(state.Udid, false) && !state.AutoControlAttempted,
                     "Waiting for video should allow a manual wired start without automatic startup.");
                 var manual = controls[state.Udid] = new DeviceControlSession(state.Udid)
@@ -195,7 +198,6 @@ internal static partial class Program
                 var firstFrame = new NativeCaptureStatus
                     { State = CaptureState.Streaming, Width = 1170, Height = 2532, VideoFrames = 1 };
                 Observe(firstFrame);
-                KeyboardCall(vm, "ObserveMirroringVideo", state, firstFrame);
                 AdvanceDispatcher(TimeSpan.FromMilliseconds(60));
                 InteractionAssert(manual.ControlStatus.Current is null && !manual.Starting && !manual.Enabled,
                     "The first frame restarted wired control after a manual stop.");
@@ -444,6 +446,7 @@ internal static partial class Program
             WaitReviewTask(vm.ToggleControlAsync(state.Udid));
             AdvanceDispatcher(TimeSpan.FromMilliseconds(90));
             Verify();
+            TestControlContinuity(vm, app, source, state, sessions, controls, bindings, profile.Id, CloseStatus);
             Console.WriteLine("PASS preferred control, fallback order, confirmation settings, quiet failure, cancel, manual stop and stale session.");
         }
         finally
@@ -742,7 +745,11 @@ internal static partial class Program
         var combo = FindVisualDescendants<ComboBox>(window).Single(box =>
             System.Windows.Automation.AutomationProperties.GetAutomationId(box) == "DefaultControlMethodComboBox");
         var option = vm.ControlMethods.Single(item => item.Mode == ReverseControlMode.Usb);
-        void Observe() => KeyboardCall(vm, "TryStartMirroringControl", state, streaming);
+        void Observe()
+        {
+            KeyboardCall(vm, "ObserveMirroringVideo", state, streaming);
+            KeyboardCall(vm, "TryStartMirroringControl", state, streaming);
+        }
         vm.AutoControlEnabled = false;
         combo.SelectedItem = vm.ControlMethods.Single(x => x.Mode == ReverseControlMode.Wireless);
         AdvanceDispatcher(TimeSpan.FromMilliseconds(30));

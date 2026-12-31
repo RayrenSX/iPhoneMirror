@@ -9,9 +9,16 @@ namespace IPhoneMirror.App.ViewModels;
 
 internal sealed partial class MainViewModel
 {
-    private sealed class ControlRequest(Mode mode)
+    private sealed class ControlRequest(Mode mode, bool autoStart)
     {
         internal Mode Mode = mode;
+        internal readonly bool AutoStart = autoStart;
+        internal void Cancel()
+        {
+            if (Cancelled) return;
+            Cancelled = true;
+            Cancellation.Cancel();
+        }
         internal bool Cancelled;
         internal bool Confirmed;
         internal bool StopFallback;
@@ -19,6 +26,7 @@ internal sealed partial class MainViewModel
     }
 
     private string? _connectingBluetoothDevice;
+    private long? _pendingAutoBluetooth;
     private readonly Dictionary<string, ControlRequest> _controlRequests = new(StringComparer.OrdinalIgnoreCase);
     internal static Mode[] ControlOrder(Mode first, bool fallback, bool reverse)
     {
@@ -51,6 +59,7 @@ internal sealed partial class MainViewModel
     public string ControlButtonStatus => SelectedDevice is not { } device ? L.Get("MirroringActionStartFirst") :
         ProjectionManagesWirelessControl(device.Udid) ? L.Get("CoreDeviceMirrorStopFirst") :
         IsBluetoothControlTarget(device.Udid) ? BluetoothControlStatus :
+        HasOtherControlOwner(device.Udid) ? L.Get("MultiDeviceControlAlreadyActive") :
         FindControl(device.Udid) is { } session && (session.Enabled || session.Starting || session.Failed)
             ? L.RefreshText(session.Status) : CanToggleControl ? ControlButtonText : L.Get("MirroringActionStartFirst");
 
@@ -95,6 +104,7 @@ internal sealed partial class MainViewModel
     private void BlockFallback(string id)
     {
         if (_controlRequests.TryGetValue(id, out var request)) request.StopFallback = true;
+        if (_sessions.Get(id) is { } state) state.ControlRecovery = null;
     }
 
     private void CheckControlFailure(string id, Exception error, string? code)
@@ -107,19 +117,56 @@ internal sealed partial class MainViewModel
             BlockFallback(id);
     }
 
+    private static void CloseCancelledStartup(ControlStatusService status)
+    {
+        if (status.Current is not { IsTerminal: false } current) return;
+        status.Cancelled(current.Mode, current.DeviceName);
+        ReverseControlStatusWindow.CloseForService(status);
+    }
+
+    private void CancelPendingAutoControl(string id)
+    {
+        // Advertising without an HID subscription is still a pending startup,
+        // even when Bluetooth was the last route and the request has returned.
+        if (_pendingAutoBluetooth == _bluetoothControlInputSession && IsBluetoothControlTarget(id) &&
+            !_bluetoothControlCalibrated)
+        {
+            _pendingAutoBluetooth = null;
+            if (_sessions.Get(id) is { } mirror)
+            {
+                mirror.AutoControlAttempted = false;
+                mirror.ControlRecovery = null;
+            }
+            CloseCancelledStartup(ControlStatus);
+            _ = DisableBluetoothControlAsync();
+        }
+        if (!_controlRequests.TryGetValue(id, out var request) || !request.AutoStart || request.Cancelled ||
+            FindControl(id)?.Enabled == true || IsBluetoothControlTarget(id) && _bluetoothControlCalibrated) return;
+        request.Cancel();
+        CloseCancelledStartup(GetControlStatus(StatusMode(request.Mode), id));
+        if (request.Mode == Mode.Bluetooth)
+        {
+            if (IsBluetoothControlTarget(id)) _ = DisableBluetoothControlAsync();
+        }
+        else if (FindControl(id) is { Starting: true })
+            _ = DisableDeviceControlAsync(id, request.Mode == Mode.Wireless);
+        if (_sessions.Get(id) is { } state) state.AutoControlAttempted = false;
+        NotifyUnifiedControl();
+    }
+
     private void UserStoppedControl(string? id)
     {
         if (id == null) return;
-        if (_sessions.Get(id) is { HasSession: true } state)
+        var physical = AutomationPhysicalId(id);
+        foreach (var state in _sessions.Values)
         {
+            if (!state.HasSession || !DeviceViewModel.UdidEquals(AutomationPhysicalId(state.Udid), physical)) continue;
             state.ControlRequestVersion++;
+            state.ControlStoppedByUser = true;
+            state.ControlRecovery = null;
             state.AutoControlAttempted = true;
         }
-        if (_controlRequests.TryGetValue(id, out var request))
-        {
-            request.Cancelled = true;
-            request.Cancellation.Cancel();
-        }
+        if (_controlRequests.TryGetValue(id, out var request)) request.Cancel();
         NotifyUnifiedControl();
     }
 
@@ -137,6 +184,8 @@ internal sealed partial class MainViewModel
             return;
         }
         if (_sessions.Get(id) is not { HasSession: true } state) return;
+        state.ControlStoppedByUser = false;
+        state.ControlRecovery = null;
         state.AutoControlAttempted = true;
         state.ControlRequestVersion++;
         await ConnectPreferredAsync(state, ResolveMirroringControlMode(DefaultControlMethod.Mode, id), false, present);
@@ -148,15 +197,20 @@ internal sealed partial class MainViewModel
     {
         var id = device.Udid;
         var order = ControlOrder(first, ControlFallback, ControlSettings?.ReverseBackupOrder == true);
-        var video = automatic || IsMirroringVideoAvailable(_sessions.Get(id));
+        var video = IsMirroringVideoAvailable(_sessions.Get(id));
         var available = order.Where(mode => mode switch
         {
-            Mode.Usb => (video || HasWiredControlSource(device, _sessions.Get(id))) && CanEnableUsbControlFor(device),
+            Mode.Usb => (video || !automatic && HasWiredControlSource(device, _sessions.Get(id))) && CanEnableUsbControlFor(device),
             Mode.Wireless => video && CanEnableWirelessControlFor(device),
             _ => video && _connectingBluetoothDevice == null && CanEnableBluetoothControlFor(id)
         }).ToArray();
         var bound = available.Where(mode => _identityResolver.ResolveControlBinding(device, mode) != null).ToArray();
-        if (bound.Length == 0) return available.Take(1).ToArray();
+        if (bound.Length == 0)
+        {
+            // An occupied bound route must not be mistaken for missing setup.
+            if (automatic && order.Any(m => _identityResolver.ResolveControlBinding(device, m) != null)) return [];
+            return available.Take(1).ToArray();
+        }
         if (device.IsWireless && bound.Length > 1 && bound.Contains(Mode.Usb))
         {
             var apple = _identityResolver.Resolve(device).AppleUdid;
@@ -165,6 +219,62 @@ internal sealed partial class MainViewModel
                 return bound.Where(m => m != Mode.Usb).ToArray();
         }
         return bound;
+    }
+
+    // Recovery keeps the original binding snapshot. A successful handover
+    // retains only its unused tail, so an outage cannot cycle between routes.
+    private bool TryContinueControl(string id, Mode failed)
+    {
+        if (_sessions.Get(id) is not { ControlRecovery: { } plan } state || plan.Active != failed) return false;
+        state.ControlRecovery = null;
+        var device = Devices.FirstOrDefault(d => DeviceViewModel.UdidEquals(d.Udid, id));
+        if (!ControlFallback || state.ControlStoppedByUser || !IsMirroringVideoAvailable(state) ||
+            state.Handle is not { } handle || !IsCurrentSession(state, handle) || !IsControlDeviceAvailable(device) ||
+            SetupActive || !AutomationHumanAllowed(id) || ProjectionManagesWirelessControl(id) ||
+            AutomationControlStartup.Contains(id) || _controlRequests.ContainsKey(id) || _nativeKeyboardChanging ||
+            HasActiveMirroringControl(id) || IsDeviceControlBusy(id) ||
+            FindControl(id) is { WiredBridge: not null } or { WirelessBridge: not null } ||
+            !plan.Binding.Matches(_identityResolver.ResolveControlBinding(device, failed))) return false;
+
+        var first = ResolveMirroringControlMode(DefaultControlMethod.Mode, id);
+        var available = AvailableMethods(device!, first, automatic: true);
+        var remaining = available.Where(mode => plan.Remaining.Any(item => item.Mode == mode &&
+            item.Binding.Matches(_identityResolver.ResolveControlBinding(device, mode)))).ToArray();
+        if (remaining.Length == 0) return false;
+        state.AutoControlAttempted = true;
+        ReverseControlStatusWindow.CloseForService(GetControlStatus(StatusMode(failed), id));
+        _ = ConnectPreferredAsync(state, first, automatic: true, remaining: remaining);
+        return true;
+    }
+
+    private async Task HandleBluetoothFailureAsync(string? detail)
+    {
+        var id = _bluetoothControlDeviceUdid;
+        if (id != null && !_bluetoothControlInputPaused &&
+            _sessions.Get(id)?.ControlRecovery is { Active: Mode.Bluetooth } plan)
+        {
+            await DisableBluetoothControlAsync();
+            if (!ReferenceEquals(_sessions.Get(id)?.ControlRecovery, plan) || _disposed ||
+                _bluetoothControlEnabled || _bluetoothControlStarting) return;
+            if (!_bluetoothControl.IsAdvertising && TryContinueControl(id, Mode.Bluetooth)) return;
+        }
+        ShowReverseControlError(L.Get("ReverseControlTransportBluetooth"),
+            L.Get("ReverseControlBluetoothFailureAdvice"), technicalDetails: detail,
+            retryOperation: () => EnableBluetoothControlAsync(id));
+        await DisableBluetoothControlAsync();
+    }
+
+    private long _bluetoothDisconnectVersion;
+    private async Task WaitForBluetoothReconnectAsync(string id, long version)
+    {
+        var session = _bluetoothControlInputSession;
+        await Task.Delay(TimeSpan.FromSeconds(30));
+        if (_disposed || version != _bluetoothDisconnectVersion || session != _bluetoothControlInputSession ||
+            !IsBluetoothControlTarget(id) || _bluetoothControlConnected || _bluetoothControlStopping ||
+            _bluetoothControlInputPaused || !ControlFallback ||
+            _sessions.Get(id)?.ControlRecovery?.Active != Mode.Bluetooth ||
+            ControlStatus.Current?.Prompt != null) return;
+        await HandleBluetoothFailureAsync(L.Get("ControlBluetoothDisconnected"));
     }
 
     // Advertising alone does not establish a connection. With backups configured,
@@ -192,7 +302,7 @@ internal sealed partial class MainViewModel
     internal Func<string, Mode, Task>? ControlConnector { get; set; }
 
     private async Task ConnectPreferredAsync(DeviceCaptureState state, Mode first, bool automatic,
-        Action<ControlStatusMode>? present = null)
+        Action<ControlStatusMode>? present = null, Mode[]? remaining = null)
     {
         var id = state.Udid;
         var handle = state.Handle;
@@ -200,22 +310,25 @@ internal sealed partial class MainViewModel
         if (handle == null || !IsCurrentSession(state, handle) || !IsControlDeviceAvailable(device) ||
             ProjectionManagesWirelessControl(id) || HasActiveMirroringControl(id) || IsDeviceControlBusy(id) ||
             SetupActive || !AutomationHumanAllowed(id) || _controlRequests.ContainsKey(id)) return;
-        var order = AvailableMethods(device!, first, automatic);
+        var order = remaining ?? AvailableMethods(device!, first, automatic);
+        var autoStart = automatic && remaining == null;
         if (order.Length == 0)
         {
-            if (automatic && first == Mode.Bluetooth && (IsBusy || _connectingBluetoothDevice != null)) state.AutoControlAttempted = false;
+            if (autoStart) state.AutoControlAttempted = false;
             return;
         }
         var generation = _mirroringControlPreferenceGeneration;
         var version = state.ControlRequestVersion;
-        var request = new ControlRequest(order[0]);
+        var request = new ControlRequest(order[0], autoStart);
+        state.ControlRecovery = null;
         _controlRequests.Add(id, request);
         if (automatic) _mirroringControlStartup.Add(id);
         ControlStatusService? previous = null;
         bool Current() => !request.Cancelled && version == state.ControlRequestVersion &&
             IsCurrentSession(state, handle) && IsControlDeviceAvailable(device) &&
             !ProjectionManagesWirelessControl(id) && !SetupActive && AutomationHumanAllowed(id) &&
-            (!automatic || state.AutoControlStreaming && generation == _mirroringControlPreferenceGeneration);
+            (!automatic || IsMirroringVideoAvailable(state)) &&
+            (!autoStart || state.AutoControlStreaming && generation == _mirroringControlPreferenceGeneration);
         try
         {
             var bindings = order.Select(mode => _identityResolver.ResolveControlBinding(device, mode)).ToArray();
@@ -265,7 +378,19 @@ internal sealed partial class MainViewModel
                     status.Failed(kind, device!.Name, L.Get("ControlOperationFailed"), error.Message);
                 }
                 finally { status.DeferFailure = false; }
-                if (!Current() || HasActiveMirroringControl(id) || status.Current?.Stage != ControlStage.Failed) return;
+                if (!Current()) return;
+                if (ActiveMethod(id) == mode)
+                {
+                    if (mode == Mode.Bluetooth && autoStart && !_bluetoothControlCalibrated)
+                        _pendingAutoBluetooth = _bluetoothControlInputSession;
+                    if (!request.StopFallback && ControlFallback && i + 1 < order.Length && bindings[i] is { } active)
+                    {
+                        var backups = order.Skip(i + 1).Select((m, offset) => (m, bindings[i + 1 + offset]!)).ToArray();
+                        state.ControlRecovery = new(mode, active, backups);
+                    }
+                    return;
+                }
+                if (HasActiveMirroringControl(id) || status.Current?.Stage != ControlStage.Failed) return;
                 if (request.StopFallback || FindControl(id) is { WiredBridge: not null } or { WirelessBridge: not null }) break;
             }
             if (Current() && previous is { Current.Stage: ControlStage.Failed } && Application.Current?.MainWindow is { } owner)

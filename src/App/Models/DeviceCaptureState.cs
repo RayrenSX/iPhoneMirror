@@ -1,4 +1,5 @@
 using IPhoneMirror.App.Interop;
+using IPhoneMirror.App.Services;
 
 namespace IPhoneMirror.App.Models;
 
@@ -17,6 +18,10 @@ internal enum DecoderPreference : uint
 
 internal enum ProjectionAudioBuffer : uint { Default, Low, Normal, High }
 
+// Only methods still unused by this mirror can take over a failed connection.
+internal sealed record ControlRecoveryPlan(ReverseControlMode Active, ControlDeviceBinding Binding,
+    (ReverseControlMode Mode, ControlDeviceBinding Binding)[] Remaining);
+
 internal sealed class DeviceCaptureState
 {
     internal bool MirrorPaused;
@@ -28,6 +33,8 @@ internal sealed class DeviceCaptureState
     internal bool IsStopping { get; set; }
     internal NativeSessionHandle? AutoCameraAttemptedSession { get; set; }
     internal bool AutoControlAttempted { get; set; }
+    internal bool ControlStoppedByUser { get; set; }
+    internal ControlRecoveryPlan? ControlRecovery { get; set; }
     internal long ControlRequestVersion { get; set; }
     internal bool AutoControlStreaming { get; set; }
     internal bool HasMirroringVideo { get; set; }
@@ -121,6 +128,9 @@ internal sealed class DeviceCaptureState
     internal void ResetRuntimeObservations()
     {
         IsUsbWriteTimeoutRetry = false;
+        ControlRequestVersion++;
+        ControlStoppedByUser = false;
+        ControlRecovery = null;
         AutoControlAttempted = false;
         AutoControlStreaming = false;
         HasMirroringVideo = false;

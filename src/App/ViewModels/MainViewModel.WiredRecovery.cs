@@ -99,6 +99,7 @@ internal sealed partial class MainViewModel
         control.Status = LocalizationService.Format("ReverseControlUsbFailedFormat", message);
         DiagnosticLogger.ReverseControlError("usb", "final_retry_terminal",
             ("device", AppLog.Device(device.Udid)));
+        if (TryContinueControl(device.Udid, ReverseControlMode.Usb)) return;
         // Emit failure only after the final attempt/cleanup. Intermediate startup
         // failures were kept out of the window's queued status notifications.
         control.ControlStatus.Failed(ControlStatusMode.Usb, device.Name, message);

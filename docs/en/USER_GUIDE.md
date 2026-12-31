@@ -98,8 +98,9 @@ Click **Start control** on the toolbar or the independent preview menu. Click **
 
 Under **Settings → Control**, the wired and wireless input picker determines touch capabilities. **Default connection** selects the first method. The default order is USB → Wi-Fi → Bluetooth. Use **Swap backups** to swap the last two. **Match mirroring** starts with the mirroring transport.
 
-- **Switch if connection fails** tries available methods bound to the same device. Bluetooth waits up to 30 seconds if a backup is available. Cancelling, changing the device binding or needing authorization stops the sequence.
-- **Connect when mirroring** is off by default. Existing preferences are preserved. Enabling it also tries current streams. A manual stop prevents automatic retries for that session.
+- **Switch if connection fails** tries available methods bound to the same device. If an established connection drops, Mirract first tries to restore it, then tries unused backups in order. Bluetooth waits up to 30 seconds for the phone to connect or reconnect when a backup is available. Cancelling, changing the device binding or needing authorization stops the sequence.
+- **Connect when mirroring** is off by default. Existing preferences are preserved. Automatic control waits for usable video, including when an audio-only or protected stream switches to video. USB and AirPlay mirrors of one phone share a single control connection.
+- Turning off automatic connection cancels pending automatic starts. Established connections and manual starts continue. After a manual stop, changing the default connection will not restart control for the current session. Click **Start control** to resume.
 - Turn off **Confirm before connecting** to skip routine startup confirmations. **Hide progress and success notices** leaves pairing, permission requests and final errors visible.
 
 ### Multi-finger mouse gestures

@@ -22,6 +22,7 @@ All notable changes to Mirract, formerly iPhoneMirror, are documented here. The 
 
 ### Fixed
 
+- Control now tries unused backups after the current connection exhausts its recovery attempts. Automatic startup waits for usable video and temporarily busy resources, respects manual stops, and avoids duplicate connections to the same phone. Turning it off cancels pending automatic starts.
 - Keep CoreDevice mirroring active when toggling wireless control on the same device.
 - Restore wired and wireless touch input after unlocking an independent preview window.
 - Keep DLSS from lowering its multiplier solely because a newer source frame arrived. Recovery after sustained overload now raises the multiplier in steps.

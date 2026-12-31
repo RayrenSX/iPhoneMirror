@@ -31,7 +31,7 @@ internal sealed partial class MainViewModel
         catch (Exception) when (cancellation.IsCancellationRequested)
         {
             if (startup is { IsCompleted: false })
-                await CancelReverseControlAsync(wireless ? ControlStatusMode.Wireless : ControlStatusMode.Usb, source);
+                await DisableDeviceControlAsync(source, wireless);
             throw;
         }
         finally { AutomationControlStartup.Remove(source); }

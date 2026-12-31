@@ -61,11 +61,26 @@ internal sealed partial class MainViewModel
         mode == ControlStatusMode.Bluetooth || (udid ?? SelectedDevice?.Udid) is not { } target
             ? ControlStatus : GetOrCreateControl(target).ControlStatus;
 
+    private bool HasOtherControlOwner(string udid)
+    {
+        // USB and AirPlay cards for the same phone share one control owner.
+        // Reserve it even while the first route is still showing a prompt.
+        var physical = AutomationPhysicalId(udid);
+        bool OtherSource(string? source) => source != null && !DeviceViewModel.UdidEquals(source, udid) &&
+            DeviceViewModel.UdidEquals(AutomationPhysicalId(source), physical);
+        return ((_bluetoothControlEnabled || _bluetoothControlStarting || _bluetoothControlStopping) &&
+                OtherSource(_bluetoothControlDeviceUdid)) || OtherSource(_connectingBluetoothDevice) ||
+            _controlRequests.Keys.Any(OtherSource) ||
+            _deviceControls.Values.Any(c => (c.Enabled || c.Starting || c.Stopping) && OtherSource(c.DeviceUdid));
+    }
+
     private bool IsDeviceControlBusy(string? udid)
     {
         if (FindControl(udid) is { } control && (control.Enabled || control.Starting || control.Stopping))
             return true;
-        var appleUdid = udid is null ? null : ResolveAppleUdid(udid);
+        if (udid is null) return false;
+        if (HasOtherControlOwner(udid)) return true;
+        var appleUdid = ResolveAppleUdid(udid);
         return appleUdid is not null && _deviceControls.Values.Any(c =>
             (c.Enabled || c.Starting || c.Stopping ||
              (!DeviceViewModel.UdidEquals(c.DeviceUdid, udid) && c.WiredBridge is not null)) &&
@@ -97,6 +112,8 @@ internal sealed partial class MainViewModel
                 LocalizationService.Get("ControlDeviceNotReady"));
             return Task.CompletedTask;
         }
+        if (!reconnect && !_controlRequests.ContainsKey(target) && _sessions.Get(target) is { } mirror)
+            mirror.ControlRecovery = null;
         var operation = wireless ? control.WirelessOperation : control.WiredOperation;
         return operation.RunAsync(token => StartDeviceControlCoreAsync(control, device!, wireless, token,
                 allowScreenStream: allowScreenStream),

@@ -131,9 +131,10 @@ internal sealed partial class MainViewModel
         ++_mirroringControlPreferenceGeneration;
         foreach (var state in _sessions.Values)
         {
+            CancelPendingAutoControl(state.Udid);
+            if (state.ControlStoppedByUser) continue;
             state.AutoControlAttempted = false;
-            if (state.AutoControlStreaming)
-                TryStartMirroringControl(state, new NativeCaptureStatus { State = CaptureState.Streaming });
+            ScheduleMirroringControl(state);
         }
     }
 
@@ -142,9 +143,26 @@ internal sealed partial class MainViewModel
     // control route is never restarted by the next polling tick.
     private void TryStartMirroringControl(DeviceCaptureState state, NativeCaptureStatus status)
     {
-        state.AutoControlStreaming = status.State == CaptureState.Streaming && !status.IsVideoFramePending;
-        if (_disposed || state.AutoControlAttempted || state.IsStopping || !state.HasSession ||
-            !state.AutoControlStreaming) return;
+        state.AutoControlStreaming = status.State == CaptureState.Streaming && status.HasDisplayGeometry &&
+            IsMirroringVideoAvailable(state);
+        if (!state.AutoControlStreaming)
+        {
+            CancelPendingAutoControl(state.Udid);
+            return;
+        }
+        ScheduleMirroringControl(state);
+    }
+
+    private bool AutoControlBusy(string id, ReverseControlMode mode) =>
+        _nativeKeyboardChanging || IsDeviceControlBusy(id) || _bluetoothControlStarting ||
+        _bluetoothControlStopping || _mirroringControlStartup.Contains(id) || _controlRequests.ContainsKey(id) ||
+        (mode == ReverseControlMode.Bluetooth && (IsBusy ||
+            !ControlFallback && (_connectingBluetoothDevice != null || _bluetoothControlEnabled)));
+
+    private void ScheduleMirroringControl(DeviceCaptureState state)
+    {
+        if (_disposed || state.AutoControlAttempted || state.ControlStoppedByUser ||
+            !state.AutoControlStreaming || !IsMirroringVideoAvailable(state)) return;
         var selectedMode = SavedAutoMode;
         if (selectedMode == ReverseControlMode.None || ProjectionManagesWirelessControl(state.Udid)) return;
         var mode = ResolveMirroringControlMode(selectedMode, state.Udid);
@@ -156,8 +174,7 @@ internal sealed partial class MainViewModel
             state.AutoControlAttempted = true;
             return;
         }
-        if (IsDeviceControlBusy(state.Udid) || _bluetoothControlStarting ||
-            _bluetoothControlStopping || _mirroringControlStartup.Contains(state.Udid)) return;
+        if (AutoControlBusy(state.Udid, mode)) return;
         state.AutoControlAttempted = true;
         var handle = state.Handle!;
         var version = state.ControlRequestVersion;
@@ -170,15 +187,19 @@ internal sealed partial class MainViewModel
             // A discovery refresh or a pending frame may temporarily invalidate
             // the chosen route. No startup was attempted, so allow a later poll.
             if (HasActiveMirroringControl(state.Udid)) return;
-            if (!state.AutoControlStreaming || ResolveMirroringControlMode(selectedMode, state.Udid) != mode ||
-                SetupActive || !AutomationHumanAllowed(state.Udid) || IsDeviceControlBusy(state.Udid) ||
-                _bluetoothControlStarting || _bluetoothControlStopping ||
-                _mirroringControlStartup.Contains(state.Udid))
+            if (!state.AutoControlStreaming || !IsMirroringVideoAvailable(state) ||
+                ResolveMirroringControlMode(selectedMode, state.Udid) != mode ||
+                SetupActive || !AutomationHumanAllowed(state.Udid) || AutoControlBusy(state.Udid, mode))
             {
                 state.AutoControlAttempted = false;
                 return;
             }
-            if (ProjectionManagesWirelessControl(state.Udid)) return;
+            if (ProjectionManagesWirelessControl(state.Udid) ||
+                !IsControlDeviceAvailable(Devices.FirstOrDefault(d => DeviceViewModel.UdidEquals(d.Udid, state.Udid))))
+            {
+                state.AutoControlAttempted = false;
+                return;
+            }
             _ = ConnectPreferredAsync(state, mode, automatic: true);
         }));
     }

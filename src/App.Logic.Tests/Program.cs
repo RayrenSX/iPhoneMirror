@@ -1499,6 +1499,23 @@ foreach (var windowPath in themedWindowDirectories.SelectMany(directory =>
         $"{windowName} does not hard-code theme colors");
     Equal(true, windowText.Contains("{DynamicResource", StringComparison.Ordinal),
         $"{windowName} uses dynamic theme resources");
+    if (windowRoot.Name.LocalName == "UserControl") continue; // Embedded controls have no window chrome.
+    if (windowName == "KeyboardMappingWindow.xaml")
+    {
+        // This surface is reparented into the settings sidebar. Both its library
+        // and editor need a way to leave without closing the preview.
+        var dock = windowDocument.Descendants().Single(e => (string?)e.Attribute(xaml + "Name") == "DockRoot");
+        foreach (var name in new[] { "CloseLibrary", "DoneButton" })
+            Equal(true, dock.Descendants().Any(e => e.Name.LocalName == "Button" &&
+                (string?)e.Attribute(xaml + "Name") == name && (string?)e.Attribute("Click") == "OnCloseClick"),
+                $"keyboard mapping sidebar retains {name}");
+        Equal(true, new[] { "PageTitle", "ProfileName", "OptionsTitle" }.All(name =>
+            dock.Descendants().Any(e => (string?)e.Attribute(xaml + "Name") == name)),
+            "keyboard mapping library, editor and options provide page titles");
+        Equal(true, File.ReadAllText(windowPath + ".cs").Contains("sidebar.Child = DockRoot", StringComparison.Ordinal),
+            "keyboard mapping stays in the settings sidebar");
+        continue;
+    }
     // The existing toolbar editor is an owner-aligned visual stage, with its
     // own reverse transition and Cancel/Done controls rather than dialog chrome.
     if (windowName == "PreviewToolbarSettingsWindow.xaml")
@@ -2416,8 +2433,7 @@ Equal(true,
 Equal(true,
     mainWindowCode.Contains("_lastControlSourceX = mapped.X;", StringComparison.Ordinal) &&
     mainWindowCode.Contains("_lastControlSourceY = mapped.Y;", StringComparison.Ordinal) &&
-    mainWindowCode.Contains("The first pointer event in the newly activated native window",
-        StringComparison.Ordinal),
+    Regex.IsMatch(mainWindowCode, @"if \(!_controlPointerInitialized\)\s*\{[^{}]*_lastControlSourceX = mapped\.X;\s*_lastControlSourceY = mapped\.Y;\s*_controlPointerInitialized = true;\s*return;\s*\}"),
     "Bluetooth relative pointer input anchors its first frame instead of jumping from the origin");
 var playbackVolumeStart = mainViewModelSource.IndexOf(
     "public double PlaybackVolume", StringComparison.Ordinal);
