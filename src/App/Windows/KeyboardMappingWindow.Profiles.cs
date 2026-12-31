@@ -81,10 +81,7 @@ public partial class KeyboardMappingWindow
             if (_settings.Mappings.FirstOrDefault(m => m.Id == id) is { } binding) Edit(binding);
             return;
         }
-        // Reuse the ordinary key capture, conflict checks and confirmation.
-        // Moving to a swipe action still requires picking the full gesture.
-        var (x, y) = surface?.ToDevice(marker.XRatio, marker.YRatio) ?? (marker.XRatio, marker.YRatio);
-        OpenMappingEditor(new KeyboardMappingEntry { X = x, Y = y, DeviceCoordinates = surface != null }, marker);
+        OpenMappingEditor(marker.Draft(surface), marker);
     }
 
     private void RefreshProfileHeader()

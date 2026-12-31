@@ -9,6 +9,7 @@
             <Setter Property="TextAlignment" Value="Center"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Text" Value="{Binding Title, Mode=OneWay}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
             <Setter Property="Width" Value="108"/>
             <Setter Property="Padding" Value="5,3"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
@@ -19,6 +20,12 @@
             <EventSetter Event="GotKeyboardFocus" Handler="FocusKeyField"/>
             <EventSetter Event="LostKeyboardFocus" Handler="LeaveKeyField"/>
             <Style.Triggers>
+                <DataTrigger Binding="{Binding Binding}" Value="{x:Null}">
+                    <Setter Property="Text" Value="{DynamicResource MappingClickToSet}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
+                    <Setter Property="FontWeight" Value="Normal"/>
+                    <Setter Property="AutomationProperties.Name" Value="{DynamicResource MappingBind}"/>
+                </DataTrigger>
                 <Trigger Property="Tag" Value="Recording">
                     <Setter Property="Text" Value="{DynamicResource MappingListening}"/>
                     <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
@@ -50,17 +57,6 @@
                         AutomationProperties.Name="{DynamicResource MappingPickCancel}" ToolTip="{DynamicResource MappingPickCancel}">
                     <ui:SymbolIcon Symbol="Dismiss20" FontSize="16"/>
                 </Button>
-                <Button x:Name="GuideButton" DockPanel.Dock="Right" Visibility="Collapsed" Click="KeepGuide" Padding="6,4"
-                        Content="{DynamicResource MappingGuideOnly}" Style="{StaticResource CompactButton}"/>
-                <TextBox x:Name="NewKeyField" Visibility="Collapsed" AutomationProperties.Name="{DynamicResource MappingBind}">
-                    <TextBox.Style>
-                        <Style TargetType="TextBox" BasedOn="{StaticResource MappingField}">
-                            <Setter Property="Text" Value="{DynamicResource MappingClickToSet}"/>
-                            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
-                            <Setter Property="FontWeight" Value="Normal"/>
-                        </Style>
-                    </TextBox.Style>
-                </TextBox>
                 <TextBlock x:Name="PendingAction" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,4,0"/>
             </DockPanel>
             <StackPanel x:Name="GestureChoices">
@@ -104,7 +100,7 @@
                                     AutomationProperties.Name="{DynamicResource DeviceHubPanelMore}" ToolTip="{DynamicResource DeviceHubPanelMore}">
                                 <ui:SymbolIcon Symbol="MoreHorizontal20" FontSize="18"/>
                             </Button>
-                            <TextBox x:Name="KeyField" Style="{StaticResource MappingField}" AutomationProperties.Name="{Binding Title}"
+                            <TextBox x:Name="KeyField" Style="{StaticResource MappingField}"
                                      ToolTip="{DynamicResource MappingRekey}"/>
                             <Button x:Name="GameKey" Visibility="Collapsed" Style="{StaticResource CompactButton}" Click="ShowActionMenu"
                                     Content="{Binding Title}" ToolTip="{DynamicResource MappingOptions}" Width="108" Margin="0,0,8,0"/>

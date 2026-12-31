@@ -10,9 +10,6 @@ namespace IPhoneMirror.App.Markers;
 
 internal partial class MarkerPanel
 {
-    private sealed record PendingBinding(Point Start, KeyboardMappingEntry Draft, Marker? Marker,
-        GameProfile Profile, WindowChoice? Target);
-    private PendingBinding? _binding;
     private TextBox? _field;
     internal bool IsRecording => _field != null;
     private static readonly MappingPreviewSurface PracticeSurface = new(0, 0, "", 0, 1600, 900, 0, 0, 0, false, false);
@@ -49,8 +46,14 @@ internal partial class MarkerPanel
         var menu = MakeMenu(button);
         menu.Items.Add(MenuEntry(L.Get("MarkerAppearance"), () => OpenEditor(marker.Copy())));
         if (button.DataContext is MarkerListRow { Binding: { } row })
+        {
             menu.Items.Add(MenuEntry(L.Get(row.Enabled ? "MappingDeactivate" : "MappingActivate"),
                 () => _host.ToggleBinding(row, !row.Enabled)));
+            menu.Items.Add(MenuEntry(L.Get("MappingClearKey"), () =>
+            {
+                if (Flush() && _host.KeepGuide(marker) is { } error) SetStatus(error);
+            }));
+        }
         if (marker.GameTarget == null)
         {
             menu.Items.Add(new Separator());
@@ -77,16 +80,8 @@ internal partial class MarkerPanel
                 if (marker == null) ChooseGesture(action);
                 else ChangeAction(marker, action);
             });
-            item.IsChecked = entry?.Action == action;
+            item.IsChecked = marker != null && (entry?.Action ?? marker.Gesture?.Action ?? MappedTouchAction.Tap) == action;
             menu.Items.Add(item);
-        }
-        if (entry != null)
-        {
-            menu.Items.Add(new Separator());
-            menu.Items.Add(MenuEntry(L.Get("MappingKeepGuide"), () =>
-            {
-                if (Flush() && _host.KeepGuide(marker!) is { } error) SetStatus(error);
-            }));
         }
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry(L.Get("MappingMore"), () =>
@@ -103,16 +98,13 @@ internal partial class MarkerPanel
         SetStatus("");
         var old = _host.CurrentMapping.Mappings.FirstOrDefault(b => b.Id == marker.BindingId);
         if (old?.Action == action && !old.IsSwipe) return;
-        var anchor = new Point(marker.XRatio, marker.YRatio);
-        var (x, y) = _target?.Geometry?.ToDevice(anchor.X, anchor.Y) ?? (anchor.X, anchor.Y);
-        var draft = (old ?? new KeyboardMappingEntry { X = x, Y = y, DeviceCoordinates = _target?.Geometry != null })
-            with { Action = action };
+        var draft = (old ?? marker.Draft(_target?.Geometry)) with { Action = action };
         if (action == MappedTouchAction.Swipe)
         {
             ChooseGesture(action, marker, draft);
             return;
         }
-        if (old == null) BeginBinding(anchor, anchor, draft.DurationMs, marker, draft);
+        if (old == null) SaveGuide(new Point(marker.XRatio, marker.YRatio), GuideGesture.From(draft, _target?.Geometry), marker);
         else if (_host.SaveQuick(draft, marker) is { } error) SetStatus(error);
     }
 
@@ -135,8 +127,7 @@ internal partial class MarkerPanel
                 return;
             }
             var (x, y) = _target?.Geometry?.ToPreview(result.X, result.Y) ?? (result.X, result.Y);
-            var (ex, ey) = _target?.Geometry?.ToPreview(result.EndX, result.EndY) ?? (result.EndX, result.EndY);
-            BeginBinding(new Point(x, y), new Point(ex, ey), result.DurationMs, existing, result);
+            SaveGuide(new Point(x, y), GuideGesture.From(result, _target?.Geometry), existing);
         }) is { } error)
         {
             SetStatus(error);
@@ -152,8 +143,6 @@ internal partial class MarkerPanel
     {
         _host.SetOptions(false);
         PendingAction.SetResourceReference(TextBlock.TextProperty, resource);
-        NewKeyField.Visibility = _binding != null ? Visibility.Visible : Visibility.Collapsed;
-        GuideButton.Visibility = _binding is { Marker: null } ? Visibility.Visible : Visibility.Collapsed;
         GestureChoices.Visibility = Visibility.Collapsed;
         Pending.Visibility = Visibility.Visible;
         Pending.BringIntoView();
@@ -166,13 +155,22 @@ internal partial class MarkerPanel
         SyncSelection(_overlay.SelectedMarkerId);
     }
 
-    private void KeepGuide(object sender, RoutedEventArgs e)
+    private void SaveGuide(Point point, GuideGesture? gesture, Marker? existing = null)
     {
-        if (_binding is not { Marker: null, Start: var point }) return;
-        CancelBinding();
-        if (_target?.Geometry != null && !_surfaces().Contains(_target) || _inline != null && !Inline) return;
-        _overlay.AddGuide(point);
-        MarkerList.Focus();
+        if (_editing || _closing || _suspended || !IsEnabled || !Flush() ||
+            _target?.Geometry != null && !_surfaces().Contains(_target) || _inline != null && !Inline) return;
+        _host.SetOptions(false);
+        SetStatus("");
+        if (existing == null) _overlay.AddGuide(point, gesture);
+        else
+        {
+            var updated = existing.Copy();
+            updated.XRatio = (float)point.X;
+            updated.YRatio = (float)point.Y;
+            updated.Gesture = gesture;
+            _overlay.ReplaceMarker(updated);
+            _overlay.SelectMarker(updated.Id);
+        }
     }
 
     internal void EnableCanvas(bool enabled) => _overlay.IsEnabled = enabled && !_library.Locked;
@@ -204,7 +202,8 @@ internal partial class MarkerPanel
     {
         if (_pick is not { } pick)
         {
-            BeginBinding(start, end, ms, null);
+            SaveGuide(start, start == end ? null :
+                new GuideGesture(MappedTouchAction.Swipe, end.X - start.X, end.Y - start.Y, ms));
             return;
         }
         if (Surface != pick.Surface || _target?.Geometry != null && !_surfaces().Contains(_target))
@@ -238,29 +237,22 @@ internal partial class MarkerPanel
         FinishPick();
     }
 
-    private void StopRecording()
+    private void CancelBinding()
     {
         if (_field is not { } field) return;
         _field = null;
         field.ClearValue(TagProperty);
         _host.EndQuickCapture();
-    }
-
-    private void CancelBinding()
-    {
-        if (_binding == null) return;
-        _binding = null;
-        var focused = _field?.IsKeyboardFocused == true;
-        StopRecording();
-        // A point can be cancelled and placed again before WPF updates the
-        // collapsed field's focus. The next click must start a fresh capture.
-        if (focused) Keyboard.ClearFocus();
-        ClearPrompt();
-        _overlay.ShowPending(null, null);
+        if (field.IsKeyboardFocused) Keyboard.ClearFocus();
     }
 
     private Point? SwipeEnd(Marker marker)
     {
+        if (!marker.Linked && marker.Gesture is { Action: >= MappedTouchAction.Swipe and <= MappedTouchAction.SwipeRight } guide)
+        {
+            var end = guide.End(marker);
+            return new Point(end.X, end.Y);
+        }
         if (marker.BindingId is not { } id ||
             _host.CurrentMapping.Mappings.FirstOrDefault(b => b.Id == id) is not { IsSwipe: true } entry) return null;
         var (x, y) = entry.EndPoint;
@@ -268,33 +260,9 @@ internal partial class MarkerPanel
         return new Point(x, y);
     }
 
-    private void BeginBinding(Point start, Point end, int ms, Marker? marker, KeyboardMappingEntry? gesture = null, bool inline = false)
-    {
-        CancelBinding();
-        if (_editing || _closing || _suspended || !IsEnabled || !Flush()) return;
-        var surface = _target;
-        var current = _profile;
-        var source = _host.CurrentMapping.Mappings.FirstOrDefault(m => m.Id == marker?.BindingId);
-        var (x, y) = surface?.Geometry?.ToDevice(start.X, start.Y) ?? (start.X, start.Y);
-        var (ex, ey) = surface?.Geometry?.ToDevice(end.X, end.Y) ?? (end.X, end.Y);
-        var draft = gesture ?? source ?? new KeyboardMappingEntry
-        {
-            X = x, Y = y, EndX = ex, EndY = ey, DeviceCoordinates = surface?.Geometry != null,
-            Action = start == end ? MappedTouchAction.Tap : MappedTouchAction.Swipe,
-            DurationMs = start == end ? 400 : ms
-        };
-        SetStatus("");
-        _binding = new(start, draft, marker, current, surface);
-        if (inline) return;
-        _overlay.ShowPending(start, draft.IsSwipe && start != end ? end : null);
-        Prompt("MappingAction" + draft.Action);
-    }
-
     private void LeaveKeyField(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (sender != _field) return;
-        if (sender == NewKeyField) StopRecording();
-        else CancelBinding();
+        if (sender == _field) CancelBinding();
     }
 
     private void ClickKeyField(object sender, MouseButtonEventArgs e)
@@ -310,44 +278,27 @@ internal partial class MarkerPanel
     private void StartRecording(TextBox field)
     {
         if (!field.IsVisible || _suspended || _editing || _closing || _field != null) return;
-        if (field != NewKeyField)
-        {
-            FinishPick();
-            if (SelectRow(field) is not { GameTarget: null } marker) return;
-            var point = new Point(marker.XRatio, marker.YRatio);
-            BeginBinding(point, point, 400, marker, inline: true);
-        }
-        if (_binding is not { } pending) return;
+        FinishPick();
+        if (!Flush() || SelectRow(field) is not { GameTarget: null } marker) return;
+        var surface = _target;
+        var profile = _profile;
+        var draft = _host.CurrentMapping.Mappings.FirstOrDefault(m => m.Id == marker.BindingId)
+            ?? marker.Draft(surface?.Geometry);
         SetStatus("");
         _field = field;
         field.Tag = "Recording";
         if (_host.BeginQuickCapture(key =>
         {
-            if (_field != field || _binding != pending) return;
-            StopRecording();
-            if (key.VirtualKey == 27 || pending.Profile != _profile || pending.Target != _target ||
-                _target?.Geometry != null && !_surfaces().Contains(_target) || _inline != null && !Inline)
-            {
-                CancelBinding();
-                MarkerList.Focus();
-                return;
-            }
-            if (_host.SaveQuick(pending.Draft with { Key = key }, pending.Marker) is { } issue)
-            {
-                RecordingFailed(field, issue);
-                return;
-            }
+            if (_field != field) return;
             CancelBinding();
-            SelectBinding(pending.Draft.Id);
-        }) is { } error) RecordingFailed(field, error);
-    }
-
-    private void RecordingFailed(TextBox field, string error)
-    {
-        StopRecording();
-        if (field != NewKeyField) CancelBinding();
-        SetStatus(error);
-        // A failed assignment keeps the new position available for another key or a label.
-        if (field.IsKeyboardFocused) Keyboard.ClearFocus();
+            if (key.VirtualKey == 27 || profile != _profile || surface != _target ||
+                surface?.Geometry != null && !_surfaces().Contains(surface) || _inline != null && !Inline) return;
+            if (_host.SaveQuick(draft with { Key = key }, marker) is { } issue) SetStatus(issue);
+            else SelectBinding(draft.Id);
+        }) is { } error)
+        {
+            CancelBinding();
+            SetStatus(error);
+        }
     }
 }

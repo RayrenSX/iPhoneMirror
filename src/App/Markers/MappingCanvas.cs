@@ -100,13 +100,6 @@ internal sealed class MappingCanvas : Canvas
         else FinishGesture();
     }
 
-    internal void ShowPending(Point? start, Point? end)
-    {
-        _pending = start;
-        _pendingEnd = end;
-        RenderMarkers();
-    }
-    private Point? _pending, _pendingEnd;
     internal Func<Marker, Point?>? SwipeEnd { get; init; }
 
     public string? SelectedMarkerId => _selectedMarkerId;
@@ -367,11 +360,12 @@ internal sealed class MappingCanvas : Canvas
         FinishGesture(); ResetWheel();  RenderMarkers();
     }
 
-    internal void AddGuide(Point location)
+    internal void AddGuide(Point location, GuideGesture? gesture = null)
     {
         if (!CanEditSelection) return;
         PushUndo();
         var marker = Marker.AtPoint(location.X, location.Y);
+        marker.Gesture = gesture;
         _markers.Add(marker);
         SelectMarker(marker.Id);
         MarkersChanged?.Invoke();
@@ -496,15 +490,6 @@ internal sealed class MappingCanvas : Canvas
         }
         if (deletePoint is { } point) AddDeleteHandle(point);
         if (_start is { } start && _end is { } end) DrawPath(start, end);
-        if (_pending is { } p)
-        {
-            var anchor = new Point(p.X * width, p.Y * height);
-            if (_pendingEnd is { } q) DrawPath(anchor, new Point(q.X * width, q.Y * height));
-            AddShape(new Ellipse { Width = 40, Height = 40, Stroke = Brushes.DeepSkyBlue, StrokeThickness = 2,
-                Fill = Brushes.DodgerBlue }, anchor.X - 20, anchor.Y - 20);
-            AddShape(new TextBlock { Text = "?", Foreground = Brushes.White, FontWeight = FontWeights.Bold,
-                FontSize = 18, Width = 40, TextAlignment = TextAlignment.Center }, anchor.X - 20, anchor.Y - 13);
-        }
     }
 
     private void DrawPath(Point a, Point b)

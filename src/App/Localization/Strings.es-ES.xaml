@@ -1476,8 +1476,8 @@
     <system:String x:Key="MappingLibraryEmpty">Aún no hay perfiles</system:String>
     <system:String x:Key="MappingLibraryEmptyHelp">Crea un perfil o importa una configuración existente.</system:String>
     <system:String x:Key="MappingMore">Ajustes avanzados…</system:String>
-    <system:String x:Key="MappingGuideOnly">Solo etiqueta</system:String>
-    <system:String x:Key="MappingKeepGuide">Desvincular y conservar etiqueta</system:String>
+    <system:String x:Key="MappingClearKey">Quitar tecla</system:String>
+    <system:String x:Key="MappingOptionsEntry">WASD, ratón y visualización</system:String>
     <system:String x:Key="MappingChangeAction">Acción</system:String>
     <system:String x:Key="MappingPlacePoint">Haz clic o arrastra en la vista previa</system:String>
     <system:String x:Key="MappingOptions">Ajustes del perfil</system:String>
@@ -1486,7 +1486,7 @@
     <system:String x:Key="MappingInactive">Inactiva</system:String>
     <system:String x:Key="MappingClickToSet">Asignar</system:String>
     <system:String x:Key="MappingListening">Pulsa tecla…</system:String>
-    <system:String x:Key="MappingQuickHint">Haz clic o arrastra en la vista previa y selecciona el campo de la tecla.</system:String>
+    <system:String x:Key="MappingQuickHint">Haz clic o arrastra en la vista previa. Sin tecla, solo se muestra la etiqueta.</system:String>
     <system:String x:Key="MappingRekey">Cambiar tecla</system:String>
     <system:String x:Key="MappingActivate">Activar</system:String>
     <system:String x:Key="MappingTitle">Mapeo de teclado</system:String>

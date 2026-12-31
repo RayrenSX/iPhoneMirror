@@ -1486,8 +1486,8 @@
     <system:String x:Key="MappingLibraryEmpty">還沒有鍵位方案</system:String>
     <system:String x:Key="MappingLibraryEmptyHelp">新增一個方案，或匯入已有的按鍵設定。</system:String>
     <system:String x:Key="MappingMore">詳細設定…</system:String>
-    <system:String x:Key="MappingGuideOnly">僅作提示</system:String>
-    <system:String x:Key="MappingKeepGuide">解除綁定，保留提示</system:String>
+    <system:String x:Key="MappingClearKey">清除按鍵</system:String>
+    <system:String x:Key="MappingOptionsEntry">WASD、滑鼠與顯示設定</system:String>
     <system:String x:Key="MappingChangeAction">動作</system:String>
     <system:String x:Key="MappingPlacePoint">在畫面上點選或拖曳</system:String>
     <system:String x:Key="MappingOptions">方案設定</system:String>
@@ -1496,7 +1496,7 @@
     <system:String x:Key="MappingInactive">已停用</system:String>
     <system:String x:Key="MappingClickToSet">點選設定</system:String>
     <system:String x:Key="MappingListening">請按鍵…</system:String>
-    <system:String x:Key="MappingQuickHint">點選或拖曳預覽畫面，再點選按鍵欄。</system:String>
+    <system:String x:Key="MappingQuickHint">在預覽中點選或拖曳。按鍵留空時只顯示提示。</system:String>
     <system:String x:Key="MappingRekey">改鍵</system:String>
     <system:String x:Key="MappingActivate">啟用</system:String>
     <system:String x:Key="MappingTitle">鍵盤映射</system:String>

@@ -12,7 +12,7 @@ namespace IPhoneMirror.App.Markers;
 internal partial class MarkerPanel : UserControl
 {
     private readonly KeyboardMappingWindow _host;
-    internal bool IsEditingMarkers => !_suspended && (!_library.Locked || _editing || _binding != null);
+    internal bool IsEditingMarkers => !_suspended && (!_library.Locked || _editing || IsRecording);
     private readonly Func<List<WindowChoice>> _surfaces;
     private readonly DispatcherTimer _follow = new() { Interval = TimeSpan.FromMilliseconds(40) };
     private readonly DispatcherTimer _scan = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -38,27 +38,27 @@ internal partial class MarkerPanel : UserControl
         _overlay.Placed += Place;
         _overlay.PreviewMouseRightButtonDown += (_, e) =>
         {
-            if (_pick == null && _binding == null) return;
+            if (_pick == null && !IsRecording) return;
             CancelBinding();
             FinishPick();
             e.Handled = true;
         };
         _overlay.PreviewKeyDown += (_, e) =>
         {
-            if (_pick == null && _binding == null && !_editing && IsEnabled && e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            if (_pick == null && !IsRecording && !_editing && IsEnabled && e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 _host.ShowProfiles(this, e);
                 e.Handled = true;
                 return;
             }
-            if (e.Key != Key.Escape || _pick == null && _binding == null) return;
+            if (e.Key != Key.Escape || _pick == null && !IsRecording) return;
             CancelBinding();
             e.Handled = true;
             FinishPick();
         };
         host.MappingRoot.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key != Key.Escape || _pick == null && _binding == null) return;
+            if (e.Key != Key.Escape || _pick == null && !IsRecording) return;
             CancelBinding();
             FinishPick();
             e.Handled = true;
@@ -68,7 +68,7 @@ internal partial class MarkerPanel : UserControl
         {
             // Moving from the native preview to the sidebar is part of the same
             // interaction. Only abandon the point when leaving this editor.
-            if (_binding == null) return;
+            if (!IsRecording) return;
             if (!KeyboardMappingOverlayWindow.HasAppFocus()) { CancelBinding(); return; }
             Dispatcher.BeginInvoke(() =>
             {
@@ -400,7 +400,9 @@ internal partial class MarkerPanel : UserControl
                 string label = string.IsNullOrWhiteSpace(m.Label) ? L.Get("MarkerDefault") : m.Label;
                 var entry = _host.CurrentMapping.Mappings.FirstOrDefault(b => b.Id == m.BindingId);
                 var binding = entry == null ? null : new KeyboardMappingRow(entry);
-                return new MarkerListRow(m.Id, label, binding?.ActionText ?? L.Get(m.Linked ? "GameControl" : "MappingGuideOnly"), binding, m.GameTarget != null);
+                var action = binding?.ActionText ?? L.Get(m.GameTarget != null ? "GameControl" :
+                    "MappingAction" + (m.Gesture?.Action ?? MappedTouchAction.Tap));
+                return new MarkerListRow(m.Id, label, action, binding, m.GameTarget != null);
             }).ToList();
         }
         finally { _syncingSelection = false; }

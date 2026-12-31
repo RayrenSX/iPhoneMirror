@@ -1486,8 +1486,8 @@
     <system:String x:Key="MappingLibraryEmpty">No key profiles yet</system:String>
     <system:String x:Key="MappingLibraryEmptyHelp">Create a profile or import an existing layout.</system:String>
     <system:String x:Key="MappingMore">Advanced…</system:String>
-    <system:String x:Key="MappingGuideOnly">Label only</system:String>
-    <system:String x:Key="MappingKeepGuide">Unbind and keep label</system:String>
+    <system:String x:Key="MappingClearKey">Clear key</system:String>
+    <system:String x:Key="MappingOptionsEntry">WASD, mouse and display</system:String>
     <system:String x:Key="MappingChangeAction">Action</system:String>
     <system:String x:Key="MappingPlacePoint">Click or drag on the preview</system:String>
     <system:String x:Key="MappingOptions">Profile settings</system:String>
@@ -1496,7 +1496,7 @@
     <system:String x:Key="MappingInactive">Off</system:String>
     <system:String x:Key="MappingClickToSet">Click to set</system:String>
     <system:String x:Key="MappingListening">Press a key…</system:String>
-    <system:String x:Key="MappingQuickHint">Click or drag on the preview, then click the key field.</system:String>
+    <system:String x:Key="MappingQuickHint">Click or drag on the preview. Leave the key blank for a label only.</system:String>
     <system:String x:Key="MappingRekey">Rebind</system:String>
     <system:String x:Key="MappingActivate">Enable</system:String>
     <system:String x:Key="MappingTitle">Keyboard mapping</system:String>

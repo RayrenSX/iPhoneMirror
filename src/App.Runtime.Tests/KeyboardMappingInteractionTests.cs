@@ -747,10 +747,8 @@ internal static partial class Program
             canvas.PointerUp(position, 210);
             ActivateMappingTestWindow(main);
             AdvanceDispatcher(TimeSpan.FromMilliseconds(90));
-            MappingAssert(panel.GuideButton.IsVisible && panel.NewKeyField.IsVisible && !panel.IsRecording &&
-                !((KeyboardMappingCapture)KeyboardField(main, "_mappingCapture")).Waiting,
+            MappingAssert(!panel.IsRecording && panel.MarkerList.IsVisible && panel.MarkerList.Items.Count == 1,
                 "Returning to the sidebar lost the point or captured keys before focus.");
-            panel.GuideButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             MappingAssert(canvas.Markers.Count == 1 && !canvas.Markers[0].Linked && !panel.Pending.IsVisible &&
                 !((KeyboardMappingCapture)KeyboardField(main, "_mappingCapture")).Waiting, "A guide retained key capture.");
             canvas.Undo();

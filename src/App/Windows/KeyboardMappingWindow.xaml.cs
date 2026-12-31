@@ -393,6 +393,11 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         if (added) profile.Markers.Add(marker);
         var oldStyles = profile.UseMarkerStyles;
         var oldLabel = marker.Label;
+        var guideLabel = marker.GuideLabel;
+        var gesture = marker.Gesture;
+        if (!marker.Linked && !added && oldLabel != LocalizationService.Get("MarkerDefault"))
+            marker.GuideLabel = oldLabel;
+        marker.Gesture = null;
         var previousX = marker.XRatio;
         var previousY = marker.YRatio;
         var (x, y) = entry.DeviceCoordinates && CurrentSurface() is { } surface
@@ -408,6 +413,8 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         if (added) profile.Markers.Remove(marker);
         marker.BindingId = previous;
         marker.Label = oldLabel;
+        marker.GuideLabel = guideLabel;
+        marker.Gesture = gesture;
         marker.XRatio = previousX;
         marker.YRatio = previousY;
         return error;
@@ -418,14 +425,20 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
     {
         if (marker.BindingId is not { } id || !_library.Current.Markers.Contains(marker)) return null;
         var next = _settings.Clone();
-        if (next.Mappings.RemoveAll(m => m.Id == id) == 0) return null;
+        if (next.Mappings.FirstOrDefault(m => m.Id == id) is not { } entry) return null;
+        next.Mappings.Remove(entry);
         var styled = _library.Current.UseMarkerStyles;
         _library.Current.UseMarkerStyles = true;
+        var previousLabel = marker.Label;
         marker.BindingId = null;
+        marker.Label = marker.GuideLabel ?? previousLabel;
+        marker.Gesture = GuideGesture.From(entry, CurrentSurface());
         var error = Save(next, "mapping_unbound");
         if (error != null)
         {
             marker.BindingId = id;
+            marker.Label = previousLabel;
+            marker.Gesture = null;
             _library.Current.UseMarkerStyles = styled;
         }
         return error;

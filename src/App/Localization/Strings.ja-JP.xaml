@@ -1486,8 +1486,8 @@
     <system:String x:Key="MappingLibraryEmpty">キー設定がありません</system:String>
     <system:String x:Key="MappingLibraryEmptyHelp">プロファイルを新規作成するか、既存の設定を読み込んでください。</system:String>
     <system:String x:Key="MappingMore">詳細設定…</system:String>
-    <system:String x:Key="MappingGuideOnly">表示のみ</system:String>
-    <system:String x:Key="MappingKeepGuide">割り当てを解除して表示を残す</system:String>
+    <system:String x:Key="MappingClearKey">キーを解除</system:String>
+    <system:String x:Key="MappingOptionsEntry">WASD・マウス・表示設定</system:String>
     <system:String x:Key="MappingChangeAction">操作</system:String>
     <system:String x:Key="MappingPlacePoint">画面をクリックまたはドラッグ</system:String>
     <system:String x:Key="MappingOptions">プロファイル設定</system:String>
@@ -1496,7 +1496,7 @@
     <system:String x:Key="MappingInactive">無効</system:String>
     <system:String x:Key="MappingClickToSet">クリックで設定</system:String>
     <system:String x:Key="MappingListening">キーを入力…</system:String>
-    <system:String x:Key="MappingQuickHint">プレビューでクリックまたはドラッグし、キー欄をクリックします。</system:String>
+    <system:String x:Key="MappingQuickHint">プレビューでクリックまたはドラッグします。キーが未設定なら表示のみです。</system:String>
     <system:String x:Key="MappingRekey">キー変更</system:String>
     <system:String x:Key="MappingActivate">有効化</system:String>
     <system:String x:Key="MappingTitle">キー割り当て</system:String>

@@ -11,7 +11,7 @@ internal partial class MarkerPanel
     // Routed keys only: no keyboard hook, polling or system-wide shortcut registration.
     private void HandleEditKey(object sender, KeyEventArgs e)
     {
-        if (_pick != null || _binding != null || e.Handled || _loading || _editing || _closing || _library.Locked || !IsEnabled ||
+        if (_pick != null || IsRecording || e.Handled || _loading || _editing || _closing || _library.Locked || !IsEnabled ||
             e.OriginalSource is TextBoxBase or PasswordBox or ComboBox || Keyboard.FocusedElement is TextBoxBase or PasswordBox ||
             TargetWindowBox.IsDropDownOpen) return;
         if (Keyboard.FocusedElement is ButtonBase && e.Key is Key.Enter or Key.Space) return;

@@ -33,6 +33,8 @@ internal sealed class Marker
 {
     public string Id { get; set; } = Guid.NewGuid().ToString();
     public Guid? BindingId { get; set; }
+    public GuideGesture? Gesture { get; set; }
+    public string? GuideLabel { get; set; }
     public string? GameTarget { get; set; }
     [JsonIgnore] internal bool Linked => BindingId != null || GameTarget != null;
     public MarkerType Type { get; set; } = MarkerType.CIRCLE;
@@ -57,10 +59,23 @@ internal sealed class Marker
         XRatio = (float)x, YRatio = (float)y, WRatio = .085f, HRatio = .085f, ColorHex = "#69B1F8"
     };
 
+    internal KeyboardMappingEntry Draft(MappingPreviewSurface? surface)
+    {
+        var (x, y) = surface?.ToDevice(XRatio, YRatio) ?? ((double)XRatio, (double)YRatio);
+        var draft = new KeyboardMappingEntry { X = x, Y = y, DeviceCoordinates = surface != null };
+        if (Gesture is not { } g) return draft;
+        var end = g.End(this);
+        var (ex, ey) = surface?.ToDevice(end.X, end.Y) ?? end;
+        return draft with { Action = g.Action, DurationMs = g.DurationMs, IntervalMs = g.IntervalMs,
+            Distance = g.Distance, EndX = ex, EndY = ey };
+    }
+
     public Marker Copy() => new()
     {
         Id = Id,
         BindingId = BindingId,
+        Gesture = Gesture,
+        GuideLabel = GuideLabel,
         GameTarget = GameTarget,
         Type = Type,
         Label = Label,
@@ -97,9 +112,37 @@ internal sealed class Marker
         InnerOffsetYRatio = Math.Clamp(InnerOffsetYRatio ?? 0, -1, 1);
         if (string.IsNullOrWhiteSpace(Id)) Id = Guid.NewGuid().ToString();
         Label ??= "";
+        if (GuideLabel?.Length > 128) GuideLabel = null;
+        if (Linked || Gesture is { IsValid: false }) Gesture = null;
         InnerRatio = Math.Clamp(InnerRatio ?? .45f, .05f, .9f);
         if (Label.Length > 128) Label = Label[..(char.IsHighSurrogate(Label[127]) ? 127 : 128)];
         return this;
+    }
+}
+
+// A guide can remember a gesture, but never a key or permission to send input.
+// Store the swipe relative to its marker so moving the guide moves the path.
+internal sealed record GuideGesture(MappedTouchAction Action, double Dx = 0, double Dy = 0,
+    int DurationMs = 400, int IntervalMs = 100, double Distance = .25)
+{
+    internal bool IsValid => Enum.IsDefined(Action) && Math.Abs(Dx) <= 1 && Math.Abs(Dy) <= 1 &&
+        DurationMs is >= 50 and <= 10000 && IntervalMs is >= 40 and <= 1000 && Distance is > 0 and <= 1;
+
+    internal (double X, double Y) End(Marker marker) =>
+        (Math.Clamp(marker.XRatio + Dx, 0, 1), Math.Clamp(marker.YRatio + Dy, 0, 1));
+
+    internal static GuideGesture? From(KeyboardMappingEntry entry, MappingPreviewSurface? surface)
+    {
+        if (entry.Action == MappedTouchAction.Tap) return null;
+        var (x, y) = (entry.X, entry.Y);
+        var (ex, ey) = entry.EndPoint;
+        if (entry.DeviceCoordinates && surface != null)
+        {
+            (x, y) = surface.ToPreview(x, y);
+            (ex, ey) = surface.ToPreview(ex, ey);
+        }
+        return new(entry.Action, entry.IsSwipe ? ex - x : 0, entry.IsSwipe ? ey - y : 0,
+            entry.DurationMs, entry.IntervalMs, entry.Distance);
     }
 }
 
