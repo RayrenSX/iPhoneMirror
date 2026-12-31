@@ -216,7 +216,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Install the bridge's libusb0 copy explicitly. Inno Setup can collapse the
 ; identical root and _internal payload entries from a recursive wildcard,
 ; which left upgraded installations without the copy Python can load.
-Source: "{#MySourceDir}\*"; DestDir: "{app}"; Excludes: "tools\_internal\libusb0.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
+; TraceEvent's optional native PDB readers are unused. Bluetooth captures raw
+; ETW packets without resolving debug symbols. Retain KernelTraceControl.
+Source: "{#MySourceDir}\*"; DestDir: "{app}"; Excludes: "tools\_internal\libusb0.dll,amd64\msdia140.dll,Microsoft.DiaSymReader.Native.amd64.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#MySourceDir}\libusb0.dll"; DestDir: "{app}\tools\_internal"; DestName: "libusb0.dll"; Flags: ignoreversion
 
 ; Remove media-output files from older releases before copying the current
