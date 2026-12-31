@@ -2028,7 +2028,7 @@
     <system:String x:Key="BackgroundPreviewInputDescription">使用有線或無線控制時，自動化工具可直接向未啟用的獨立視窗傳送左鍵及觸控訊息。最小化或開啟滑鼠穿透後暫停。</system:String>
     <system:String x:Key="BackgroundPreviewInputWarning">即使你正在使用其他應用程式，其他程式也可向所有已開啟有線或無線控制的可見獨立視窗傳送點擊及觸控，可能導致裝置誤操作。請只在信任相關程式時開啟。要允許背景輸入嗎？</system:String>
     <system:String x:Key="MirroringAutoControlOff">關閉（手動啟用）</system:String>
-    <system:String x:Key="MirroringAutoControlDescription">優先使用預設方式，再依次嘗試已綁定的後備方式。</system:String>
+    <system:String x:Key="MirroringAutoControlDescription">優先使用預設方式，再按順序嘗試已綁定的後備方式。</system:String>
     <system:String x:Key="SettingsCategoryApplication">應用程式</system:String>
     <system:String x:Key="SettingsCategoryProjection">投屏</system:String>
     <system:String x:Key="SettingsCategoryControl">反向控制</system:String>
