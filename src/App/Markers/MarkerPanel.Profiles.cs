@@ -97,7 +97,7 @@ internal partial class MarkerPanel
             UpdateList();
             return;
         }
-        UndoButton.IsEnabled = _overlay.CanUndo;
+        UpdateUndo();
         if (_overlay.WheelEditing || _overlay.KeyEditing != null)
         {
             _dirty = true; _flush.Stop(); _flush.Start(); return;

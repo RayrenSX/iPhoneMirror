@@ -134,10 +134,39 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         _markers!.OpenFor(device, independent);
     }
 
+    private void OpenOptions(object sender, RoutedEventArgs e)
+    {
+        if (HasMappingEditor || !Workspace.IsVisible) return;
+        _markers?.CancelPlacement();
+        SetOptions(true);
+        BackToKeys.Focus();
+    }
+
+    private void CloseOptions(object sender, RoutedEventArgs e)
+    {
+        _markers?.FinishPick();
+        SetOptions(false);
+        OptionsButton.Focus();
+    }
+
+    internal void SetOptions(bool options)
+    {
+        if (options == (ControlOptions.Visibility == Visibility.Visible)) return;
+        ControlOptions.Visibility = OptionsTitle.Visibility = BackToKeys.Visibility = HelpButton.Visibility =
+            options ? Visibility.Visible : Visibility.Collapsed;
+        RenameCurrent.Visibility = ProfileButton.Visibility = DoneButton.Visibility = OptionsButton.Visibility =
+            options ? Visibility.Collapsed : Visibility.Visible;
+        DockPanel.SetDock(Activation, options ? System.Windows.Controls.Dock.Top : System.Windows.Controls.Dock.Bottom);
+        Activation.Margin = options ? new Thickness(0, 0, 0, 10) : new Thickness(0, 10, 0, 0);
+        _markers?.SetOptions(options);
+        MappingScroll.ScrollToTop();
+    }
+
     internal void SetRuntimeStatus(string key)
     {
         var target = _targetName();
-        if (key == "MappingOff" && !_settings.HasActiveMappings)
+        if (key == "MappingOff" && !_settings.HasActiveMappings ||
+            key == "MappingWaiting" && _markers?.Pending.IsVisible == true)
             RuntimeStatus.Text = target ?? "";
         else RuntimeStatus.Text = target is { Length: > 0 } name
             ? LocalizationService.Format("MappingTargetStatus", name, LocalizationService.Get(key))
@@ -155,9 +184,12 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         RemovePausedGame.Visibility = !_settings.Enabled && game.Enabled ? Visibility.Visible : Visibility.Collapsed;
         var paused = _settings.Mappings.Where(m => m.Enabled).Select(m => KeyboardMappingKeys.Display(m.Key)).ToList();
         if (game.Enabled) paused.Insert(0, "WASD / F2");
-        PausedBindings.Text = !_settings.Enabled && paused.Count > 0
+        var resume = !_settings.Enabled && paused.Count > 0
             ? LocalizationService.Format("GamePaused", string.Join(" / ", paused.Take(5)) + (paused.Count > 5 ? " …" : ""))
             : "";
+        // The list already identifies ordinary keys. Keep the less obvious WASD restart explicit.
+        EnabledBox.ToolTip = resume.Length == 0 ? null : resume;
+        PausedBindings.Text = game.Enabled ? resume : "";
         InvertBox.IsChecked = game.InvertY;
         StickCenter.Text = $"X {game.StickX}%    Y {game.StickY}%";
         System.Windows.Automation.AutomationProperties.SetItemStatus(PickStick, StickCenter.Text);
@@ -427,10 +459,10 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         if (marker != null) editor.Wizard.SetPosition(entry!);
         _editor = editor;
         if (IsDocked) _markers?.EnableCanvas(false);
-        Workspace.IsEnabled = ProfileButton.IsEnabled = HelpButton.IsEnabled = false;
+        Workspace.IsEnabled = OptionsButton.IsEnabled = ProfileButton.IsEnabled = HelpButton.IsEnabled = false;
         editor.Closed += (_, _) =>
         {
-            Workspace.IsEnabled = ProfileButton.IsEnabled = HelpButton.IsEnabled = true;
+            Workspace.IsEnabled = OptionsButton.IsEnabled = ProfileButton.IsEnabled = HelpButton.IsEnabled = true;
             _editor = null;
             if (IsDocked) _markers?.EnableCanvas(true);
             _endCapture();

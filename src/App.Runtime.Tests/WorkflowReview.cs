@@ -208,6 +208,7 @@ internal static partial class Program
                     return null;
                 }, null, () => surface);
             mapping.Show();
+            mapping.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             mapping.GameBox.IsChecked = true;
             mapping.GameBox.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
             mapping.PickStick.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -1490,7 +1490,11 @@
     <system:String x:Key="MappingKeepGuide">割り当てを解除して表示を残す</system:String>
     <system:String x:Key="MappingChangeAction">操作</system:String>
     <system:String x:Key="MappingPlacePoint">画面をクリックまたはドラッグ</system:String>
-    <system:String x:Key="MappingQuickHint">画面をクリックまたはドラッグし、キーを押すか「表示のみ」を選びます。</system:String>
+    <system:String x:Key="MappingOptions">プロファイル設定</system:String>
+    <system:String x:Key="MappingDone">完了</system:String>
+    <system:String x:Key="MappingDeactivate">無効にする</system:String>
+    <system:String x:Key="MappingInactive">無効</system:String>
+    <system:String x:Key="MappingQuickHint">プレビューでクリックまたはドラッグしてから、キーを押します。</system:String>
     <system:String x:Key="MappingRekey">キー変更</system:String>
     <system:String x:Key="MappingActivate">有効化</system:String>
     <system:String x:Key="MappingTitle">キー割り当て</system:String>

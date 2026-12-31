@@ -99,9 +99,10 @@ public partial class KeyboardMappingWindow
     private void SetLibraryPage(bool library)
     {
         if (library) _markers?.Suspend();
+        SetOptions(false);
         RenameCurrent.Visibility = library ? Visibility.Collapsed : Visibility.Visible;
         PageTitle.Visibility = ProfilePage.Visibility = CloseLibrary.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
-        Workspace.Visibility = ProfileButton.Visibility = DoneButton.Visibility = HelpButton.Visibility =
+        Workspace.Visibility = ProfileButton.Visibility = DoneButton.Visibility = OptionsButton.Visibility =
             library ? Visibility.Collapsed : Visibility.Visible;
         if (!library)
         {
@@ -134,7 +135,10 @@ public partial class KeyboardMappingWindow
     private void LibraryKeys(object sender, KeyEventArgs e)
     {
         if (HasMappingEditor || !IsEnabled || !MappingRoot.IsEnabled) return;
-        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        if (ControlOptions.IsVisible && (e.Key == Key.Escape ||
+            e.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt))
+            CloseOptions(sender, e);
+        else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
         {
             if (ProfilePage.IsVisible) FocusSearch();
             else ShowProfiles(this, e);

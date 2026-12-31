@@ -135,4 +135,4 @@ internal sealed class GameProfile
     };
 }
 
-internal sealed record MarkerListRow(string Id, string Title, string Detail, Windows.KeyboardMappingRow? Binding);
+internal sealed record MarkerListRow(string Id, string Title, string Detail, Windows.KeyboardMappingRow? Binding, bool IsGame);

@@ -19,10 +19,18 @@
                 <ui:SymbolIcon Symbol="Dismiss20" FontSize="18"/>
             </Button>
             <Button x:Name="DoneButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Click="OnCloseClick"
-                    Content="{DynamicResource MarkerFinish}" Padding="12,5" MinHeight="32"/>
-            <Button x:Name="HelpButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="32" Margin="0,0,6,0"
+                    Content="{DynamicResource MappingDone}" Padding="12,5" MinHeight="32"/>
+            <Button x:Name="OptionsButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Margin="0,0,8,0"
+                    Click="OpenOptions" ToolTip="{DynamicResource MappingOptions}" AutomationProperties.Name="{DynamicResource MappingOptions}">
+                <ui:SymbolIcon Symbol="Settings20" FontSize="18"/>
+            </Button>
+            <Button x:Name="HelpButton" Visibility="Collapsed" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="32" Margin="0,0,6,0"
                     Click="OnHelpClick" ToolTip="{DynamicResource MappingGuide}" AutomationProperties.Name="{DynamicResource MappingGuide}">
                 <ui:SymbolIcon Symbol="QuestionCircle20" FontSize="18"/>
+            </Button>
+            <Button x:Name="BackToKeys" Visibility="Collapsed" Style="{StaticResource IconButton}" Click="CloseOptions" Margin="0,0,4,0"
+                    ToolTip="{DynamicResource MappingBack}" AutomationProperties.Name="{DynamicResource MappingBack}">
+                <ui:SymbolIcon Symbol="ArrowLeft20" FontSize="18"/>
             </Button>
             <Button x:Name="ProfileButton" Style="{StaticResource IconButton}" Click="ShowProfiles" Margin="0,0,4,0"
                     ToolTip="{DynamicResource MappingLibrary}" AutomationProperties.Name="{DynamicResource MappingLibrary}">
@@ -30,18 +38,20 @@
             </Button>
             <Grid>
                 <Button x:Name="RenameCurrent" Style="{StaticResource GhostButton}" Click="RenameActive"
-                        HorizontalContentAlignment="Stretch" ToolTip="{DynamicResource MarkerRename}"
+                        HorizontalAlignment="Left" ToolTip="{DynamicResource MarkerRename}"
                         AutomationProperties.Name="{DynamicResource MarkerRename}" Padding="0,4,6,4">
                     <DockPanel>
                         <ui:SymbolIcon Symbol="Edit20" DockPanel.Dock="Right" Foreground="{DynamicResource MutedTextBrush}" FontSize="15" Margin="6,0,0,0"/>
                         <TextBlock x:Name="ProfileName" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                     </DockPanel>
                 </Button>
+                <TextBlock x:Name="OptionsTitle" Visibility="Collapsed" Text="{DynamicResource MappingOptions}"
+                           FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
                 <TextBlock x:Name="PageTitle" Visibility="Collapsed" Text="{DynamicResource MappingTitle}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
             </Grid>
         </DockPanel>
         <DockPanel x:Name="Workspace" Grid.Row="1">
-            <StackPanel DockPanel.Dock="Top">
+            <StackPanel x:Name="Activation" DockPanel.Dock="Bottom" Margin="0,10,0,0">
                 <DockPanel>
                     <CheckBox x:Name="EnabledBox" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
                               Click="OnEnabledClick" AutomationProperties.AutomationId="MappingEnable"
@@ -57,77 +67,79 @@
                 <TextBlock x:Name="ErrorText" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource ErrorBrush}"/>
             </StackPanel>
             <ScrollViewer x:Name="MappingScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Margin="0,8,4,0">
+                <StackPanel>
                     <ContentControl x:Name="MarkerHost" HorizontalContentAlignment="Stretch" Focusable="False" IsTabStop="False"/>
-                    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderSoftBrush}" Margin="0,14,0,0" Padding="0,12,0,0">
-                      <StackPanel>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="ResetGame"
-                                    ToolTip="{DynamicResource ResetImageSettings}" AutomationProperties.Name="{DynamicResource ResetImageSettings}">
-                                <ui:SymbolIcon Symbol="ArrowReset20" FontSize="16"/>
-                            </Button>
-                            <CheckBox x:Name="GameBox" Click="ChangeGame" FontWeight="SemiBold"
-                                      Content="{DynamicResource GameControl}" AutomationProperties.AutomationId="GameControlCheckBox"/>
-                        </DockPanel>
-                        <Grid Margin="0,10,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="1.2*"/>
-                                <ColumnDefinition Width="1.45*"/><ColumnDefinition Width="52"/>
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <Button x:Name="PickStick" Grid.Row="0" Click="PickGame" Margin="0,3,8,3" HorizontalAlignment="Stretch"
-                                    Style="{StaticResource IconButton}" Padding="4" Width="32" AutomationProperties.Name="{DynamicResource PickStick}">
-                                <Button.ToolTip><StackPanel><TextBlock Text="{DynamicResource PickStick}"/><TextBlock x:Name="StickCenter"/></StackPanel></Button.ToolTip>
-                                <ui:SymbolIcon Symbol="Location20" FontSize="16"/>
-                            </Button>
-                            <TextBlock Grid.Column="1" Grid.Row="0" Text="{DynamicResource StickRadius}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="StickValue" Grid.Column="3" Grid.Row="0" Foreground="{DynamicResource AccentBrush}"
-                                       VerticalAlignment="Center" TextAlignment="Right"/>
-                            <Slider x:Name="StickSlider" Grid.Column="2" Grid.Row="0" Minimum="2" Maximum="30"
-                                    VerticalAlignment="Center" TickFrequency="1" IsSnapToTickEnabled="True" Margin="6,0"
-                                    ValueChanged="GameSliderChanged" LostMouseCapture="GameSliderCommit" PreviewKeyUp="GameSliderCommit"
-                                    AutomationProperties.Name="{DynamicResource StickRadius}"/>
-                            <Button x:Name="PickLook" Grid.Row="1" Click="PickGame" Margin="0,3,8,3" HorizontalAlignment="Stretch"
-                                    Style="{StaticResource IconButton}" Padding="4" Width="32" AutomationProperties.Name="{DynamicResource PickLook}">
-                                <Button.ToolTip><StackPanel><TextBlock Text="{DynamicResource PickLook}"/><TextBlock x:Name="LookCenter"/></StackPanel></Button.ToolTip>
-                                <ui:SymbolIcon Symbol="Location20" FontSize="16"/>
-                            </Button>
-                            <TextBlock Grid.Column="1" Grid.Row="1" Text="{DynamicResource LookSpeed}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="LookValue" Grid.Column="3" Grid.Row="1" Foreground="{DynamicResource AccentBrush}"
-                                       VerticalAlignment="Center" TextAlignment="Right"/>
-                            <Slider x:Name="LookSlider" Grid.Column="2" Grid.Row="1" Minimum="20" Maximum="300"
-                                    VerticalAlignment="Center" TickFrequency="1" IsSnapToTickEnabled="True" Margin="6,0"
-                                    ValueChanged="GameSliderChanged" LostMouseCapture="GameSliderCommit" PreviewKeyUp="GameSliderCommit"
-                                    AutomationProperties.Name="{DynamicResource LookSpeed}"/>
-                        </Grid>
-                        <TextBlock Text="{DynamicResource GameHelp}" Style="{StaticResource SettingsDescription}"/>
-                        <Grid Margin="0,6,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <Button Grid.Row="0" Click="PickGame" x:Name="PickLeftButton" Margin="0,2,6,2"
-                                    AutomationProperties.Name="{DynamicResource GamePickLeftButton}" ToolTip="{DynamicResource GamePickLeftButton}"
-                                    Content="{DynamicResource GameLeftButton}"/>
-                            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="LeftButtonTarget" VerticalAlignment="Center"
-                                       TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"/>
-                            <Button Grid.Row="0" Grid.Column="2" x:Name="ClearLeftButton" Click="ClearGameButton" Style="{StaticResource IconButton}"
-                                    ToolTip="{DynamicResource GameClearLeftButton}" AutomationProperties.Name="{DynamicResource GameClearLeftButton}">
-                                <ui:SymbolIcon Symbol="Dismiss20" Style="{StaticResource ButtonSymbolIcon}"/>
-                            </Button>
-                            <Button Grid.Row="1" Click="PickGame" x:Name="PickRightButton" Margin="0,2,6,2"
-                                    AutomationProperties.Name="{DynamicResource GamePickRightButton}" ToolTip="{DynamicResource GamePickRightButton}"
-                                    Content="{DynamicResource GameRightButton}"/>
-                            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="RightButtonTarget" VerticalAlignment="Center"
-                                       TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"/>
-                            <Button Grid.Row="1" Grid.Column="2" x:Name="ClearRightButton" Click="ClearGameButton" Style="{StaticResource IconButton}"
-                                    ToolTip="{DynamicResource GameClearRightButton}" AutomationProperties.Name="{DynamicResource GameClearRightButton}">
-                                <ui:SymbolIcon Symbol="Dismiss20" Style="{StaticResource ButtonSymbolIcon}"/>
-                            </Button>
-                        </Grid>
-                        <TextBlock Text="{DynamicResource GameButtonHelp}" Style="{StaticResource SettingsDescription}"/>
-                        <CheckBox x:Name="InvertBox" Margin="0,8,0,0" Click="ChangeGame" Content="{DynamicResource GameInvertY}"/>
-                      </StackPanel>
-                    </Border>
-                    <CheckBox x:Name="SuppressBox" Margin="0,8,0,0" Click="OnSuppressClick" Content="{DynamicResource MappingSuppress}"/>
+                    <StackPanel x:Name="ControlOptions" Visibility="Collapsed">
+                        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderSoftBrush}" Margin="0,14,0,0" Padding="0,12,0,0">
+                          <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="ResetGame"
+                                        ToolTip="{DynamicResource ResetImageSettings}" AutomationProperties.Name="{DynamicResource ResetImageSettings}">
+                                    <ui:SymbolIcon Symbol="ArrowReset20" FontSize="16"/>
+                                </Button>
+                                <CheckBox x:Name="GameBox" Click="ChangeGame" FontWeight="SemiBold"
+                                          Content="{DynamicResource GameControl}" AutomationProperties.AutomationId="GameControlCheckBox"/>
+                            </DockPanel>
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="1.2*"/>
+                                    <ColumnDefinition Width="1.45*"/><ColumnDefinition Width="52"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Button x:Name="PickStick" Grid.Row="0" Click="PickGame" Margin="0,3,8,3" HorizontalAlignment="Stretch"
+                                        Style="{StaticResource IconButton}" Padding="4" Width="32" AutomationProperties.Name="{DynamicResource PickStick}">
+                                    <Button.ToolTip><StackPanel><TextBlock Text="{DynamicResource PickStick}"/><TextBlock x:Name="StickCenter"/></StackPanel></Button.ToolTip>
+                                    <ui:SymbolIcon Symbol="Location20" FontSize="16"/>
+                                </Button>
+                                <TextBlock Grid.Column="1" Grid.Row="0" Text="{DynamicResource StickRadius}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="StickValue" Grid.Column="3" Grid.Row="0" Foreground="{DynamicResource AccentBrush}"
+                                           VerticalAlignment="Center" TextAlignment="Right"/>
+                                <Slider x:Name="StickSlider" Grid.Column="2" Grid.Row="0" Minimum="2" Maximum="30"
+                                        VerticalAlignment="Center" TickFrequency="1" IsSnapToTickEnabled="True" Margin="6,0"
+                                        ValueChanged="GameSliderChanged" LostMouseCapture="GameSliderCommit" PreviewKeyUp="GameSliderCommit"
+                                        AutomationProperties.Name="{DynamicResource StickRadius}"/>
+                                <Button x:Name="PickLook" Grid.Row="1" Click="PickGame" Margin="0,3,8,3" HorizontalAlignment="Stretch"
+                                        Style="{StaticResource IconButton}" Padding="4" Width="32" AutomationProperties.Name="{DynamicResource PickLook}">
+                                    <Button.ToolTip><StackPanel><TextBlock Text="{DynamicResource PickLook}"/><TextBlock x:Name="LookCenter"/></StackPanel></Button.ToolTip>
+                                    <ui:SymbolIcon Symbol="Location20" FontSize="16"/>
+                                </Button>
+                                <TextBlock Grid.Column="1" Grid.Row="1" Text="{DynamicResource LookSpeed}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="LookValue" Grid.Column="3" Grid.Row="1" Foreground="{DynamicResource AccentBrush}"
+                                           VerticalAlignment="Center" TextAlignment="Right"/>
+                                <Slider x:Name="LookSlider" Grid.Column="2" Grid.Row="1" Minimum="20" Maximum="300"
+                                        VerticalAlignment="Center" TickFrequency="1" IsSnapToTickEnabled="True" Margin="6,0"
+                                        ValueChanged="GameSliderChanged" LostMouseCapture="GameSliderCommit" PreviewKeyUp="GameSliderCommit"
+                                        AutomationProperties.Name="{DynamicResource LookSpeed}"/>
+                            </Grid>
+                            <TextBlock x:Name="GameHint" Text="{DynamicResource GameHelp}" Style="{StaticResource SettingsDescription}"/>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Button Grid.Row="0" Click="PickGame" x:Name="PickLeftButton" Margin="0,2,6,2"
+                                        AutomationProperties.Name="{DynamicResource GamePickLeftButton}" ToolTip="{DynamicResource GamePickLeftButton}"
+                                        Content="{DynamicResource GameLeftButton}"/>
+                                <TextBlock Grid.Row="0" Grid.Column="1" x:Name="LeftButtonTarget" VerticalAlignment="Center"
+                                           TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"/>
+                                <Button Grid.Row="0" Grid.Column="2" x:Name="ClearLeftButton" Click="ClearGameButton" Style="{StaticResource IconButton}"
+                                        ToolTip="{DynamicResource GameClearLeftButton}" AutomationProperties.Name="{DynamicResource GameClearLeftButton}">
+                                    <ui:SymbolIcon Symbol="Dismiss20" Style="{StaticResource ButtonSymbolIcon}"/>
+                                </Button>
+                                <Button Grid.Row="1" Click="PickGame" x:Name="PickRightButton" Margin="0,2,6,2"
+                                        AutomationProperties.Name="{DynamicResource GamePickRightButton}" ToolTip="{DynamicResource GamePickRightButton}"
+                                        Content="{DynamicResource GameRightButton}"/>
+                                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="RightButtonTarget" VerticalAlignment="Center"
+                                           TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"/>
+                                <Button Grid.Row="1" Grid.Column="2" x:Name="ClearRightButton" Click="ClearGameButton" Style="{StaticResource IconButton}"
+                                        ToolTip="{DynamicResource GameClearRightButton}" AutomationProperties.Name="{DynamicResource GameClearRightButton}">
+                                    <ui:SymbolIcon Symbol="Dismiss20" Style="{StaticResource ButtonSymbolIcon}"/>
+                                </Button>
+                            </Grid>
+                            <TextBlock Text="{DynamicResource GameButtonHelp}" Style="{StaticResource SettingsDescription}"/>
+                            <CheckBox x:Name="InvertBox" Margin="0,8,0,0" Click="ChangeGame" Content="{DynamicResource GameInvertY}"/>
+                          </StackPanel>
+                        </Border>
+                        <CheckBox x:Name="SuppressBox" Margin="0,8,0,0" Click="OnSuppressClick" Content="{DynamicResource MappingSuppress}"/>
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </DockPanel>

@@ -1490,7 +1490,11 @@
     <system:String x:Key="MappingKeepGuide">解除綁定，保留提示</system:String>
     <system:String x:Key="MappingChangeAction">動作</system:String>
     <system:String x:Key="MappingPlacePoint">在畫面上點選或拖曳</system:String>
-    <system:String x:Key="MappingQuickHint">點選或拖曳畫面，再按鍵。也可選「僅作提示」。</system:String>
+    <system:String x:Key="MappingOptions">方案設定</system:String>
+    <system:String x:Key="MappingDone">完成</system:String>
+    <system:String x:Key="MappingDeactivate">停用</system:String>
+    <system:String x:Key="MappingInactive">已停用</system:String>
+    <system:String x:Key="MappingQuickHint">點選或拖曳預覽畫面，再按鍵。</system:String>
     <system:String x:Key="MappingRekey">改鍵</system:String>
     <system:String x:Key="MappingActivate">啟用</system:String>
     <system:String x:Key="MappingTitle">鍵盤映射</system:String>

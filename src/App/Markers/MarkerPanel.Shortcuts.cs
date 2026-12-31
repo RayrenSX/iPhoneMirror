@@ -14,6 +14,7 @@ internal partial class MarkerPanel
         if (_pick != null || _deadline != 0 || e.Handled || _loading || _editing || _closing || _library.Locked || !IsEnabled ||
             e.OriginalSource is TextBoxBase or PasswordBox or ComboBox || Keyboard.FocusedElement is TextBoxBase or PasswordBox ||
             TargetWindowBox.IsDropDownOpen) return;
+        if (Keyboard.FocusedElement is ButtonBase && e.Key is Key.Enter or Key.Space) return;
         if (EditCommand(e.Key, Keyboard.Modifiers, e.IsRepeat)) { e.Handled = true; return; }
         if (Keyboard.Modifiers != ModifierKeys.None) return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;

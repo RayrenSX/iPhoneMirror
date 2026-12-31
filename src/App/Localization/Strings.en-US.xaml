@@ -1490,7 +1490,11 @@
     <system:String x:Key="MappingKeepGuide">Unbind and keep label</system:String>
     <system:String x:Key="MappingChangeAction">Action</system:String>
     <system:String x:Key="MappingPlacePoint">Click or drag on the preview</system:String>
-    <system:String x:Key="MappingQuickHint">Click or drag on the preview, then press a key or choose Label only.</system:String>
+    <system:String x:Key="MappingOptions">Profile settings</system:String>
+    <system:String x:Key="MappingDone">Done</system:String>
+    <system:String x:Key="MappingDeactivate">Disable</system:String>
+    <system:String x:Key="MappingInactive">Off</system:String>
+    <system:String x:Key="MappingQuickHint">Click or drag on the preview, then press a key.</system:String>
     <system:String x:Key="MappingRekey">Rebind</system:String>
     <system:String x:Key="MappingActivate">Enable</system:String>
     <system:String x:Key="MappingTitle">Keyboard mapping</system:String>

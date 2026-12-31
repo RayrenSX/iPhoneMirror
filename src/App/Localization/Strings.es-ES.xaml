@@ -1480,7 +1480,11 @@
     <system:String x:Key="MappingKeepGuide">Desvincular y conservar etiqueta</system:String>
     <system:String x:Key="MappingChangeAction">Acción</system:String>
     <system:String x:Key="MappingPlacePoint">Haz clic o arrastra en la vista previa</system:String>
-    <system:String x:Key="MappingQuickHint">Haz clic o arrastra en la vista previa. Pulsa una tecla o elige Solo etiqueta.</system:String>
+    <system:String x:Key="MappingOptions">Ajustes del perfil</system:String>
+    <system:String x:Key="MappingDone">Listo</system:String>
+    <system:String x:Key="MappingDeactivate">Desactivar</system:String>
+    <system:String x:Key="MappingInactive">Inactiva</system:String>
+    <system:String x:Key="MappingQuickHint">Haz clic o arrastra en la vista previa y pulsa una tecla.</system:String>
     <system:String x:Key="MappingRekey">Cambiar tecla</system:String>
     <system:String x:Key="MappingActivate">Activar</system:String>
     <system:String x:Key="MappingTitle">Mapeo de teclado</system:String>

@@ -97,11 +97,6 @@ internal partial class MarkerPanel : UserControl
         {
             if (host.WindowState == WindowState.Minimized && !_closing) SetEditing(false);
         };
-        MarkerList.PreviewMouseWheel += (_, e) =>
-        {
-            if (e.OriginalSource is DependencyObject el && ItemsControl.ContainerFromElement(MarkerList, el) is ListBoxItem { IsSelected: true })
-                e.Handled = _overlay.ResizeSelected(e.Delta);
-        };
         PreviewKeyDown += HandleEditKey;
         _overlay.PreviewKeyDown += HandleEditKey;
         _scan.Tick += (_, _) => { if (_practice == null && !_editing && !TargetWindowBox.IsDropDownOpen) Scan(); };
@@ -375,24 +370,29 @@ internal partial class MarkerPanel : UserControl
         try
         {
             MarkerList.SelectedValue = id;
-            var selected = _overlay.Markers.FirstOrDefault(m => m.Id == id);
-            SelectionActions.Visibility = selected == null || Pending.IsVisible ? Visibility.Collapsed : Visibility.Visible;
-            DeleteSelectedButton.Visibility = QuickBindButton.Visibility = BindButton.Visibility =
-                selected?.GameTarget == null ? Visibility.Visible : Visibility.Collapsed;
-            QuickBindButton.SetResourceReference(ContentControl.ContentProperty, selected?.Linked == true ? "MappingRekey" : "MappingBind");
-            UndoButton.IsEnabled = _overlay.CanUndo;
-            if (MarkerList.SelectedItem is { } item) MarkerList.ScrollIntoView(item);
+            UpdateUndo();
+            if (MarkerList.IsVisible && MarkerList.SelectedItem is { } item) MarkerList.ScrollIntoView(item);
         }
         finally { _syncingSelection = false; }
     }
+    private void UpdateUndo()
+    {
+        UndoButton.Visibility = _overlay.CanUndo ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    internal void SetOptions(bool options)
+    {
+        KeysPage.Visibility = options ? Visibility.Collapsed : Visibility.Visible;
+        DisplayOptions.Visibility = options ? Visibility.Visible : Visibility.Collapsed;
+        if (!options) SyncSelection(_overlay.SelectedMarkerId);
+    }
+
     private void UpdateList()
     {
         _syncingSelection = true;
         try
         {
             bool empty = _overlay.Markers.Count == 0;
-            ListTitle.Text = $"{L.Get("MappingListTitle")}  ·  {_overlay.Markers.Count}";
-            ListHeader.Visibility = !empty || _overlay.CanUndo ? Visibility.Visible : Visibility.Collapsed;
             MarkerList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
             MarkerList.SelectedValuePath = nameof(MarkerListRow.Id);
             MarkerList.ItemsSource = _overlay.Markers.Select(m =>
@@ -400,7 +400,7 @@ internal partial class MarkerPanel : UserControl
                 string label = string.IsNullOrWhiteSpace(m.Label) ? L.Get("MarkerDefault") : m.Label;
                 var entry = _host.CurrentMapping.Mappings.FirstOrDefault(b => b.Id == m.BindingId);
                 var binding = entry == null ? null : new KeyboardMappingRow(entry);
-                return new MarkerListRow(m.Id, label, binding?.ActionText ?? L.Get(m.Linked ? "GameControl" : "MappingGuideOnly"), binding);
+                return new MarkerListRow(m.Id, label, binding?.ActionText ?? L.Get(m.Linked ? "GameControl" : "MappingGuideOnly"), binding, m.GameTarget != null);
             }).ToList();
         }
         finally { _syncingSelection = false; }
@@ -409,11 +409,6 @@ internal partial class MarkerPanel : UserControl
     private void MarkerList_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_syncingSelection && MarkerList.SelectedItem is MarkerListRow row) _overlay.SelectMarker(row.Id);
-    }
-    private void List_DoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(MarkerList, source) is ListBoxItem)
-            EditSelected_OnClick(sender, e);
     }
     internal void SelectBinding(Guid binding)
     {
@@ -434,11 +429,6 @@ internal partial class MarkerPanel : UserControl
     internal bool Covers(MappingPreviewSurface surface) => !_suspended && _target?.Handle == surface.Window && (_overlay.IsVisible || ShowBox.IsChecked != true) &&
         _target.Device == surface.Device && _target.Session == surface.Session;
 
-    private void EditSelected_OnClick(object sender, RoutedEventArgs e)
-    {
-        var marker = _overlay.Markers.FirstOrDefault(m => m.Id == _overlay.SelectedMarkerId);
-        if (marker != null) OpenEditor(marker); else SetStatus(L.Get("MarkerSelect"));
-    }
     private MarkerEditorWindow? _editor;
     private void OpenEditor(Marker marker)
     {
@@ -499,7 +489,7 @@ internal partial class MarkerPanel : UserControl
         // A modal WPF dialog would also disable the separate overlay HWND.
         try { _host.ShowDetail(dialog); } catch { Finish(); throw; }
     }
-    private void DeleteSelected_OnClick(object sender, RoutedEventArgs e)
+    private void DeleteSelected()
     {
         if (MarkerList.SelectedItem is MarkerListRow { Binding: { } row })
             _host.DeleteBinding(row);

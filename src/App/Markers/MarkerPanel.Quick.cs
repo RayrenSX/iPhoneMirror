@@ -23,16 +23,48 @@ internal partial class MarkerPanel
 
     private void ShowGestureMenu(object sender, RoutedEventArgs e) => OpenActions(GestureMenuButton, null);
 
+    private Marker? SelectRow(object sender)
+    {
+        if (sender is not Button { DataContext: MarkerListRow row }) return null;
+        var marker = _profile.Markers.FirstOrDefault(m => m.Id == row.Id);
+        if (marker != null) _overlay.SelectMarker(row.Id);
+        return marker;
+    }
+
     private void ShowActionMenu(object sender, RoutedEventArgs e)
     {
-        if (_profile.Markers.FirstOrDefault(m => m.Id == _overlay.SelectedMarkerId) is { GameTarget: null } marker)
-            OpenActions(BindButton, marker);
+        if (SelectRow(sender) is not { } marker) return;
+        if (marker.GameTarget != null) _host.SetOptions(true);
+        else OpenActions((Button)sender, marker);
+    }
+
+    private void ShowRowMenu(object sender, RoutedEventArgs e)
+    {
+        if (SelectRow(sender) is not { } marker) return;
+        var button = (Button)sender;
+        var menu = MakeMenu(button);
+        menu.Items.Add(MenuEntry(L.Get("MarkerAppearance"), () => OpenEditor(marker.Copy())));
+        if (button.DataContext is MarkerListRow { Binding: { } row })
+            menu.Items.Add(MenuEntry(L.Get(row.Enabled ? "MappingDeactivate" : "MappingActivate"),
+                () => _host.ToggleBinding(row, !row.Enabled)));
+        if (marker.GameTarget == null)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(MenuEntry(L.Get("MappingDelete"), DeleteSelected));
+        }
+        ShowMenu(button, menu);
+    }
+
+    private static void ShowMenu(Button button, ContextMenu menu)
+    {
+        button.ContextMenu = menu;
+        menu.Closed += (_, _) => { if (button.ContextMenu == menu) button.ContextMenu = null; };
+        menu.IsOpen = true;
     }
 
     private void OpenActions(Button button, Marker? marker)
     {
         var menu = MakeMenu(button);
-        button.ContextMenu = menu;
         var entry = _host.CurrentMapping.Mappings.FirstOrDefault(b => b.Id == marker?.BindingId);
         foreach (var action in Gestures)
         {
@@ -58,8 +90,7 @@ internal partial class MarkerPanel
             if (marker == null) _host.OnAddClick(this, new RoutedEventArgs());
             else EditDetails();
         }));
-        menu.Closed += (_, _) => { if (button.ContextMenu == menu) button.ContextMenu = null; };
-        menu.IsOpen = true;
+        ShowMenu(button, menu);
     }
 
     private void ChangeAction(Marker marker, MappedTouchAction action)
@@ -118,7 +149,8 @@ internal partial class MarkerPanel
         PendingAction.SetResourceReference(TextBlock.TextProperty, action == null ? "MappingAddKey" : "MappingAction" + action);
         PendingPrompt.SetResourceReference(TextBlock.TextProperty, instruction);
         GuideButton.Visibility = _pendingLocation != null ? Visibility.Visible : Visibility.Collapsed;
-        GestureChoices.Visibility = SelectionActions.Visibility = Visibility.Collapsed;
+        _host.SetOptions(false);
+        GestureChoices.Visibility = Visibility.Collapsed;
         Pending.Visibility = Visibility.Visible;
         Pending.BringIntoView();
     }
@@ -195,7 +227,9 @@ internal partial class MarkerPanel
         });
     }
 
-    private void CancelClick(object sender, RoutedEventArgs e)
+    private void CancelClick(object sender, RoutedEventArgs e) => CancelPlacement();
+
+    internal void CancelPlacement()
     {
         CancelBinding();
         FinishPick();
@@ -221,7 +255,8 @@ internal partial class MarkerPanel
 
     private void Rebind(object sender, RoutedEventArgs e)
     {
-        if (_profile.Markers.FirstOrDefault(m => m.Id == _overlay.SelectedMarkerId) is not { } marker) return;
+        if (SelectRow(sender) is not { } marker) return;
+        if (marker.GameTarget != null) { _host.SetOptions(true); return; }
         var point = new Point(marker.XRatio, marker.YRatio);
         BeginBinding(point, point, 400, marker);
     }
@@ -265,11 +300,5 @@ internal partial class MarkerPanel
             else PendingPrompt.Text = "";
             SetStatus(error);
         }
-    }
-
-    private void ToggleRow(object sender, RoutedEventArgs e)
-    {
-        if (sender is CheckBox { DataContext: MarkerListRow { Binding: { } row } } toggle)
-            _host.ToggleBinding(row, toggle.IsChecked == true);
     }
 }
