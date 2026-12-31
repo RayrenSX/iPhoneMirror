@@ -4,6 +4,28 @@
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
     Foreground="{DynamicResource TextBrush}">
     <UserControl.Resources>
+        <Style x:Key="MappingField" TargetType="TextBox" BasedOn="{StaticResource KeyCaptureField}">
+            <Setter Property="Template" Value="{StaticResource KeyCaptureTemplate}"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Text" Value="{Binding Title, Mode=OneWay}"/>
+            <Setter Property="Width" Value="108"/>
+            <Setter Property="Padding" Value="5,3"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="ContextMenu" Value="{x:Null}"/>
+            <Setter Property="InputMethod.IsInputMethodEnabled" Value="False"/>
+            <Setter Property="AutomationProperties.LiveSetting" Value="Polite"/>
+            <EventSetter Event="PreviewMouseLeftButtonDown" Handler="ClickKeyField"/>
+            <EventSetter Event="GotKeyboardFocus" Handler="FocusKeyField"/>
+            <EventSetter Event="LostKeyboardFocus" Handler="LeaveKeyField"/>
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="Recording">
+                    <Setter Property="Text" Value="{DynamicResource MappingListening}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="MarkerRow" TargetType="ListBoxItem" BasedOn="{StaticResource SelectableListItem}">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
@@ -23,19 +45,24 @@
                   AutomationProperties.Name="{DynamicResource MarkerTarget}" SelectionChanged="TargetChanged"/>
         <TextBlock x:Name="StatusText" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource AccentBrush}"/>
         <StackPanel x:Name="KeysPage" Margin="0,6,0,0">
-            <StackPanel x:Name="Pending" Visibility="Collapsed" Margin="4,16">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="CancelClick"
-                            AutomationProperties.Name="{DynamicResource MappingPickCancel}" ToolTip="{DynamicResource MappingPickCancel}">
-                        <ui:SymbolIcon Symbol="Dismiss20" FontSize="16"/>
-                    </Button>
-                    <TextBlock x:Name="PendingAction" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}"/>
-                </DockPanel>
-                <TextBlock x:Name="PendingPrompt" Margin="0,8,0,16" TextWrapping="Wrap" FontSize="19" FontWeight="SemiBold"
-                           AutomationProperties.LiveSetting="Polite" Text="{DynamicResource WizardKeyWaiting}"/>
-                <Button x:Name="GuideButton" HorizontalAlignment="Left" Visibility="Collapsed" Click="KeepGuide"
+            <DockPanel x:Name="Pending" Visibility="Collapsed" Margin="6,2">
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="CancelClick"
+                        AutomationProperties.Name="{DynamicResource MappingPickCancel}" ToolTip="{DynamicResource MappingPickCancel}">
+                    <ui:SymbolIcon Symbol="Dismiss20" FontSize="16"/>
+                </Button>
+                <Button x:Name="GuideButton" DockPanel.Dock="Right" Visibility="Collapsed" Click="KeepGuide" Padding="6,4"
                         Content="{DynamicResource MappingGuideOnly}" Style="{StaticResource CompactButton}"/>
-            </StackPanel>
+                <TextBox x:Name="NewKeyField" Visibility="Collapsed" AutomationProperties.Name="{DynamicResource MappingBind}">
+                    <TextBox.Style>
+                        <Style TargetType="TextBox" BasedOn="{StaticResource MappingField}">
+                            <Setter Property="Text" Value="{DynamicResource MappingClickToSet}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
+                            <Setter Property="FontWeight" Value="Normal"/>
+                        </Style>
+                    </TextBox.Style>
+                </TextBox>
+                <TextBlock x:Name="PendingAction" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,4,0"/>
+            </DockPanel>
             <StackPanel x:Name="GestureChoices">
                 <DockPanel>
                     <Button x:Name="UndoButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="Undo_OnClick"
@@ -62,54 +89,54 @@
                     </Border>
                 </DockPanel>
                 <TextBlock x:Name="EditHelp" Text="{DynamicResource MappingQuickHint}" Style="{StaticResource SettingsDescription}" Margin="4,9,4,0"/>
-                <ListBox x:Name="MarkerList" Padding="0" Margin="0,12,0,0" ItemContainerStyle="{StaticResource MarkerRow}"
-                         SelectionChanged="MarkerList_OnSelectionChanged" AutomationProperties.Name="{DynamicResource MappingListTitle}"
-                         VirtualizingPanel.IsVirtualizing="False">
-                    <!-- The sidebar owns scrolling, including when the pointer is over a selected key. -->
-                    <ListBox.Template>
-                        <ControlTemplate TargetType="ListBox"><ItemsPresenter/></ControlTemplate>
-                    </ListBox.Template>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <DockPanel>
-                                <Button x:Name="RowMenu" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="ShowRowMenu"
-                                        AutomationProperties.Name="{DynamicResource DeviceHubPanelMore}" ToolTip="{DynamicResource DeviceHubPanelMore}">
-                                    <ui:SymbolIcon Symbol="MoreHorizontal20" FontSize="18"/>
-                                </Button>
-                                <Button x:Name="KeyButton" Style="{StaticResource CompactButton}" Click="Rebind" MinWidth="44"
-                                        Padding="8,4" Margin="0,0,8,0" MaxWidth="100" AutomationProperties.Name="{Binding Title}"
-                                        ToolTip="{DynamicResource MappingRekey}">
-                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
-                                </Button>
-                                <TextBlock x:Name="OffLabel" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center"
-                                           FontSize="{DynamicResource CaptionFontSize}" Foreground="{DynamicResource MutedTextBrush}" Text="{DynamicResource MappingInactive}"/>
-                                <Button x:Name="ActionButton" Style="{StaticResource GhostButton}" Click="ShowActionMenu" MinHeight="32"
-                                        Padding="4,3" HorizontalAlignment="Left" AutomationProperties.Name="{Binding Detail}" ToolTip="{DynamicResource MappingChangeAction}">
-                                    <DockPanel>
-                                        <ui:SymbolIcon x:Name="Arrow" Symbol="ChevronDown20" FontSize="12" DockPanel.Dock="Right" Margin="6,0,0,0"
-                                                       Foreground="{DynamicResource MutedTextBrush}"/>
-                                        <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
-                                    </DockPanel>
-                                </Button>
-                            </DockPanel>
-                            <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding Binding.Enabled}" Value="False">
-                                    <Setter TargetName="OffLabel" Property="Visibility" Value="Visible"/>
-                                    <Setter TargetName="KeyButton" Property="Opacity" Value="0.6"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding Binding}" Value="{x:Null}">
-                                    <Setter TargetName="KeyButton" Property="ToolTip" Value="{DynamicResource MappingBind}"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding IsGame}" Value="True">
-                                    <Setter TargetName="KeyButton" Property="ToolTip" Value="{DynamicResource MappingOptions}"/>
-                                    <Setter TargetName="ActionButton" Property="ToolTip" Value="{DynamicResource MappingOptions}"/>
-                                    <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed"/>
-                                </DataTrigger>
-                            </DataTemplate.Triggers>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
             </StackPanel>
+            <ListBox x:Name="MarkerList" Padding="0" Margin="0,12,0,0" ItemContainerStyle="{StaticResource MarkerRow}"
+                     SelectionChanged="MarkerList_OnSelectionChanged" AutomationProperties.Name="{DynamicResource MappingListTitle}"
+                     VirtualizingPanel.IsVirtualizing="False">
+                <!-- The sidebar owns scrolling, including when the pointer is over a selected key. -->
+                <ListBox.Template>
+                    <ControlTemplate TargetType="ListBox"><ItemsPresenter/></ControlTemplate>
+                </ListBox.Template>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <Button x:Name="RowMenu" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="ShowRowMenu"
+                                    AutomationProperties.Name="{DynamicResource DeviceHubPanelMore}" ToolTip="{DynamicResource DeviceHubPanelMore}">
+                                <ui:SymbolIcon Symbol="MoreHorizontal20" FontSize="18"/>
+                            </Button>
+                            <TextBox x:Name="KeyField" Style="{StaticResource MappingField}" AutomationProperties.Name="{Binding Title}"
+                                     ToolTip="{DynamicResource MappingRekey}"/>
+                            <Button x:Name="GameKey" Visibility="Collapsed" Style="{StaticResource CompactButton}" Click="ShowActionMenu"
+                                    Content="{Binding Title}" ToolTip="{DynamicResource MappingOptions}" Width="108" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="OffLabel" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center"
+                                       FontSize="{DynamicResource CaptionFontSize}" Foreground="{DynamicResource MutedTextBrush}" Text="{DynamicResource MappingInactive}"/>
+                            <Button x:Name="ActionButton" Style="{StaticResource GhostButton}" Click="ShowActionMenu" MinHeight="32"
+                                    Padding="4,3" HorizontalAlignment="Left" AutomationProperties.Name="{Binding Detail}" ToolTip="{DynamicResource MappingChangeAction}">
+                                <DockPanel>
+                                    <ui:SymbolIcon x:Name="Arrow" Symbol="ChevronDown20" FontSize="12" DockPanel.Dock="Right" Margin="6,0,0,0"
+                                                   Foreground="{DynamicResource MutedTextBrush}"/>
+                                    <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
+                                </DockPanel>
+                            </Button>
+                        </DockPanel>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Binding.Enabled}" Value="False">
+                                <Setter TargetName="OffLabel" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="KeyField" Property="Opacity" Value="0.6"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Binding}" Value="{x:Null}">
+                                <Setter TargetName="KeyField" Property="ToolTip" Value="{DynamicResource MappingBind}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsGame}" Value="True">
+                                <Setter TargetName="KeyField" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="GameKey" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="ActionButton" Property="ToolTip" Value="{DynamicResource MappingOptions}"/>
+                                <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
         </StackPanel>
         <DockPanel>
             <Button x:Name="RetrySave" DockPanel.Dock="Right" Content="{DynamicResource Save}" Style="{StaticResource CompactButton}" Visibility="Collapsed" Click="Save_OnClick"/>

@@ -1494,7 +1494,9 @@
     <system:String x:Key="MappingDone">完成</system:String>
     <system:String x:Key="MappingDeactivate">停用</system:String>
     <system:String x:Key="MappingInactive">已停用</system:String>
-    <system:String x:Key="MappingQuickHint">點選或拖動預覽畫面，再按鍵。</system:String>
+    <system:String x:Key="MappingClickToSet">點選設定</system:String>
+    <system:String x:Key="MappingListening">請按鍵…</system:String>
+    <system:String x:Key="MappingQuickHint">點選或拖動預覽畫面，再點選按鍵欄。</system:String>
     <system:String x:Key="MappingRekey">改鍵</system:String>
     <system:String x:Key="MappingActivate">啟用</system:String>
     <system:String x:Key="MappingTitle">鍵盤映射</system:String>

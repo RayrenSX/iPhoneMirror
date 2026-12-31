@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using IPhoneMirror.App.Windows;
 using IPhoneMirror.App.Services;
 using static IPhoneMirror.App.Windows.ProfileLibraryActions;
@@ -9,12 +10,15 @@ namespace IPhoneMirror.App.Markers;
 
 internal partial class MarkerPanel
 {
-    private long _deadline;
+    private sealed record PendingBinding(Point Start, KeyboardMappingEntry Draft, Marker? Marker,
+        GameProfile Profile, WindowChoice? Target);
+    private PendingBinding? _binding;
+    private TextBox? _field;
+    internal bool IsRecording => _field != null;
     private static readonly MappingPreviewSurface PracticeSurface = new(0, 0, "", 0, 1600, 900, 0, 0, 0, false, false);
     internal MappingPreviewSurface? Surface => _inline != null || _practice != null ? PracticeSurface : _target?.Geometry;
     private MappingPositionPick? _pick;
 
-    private Point? _pendingLocation;
     private bool _autoGesture;
     private static readonly MappedTouchAction[] Gestures = [MappedTouchAction.Tap, MappedTouchAction.DoubleTap,
         MappedTouchAction.Swipe, MappedTouchAction.LongPress, MappedTouchAction.HoldUntilRelease];
@@ -25,7 +29,7 @@ internal partial class MarkerPanel
 
     private Marker? SelectRow(object sender)
     {
-        if (sender is not Button { DataContext: MarkerListRow row }) return null;
+        if (sender is not FrameworkElement { DataContext: MarkerListRow row }) return null;
         var marker = _profile.Markers.FirstOrDefault(m => m.Id == row.Id);
         if (marker != null) _overlay.SelectMarker(row.Id);
         return marker;
@@ -140,16 +144,16 @@ internal partial class MarkerPanel
         }
         _autoGesture = action == null;
         SetStatus("");
-        Prompt(action, action == null ? "MappingPlacePoint" :
+        Prompt(action == null ? "MappingPlacePoint" :
             entry.IsSwipe ? "MappingPickDragCompact" : "MappingPickClickCompact");
     }
 
-    private void Prompt(MappedTouchAction? action, string instruction)
+    private void Prompt(string resource)
     {
-        PendingAction.SetResourceReference(TextBlock.TextProperty, action == null ? "MappingAddKey" : "MappingAction" + action);
-        PendingPrompt.SetResourceReference(TextBlock.TextProperty, instruction);
-        GuideButton.Visibility = _pendingLocation != null ? Visibility.Visible : Visibility.Collapsed;
         _host.SetOptions(false);
+        PendingAction.SetResourceReference(TextBlock.TextProperty, resource);
+        NewKeyField.Visibility = _binding != null ? Visibility.Visible : Visibility.Collapsed;
+        GuideButton.Visibility = _binding is { Marker: null } ? Visibility.Visible : Visibility.Collapsed;
         GestureChoices.Visibility = Visibility.Collapsed;
         Pending.Visibility = Visibility.Visible;
         Pending.BringIntoView();
@@ -157,7 +161,6 @@ internal partial class MarkerPanel
 
     private void ClearPrompt()
     {
-        _pendingLocation = null;
         GestureChoices.Visibility = Visibility.Visible;
         Pending.Visibility = Visibility.Collapsed;
         SyncSelection(_overlay.SelectedMarkerId);
@@ -165,7 +168,7 @@ internal partial class MarkerPanel
 
     private void KeepGuide(object sender, RoutedEventArgs e)
     {
-        if (_pendingLocation is not { } point) return;
+        if (_binding is not { Marker: null, Start: var point }) return;
         CancelBinding();
         if (_target?.Geometry != null && !_surfaces().Contains(_target) || _inline != null && !Inline) return;
         _overlay.AddGuide(point);
@@ -235,11 +238,23 @@ internal partial class MarkerPanel
         FinishPick();
     }
 
+    private void StopRecording()
+    {
+        if (_field is not { } field) return;
+        _field = null;
+        field.ClearValue(TagProperty);
+        _host.EndQuickCapture();
+    }
+
     private void CancelBinding()
     {
-        if (_deadline == 0) return;
-        _deadline = 0;
-        _host.EndQuickCapture();
+        if (_binding == null) return;
+        _binding = null;
+        var focused = _field?.IsKeyboardFocused == true;
+        StopRecording();
+        // A point can be cancelled and placed again before WPF updates the
+        // collapsed field's focus. The next click must start a fresh capture.
+        if (focused) Keyboard.ClearFocus();
         ClearPrompt();
         _overlay.ShowPending(null, null);
     }
@@ -253,15 +268,7 @@ internal partial class MarkerPanel
         return new Point(x, y);
     }
 
-    private void Rebind(object sender, RoutedEventArgs e)
-    {
-        if (SelectRow(sender) is not { } marker) return;
-        if (marker.GameTarget != null) { _host.SetOptions(true); return; }
-        var point = new Point(marker.XRatio, marker.YRatio);
-        BeginBinding(point, point, 400, marker);
-    }
-
-    private void BeginBinding(Point start, Point end, int ms, Marker? marker, KeyboardMappingEntry? gesture = null)
+    private void BeginBinding(Point start, Point end, int ms, Marker? marker, KeyboardMappingEntry? gesture = null, bool inline = false)
     {
         CancelBinding();
         if (_editing || _closing || _suspended || !IsEnabled || !Flush()) return;
@@ -277,28 +284,70 @@ internal partial class MarkerPanel
             DurationMs = start == end ? 400 : ms
         };
         SetStatus("");
-        _deadline = Environment.TickCount64 + 15000;
-        _pendingLocation = marker == null ? start : null;
+        _binding = new(start, draft, marker, current, surface);
+        if (inline) return;
         _overlay.ShowPending(start, draft.IsSwipe && start != end ? end : null);
-        Prompt(draft.Action, "WizardKeyWaiting");
+        Prompt("MappingAction" + draft.Action);
+    }
+
+    private void LeaveKeyField(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender != _field) return;
+        if (sender == NewKeyField) StopRecording();
+        else CancelBinding();
+    }
+
+    private void ClickKeyField(object sender, MouseButtonEventArgs e)
+    {
+        var field = (TextBox)sender;
+        if (field.IsKeyboardFocused) StartRecording(field);
+        else field.Focus();
+        e.Handled = true;
+    }
+
+    private void FocusKeyField(object sender, KeyboardFocusChangedEventArgs e) => StartRecording((TextBox)sender);
+
+    private void StartRecording(TextBox field)
+    {
+        if (!field.IsVisible || _suspended || _editing || _closing || _field != null) return;
+        if (field != NewKeyField)
+        {
+            FinishPick();
+            if (SelectRow(field) is not { GameTarget: null } marker) return;
+            var point = new Point(marker.XRatio, marker.YRatio);
+            BeginBinding(point, point, 400, marker, inline: true);
+        }
+        if (_binding is not { } pending) return;
+        SetStatus("");
+        _field = field;
+        field.Tag = "Recording";
         if (_host.BeginQuickCapture(key =>
         {
-            if (_deadline == 0) return;
-            CancelBinding();
-            if (key.VirtualKey == 27 || current != _profile || _target != surface ||
-                surface?.Geometry != null && !_surfaces().Contains(surface) || _inline != null && !Inline) return;
-            if (_host.SaveQuick(draft with { Key = key }, marker) is { } issue)
+            if (_field != field || _binding != pending) return;
+            StopRecording();
+            if (key.VirtualKey == 27 || pending.Profile != _profile || pending.Target != _target ||
+                _target?.Geometry != null && !_surfaces().Contains(_target) || _inline != null && !Inline)
             {
-                SetStatus(issue);
+                CancelBinding();
+                MarkerList.Focus();
                 return;
             }
-            SelectBinding(draft.Id);
-        }) is { } error)
-        {
-            // An unavailable keyboard must not prevent a visual-only placement.
-            if (_pendingLocation == null) CancelBinding();
-            else PendingPrompt.Text = "";
-            SetStatus(error);
-        }
+            if (_host.SaveQuick(pending.Draft with { Key = key }, pending.Marker) is { } issue)
+            {
+                RecordingFailed(field, issue);
+                return;
+            }
+            CancelBinding();
+            SelectBinding(pending.Draft.Id);
+        }) is { } error) RecordingFailed(field, error);
+    }
+
+    private void RecordingFailed(TextBox field, string error)
+    {
+        StopRecording();
+        if (field != NewKeyField) CancelBinding();
+        SetStatus(error);
+        // A failed assignment keeps the new position available for another key or a label.
+        if (field.IsKeyboardFocused) Keyboard.ClearFocus();
     }
 }

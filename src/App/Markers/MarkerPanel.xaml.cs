@@ -12,7 +12,7 @@ namespace IPhoneMirror.App.Markers;
 internal partial class MarkerPanel : UserControl
 {
     private readonly KeyboardMappingWindow _host;
-    internal bool IsEditingMarkers => !_suspended && (!_library.Locked || _editing || _deadline != 0);
+    internal bool IsEditingMarkers => !_suspended && (!_library.Locked || _editing || _binding != null);
     private readonly Func<List<WindowChoice>> _surfaces;
     private readonly DispatcherTimer _follow = new() { Interval = TimeSpan.FromMilliseconds(40) };
     private readonly DispatcherTimer _scan = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -38,27 +38,27 @@ internal partial class MarkerPanel : UserControl
         _overlay.Placed += Place;
         _overlay.PreviewMouseRightButtonDown += (_, e) =>
         {
-            if (_pick == null && _deadline == 0) return;
+            if (_pick == null && _binding == null) return;
             CancelBinding();
             FinishPick();
             e.Handled = true;
         };
         _overlay.PreviewKeyDown += (_, e) =>
         {
-            if (_pick == null && _deadline == 0 && !_editing && IsEnabled && e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            if (_pick == null && _binding == null && !_editing && IsEnabled && e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 _host.ShowProfiles(this, e);
                 e.Handled = true;
                 return;
             }
-            if (e.Key != Key.Escape || _pick == null && _deadline == 0) return;
+            if (e.Key != Key.Escape || _pick == null && _binding == null) return;
             CancelBinding();
             e.Handled = true;
             FinishPick();
         };
         host.MappingRoot.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key != Key.Escape || _pick == null && _deadline == 0) return;
+            if (e.Key != Key.Escape || _pick == null && _binding == null) return;
             CancelBinding();
             FinishPick();
             e.Handled = true;
@@ -68,7 +68,7 @@ internal partial class MarkerPanel : UserControl
         {
             // Moving from the native preview to the sidebar is part of the same
             // interaction. Only abandon the point when leaving this editor.
-            if (_deadline == 0) return;
+            if (_binding == null) return;
             if (!KeyboardMappingOverlayWindow.HasAppFocus()) { CancelBinding(); return; }
             Dispatcher.BeginInvoke(() =>
             {
@@ -78,7 +78,7 @@ internal partial class MarkerPanel : UserControl
         host.DialogOwner.Deactivated += OwnerDeactivated;
         host.MappingRoot.PreviewMouseDown += (_, _) =>
         {
-            if (Pending.IsMouseOver) return;
+            if (Pending.IsMouseOver || _field?.IsMouseOver == true) return;
             CancelBinding();
             FinishPick();
         };
@@ -350,7 +350,7 @@ internal partial class MarkerPanel : UserControl
         }
         var visible = _overlay.CurrentBounds != null;
         if (!visible || _pick != null && _pick.Surface != Surface) FinishPick();
-        if (Environment.TickCount64 > _deadline || !visible && _target != null) CancelBinding();
+        if (!visible && _target != null) CancelBinding();
         ModeButton.IsEnabled = visible || _target != null && ShowBox.IsChecked != true || !_library.Locked;
         _editor?.FollowCanvas(_overlay.CurrentBounds);
         var text = _inline != null ? "" : _target == null ? L.Get(_choices.Count == 0 ? "MarkerWaiting" : "MarkerChoose") :

@@ -3,17 +3,34 @@ namespace IPhoneMirror.App.Services;
 internal enum MappingEditorState { Idle, WaitingForKey, KeyCaptured, PickingPosition, MappingReady }
 
 // Capture is a transaction, independent of TextBox/WPF logical focus. A key
-// completes only after release. Cancellation invalidates queued UI callbacks.
+// normally completes on release. Inline fields commit on key-down while
+// retaining ownership of repeats and key-up until the physical key is released.
 internal sealed class KeyboardMappingCapture
 {
     private Action<MappedKey>? _callback;
     private MappedKey? _key;
     private long _generation;
+    private bool _onPress;
     private readonly Dictionary<(int, bool), MappedKey> _held = [];
     private readonly HashSet<int> _unseenHeld = [];
     internal bool Waiting => _callback is not null;
     internal bool HasHeldKeys => _held.Count != 0 || _unseenHeld.Count != 0;
-    internal void Begin(Action<MappedKey> callback) { Cancel(); _callback = callback; }
+    internal void Begin(Action<MappedKey> callback, bool onPress = false)
+    {
+        Cancel();
+        _onPress = onPress;
+        _callback = callback;
+    }
+
+    private void Complete(Action<Action> dispatch)
+    {
+        if (_key is not { } captured || _callback is not { } callback) return;
+        var generation = _generation;
+        _callback = null;
+        _key = null;
+        dispatch(() => { if (_generation == generation) callback(captured); });
+    }
+
     internal void Cancel() { ++_generation; _callback = null; _key = null; }
 
     internal void ReconcilePhysicalKeys(IReadOnlySet<int> physicallyHeld)
@@ -42,20 +59,14 @@ internal sealed class KeyboardMappingCapture
         var id = (key.ScanCode == 0 ? 0x1000 + key.VirtualKey : key.ScanCode, key.Extended);
         if (!down && _held.Remove(id))
         {
-            if (_key?.SamePhysicalKey(key) == true && _callback is { } callback)
-            {
-                var generation = _generation;
-                var captured = _key;
-                _callback = null;
-                _key = null;
-                dispatch(() => { if (_generation == generation) callback(captured); });
-            }
+            if (_key?.SamePhysicalKey(key) == true) Complete(dispatch);
             return true;
         }
         if (down && _held.ContainsKey(id)) return true;
         if (!Waiting || !active || !down) return false;
         _held.Add(id, key);
         _key ??= key;
+        if (_onPress) Complete(dispatch);
         return true;
     }
 }

@@ -24,6 +24,22 @@ internal static partial class Program
         return FindVisualDescendants<Button>(item).Single(button => button.Name == name && button.IsVisible);
     }
 
+    private static void ClickKeyField(TextBox field)
+    {
+        field.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
+    }
+
+    private static void FocusRowKey(MarkerPanel panel)
+    {
+        panel.UpdateLayout();
+        var item = (ListBoxItem)panel.MarkerList.ItemContainerGenerator.ContainerFromIndex(panel.MarkerList.SelectedIndex);
+        var field = FindVisualDescendants<TextBox>(item).Single(box => box.Name == "KeyField");
+        ClickKeyField(field);
+        InteractionAssert(panel.IsRecording && !panel.Pending.IsVisible && field.Text == LocalizationService.Get("MappingListening"),
+            "Rebinding should use the selected key field in place.");
+    }
+
     private static void SelectKeyAction(Button source, string resource)
     {
         source.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -66,7 +82,7 @@ internal static partial class Program
             using (var context = drawing.RenderOpen())
             {
                 var rect = new Rect(element.RenderSize);
-                if (file is "sidebar.png" or "keys-dark.png" or "options-dark.png" or "capture-dark.png" or "entry.png" or "style.png" or "toolbar.png" or "shortcuts.png")
+                if (file is "sidebar.png" or "idle-dark.png" or "keys-dark.png" or "options-dark.png" or "capture-dark.png" or "entry.png" or "style.png" or "toolbar.png" or "shortcuts.png")
                     context.DrawRectangle((Brush)app.FindResource("WindowBackgroundBrush"), null, rect);
                 context.DrawRectangle(new VisualBrush(element) { Stretch = Stretch.Fill }, null, rect);
             }
@@ -153,7 +169,7 @@ internal static partial class Program
             var testCapture = new KeyboardMappingCapture();
             SetKeyboardField(manager, "_beginCapture", (Func<Action<MappedKey>, string?>)(callback =>
             {
-                testCapture.Begin(callback);
+                testCapture.Begin(callback, onPress: manager.IsQuickRecording);
                 return null;
             }));
             SetKeyboardField(manager, "_endCapture", (Action)testCapture.Cancel);
@@ -248,14 +264,20 @@ internal static partial class Program
                 overlay.PointerUp(point + new Vector(dx * overlay.ActualWidth, dy * overlay.ActualHeight), 350);
                 var capture = testCapture;
                 app.RefreshInterfaceDescriptionVisibility(true);
-                InteractionAssert(!panel.EditHelp.IsVisible && panel.Pending.IsVisible && !panel.MarkerList.IsVisible && panel.PendingPrompt.IsVisible, "Hiding help must keep active capture visible.");
+                InteractionAssert(!panel.EditHelp.IsVisible && panel.Pending.IsVisible && panel.NewKeyField.IsVisible &&
+                    !capture.Waiting && panel.NewKeyField.Text == LocalizationService.Get("MappingClickToSet"),
+                    "Placing a point must leave keyboard input alone until the field receives focus.");
                 app.RefreshInterfaceDescriptionVisibility(false);
-                InteractionAssert(capture.Waiting && panel.Pending.IsVisible, "Preview gesture did not start recording.");
+                ClickKeyField(panel.NewKeyField);
+                InteractionAssert(capture.Waiting && panel.IsRecording && panel.NewKeyField.Text == LocalizationService.Get("MappingListening"),
+                    "Focusing the key field did not start recording. " + panel.NewKeyField.Text);
                 var key = new MappedKey(vk, scan, false);
                 capture.Process(key, true, true, a => a());
-                capture.Process(key, false, true, a => a());
+                InteractionAssert(!capture.Waiting && !panel.IsRecording && capture.HasHeldKeys,
+                    "A key press must complete the assignment immediately.");
+                InteractionAssert(capture.Process(key, true, true, a => a()) && capture.Process(key, false, true, a => a()) &&
+                    !capture.HasHeldKeys, "Key repeat or release escaped capture.");
                 Pump();
-                InteractionAssert(!capture.Waiting && !panel.Pending.IsVisible, "Gesture leaked key recording.");
             }
             InteractionAssert(panel.FindName("ShapeButtons") == null && panel.FindName("AddCircle") == null,
                 "A second creation path is still visible.");
@@ -266,6 +288,12 @@ internal static partial class Program
             Place(.48, .43, 0x45, 0x12);
             InteractionAssert(manager.Rows.Count == 1 && panel.StatusText.Text == LocalizationService.Get("MappingDuplicate"),
                 "Cancel or duplicate replaced a previous binding.");
+            InteractionAssert(panel.Pending.IsVisible && !panel.IsRecording, "Duplicate lost the selected position.");
+            ClickKeyField(panel.NewKeyField);
+            InteractionAssert(testCapture.Waiting, "Failed to retry in the same key field.");
+            testCapture.Process(new MappedKey(27, 1, false), true, true, a => a());
+            testCapture.Process(new MappedKey(27, 1, false), false, true, a => a());
+            InteractionAssert(!panel.Pending.IsVisible && !testCapture.Waiting, "Esc did not discard the draft.");
             Click(panel.AddMappingButton);
             Place(.55, .72, 0x52, 0x13, .25, -.36);
             InteractionAssert(manager.Rows.Count == 2 && manager.Rows[1].Entry is { Action: MappedTouchAction.Swipe, DurationMs: 250 } swipe &&
@@ -285,7 +313,7 @@ internal static partial class Program
             Click(style.CancelButton);
             Pump();
             InteractionAssert(!manager.DetailHost.IsVisible && panel.IsEnabled, "Style editing did not restore the list.");
-            Click(RowButton(panel, "KeyButton"));
+            FocusRowKey(panel);
             var rekey = testCapture;
             var replacement = new MappedKey(0x54, 0x14, false);
             rekey.Process(replacement, true, true, a => a());
@@ -304,7 +332,7 @@ internal static partial class Program
                 !overlay.Markers.Last().Linked && manager.Rows.Count == 1 && overlay.Markers.Last().Label == "T",
                 "Converting to visual only lost the label or left a live mapping.");
             SaveWindowRender(owner, Path.Combine(output, "label.png"));
-            Click(RowButton(panel, "KeyButton"));
+            FocusRowKey(panel);
             rekey.Process(replacement, true, true, a => a());
             rekey.Process(replacement, false, true, a => a());
             Pump();
@@ -392,8 +420,15 @@ internal static partial class Program
                 "Settings navigation lost the selection or input state.");
             overlay.PointerDown(midpoint, 200);
             overlay.PointerUp(midpoint, 240);
-            InteractionAssert(rekey.Waiting && panel.GuideButton.IsVisible, "Missing pending capture before close.");
+            InteractionAssert(!rekey.Waiting && panel.GuideButton.IsVisible && panel.MarkerList.IsVisible &&
+                panel.NewKeyField.IsVisible, "A placed key must be an idle input above the list.");
             Pump();
+            Render(sidebar, "idle-dark.png");
+            InteractionAssert(panel.NewKeyField.Foreground.ToString() == app.FindResource("MutedTextBrush").ToString(),
+                "Idle capture did not follow the current theme.");
+            ClickKeyField(panel.NewKeyField);
+            Pump();
+            InteractionAssert(rekey.Waiting && panel.MarkerList.IsVisible, "Recording hid the other keys.");
             SaveWindowRender(owner, Path.Combine(output, "pending.png"));
             Render(sidebar, "capture-dark.png");
             manager.SetRuntimeStatus("MappingWaiting");
@@ -403,7 +438,8 @@ internal static partial class Program
             InteractionAssert(!rekey.Waiting && !panel.Pending.IsVisible, "Leaving the editor retained recording.");
             overlay.PointerDown(midpoint, 300);
             overlay.PointerUp(midpoint, 360);
-            InteractionAssert(rekey.Waiting, "Could not restart recording after focus loss.");
+            ClickKeyField(panel.NewKeyField);
+            InteractionAssert(rekey.Waiting, $"Could not restart recording after focus loss. Field visible={panel.NewKeyField.IsVisible}, focused={panel.NewKeyField.IsKeyboardFocused}, recording={panel.IsRecording}");
             Click(manager.OptionsButton);
             Pump();
             InteractionAssert(!rekey.Waiting && !panel.Pending.IsVisible && manager.GameBox.IsVisible,
@@ -411,6 +447,7 @@ internal static partial class Program
             Click(manager.BackToKeys);
             overlay.PointerDown(midpoint, 400);
             overlay.PointerUp(midpoint, 460);
+            ClickKeyField(panel.NewKeyField);
             InteractionAssert(rekey.Waiting, "Recording did not restart after settings.");
             Click(manager.DoneButton);
             Pump();
@@ -430,7 +467,7 @@ internal static partial class Program
                 longCanvas.AddGuide(new Point(.1 + i % 6 * .14, .2 + i / 6 * .2));
             Pump();
             InteractionAssert(again.MappingScroll.ScrollableHeight > 0 && again.EnabledBox.IsVisible &&
-                !FindVisualDescendants<ScrollViewer>(longPanel.MarkerList).Any(), "Long lists need a single scroll area.");
+                !FindVisualDescendants<ScrollViewer>(longPanel.MarkerList).Any(v => v.TemplatedParent == longPanel.MarkerList), "Long lists need a single scroll area.");
             longCanvas.SelectMarker(longCanvas.Markers[0].Id);
             Pump();
             longCanvas.SelectMarker(longCanvas.Markers[^1].Id);
@@ -764,7 +801,7 @@ internal static partial class Program
             InteractionAssert(manager.KeepGuide(manager.Profiles.Current.Markers.Last()) == null &&
                 overlay.Markers.Last() is { Type: MarkerType.RECT, Linked: false } retainedRect &&
                 retainedRect.Id == linkedRect.Id && persisted.Mappings.Count == 1, "Unbinding lost rectangle style or position.");
-            Click(RowButton(panel, "KeyButton"));
+            FocusRowKey(panel);
             capture!(new MappedKey(0x45, 0x12, false));
             InteractionAssert(overlay.Markers.Last().Id == linkedRect.Id && overlay.Markers.Last().Type == MarkerType.RECT &&
                 persisted.Mappings.Count == 2, "Rebinding did not reuse the styled point.");

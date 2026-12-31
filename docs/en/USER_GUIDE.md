@@ -149,9 +149,9 @@ Open **Settings → Control → Manage keyboard mappings**. The profile library 
 
 The editor leaves the preview in place. Without a mirror, the preview becomes a practice canvas. Practice edits the current profile, so make a copy first to keep the original.
 
-1. Click an empty spot in the preview, then press and release a key. The tap and its on-screen label are saved together. Drag a path before pressing the key to bind a swipe. Press Esc to cancel capture.
-2. To mark a position without sending touches, choose **Label only** when prompted for a key. To bind it later, click the keycap in the list and press a key. Its position and style stay the same.
-3. Click the keycap to rebind it or the action name to change the gesture. Use **…** to change its style, disable it or delete it. Drag the key in the preview to move it. Ctrl+Z undoes a move. Click the action name and choose **Unbind and keep label** to remove the touch action.
+1. Click an empty spot in the preview or drag a swipe path. Click **Click to set** and press a key. The action and its label are saved on key-down. Press Esc to cancel capture.
+2. To mark a position without sending touches, choose **Label only** after placing the point. To bind it later, click the key field in the list and press a key. Its position and style stay the same.
+3. Click the key field to rebind it or the action name to change the gesture. Use **…** to change its style, disable it or delete it. Drag the key in the preview to move it. Ctrl+Z undoes a move. Click the action name and choose **Unbind and keep label** to remove the touch action.
 4. Use the arrow beside **Add key** to choose a double tap, long press or hold before placing a key. Long press uses a fixed duration. Hold lasts until key release. Choose **Advanced…** for custom timing or a directional swipe.
 5. Turn on keyboard mapping and click **Done**. With USB or wireless touch control ready, click the preview to use your keys. Mapping is off by default.
 

@@ -20,6 +20,32 @@
         <system:String x:Key="AppDisplayName">Mirract</system:String>
         <Visibility x:Key="InterfaceDescriptionsVisibility">Collapsed</Visibility>
 
+        <ControlTemplate x:Key="KeyCaptureTemplate" TargetType="TextBox">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="{StaticResource ControlCornerRadius}">
+                <TextBlock Text="{TemplateBinding Text}" Margin="{TemplateBinding Padding}"
+                           VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="{TemplateBinding TextAlignment}"
+                           FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}"
+                           FontWeight="{TemplateBinding FontWeight}" Foreground="{TemplateBinding Foreground}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
+        <Style x:Key="KeyCaptureField" TargetType="TextBox" BasedOn="{StaticResource RoundedTextBox}">
+            <Setter Property="FontSize" Value="{DynamicResource BodyFontSize}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="CaretBrush" Value="Transparent"/>
+        </Style>
+
         <!-- Explanatory copy follows the live preference. Keep actionable
              messages in a separate OptionalSettingsMessage below the setting. -->
         <Style x:Key="SettingsDescription" TargetType="TextBlock" BasedOn="{StaticResource DetailLabel}">

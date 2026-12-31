@@ -1494,7 +1494,9 @@
     <system:String x:Key="MappingDone">完了</system:String>
     <system:String x:Key="MappingDeactivate">無効にする</system:String>
     <system:String x:Key="MappingInactive">無効</system:String>
-    <system:String x:Key="MappingQuickHint">プレビューでクリックまたはドラッグしてから、キーを押します。</system:String>
+    <system:String x:Key="MappingClickToSet">クリックで設定</system:String>
+    <system:String x:Key="MappingListening">キーを入力…</system:String>
+    <system:String x:Key="MappingQuickHint">プレビューでクリックまたはドラッグし、キー欄をクリックします。</system:String>
     <system:String x:Key="MappingRekey">キー変更</system:String>
     <system:String x:Key="MappingActivate">有効化</system:String>
     <system:String x:Key="MappingTitle">キー割り当て</system:String>

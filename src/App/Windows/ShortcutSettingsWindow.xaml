@@ -12,15 +12,7 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent">
     <chrome:RoundedWindow.Resources>
         <Thickness x:Key="ShortcutContentInset">12,0,12,0</Thickness>
-        <Style x:Key="ShortcutCaptureBox" TargetType="TextBox" BasedOn="{StaticResource RoundedTextBox}">
-            <Setter Property="FontSize" Value="{DynamicResource BodyFontSize}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="HorizontalContentAlignment" Value="Center"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Padding" Value="8,4"/>
-            <Setter Property="MinHeight" Value="36"/>
-            <Setter Property="IsReadOnly" Value="True"/>
-            <Setter Property="CaretBrush" Value="Transparent"/>
+        <Style x:Key="ShortcutCaptureBox" TargetType="TextBox" BasedOn="{StaticResource KeyCaptureField}">
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsBound}" Value="False">
                     <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}"/>
@@ -65,24 +57,7 @@
         </Style>
         <Style x:Key="SettingShortcutCaptureBox" TargetType="TextBox" BasedOn="{StaticResource ShortcutCaptureBox}">
             <Setter Property="FontWeight" Value="Normal"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="TextBox">
-                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="1" CornerRadius="{StaticResource ControlCornerRadius}">
-                            <TextBlock Text="{TemplateBinding Text}" Margin="{TemplateBinding Padding}"
-                                       VerticalAlignment="Center" TextWrapping="Wrap"
-                                       FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}"
-                                       FontWeight="Normal" Foreground="{TemplateBinding Foreground}"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+            <Setter Property="Template" Value="{StaticResource KeyCaptureTemplate}"/>
         </Style>
         <Style x:Key="ShortcutFilterRow" TargetType="chrome:ResponsiveFieldRow">
             <Style.Triggers>

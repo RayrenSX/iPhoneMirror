@@ -1494,7 +1494,9 @@
     <system:String x:Key="MappingDone">Done</system:String>
     <system:String x:Key="MappingDeactivate">Disable</system:String>
     <system:String x:Key="MappingInactive">Off</system:String>
-    <system:String x:Key="MappingQuickHint">Click or drag on the preview, then press a key.</system:String>
+    <system:String x:Key="MappingClickToSet">Click to set</system:String>
+    <system:String x:Key="MappingListening">Press a key…</system:String>
+    <system:String x:Key="MappingQuickHint">Click or drag on the preview, then click the key field.</system:String>
     <system:String x:Key="MappingRekey">Rebind</system:String>
     <system:String x:Key="MappingActivate">Enable</system:String>
     <system:String x:Key="MappingTitle">Keyboard mapping</system:String>

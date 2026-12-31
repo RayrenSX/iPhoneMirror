@@ -173,7 +173,7 @@ public partial class MainWindow
         if (!IsKeyboardMappingInputModeActive && !TryEnterKeyboardMappingInputMode())
             return LocalizationService.Get("MappingDirectKeyboardActive");
         CancelMappedGesture();
-        _mappingCapture.Begin(captured);
+        _mappingCapture.Begin(captured, onPress: _mappingWindow?.IsQuickRecording == true);
         ReconcileKeyboardHook();
         if (_keyboardHook != 0) return null;
         _mappingCapture.Cancel();

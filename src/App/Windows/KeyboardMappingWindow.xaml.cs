@@ -166,7 +166,7 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
     {
         var target = _targetName();
         if (key == "MappingOff" && !_settings.HasActiveMappings ||
-            key == "MappingWaiting" && _markers?.Pending.IsVisible == true)
+            key == "MappingWaiting" && IsQuickRecording)
             RuntimeStatus.Text = target ?? "";
         else RuntimeStatus.Text = target is { Length: > 0 } name
             ? LocalizationService.Format("MappingTargetStatus", name, LocalizationService.Get(key))
@@ -365,6 +365,7 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         next.Mappings[index] = next.Mappings[index] with { Enabled = enabled };
         Save(next, "mapping_edited");
     }
+    internal bool IsQuickRecording => _markers?.IsRecording == true;
     internal string? BeginQuickCapture(Action<MappedKey> callback) => _beginCapture(callback);
     internal void EndQuickCapture() => _endCapture();
     internal string? SaveQuick(KeyboardMappingEntry entry, Marker? marker)

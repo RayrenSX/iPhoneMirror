@@ -730,6 +730,8 @@ internal static partial class Program
                 "Main renderer must edit in place and keep the practice canvas hidden.");
             ActivateMappingTestWindow(live);
             var position = new Point(canvas.ActualWidth * .4, canvas.ActualHeight * .6);
+            manager.OptionsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            MappingAssert(manager.PickLeftButton.IsVisible && !panel.KeysPage.IsVisible, "Mouse mapping must stay on the options page.");
             manager.PickLeftButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             MappingAssert(canvas.Picking, "The docked mouse picker did not capture the preview.");
             canvas.PointerDown(position, 100);
@@ -739,12 +741,15 @@ internal static partial class Program
                 canvas.Markers.Count == 0, "Picking a mouse target must not create a keyboard marker.");
             manager.ClearLeftButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             MappingAssert(manager.CurrentMapping.Game.LeftButton is null, "Docked clear did not persist.");
+            manager.BackToKeys.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ActivateMappingTestWindow(live);
             canvas.PointerDown(position, 100);
             canvas.PointerUp(position, 210);
             ActivateMappingTestWindow(main);
             AdvanceDispatcher(TimeSpan.FromMilliseconds(90));
-            MappingAssert(panel.GuideButton.IsVisible, "Returning to the sidebar lost the chosen point.");
+            MappingAssert(panel.GuideButton.IsVisible && panel.NewKeyField.IsVisible && !panel.IsRecording &&
+                !((KeyboardMappingCapture)KeyboardField(main, "_mappingCapture")).Waiting,
+                "Returning to the sidebar lost the point or captured keys before focus.");
             panel.GuideButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             MappingAssert(canvas.Markers.Count == 1 && !canvas.Markers[0].Linked && !panel.Pending.IsVisible &&
                 !((KeyboardMappingCapture)KeyboardField(main, "_mappingCapture")).Waiting, "A guide retained key capture.");
@@ -752,8 +757,11 @@ internal static partial class Program
             MappingAssert(canvas.Markers.Count == 0, "Undo did not release a visual guide.");
             var priorWidth = canvas.CurrentBounds!.Value.Width;
             host.Width = 380;
-            AdvanceDispatcher(TimeSpan.FromMilliseconds(180));
-            MappingAssert(canvas.CurrentBounds is { } area && area.Width < priorWidth, "The editing layer did not follow native resize.");
+            var resizeDeadline = Environment.TickCount64 + 1500;
+            do { AdvanceDispatcher(TimeSpan.FromMilliseconds(45)); }
+            while ((canvas.CurrentBounds is not { } resized || resized.Width >= priorWidth) && Environment.TickCount64 < resizeDeadline);
+            MappingAssert(canvas.CurrentBounds is { } area && area.Width < priorWidth,
+                $"The editing layer did not follow native resize. Before={priorWidth}, after={canvas.CurrentBounds?.Width}, host={host.ActualWidth}.");
             KeyboardCall(main, "SetSettingsPanelVisible", false);
             FinishWorkspaceReveal(main);
             AdvanceDispatcher(TimeSpan.FromMilliseconds(140));
