@@ -5582,6 +5582,9 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
             ("kind", sourceKind),
             ("session", AppLog.Handle(session?.Handle?.RawHandle ?? 0)),
             ("capturing", IsCapturing), ("driver_refresh", updateDriverStatus)));
+        // Inventory and metadata refreshes also publish the selected device's labels.
+        // Only a selection or protection change should invalidate mapped input here.
+        OnPropertyChanged(nameof(IsVideoProtected));
         NotifySelectedDeviceProperties();
         NotifyUsbControlStateChanged();
         StartCommand.NotifyCanExecuteChanged();
@@ -5624,7 +5627,6 @@ internal sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(SelectedConnection));
         OnPropertyChanged(nameof(IsWirelessSelected));
         OnPropertyChanged(nameof(IsMediaCastSelected));
-        OnPropertyChanged(nameof(IsVideoProtected));
         OnPropertyChanged(nameof(PreviewAndObsVisibility));
         OnPropertyChanged(nameof(TargetResolutionDisplay));
         OnPropertyChanged(nameof(TargetFpsDisplay));
