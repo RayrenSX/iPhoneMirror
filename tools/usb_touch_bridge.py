@@ -84,9 +84,6 @@ from pymobiledevice3.exceptions import (
     StreamClosedError,
 )
 from pymobiledevice3.pair_records import iter_remote_paired_identifiers
-from pymobiledevice3.services.mobile_image_mounter import (
-    LATEST_DDI_BUILD_ID,
-)
 from ddi_support import BridgePrerequisiteError, PersonalizedImageMounter, bounded_mounter, device_failure, prepare_cryptex_ddi
 from pymobiledevice3.remote.common import TunnelProtocol
 from pymobiledevice3.remote.module_imports import start_tunnel
@@ -944,7 +941,7 @@ PERSONALIZED_DDI_DOWNLOAD_CHUNK_BYTES = 128 * 1024
 PERSONALIZED_DDI_SOURCE_ATTEMPT_SECONDS = 45
 PERSONALIZED_DDI_CACHE_DIRECTORY = 'Xcode_iOS_DDI_Personalized'
 PERSONALIZED_DDI_GITHUB_REPOSITORY = 'doronz88/DeveloperDiskImage'
-PERSONALIZED_DDI_PINNED_REVISION = '6eae353ae694bda1c421d4a3eee5459ae59c99a1'
+PERSONALIZED_DDI_PINNED_REVISION = '76b9671e92e25ee2edd461ddf2e16de42b5fde5a'
 PERSONALIZED_DDI_GITHUB_REF = os.environ.get(
     'IPHONE_MIRROR_DDI_GITHUB_REF', PERSONALIZED_DDI_PINNED_REVISION).strip() or PERSONALIZED_DDI_PINNED_REVISION
 PERSONALIZED_DDI_GITHUB_COMMIT_API_URL = (
@@ -1189,27 +1186,30 @@ class PersonalizedDdiDownloadSource:
     proxy: Optional[str] = None
 
 
-PERSONALIZED_DDI_PINNED_BUILD_ID = '27A5228h'
+PERSONALIZED_DDI_PINNED_BUILD_ID = '27C47'
+# Validate downloads and caches against the bundled build. pymobiledevice3
+# 11.3.1 still targets 27A5228h, which would reject the new manifest.
+LATEST_DDI_BUILD_ID = PERSONALIZED_DDI_PINNED_BUILD_ID
 PERSONALIZED_DDI_ASSETS = (
     PersonalizedDdiAsset(
         'Image.dmg', 'Image.dmg',
-        'a1564ba32725672264dd35733673fbdd0c7943d9',
-        15733248,
-        '05fd807da5e19f030fa4941f24800c965c6c77982ab572dd5d1ef778fb69f9ca',
+        '86cc44629d4a00ae9060462ad2dac95abe1e935d',
+        19532800,
+        '90e3ceb3dfb331f1336a8825a033057ca9472ed7a327bb9aedf86caf734bc51e',
         PERSONALIZED_DDI_PINNED_REVISION,
     ),
     PersonalizedDdiAsset(
         'BuildManifest.plist', 'BuildManifest.plist',
-        'e68b3271feea8496f7fab22cae0c8cd2332a3a0a',
-        801505,
-        '8edd4a2f4f4ef1fbd7bfe49785d8badc673d1395d1d94d85b132ca8ab5ecaf54',
+        '7f4bdabc29a56c063bbde88985e30a8de7cadc73',
+        800656,
+        '9fee1f773fae2c81f313d4e04872a756d4cce2896354d6321e6d66fbb9b91816',
         PERSONALIZED_DDI_PINNED_REVISION,
     ),
     PersonalizedDdiAsset(
         'Image.trustcache', 'Image.dmg.trustcache',
-        'dcec241e1a25ee8b8d25550276dbb6d9c5fb8019',
-        1895,
-        '36af60889ff5a737874a26daeb8e1a0139ebfebec6ec2e4d8f6a3c1bf1dce35c',
+        '194c98f53a04948dd425bc30d725588602f78147',
+        1983,
+        '9a37d231c13a26745a40d5f786c57dc6b7ea9de4243fd196aba02cbd576370f5',
         PERSONALIZED_DDI_PINNED_REVISION,
     ),
 )
@@ -2025,8 +2025,8 @@ def fetch_automatic_personalized_ddi_bundle(
     if cached is not None and not force_refresh:
         return cached
 
-    pinned = PERSONALIZED_DDI_ASSETS if PERSONALIZED_DDI_PINNED_BUILD_ID == LATEST_DDI_BUILD_ID else None
-    if not force_refresh and PERSONALIZED_DDI_GITHUB_REF == PERSONALIZED_DDI_PINNED_REVISION and pinned:
+    pinned = PERSONALIZED_DDI_ASSETS
+    if not force_refresh and PERSONALIZED_DDI_GITHUB_REF == PERSONALIZED_DDI_PINNED_REVISION:
         assets = pinned
     else:
         try:
@@ -2034,8 +2034,6 @@ def fetch_automatic_personalized_ddi_bundle(
                 PERSONALIZED_DDI_GITHUB_REF == PERSONALIZED_DDI_PINNED_REVISION else PERSONALIZED_DDI_GITHUB_REF,
                 deadline=min(download_deadline, time.monotonic() + 25), check_cancelled=check_cancelled)
         except BridgePrerequisiteError:
-            if pinned is None:
-                raise
             log.warning('DDI metadata unavailable; using the pinned compatible revision.')
             assets = pinned
     check_cancelled()
@@ -2044,7 +2042,7 @@ def fetch_automatic_personalized_ddi_bundle(
     except BridgePrerequisiteError as error:
         if error.code == 'developer_image_no_new_candidate' and rejected_code:
             raise BridgePrerequisiteError(rejected_code, str(error)) from error
-        if error.code != 'developer_image_download_incompatible' or pinned is None or assets == pinned:
+        if error.code != 'developer_image_download_incompatible' or assets == pinned:
             raise
         log.warning('Remote DDI build is incompatible; falling back to the pinned compatible revision.')
         try:
@@ -2181,7 +2179,7 @@ def _download_ddi_bundle(cache, assets, on_download_started, check_cancelled, re
             raise BridgePrerequisiteError(
                 'developer_image_download_incompatible',
                 'Downloaded Personalized DDI BuildManifest does not match '
-                f'pymobiledevice3 build {LATEST_DDI_BUILD_ID}.',
+                f'pinned build {LATEST_DDI_BUILD_ID}.',
             )
         _write_ddi_metadata(staging, resolved_assets, LATEST_DDI_BUILD_ID)
         check_download()

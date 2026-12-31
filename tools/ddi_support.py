@@ -208,14 +208,14 @@ async def request_ticket(payload: bytes, ticket_keys=('ApImg4Ticket',)) -> bytes
 
 # Same immutable upstream snapshot as the legacy downloader. Cryptex's generic
 # identity does not require a BoardID/ChipID entry for each new iPhone model.
-CRYPTEX_DDI_REVISION = '6eae353ae694bda1c421d4a3eee5459ae59c99a1'
-CRYPTEX_DDI_BUILD = '27A5228h'
+CRYPTEX_DDI_REVISION = '76b9671e92e25ee2edd461ddf2e16de42b5fde5a'
+CRYPTEX_DDI_BUILD = '27C47'
 CRYPTEX_DDI_FILES = {
-    'BuildManifest.plist': (804946, '27385d7582b03b36bb3104e22b520aee0c47d72fecb4e8ecfe12ef5d966c7012'),
-    'Image.dmg': (15895040, '873097f695a8b9734e2abc54f795a8874d40ff6fd11208ecb01ef29534c7c176'),
-    'Image.dmg.trustcache': (1895, 'f7f21986074eee03a215aca16ecfc78d6bf183600d8a0d2fb691f9896782e6f0'),
-    'Image.dmg.cryptex_info': (430, 'edf49aef55aacc063d4d7be05b713bb545ce2993b3f62bcc15eccd75e610ee6c'),
-    'Image.dmg.root_hash': (229, '3543fad2805b88119695c417e12679380b3b5a2742994bbcc839c8e2de5d7302'),
+    'BuildManifest.plist': (804097, '82dfaea6380c3c4e4c9f2d367b0f8524d3ccf3669ad5ce7d4a4f84b9daed61cb'),
+    'Image.dmg': (19717632, 'e4b0de4bdf85edaacd01da60813e19aace08c727acb4ceb0e5309c7a3d2d8cea'),
+    'Image.dmg.trustcache': (1983, 'd679b8aba65c3b38a0effb50c6e64865bcf83501bf614e212bd1343731b540ba'),
+    'Image.dmg.cryptex_info': (428, 'd4cc2a0ac05e7df055e508a121188f046e0c811fb51df3196b47fa6d27631dfc'),
+    'Image.dmg.root_hash': (229, '757685da3dbc0d572682359ae9fb6ddcc53bf46f9af178359d55a03c6d40f500'),
 }
 CRYPTEX_PAYLOAD_PATHS = {
     'Cryptex1,GenericDmg': 'Image.dmg',
