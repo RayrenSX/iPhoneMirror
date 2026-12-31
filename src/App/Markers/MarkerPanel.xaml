@@ -10,18 +10,6 @@
             <Setter Property="Margin" Value="0,0,0,2"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
-        <Style x:Key="ShapeAction" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
-            <Setter Property="Margin" Value="4,0"/>
-            <Setter Property="Padding" Value="6,8"/>
-            <Setter Property="MinWidth" Value="0"/>
-        </Style>
-        <Style x:Key="GestureTool" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
-            <Setter Property="Margin" Value="3"/>
-            <Setter Property="MinWidth" Value="0"/>
-            <Setter Property="MinHeight" Value="38"/>
-            <Setter Property="Padding" Value="5,5"/>
-            <Setter Property="HorizontalContentAlignment" Value="Center"/>
-        </Style>
     </UserControl.Resources>
     <StackPanel>
         <DockPanel>
@@ -31,49 +19,45 @@
         </DockPanel>
         <ComboBox x:Name="TargetWindowBox" DisplayMemberPath="Title" Margin="0,8,0,0"
                   AutomationProperties.Name="{DynamicResource MarkerTarget}" SelectionChanged="TargetChanged"/>
-        <Border Style="{StaticResource CardBorder}" Padding="11,10" Margin="0,6,0,10">
-            <StackPanel>
-                <TextBlock Text="{DynamicResource MappingAddKey}" FontSize="15" FontWeight="SemiBold"/>
-                <StackPanel x:Name="GestureChoices">
-                    <TextBlock x:Name="EditHelp" Text="{DynamicResource MappingQuickHint}" Style="{StaticResource SettingsDescription}" Margin="0,5,0,0"/>
-                    <UniformGrid x:Name="QuickTools" Columns="3" Margin="-3,8,-3,-3">
-                        <Button x:Name="ToolTap" Tag="Tap" Style="{StaticResource GestureTool}" Click="ChooseGesture"
-                                AutomationProperties.Name="{DynamicResource MappingActionTap}">
-                            <TextBlock Text="{DynamicResource MappingActionTap}" TextWrapping="Wrap" TextAlignment="Center"/>
-                        </Button>
-                        <Button x:Name="ToolDoubleTap" Tag="DoubleTap" Style="{StaticResource GestureTool}" Click="ChooseGesture"
-                                AutomationProperties.Name="{DynamicResource MappingActionDoubleTap}">
-                            <TextBlock Text="{DynamicResource MappingActionDoubleTap}" TextWrapping="Wrap" TextAlignment="Center"/>
-                        </Button>
-                        <Button x:Name="ToolSwipe" Tag="Swipe" Style="{StaticResource GestureTool}" Click="ChooseGesture"
-                                AutomationProperties.Name="{DynamicResource MappingActionSwipe}">
-                            <TextBlock Text="{DynamicResource MappingActionSwipe}" TextWrapping="Wrap" TextAlignment="Center"/>
-                        </Button>
-                        <Button x:Name="ToolLongPress" Tag="LongPress" Style="{StaticResource GestureTool}" Click="ChooseGesture"
-                                AutomationProperties.Name="{DynamicResource MappingActionLongPress}">
-                            <TextBlock Text="{DynamicResource MappingToolLong}" TextWrapping="Wrap" TextAlignment="Center"/>
-                        </Button>
-                        <Button x:Name="ToolHoldUntilRelease" Tag="HoldUntilRelease" Style="{StaticResource GestureTool}" Click="ChooseGesture"
-                                AutomationProperties.Name="{DynamicResource MappingActionHoldUntilRelease}">
-                            <TextBlock Text="{DynamicResource MappingToolHold}" TextWrapping="Wrap" TextAlignment="Center"/>
-                        </Button>
-                        <Button x:Name="AddMappingButton" Click="AddGesture" Style="{StaticResource GestureTool}"
-                                AutomationProperties.Name="{DynamicResource MappingAdvanced}" AutomationProperties.AutomationId="MappingAdd">
-                            <TextBlock Text="{DynamicResource MappingMore}" TextWrapping="Wrap" TextAlignment="Center"/>
-                        </Button>
-                    </UniformGrid>
-                </StackPanel>
-                <DockPanel x:Name="Pending" Visibility="Collapsed" Margin="0,12,0,0">
-                    <Button DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Click="CancelClick" Content="{DynamicResource MappingPickCancel}"/>
-                    <StackPanel VerticalAlignment="Center" Margin="0,0,6,0">
-                        <TextBlock x:Name="PendingAction" TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="PendingPrompt" TextWrapping="Wrap" Text="{DynamicResource WizardKeyWaiting}"/>
-                    </StackPanel>
+        <StackPanel Margin="0,6,0,8">
+            <StackPanel x:Name="GestureChoices">
+                <DockPanel>
+                    <Button x:Name="GestureMenuButton" DockPanel.Dock="Right" Style="{StaticResource CompactButton}"
+                            Click="ShowGestureMenu" Margin="6,0,0,0" Padding="10,5" MinWidth="38"
+                            ToolTip="{DynamicResource MappingAction}" AutomationProperties.Name="{DynamicResource MappingAction}">
+                        <ui:SymbolIcon Symbol="ChevronDown20" FontSize="16"/>
+                    </Button>
+                    <Button x:Name="AddMappingButton" Click="AddPoint" Style="{StaticResource SecondaryButton}"
+                            AutomationProperties.Name="{DynamicResource MappingAddKey}" AutomationProperties.AutomationId="MappingAdd">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Add20" FontSize="16" Margin="0,0,6,0" Foreground="{DynamicResource AccentBrush}"/>
+                            <TextBlock Text="{DynamicResource MappingAddKey}" FontWeight="SemiBold"/>
+                        </StackPanel>
+                    </Button>
                 </DockPanel>
-                <TextBlock x:Name="StatusText" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource AccentBrush}"/>
+                <TextBlock x:Name="EditHelp" Text="{DynamicResource MappingQuickHint}" Style="{StaticResource SettingsDescription}" Margin="0,8,0,0"/>
             </StackPanel>
-        </Border>
-        <DockPanel x:Name="ListHeader" Margin="0,0,0,6">
+            <Border x:Name="Pending" Visibility="Collapsed" Style="{StaticResource CardBorder}" Padding="10">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="CancelClick"
+                                AutomationProperties.Name="{DynamicResource MappingPickCancel}" ToolTip="{DynamicResource MappingPickCancel}">
+                            <ui:SymbolIcon Symbol="Dismiss20" FontSize="16"/>
+                        </Button>
+                        <TextBlock x:Name="PendingAction" TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}"
+                                   VerticalAlignment="Center" FontWeight="SemiBold"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,4,0,0">
+                        <Button x:Name="GuideButton" DockPanel.Dock="Right" Visibility="Collapsed" Click="KeepGuide"
+                                Content="{DynamicResource MappingGuideOnly}" Style="{StaticResource CompactButton}"/>
+                        <TextBlock x:Name="PendingPrompt" VerticalAlignment="Center" Margin="0,0,6,0" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" Text="{DynamicResource WizardKeyWaiting}"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+            <TextBlock x:Name="StatusText" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource AccentBrush}"/>
+        </StackPanel>
+        <DockPanel x:Name="ListHeader" Margin="0,0,0,4">
             <Button x:Name="UndoButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="Undo_OnClick"
                     ToolTip="{DynamicResource MarkerUndo}" AutomationProperties.Name="{DynamicResource MarkerUndo}">
                 <ui:SymbolIcon Symbol="ArrowUndo20" FontSize="16"/>
@@ -101,9 +85,9 @@
         </ListBox>
         <WrapPanel x:Name="SelectionActions" Margin="0,6,0,0">
             <Button x:Name="QuickBindButton" Style="{StaticResource CompactButton}" Click="Rebind" Margin="0,0,5,0"/>
-            <Button x:Name="BindButton" Style="{StaticResource CompactButton}" Click="BindSelected" Margin="0,0,5,0"/>
-            <Button x:Name="RenameMarkerButton" Style="{StaticResource CompactButton}" Content="{DynamicResource MarkerRename}" Click="RenameMarker" Margin="0,0,5,0"/>
-            <Button x:Name="EditSelectedButton" Style="{StaticResource CompactButton}" Click="EditSelected_OnClick"/>
+            <Button x:Name="BindButton" Style="{StaticResource CompactButton}" Click="ShowActionMenu" Margin="0,0,5,0"
+                    Content="{DynamicResource MappingChangeAction}"/>
+            <Button x:Name="EditSelectedButton" Style="{StaticResource CompactButton}" Click="EditSelected_OnClick" Content="{DynamicResource MarkerAppearance}"/>
             <Button x:Name="DeleteSelectedButton" Style="{StaticResource IconButton}" Margin="4,0,0,0" ToolTip="{DynamicResource MappingDelete}"
                     AutomationProperties.Name="{DynamicResource MappingDelete}" Click="DeleteSelected_OnClick">
                 <ui:SymbolIcon Symbol="Delete20" FontSize="16"/>
@@ -113,43 +97,23 @@
             <Button x:Name="RetrySave" DockPanel.Dock="Right" Content="{DynamicResource Save}" Style="{StaticResource CompactButton}" Visibility="Collapsed" Click="Save_OnClick"/>
             <TextBlock x:Name="SaveError" Style="{StaticResource OptionalSettingsMessage}" Foreground="{DynamicResource ErrorBrush}"/>
         </DockPanel>
-        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderSoftBrush}" Margin="0,10,0,0" Padding="0,12,0,0">
-            <DockPanel>
-                <UniformGrid x:Name="ShapeButtons" Rows="1" Width="138" DockPanel.Dock="Right">
-                    <Button x:Name="AddCircle" Style="{StaticResource ShapeAction}" Click="AddMarker" Tag="CIRCLE"
-                        AutomationProperties.AutomationId="AddMarkerCircle" ToolTip="{Binding Path=(AutomationProperties.Name), RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{DynamicResource MarkerCircle}">
-                        <Grid Width="20" Height="20">
-                            <Ellipse Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8"/>
-                        </Grid>
+        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderSoftBrush}" Margin="0,10,0,0" Padding="0,10,0,0">
+            <StackPanel>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource IconButton}" Click="Shortcuts_Click"
+                            ToolTip="{DynamicResource MarkerKeys}" AutomationProperties.Name="{DynamicResource MarkerKeys}">
+                        <ui:SymbolIcon Symbol="Keyboard20" FontSize="16"/>
                     </Button>
-                    <Button x:Name="AddRect" Style="{StaticResource ShapeAction}" Click="AddMarker" Tag="RECT"
-                        AutomationProperties.AutomationId="AddMarkerRect" ToolTip="{Binding Path=(AutomationProperties.Name), RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{DynamicResource MarkerRect}">
-                        <Grid Width="20" Height="20">
-                            <Rectangle Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Height="14" RadiusX="2" RadiusY="2"/>
-                        </Grid>
-                    </Button>
-                    <Button x:Name="AddStick" Style="{StaticResource ShapeAction}" Click="AddMarker" Tag="JOYSTICK"
-                        AutomationProperties.AutomationId="AddMarkerStick" ToolTip="{Binding Path=(AutomationProperties.Name), RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{DynamicResource MarkerStick}">
-                        <Grid Width="20" Height="20">
-                            <Ellipse Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8"/>
-                            <Ellipse Width="8" Height="8" Fill="{DynamicResource AccentBrush}"/>
-                        </Grid>
-                    </Button>
-                </UniformGrid>
-                <Button DockPanel.Dock="Right" Margin="4,0" Style="{StaticResource IconButton}" Click="Shortcuts_Click"
-                        ToolTip="{DynamicResource MarkerKeys}" AutomationProperties.Name="{DynamicResource MarkerKeys}">
-                    <ui:SymbolIcon Symbol="Keyboard20" FontSize="16"/>
-                </Button>
-                <TextBlock Text="{DynamicResource MarkerAdd}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
-            </DockPanel>
+                    <CheckBox x:Name="ShowBox" Content="{DynamicResource MarkerVisible}" IsChecked="True" Click="ToggleVisible"/>
+                </DockPanel>
+                <DockPanel Margin="0,4,0,0">
+                    <TextBlock Text="{DynamicResource MarkerOpacity}" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="OpacityValue" DockPanel.Dock="Right" TextAlignment="Right" Width="48" VerticalAlignment="Center"/>
+                    <Slider x:Name="OpacitySlider" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                            AutomationProperties.Name="{DynamicResource MarkerOpacity}" Margin="10,0,0,0"/>
+                </DockPanel>
+            </StackPanel>
         </Border>
-        <CheckBox x:Name="ShowBox" Margin="0,6,0,0" Content="{DynamicResource MarkerVisible}" IsChecked="True" Click="ToggleVisible"/>
-        <DockPanel Margin="0,6,0,0">
-            <TextBlock Text="{DynamicResource MarkerOpacity}" VerticalAlignment="Center"/>
-            <TextBlock x:Name="OpacityValue" DockPanel.Dock="Right" TextAlignment="Right" Width="48" VerticalAlignment="Center"/>
-            <Slider x:Name="OpacitySlider" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
-                    AutomationProperties.Name="{DynamicResource MarkerOpacity}" Margin="10,0,0,0"/>
-        </DockPanel>
         <WrapPanel x:Name="FloatingTools" Margin="0,10,0,0">
             <Button x:Name="ModeButton" Content="{DynamicResource MarkerMode}" Click="ToggleEditing" Style="{StaticResource SecondaryButton}"/>
             <Button Content="{DynamicResource MarkerMinimize}" Click="MinimizeManager" Margin="6,0"/>

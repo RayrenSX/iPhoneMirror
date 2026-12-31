@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using IPhoneMirror.App.Windows;
 using IPhoneMirror.App.Services;
+using static IPhoneMirror.App.Windows.ProfileLibraryActions;
 using L = IPhoneMirror.App.Localization.LocalizationService;
 
 namespace IPhoneMirror.App.Markers;
@@ -13,42 +14,130 @@ internal partial class MarkerPanel
     internal MappingPreviewSurface? Surface => _inline != null || _practice != null ? PracticeSurface : _target?.Geometry;
     private MappingPositionPick? _pick;
 
-    private void ChooseGesture(object sender, RoutedEventArgs e)
+    private Point? _pendingLocation;
+    private bool _autoGesture;
+    private static readonly MappedTouchAction[] Gestures = [MappedTouchAction.Tap, MappedTouchAction.DoubleTap,
+        MappedTouchAction.Swipe, MappedTouchAction.LongPress, MappedTouchAction.HoldUntilRelease];
+
+    private void AddPoint(object sender, RoutedEventArgs e) => ChooseGesture(null);
+
+    private void ShowGestureMenu(object sender, RoutedEventArgs e) => OpenActions(GestureMenuButton, null);
+
+    private void ShowActionMenu(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string tag } || !Enum.TryParse(tag, out MappedTouchAction action)) return;
-        if (_pick != null) FinishPick();
+        if (_profile.Markers.FirstOrDefault(m => m.Id == _overlay.SelectedMarkerId) is { GameTarget: null } marker)
+            OpenActions(BindButton, marker);
+    }
+
+    private void OpenActions(Button button, Marker? marker)
+    {
+        var menu = MakeMenu(button);
+        button.ContextMenu = menu;
+        var entry = _host.CurrentMapping.Mappings.FirstOrDefault(b => b.Id == marker?.BindingId);
+        foreach (var action in Gestures)
+        {
+            var item = MenuEntry(L.Get("MappingAction" + action), () =>
+            {
+                if (marker == null) ChooseGesture(action);
+                else ChangeAction(marker, action);
+            });
+            item.IsChecked = entry?.Action == action;
+            menu.Items.Add(item);
+        }
+        if (entry != null)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(MenuEntry(L.Get("MappingKeepGuide"), () =>
+            {
+                if (Flush() && _host.KeepGuide(marker!) is { } error) SetStatus(error);
+            }));
+        }
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MenuEntry(L.Get("MappingMore"), () =>
+        {
+            if (marker == null) _host.OnAddClick(this, new RoutedEventArgs());
+            else EditDetails();
+        }));
+        menu.Closed += (_, _) => { if (button.ContextMenu == menu) button.ContextMenu = null; };
+        menu.IsOpen = true;
+    }
+
+    private void ChangeAction(Marker marker, MappedTouchAction action)
+    {
+        if (!Flush() || !_profile.Markers.Contains(marker)) return;
+        SetStatus("");
+        var old = _host.CurrentMapping.Mappings.FirstOrDefault(b => b.Id == marker.BindingId);
+        if (old?.Action == action && !old.IsSwipe) return;
+        var anchor = new Point(marker.XRatio, marker.YRatio);
+        var (x, y) = _target?.Geometry?.ToDevice(anchor.X, anchor.Y) ?? (anchor.X, anchor.Y);
+        var draft = (old ?? new KeyboardMappingEntry { X = x, Y = y, DeviceCoordinates = _target?.Geometry != null })
+            with { Action = action };
+        if (action == MappedTouchAction.Swipe)
+        {
+            ChooseGesture(action, marker, draft);
+            return;
+        }
+        if (old == null) BeginBinding(anchor, anchor, draft.DurationMs, marker, draft);
+        else if (_host.SaveQuick(draft, marker) is { } error) SetStatus(error);
+    }
+
+    private void ChooseGesture(MappedTouchAction? action, Marker? existing = null, KeyboardMappingEntry? draft = null)
+    {
+        FinishPick();
+        CancelBinding();
         if (!_host.IsDocked && _target != null) SetEditing(true);
-        _overlay.SelectMarker(null);
-        var entry = new KeyboardMappingEntry { Action = action };
+        if (existing == null) _overlay.SelectMarker(null);
+        var entry = draft ?? new KeyboardMappingEntry { Action = action ?? MappedTouchAction.Tap };
         if (StartPick(entry, result =>
         {
+            _autoGesture = false;
             ClearPrompt();
             if (result == null) return;
+            if (existing?.BindingId != null)
+            {
+                if (_host.SaveQuick(result, existing) is { } issue) SetStatus(issue);
+                else SelectBinding(result.Id);
+                return;
+            }
             var (x, y) = _target?.Geometry?.ToPreview(result.X, result.Y) ?? (result.X, result.Y);
             var (ex, ey) = _target?.Geometry?.ToPreview(result.EndX, result.EndY) ?? (result.EndX, result.EndY);
-            BeginBinding(new Point(x, y), new Point(ex, ey), result.DurationMs, null, result);
+            BeginBinding(new Point(x, y), new Point(ex, ey), result.DurationMs, existing, result);
         }) is { } error)
         {
             SetStatus(error);
             return;
         }
+        _autoGesture = action == null;
         SetStatus("");
-        Prompt(action, entry.IsSwipe ? "MappingPickDragCompact" : "MappingPickClickCompact");
+        Prompt(action, action == null ? "MappingPlacePoint" :
+            entry.IsSwipe ? "MappingPickDragCompact" : "MappingPickClickCompact");
     }
 
-    private void Prompt(MappedTouchAction action, string instruction)
+    private void Prompt(MappedTouchAction? action, string instruction)
     {
-        PendingAction.SetResourceReference(TextBlock.TextProperty, "MappingAction" + action);
+        PendingAction.SetResourceReference(TextBlock.TextProperty, action == null ? "MappingAddKey" : "MappingAction" + action);
         PendingPrompt.SetResourceReference(TextBlock.TextProperty, instruction);
-        GestureChoices.Visibility = Visibility.Collapsed;
+        GuideButton.Visibility = _pendingLocation != null ? Visibility.Visible : Visibility.Collapsed;
+        GestureChoices.Visibility = SelectionActions.Visibility = Visibility.Collapsed;
         Pending.Visibility = Visibility.Visible;
         Pending.BringIntoView();
     }
 
     private void ClearPrompt()
     {
+        _pendingLocation = null;
         GestureChoices.Visibility = Visibility.Visible;
         Pending.Visibility = Visibility.Collapsed;
+        SyncSelection(_overlay.SelectedMarkerId);
+    }
+
+    private void KeepGuide(object sender, RoutedEventArgs e)
+    {
+        if (_pendingLocation is not { } point) return;
+        CancelBinding();
+        if (_target?.Geometry != null && !_surfaces().Contains(_target) || _inline != null && !Inline) return;
+        _overlay.AddGuide(point);
+        MarkerList.Focus();
     }
 
     internal void EnableCanvas(bool enabled) => _overlay.IsEnabled = enabled && !_library.Locked;
@@ -88,7 +177,7 @@ internal partial class MarkerPanel
             FinishPick();
             return;
         }
-        var entry = pick.Entry;
+        var entry = _autoGesture && start != end ? pick.Entry with { Action = MappedTouchAction.Swipe } : pick.Entry;
         var endpoint = KeyboardMappingOverlayWindow.ConstrainEnd(entry.Action, (start.X, start.Y), (end.X, end.Y));
         var distance = Math.Abs(endpoint.X - start.X) + Math.Abs(endpoint.Y - start.Y);
         if (entry.IsSwipe && distance < .005)
@@ -146,7 +235,7 @@ internal partial class MarkerPanel
         var source = _host.CurrentMapping.Mappings.FirstOrDefault(m => m.Id == marker?.BindingId);
         var (x, y) = surface?.Geometry?.ToDevice(start.X, start.Y) ?? (start.X, start.Y);
         var (ex, ey) = surface?.Geometry?.ToDevice(end.X, end.Y) ?? (end.X, end.Y);
-        var draft = source ?? gesture ?? new KeyboardMappingEntry
+        var draft = gesture ?? source ?? new KeyboardMappingEntry
         {
             X = x, Y = y, EndX = ex, EndY = ey, DeviceCoordinates = surface?.Geometry != null,
             Action = start == end ? MappedTouchAction.Tap : MappedTouchAction.Swipe,
@@ -154,6 +243,7 @@ internal partial class MarkerPanel
         };
         SetStatus("");
         _deadline = Environment.TickCount64 + 15000;
+        _pendingLocation = marker == null ? start : null;
         _overlay.ShowPending(start, draft.IsSwipe && start != end ? end : null);
         Prompt(draft.Action, "WizardKeyWaiting");
         if (_host.BeginQuickCapture(key =>
@@ -170,7 +260,9 @@ internal partial class MarkerPanel
             SelectBinding(draft.Id);
         }) is { } error)
         {
-            CancelBinding();
+            // An unavailable keyboard must not prevent a visual-only placement.
+            if (_pendingLocation == null) CancelBinding();
+            else PendingPrompt.Text = "";
             SetStatus(error);
         }
     }

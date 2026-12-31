@@ -4,8 +4,6 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
-using L = IPhoneMirror.App.Localization.LocalizationService;
-
 namespace IPhoneMirror.App.Markers;
 
 internal sealed class MappingCanvas : Canvas
@@ -113,7 +111,6 @@ internal sealed class MappingCanvas : Canvas
 
     public string? SelectedMarkerId => _selectedMarkerId;
     public IReadOnlyList<Marker> Markers => _markers;
-    public MarkerType NewMarkerType { get; set; } = MarkerType.CIRCLE;
     public float OverallOpacity { get; set; } = 1f;
 
     internal void SetPreview(Marker? marker)
@@ -370,66 +367,13 @@ internal sealed class MappingCanvas : Canvas
         FinishGesture(); ResetWheel();  RenderMarkers();
     }
 
-    internal void AddAtCenter()
+    internal void AddGuide(Point location)
     {
         if (!CanEditSelection) return;
-        // Prefer the center, then nearby empty slots. Pasting deliberately keeps
-        // the original position, but each shape button should create a visible item.
-        var center = new Point(ActualWidth / 2, ActualHeight / 2);
-        foreach (var row in new[] { 0, -1, 1 })
-        foreach (var column in new[] { 0, -1, 1, -2, 2 })
-        {
-            var point = new Point(center.X + column * ActualWidth * .19,
-                center.Y + row * ActualHeight * .28);
-            if (HitTest(point) != null) continue;
-            AddMarker(point);
-            return;
-        }
-        AddMarker(center);
-    }
-
-    private void AddMarker(Point point)
-    {
-        var width = Math.Max(1, ActualWidth);
-        var height = Math.Max(1, ActualHeight);
         PushUndo();
-        var marker = NewMarkerType switch
-        {
-            MarkerType.RECT => new Marker
-            {
-                Type = MarkerType.RECT,
-                Label = L.Get("MarkerDefault"),
-                XRatio = (float)(point.X / width),
-                YRatio = (float)(point.Y / height),
-                WRatio = 0.16f,
-                HRatio = 0.10f,
-                ColorHex = "#68D7FF",
-                CornerRadiusRatio = 0f
-            },
-            MarkerType.JOYSTICK => new Marker
-            {
-                Type = MarkerType.JOYSTICK,
-                Label = L.Get("MarkerDefault"),
-                XRatio = (float)(point.X / width),
-                YRatio = (float)(point.Y / height),
-                WRatio = 0.12f,
-                HRatio = 0.12f,
-                ColorHex = "#61FA7A"
-            },
-            _ => new Marker
-            {
-                Type = MarkerType.CIRCLE,
-                Label = L.Get("MarkerDefault"),
-                XRatio = (float)(point.X / width),
-                YRatio = (float)(point.Y / height),
-                WRatio = 0.12f,
-                HRatio = 0.12f,
-                ColorHex = "#61FA7A"
-            }
-        };
+        var marker = Marker.AtPoint(location.X, location.Y);
         _markers.Add(marker);
         SelectMarker(marker.Id);
-        RenderMarkers();
         MarkersChanged?.Invoke();
     }
 

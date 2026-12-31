@@ -52,6 +52,11 @@ internal sealed class Marker
     public bool ShowResizeHandles { get; set; } = true;
     public float Opacity { get; set; } = 1f;
 
+    internal static Marker AtPoint(double x, double y) => new()
+    {
+        XRatio = (float)x, YRatio = (float)y, WRatio = .085f, HRatio = .085f, ColorHex = "#69B1F8"
+    };
+
     public Marker Copy() => new()
     {
         Id = Id,

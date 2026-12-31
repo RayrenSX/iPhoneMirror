@@ -34,8 +34,10 @@
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel>
    <TextBlock x:Name="DragHint" Text="{DynamicResource MarkerDraftHint}" Style="{StaticResource SettingsDescription}" Margin="0,0,0,10"/>
    <UniformGrid Rows="1" Margin="0,2,0,12"><RadioButton GroupName="Shape" x:Name="Circle" Content="{DynamicResource MarkerCircle}"/><RadioButton GroupName="Shape" x:Name="Rectangle" Content="{DynamicResource MarkerRect}"/><RadioButton GroupName="Shape" x:Name="Joystick" Content="{DynamicResource MarkerStick}"/></UniformGrid>
+   <StackPanel x:Name="LabelRow">
    <TextBlock Text="{DynamicResource MarkerLabel}" Margin="2,0,0,5"/>
    <DockPanel Margin="2,0,0,8"><Button x:Name="ClearButton" Content="{DynamicResource MarkerClear}" DockPanel.Dock="Right" Margin="8,0,2,0" Click="Clear_OnClick"/><TextBox x:Name="LabelBox" MaxLength="128" Padding="6,5" BorderBrush="{DynamicResource BorderBrush}" VerticalContentAlignment="Center"/></DockPanel>
+   </StackPanel>
    <DockPanel Height="34"><TextBlock x:Name="WidthLabel" Style="{StaticResource Label}" Text="{DynamicResource MarkerDiameter}"/><TextBlock x:Name="WidthText" Style="{StaticResource Value}" DockPanel.Dock="Right"/><Slider x:Name="WidthSlider" AutomationProperties.Name="{DynamicResource MarkerWidth}"/></DockPanel>
    <DockPanel x:Name="HeightRow" Height="34"><TextBlock Style="{StaticResource Label}" Text="{DynamicResource MarkerHeight}"/><TextBlock x:Name="HeightText" Style="{StaticResource Value}" DockPanel.Dock="Right"/><Slider x:Name="HeightSlider" AutomationProperties.Name="{DynamicResource MarkerHeight}"/></DockPanel>
    <DockPanel x:Name="InnerRow" Height="34"><TextBlock Style="{StaticResource Label}" Text="{DynamicResource MarkerInner}"/><TextBlock x:Name="InnerText" Style="{StaticResource Value}" DockPanel.Dock="Right"/><Slider x:Name="InnerSlider" AutomationProperties.Name="{DynamicResource MarkerInner}" Minimum="5" Maximum="90" TickFrequency="1"/></DockPanel>

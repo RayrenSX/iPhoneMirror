@@ -149,11 +149,11 @@ Open **Settings → Control → Manage keyboard mappings**. The profile library 
 
 The editor leaves the preview in place. Without a mirror, the preview becomes a practice canvas. Practice edits the current profile, so make a copy first to keep the original.
 
-1. Click an empty spot in the preview, then press and release a key to bind a tap.
-2. Drag a path, then press a key to bind a swipe. Press Esc after releasing the mouse to cancel key capture.
-3. Select a key in the preview or list to rebind, edit, style or delete it. Drag a marker to move its touch target. Ctrl+Z undoes a move.
-4. Alternatively, choose **Tap**, **Double tap**, **Swipe**, **Long press** or **Hold** first. Follow the prompt to set the target, then press a key. Long press uses a fixed duration. Hold lasts until you release the key. Use **More…** for timing, intervals or a directional swipe.
-5. Review the keys, turn on **Enable** and click **Finish editing**. With USB or wireless touch control ready, click the preview to use your keys. Mapping is off by default.
+1. Click an empty spot in the preview, then press and release a key. The tap and its on-screen label are saved together. Drag a path before pressing the key to bind a swipe. Press Esc to cancel capture.
+2. To mark a position without sending touches, choose **Label only** when prompted for a key. Later, select it and choose **Bind key** to reuse its position and style.
+3. Select a key in the preview or list to rebind, change its action, style or delete it. Drag to move it. Ctrl+Z undoes a move. Choose **Action → Unbind and keep label** to remove the touch action.
+4. Use the arrow beside **Add key** to choose a double tap, long press or hold before placing a key. Long press uses a fixed duration. Hold lasts until key release. Choose **Advanced…** for custom timing or a directional swipe.
+5. Turn on keyboard mapping and click **Finish editing**. With USB or wireless touch control ready, click the preview to use your keys. Mapping is off by default.
 
 #### Key profiles
 
@@ -163,7 +163,7 @@ Each profile includes touch actions, WASD and mouse look settings, and marker st
 
 #### Key markers
 
-Click the circle, rectangle or joystick icon to add a visual guide. Select **Bind key** to use its position for a tap. Scroll to resize and double-click to edit the style. W/A/S/D adjust position, Q/E adjust opacity and Ctrl+C and Ctrl+V copy a visual guide. Click the keyboard icon to change these shortcuts.
+Double-click any key to choose a circle, rectangle or joystick. A bound key shows its physical key name. A label without a binding can have any name. Scroll to resize, use W/A/S/D to adjust position and Q/E to adjust opacity. Ctrl+C and Ctrl+V paste a copy without an action. Click the keyboard icon to change these shortcuts.
 
 The independent mirror menu and optional preview toolbar action open the same editor. With multiple mirrors, check which preview is selected. Finish editing to restore normal mouse input.
 

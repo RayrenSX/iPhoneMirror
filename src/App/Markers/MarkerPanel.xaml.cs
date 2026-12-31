@@ -51,23 +51,36 @@ internal partial class MarkerPanel : UserControl
                 e.Handled = true;
                 return;
             }
-            if (_pick == null || e.Key != Key.Escape) return;
+            if (e.Key != Key.Escape || _pick == null && _deadline == 0) return;
+            CancelBinding();
             e.Handled = true;
             FinishPick();
         };
         host.MappingRoot.PreviewKeyDown += (_, e) =>
         {
-            if (_pick == null || e.Key != Key.Escape) return;
+            if (e.Key != Key.Escape || _pick == null && _deadline == 0) return;
+            CancelBinding();
             FinishPick();
             e.Handled = true;
         };
         _overlay.CancelRequested += CancelBinding;
-        _live.Deactivated += (_, _) => CancelBinding();
+        _live.Deactivated += (_, _) =>
+        {
+            // Moving from the native preview to the sidebar is part of the same
+            // interaction. Only abandon the point when leaving this editor.
+            if (_deadline == 0) return;
+            if (!KeyboardMappingOverlayWindow.HasAppFocus()) { CancelBinding(); return; }
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!_host.DialogOwner.IsActive && !_live.IsActive) CancelBinding();
+            });
+        };
         host.DialogOwner.Deactivated += OwnerDeactivated;
         host.MappingRoot.PreviewMouseDown += (_, _) =>
         {
-            if (!Pending.IsMouseOver) CancelBinding();
-            if (_pick != null && !Pending.IsMouseOver) FinishPick();
+            if (Pending.IsMouseOver) return;
+            CancelBinding();
+            FinishPick();
         };
         _live.HideRequested += () =>
         {
@@ -280,17 +293,6 @@ internal partial class MarkerPanel : UserControl
         UpdateOverlay();
     }
 
-    private void AddGesture(object sender, RoutedEventArgs e) => _host.OnAddClick(sender, e);
-
-    private void AddMarker(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: string tag } || !Enum.TryParse<MarkerType>(tag, out var type)) return;
-        SetEditing(true);
-        _overlay.NewMarkerType = type;
-        _overlay.AddAtCenter();
-        MarkerList.Focus();
-    }
-
     private void MinimizeManager(object sender, RoutedEventArgs e)
     {
         SetEditing(false);
@@ -354,8 +356,7 @@ internal partial class MarkerPanel : UserControl
         var visible = _overlay.CurrentBounds != null;
         if (!visible || _pick != null && _pick.Surface != Surface) FinishPick();
         if (Environment.TickCount64 > _deadline || !visible && _target != null) CancelBinding();
-        ShapeButtons.IsEnabled = visible || !_host.IsDocked && _target != null && ShowBox.IsChecked != true;
-        ModeButton.IsEnabled = ShapeButtons.IsEnabled || !_library.Locked;
+        ModeButton.IsEnabled = visible || _target != null && ShowBox.IsChecked != true || !_library.Locked;
         _editor?.FollowCanvas(_overlay.CurrentBounds);
         var text = _inline != null ? "" : _target == null ? L.Get(_choices.Count == 0 ? "MarkerWaiting" : "MarkerChoose") :
             _library.Locked && ShowBox.IsChecked != true ? L.Get("MarkerHidden") :
@@ -375,17 +376,10 @@ internal partial class MarkerPanel : UserControl
         {
             MarkerList.SelectedValue = id;
             var selected = _overlay.Markers.FirstOrDefault(m => m.Id == id);
-            EditSelectedButton.IsEnabled = selected != null;
-            EditSelectedButton.SetResourceReference(ContentControl.ContentProperty, selected?.Linked == true ? "MarkerAppearance" : "MarkerEdit");
-            SelectionActions.Visibility = selected == null ? Visibility.Collapsed : Visibility.Visible;
-            DeleteSelectedButton.Visibility = selected?.GameTarget == null ? Visibility.Visible : Visibility.Collapsed;
-            QuickBindButton.Visibility = _host.IsDocked && selected?.GameTarget == null ? Visibility.Visible : Visibility.Collapsed;
+            SelectionActions.Visibility = selected == null || Pending.IsVisible ? Visibility.Collapsed : Visibility.Visible;
+            DeleteSelectedButton.Visibility = QuickBindButton.Visibility = BindButton.Visibility =
+                selected?.GameTarget == null ? Visibility.Visible : Visibility.Collapsed;
             QuickBindButton.SetResourceReference(ContentControl.ContentProperty, selected?.Linked == true ? "MappingRekey" : "MappingBind");
-            RenameMarkerButton.Visibility =
-                !_host.IsDocked && selected is { Linked: false } ? Visibility.Visible : Visibility.Collapsed;
-            BindButton.Visibility = selected?.BindingId != null || !_host.IsDocked && selected is { Linked: false } ? Visibility.Visible : Visibility.Collapsed;
-
-            BindButton.SetResourceReference(ContentControl.ContentProperty, selected?.BindingId != null ? "MappingEditBinding" : "MappingBind");
             UndoButton.IsEnabled = _overlay.CanUndo;
             if (MarkerList.SelectedItem is { } item) MarkerList.ScrollIntoView(item);
         }
@@ -401,13 +395,12 @@ internal partial class MarkerPanel : UserControl
             ListHeader.Visibility = !empty || _overlay.CanUndo ? Visibility.Visible : Visibility.Collapsed;
             MarkerList.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
             MarkerList.SelectedValuePath = nameof(MarkerListRow.Id);
-            MarkerList.ItemsSource = _overlay.Markers.Select((m, i) =>
+            MarkerList.ItemsSource = _overlay.Markers.Select(m =>
             {
-                string shape = m.Type switch { MarkerType.CIRCLE => L.Get("MarkerCircle"), MarkerType.RECT => L.Get("MarkerRect"), _ => L.Get("MarkerStick") };
                 string label = string.IsNullOrWhiteSpace(m.Label) ? L.Get("MarkerDefault") : m.Label;
                 var entry = _host.CurrentMapping.Mappings.FirstOrDefault(b => b.Id == m.BindingId);
                 var binding = entry == null ? null : new KeyboardMappingRow(entry);
-                return new MarkerListRow(m.Id, label, binding?.ActionText ?? (m.Linked ? L.Get("GameControl") : shape), binding);
+                return new MarkerListRow(m.Id, label, binding?.ActionText ?? L.Get(m.Linked ? "GameControl" : "MappingGuideOnly"), binding);
             }).ToList();
         }
         finally { _syncingSelection = false; }
@@ -430,7 +423,7 @@ internal partial class MarkerPanel : UserControl
         MarkerList.Focus();
     }
 
-    private void BindSelected(object sender, RoutedEventArgs e)
+    private void EditDetails()
     {
         if (_editing || _overlay.Markers.FirstOrDefault(m => m.Id == _overlay.SelectedMarkerId) is not { } selected) return;
         if (!_host.IsDocked) SetEditing(false);
@@ -440,12 +433,6 @@ internal partial class MarkerPanel : UserControl
 
     internal bool Covers(MappingPreviewSurface surface) => !_suspended && _target?.Handle == surface.Window && (_overlay.IsVisible || ShowBox.IsChecked != true) &&
         _target.Device == surface.Device && _target.Session == surface.Session;
-
-    private void RenameMarker(object sender, RoutedEventArgs e)
-    {
-        if (!_editing && _overlay.Markers.FirstOrDefault(m => m.Id == _overlay.SelectedMarkerId) is { Linked: false } marker)
-            BeginRename(marker);
-    }
 
     private void EditSelected_OnClick(object sender, RoutedEventArgs e)
     {

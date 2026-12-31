@@ -26,7 +26,7 @@ internal partial class MarkerEditorWindow : Window
         NudgeRow.Visibility = marker.GameTarget == null && width > 1 && height > 1 ? Visibility.Visible : Visibility.Collapsed;
         LabelBox.Text = _draft.Label;
         LabelBox.IsReadOnly = _draft.Linked;
-        ClearButton.Visibility = DeleteButton.Visibility = _draft.Linked ? Visibility.Collapsed : Visibility.Visible;
+        LabelRow.Visibility = DeleteButton.Visibility = _draft.Linked ? Visibility.Collapsed : Visibility.Visible;
         WidthSlider.Value = _draft.WRatio * 100d;
         HeightSlider.Value = _draft.HRatio * 100d;
         InnerSlider.Value = (_draft.InnerRatio ?? .45) * 100d;
@@ -84,7 +84,11 @@ internal partial class MarkerEditorWindow : Window
             Preview();
         };
         Preview();
-        StyleRoot.Loaded += (_, _) => { LabelBox.Focus(); LabelBox.SelectAll(); };
+        StyleRoot.Loaded += (_, _) =>
+        {
+            if (_draft.Linked) WidthSlider.Focus();
+            else { LabelBox.Focus(); LabelBox.SelectAll(); }
+        };
         StyleRoot.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; _cancelled = true; Close(); } };
     }
     internal void MoveDraft(float x, float y)

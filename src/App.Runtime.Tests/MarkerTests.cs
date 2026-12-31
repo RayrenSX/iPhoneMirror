@@ -17,6 +17,28 @@ namespace IPhoneMirror.App.Runtime.Tests;
 
 internal static partial class Program
 {
+    private static void SelectKeyAction(Button source, string resource)
+    {
+        source.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var menu = source.ContextMenu!;
+        var option = menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, LocalizationService.Get(resource)));
+        menu.IsOpen = false;
+        option.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
+    private static void PlaceGuide(MarkerPanel panel, MappingCanvas overlay, double x, double y)
+    {
+        panel.AddMappingButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var point = new Point(x * overlay.ActualWidth, y * overlay.ActualHeight);
+        overlay.PointerDown(point, 100);
+        overlay.PointerUp(point, 180);
+        InteractionAssert(panel.GuideButton.IsVisible, "Visual-only option missing during key capture.");
+        panel.GuideButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var item = overlay.Markers.Last();
+        InteractionAssert(!item.Linked && Math.Abs(item.XRatio - x) < .0001 && Math.Abs(item.YRatio - y) < .0001 &&
+            !panel.Pending.IsVisible, "Visual-only placement lost the chosen point or left capture active.");
+    }
+
     private static int RunMarkerTests(string output)
     {
         var path = Directory.CreateDirectory(Path.Combine(output, Guid.NewGuid().ToString("N"))).FullName;
@@ -119,6 +141,15 @@ internal static partial class Program
             entry.Command!.Execute(null);
             Pump();
             var manager = (KeyboardMappingWindow)KeyboardField(owner, "_mappingWindow");
+            // This rendering suite drives recording with deterministic key packets.
+            // Keep unrelated physical input out of the screenshots and fixtures.
+            var testCapture = new KeyboardMappingCapture();
+            SetKeyboardField(manager, "_beginCapture", (Func<Action<MappedKey>, string?>)(callback =>
+            {
+                testCapture.Begin(callback);
+                return null;
+            }));
+            SetKeyboardField(manager, "_endCapture", (Action)testCapture.Cancel);
             var panel = (MarkerPanel)manager.MarkerHost.Content;
             var overlay = (MappingCanvas)KeyboardField(panel, "_overlay");
             var sidebar = (Border)owner.FindName("MappingSidebar");
@@ -196,7 +227,7 @@ internal static partial class Program
                 var point = new Point(x * overlay.ActualWidth, y * overlay.ActualHeight);
                 overlay.PointerDown(point, 100);
                 overlay.PointerUp(point + new Vector(dx * overlay.ActualWidth, dy * overlay.ActualHeight), 350);
-                var capture = (KeyboardMappingCapture)KeyboardField(owner, "_mappingCapture");
+                var capture = testCapture;
                 app.RefreshInterfaceDescriptionVisibility(true);
                 InteractionAssert(!panel.EditHelp.IsVisible && panel.Pending.IsVisible, "Hiding help must keep active capture visible.");
                 app.RefreshInterfaceDescriptionVisibility(false);
@@ -207,15 +238,23 @@ internal static partial class Program
                 Pump();
                 InteractionAssert(!capture.Waiting && !panel.Pending.IsVisible, "Gesture leaked key recording.");
             }
+            InteractionAssert(panel.FindName("ShapeButtons") == null && panel.FindName("AddCircle") == null,
+                "A second creation path is still visible.");
+            Click(panel.AddMappingButton);
+            Pump();
             Place(.2, .72, 0x45, 0x12);
             Place(.45, .33, 27, 1);
             Place(.48, .43, 0x45, 0x12);
             InteractionAssert(manager.Rows.Count == 1 && panel.StatusText.Text == LocalizationService.Get("MappingDuplicate"),
                 "Cancel or duplicate replaced a previous binding.");
+            Click(panel.AddMappingButton);
             Place(.55, .72, 0x52, 0x13, .25, -.36);
             InteractionAssert(manager.Rows.Count == 2 && manager.Rows[1].Entry is { Action: MappedTouchAction.Swipe, DurationMs: 250 } swipe &&
                 Math.Abs(swipe.EndX - .8) < .001 && Math.Abs(swipe.EndY - .36) < .001 &&
                 !app.UpdateSettings.KeyboardMapping.Enabled, "Quick swipe did not preserve the path or defaults.");
+            var afterCreate = new ProfileStore(path).Load(app.UpdateSettings.KeyboardMapping);
+            InteractionAssert(afterCreate.Current.Markers.Count == 2 && afterCreate.Current.UseMarkerStyles &&
+                afterCreate.Current.Markers.Last().Id == overlay.Markers.Last().Id, "A new point was not saved with its binding.");
             SaveWindowRender(owner, Path.Combine(output, "bindings.png"));
             Render(sidebar, "sidebar.png");
             Click(panel.EditSelectedButton);
@@ -228,13 +267,37 @@ internal static partial class Program
             Pump();
             InteractionAssert(!manager.DetailHost.IsVisible && panel.IsEnabled, "Style editing did not restore the list.");
             Click(panel.QuickBindButton);
-            var rekey = (KeyboardMappingCapture)KeyboardField(owner, "_mappingCapture");
+            var rekey = testCapture;
             var replacement = new MappedKey(0x54, 0x14, false);
             rekey.Process(replacement, true, true, a => a());
             rekey.Process(replacement, false, true, a => a());
             Pump();
             InteractionAssert(manager.Rows.Count == 2 && manager.Rows[1].Entry.Key == replacement &&
                 manager.Rows[1].Entry.Action == MappedTouchAction.Swipe, "Rebinding lost the swipe.");
+            var same = overlay.Markers.Last().Id;
+            SelectKeyAction(panel.BindButton, "MappingActionDoubleTap");
+            Pump();
+            InteractionAssert(manager.Rows[1].Entry.Action == MappedTouchAction.DoubleTap && overlay.Markers.Last().Id == same,
+                "Changing the action created a duplicate.");
+            SelectKeyAction(panel.BindButton, "MappingKeepGuide");
+            Pump();
+            InteractionAssert(overlay.Markers.Count == 2 && overlay.Markers.Last().Id == same &&
+                !overlay.Markers.Last().Linked && manager.Rows.Count == 1 && overlay.Markers.Last().Label == "T",
+                "Converting to visual only lost the label or left a live mapping.");
+            SaveWindowRender(owner, Path.Combine(output, "label.png"));
+            Click(panel.QuickBindButton);
+            rekey.Process(replacement, true, true, a => a());
+            rekey.Process(replacement, false, true, a => a());
+            Pump();
+            InteractionAssert(overlay.Markers.Count == 2 && overlay.Markers.Last().Id == same &&
+                overlay.Markers.Last().Linked && manager.Rows.Count == 2, "Rebinding created a second point.");
+            SelectKeyAction(panel.BindButton, "MappingActionSwipe");
+            var from = new Point(.55 * overlay.ActualWidth, .72 * overlay.ActualHeight);
+            overlay.PointerDown(from, 500);
+            overlay.PointerUp(new Point(.8 * overlay.ActualWidth, .36 * overlay.ActualHeight), 750);
+            Pump();
+            InteractionAssert(manager.Rows.Last().Entry.IsSwipe && overlay.Markers.Last().Id == same,
+                "Re-recording did not update the same point.");
             Click(manager.PickStick);
             var midpoint = new Point(overlay.ActualWidth / 2, overlay.ActualHeight / 2);
             overlay.PointerDown(midpoint, 100);
@@ -242,7 +305,7 @@ internal static partial class Program
             InteractionAssert(manager.CurrentMapping.Game is { Enabled: false, StickX: 50, StickY: 50 },
                 "Offline center placement failed or enabled input.");
             panel.MarkerList.SelectedIndex = 0;
-            Click(panel.BindButton);
+            SelectKeyAction(panel.BindButton, "MappingMore");
             Pump();
             var advanced = (KeyboardMappingEditorWindow)KeyboardField(manager, "_editor");
             InteractionAssert(!advanced.IsVisible && advanced.EditorRoot.IsVisible && !overlay.IsEnabled,
@@ -268,16 +331,16 @@ internal static partial class Program
             Click(FindVisualDescendants<Button>(manager.ProfileItems).Single(b => Equals(b.Content, LocalizationService.Get("MappingEdit"))));
             Pump();
             InteractionAssert(overlay.IsVisible, "Returning to the editor did not resume the preview.");
-            foreach (var tool in new[] { panel.ToolTap, panel.ToolSwipe, panel.ToolLongPress, panel.ToolHoldUntilRelease })
+            foreach (var action in new[] { "Tap", "Swipe", "LongPress", "HoldUntilRelease" })
             {
-                Click(tool);
+                SelectKeyAction(panel.GestureMenuButton, "MappingAction" + action);
                 InteractionAssert(panel.Pending.IsVisible && !panel.GestureChoices.IsVisible && overlay.Picking,
                     "The selected gesture did not prompt for a target.");
                 panel.FinishPick();
                 InteractionAssert(!panel.Pending.IsVisible && panel.GestureChoices.IsVisible && !overlay.Picking,
                     "Cancelling placement failed to restore gesture choices.");
             }
-            Click(panel.ToolDoubleTap);
+            SelectKeyAction(panel.GestureMenuButton, "MappingActionDoubleTap");
             Pump();
             InteractionAssert(panel.Pending.IsVisible && overlay.Picking, "Guided placement was not started.");
             SaveWindowRender(owner, Path.Combine(output, "choose-gesture.png"));
@@ -289,7 +352,14 @@ internal static partial class Program
             SaveWindowRender(owner, Path.Combine(output, "dark-editor.png"));
             overlay.PointerDown(midpoint, 200);
             overlay.PointerUp(midpoint, 240);
-            InteractionAssert(rekey.Waiting, "Missing pending capture before close.");
+            InteractionAssert(rekey.Waiting && panel.GuideButton.IsVisible, "Missing pending capture before close.");
+            Pump();
+            SaveWindowRender(owner, Path.Combine(output, "pending.png"));
+            KeyboardCall(panel, "OwnerDeactivated", owner, EventArgs.Empty);
+            InteractionAssert(!rekey.Waiting && !panel.Pending.IsVisible, "Leaving the editor retained recording.");
+            overlay.PointerDown(midpoint, 300);
+            overlay.PointerUp(midpoint, 360);
+            InteractionAssert(rekey.Waiting, "Could not restart recording after focus loss.");
             Click(manager.DoneButton);
             Pump();
             InteractionAssert(!rekey.Waiting && !sidebar.IsVisible && settings.IsVisible && !overlay.IsVisible && entry.IsVisible,
@@ -367,10 +437,10 @@ internal static partial class Program
             overlay = (MappingCanvas)KeyboardField(panel, "_overlay");
             Click(panel.PracticeButton);
             Pump();
-            InteractionAssert(overlay.IsVisible && panel.AddCircle.IsEnabled && panel.IsEditingMarkers &&
+            InteractionAssert(overlay.IsVisible && panel.AddMappingButton.IsEnabled && panel.IsEditingMarkers &&
                 !app.UpdateSettings.KeyboardMapping.Enabled, "Practice should start editing without turning on input mapping.");
             var center = new Point(overlay.ActualWidth / 2, overlay.ActualHeight / 2);
-            Click(panel.AddCircle);
+            PlaceGuide(panel, overlay, .5, .5);
             overlay.PointerDown(center, 1000);
             KeyboardCall(overlay, "PointerMove", new Point(center.X + 30, center.Y));
             overlay.FinishGesture();
@@ -378,9 +448,9 @@ internal static partial class Program
             overlay.Undo();
             overlay.Undo();
             InteractionAssert(overlay.Markers.Count == 0, "Gesture undo did not restore the empty canvas.");
-            Click(panel.AddCircle);
-            Click(panel.AddRect);
-            Click(panel.AddStick);
+            PlaceGuide(panel, overlay, .25, .5);
+            PlaceGuide(panel, overlay, .5, .5);
+            PlaceGuide(panel, overlay, .75, .5);
             InteractionAssert(overlay.Markers.Select(m => (m.XRatio, m.YRatio)).Distinct().Count() == 3,
                 "Repeated adds stacked the new markers.");
             overlay.Undo();
@@ -390,8 +460,12 @@ internal static partial class Program
             {
                 Click(panel.ModeButton);
                 InteractionAssert(!panel.IsEditingMarkers, "Finish did not lock the overlay.");
-                Click(new[] { panel.AddCircle, panel.AddRect, panel.AddStick }[shape]);
-                InteractionAssert(panel.IsEditingMarkers, "Shape button must add and start editing in one click.");
+                PlaceGuide(panel, overlay, .5, .5);
+                InteractionAssert(panel.IsEditingMarkers, "Add must enter edit mode.");
+                Click(panel.EditSelectedButton);
+                var styling = (MarkerEditorWindow)KeyboardField(panel, "_editor");
+                new[] { styling.Circle, styling.Rectangle, styling.Joystick }[shape].IsChecked = true;
+                Click(styling.DoneButton);
                 var mark = overlay.Markers.Last().Copy();
                 mark.XRatio = new[] { .52f, .80f, .20f }[shape];
                 mark.YRatio = new[] { .36f, .64f, .72f }[shape];
@@ -436,7 +510,7 @@ internal static partial class Program
                 app.RefreshInterfaceDescriptionVisibility(hidden);
                 Pump();
                 InteractionAssert(panel.EditHelp.IsVisible != hidden &&
-                    panel.AddCircle.IsVisible && panel.SurfaceText.IsVisible, "Hidden descriptions affected editor controls.");
+                    panel.AddMappingButton.IsVisible && panel.SurfaceText.IsVisible, "Hidden descriptions affected editor controls.");
             }
             manager.Width = 560;
             foreach (var lang in new[] { "en-US", "ja-JP", "es-ES", "zh-HK", "zh-TW", "zh-CN" })
@@ -594,10 +668,18 @@ internal static partial class Program
             overlay.ReplaceMarker(move);
             InteractionAssert(Math.Abs(persisted.Mappings[0].X - .33) < .00001 &&
                 Math.Abs(overlay.Markers[0].XRatio - .33) < .00001, "Failed move left marker apart from binding.");
+            var retained = manager.Profiles.Current.Markers.First();
+            var binding = retained.BindingId;
+            InteractionAssert(manager.KeepGuide(retained) == "save failed" && retained.BindingId == binding &&
+                persisted.Mappings.Count == 1, "Failed unbind left a detached label.");
             fail = false;
-            Click(panel.AddRect);
+            PlaceGuide(panel, overlay, .5, .5);
+            Click(panel.EditSelectedButton);
+            var appearance = (MarkerEditorWindow)KeyboardField(panel, "_editor");
+            appearance.Rectangle.IsChecked = true;
+            Click(appearance.DoneButton);
             var placed = overlay.Markers.Last().Copy();
-            Click(panel.BindButton);
+            SelectKeyAction(panel.BindButton, "MappingMore");
             Pump();
             var wizard = app.Windows.OfType<KeyboardMappingEditorWindow>().Single();
             InteractionAssert(wizard.Wizard.HasPosition && capture != null, "Binding did not inherit the marker position.");
@@ -612,6 +694,14 @@ internal static partial class Program
                 "Binding a marker created a duplicate or lost its position.");
             overlay.SelectMarker(overlay.Markers.Last().Id);
             Pump();
+            var linkedRect = overlay.Markers.Last();
+            InteractionAssert(manager.KeepGuide(manager.Profiles.Current.Markers.Last()) == null &&
+                overlay.Markers.Last() is { Type: MarkerType.RECT, Linked: false } retainedRect &&
+                retainedRect.Id == linkedRect.Id && persisted.Mappings.Count == 1, "Unbinding lost rectangle style or position.");
+            Click(panel.QuickBindButton);
+            capture!(new MappedKey(0x45, 0x12, false));
+            InteractionAssert(overlay.Markers.Last().Id == linkedRect.Id && overlay.Markers.Last().Type == MarkerType.RECT &&
+                persisted.Mappings.Count == 2, "Rebinding did not reuse the styled point.");
             InteractionAssert(panel.MarkerList.Items.Count == 4, "Expected four markers in the unified list.");
             SaveWindowRender(manager, Path.Combine(output, "linked.png"));
             Pump();
@@ -653,7 +743,7 @@ internal static partial class Program
                 "A new profile retained input from the old one.");
             Click(panel.PracticeButton);
             Pump();
-            Click(panel.AddCircle);
+            PlaceGuide(panel, overlay, .5, .5);
             Click(manager.ProfileButton);
             Pump();
             manager.ProfileSearch.Text = "WASD";

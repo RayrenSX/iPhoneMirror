@@ -164,9 +164,8 @@ public partial class KeyboardMappingWindow
             var keys = string.Join(" ", bindings.Select(m => KeyboardMappingKeys.Display(m.Key)));
             if (controls?.Game.Enabled == true) keys += " WASD F2";
             if (!Matches(query, profile.Name, string.Join(" ", profile.Markers.Select(m => m.Label)), keys)) continue;
-            int guides = profile.Markers.Count(m => !m.Linked);
-            var details = guides == 0 ? L.Format("MappingKeyCount", bindings.Length) :
-                L.Format("MappingProfileDetails", bindings.Length, guides);
+            int count = bindings.Length + profile.Markers.Count(m => !m.Linked) + (controls?.Game.Enabled == true ? 2 : 0);
+            var details = L.Format("MappingKeyCount", count);
             if (profile == _library.Current) details = L.Get("MappingCurrent") + "  ·  " + details;
             if (keys.Length > 0) details += "  ·  " + keys.Trim();
             bool current = profile == _library.Current;

@@ -683,6 +683,18 @@ internal static partial class Program
             MappingAssert(manager.IsDocked && live.IsVisible && canvas.CurrentBounds is { Width: > 0 } &&
                 panel.Surface?.Window == host.WindowHandle && !(main.FindName("MappingPractice") as Border)!.IsVisible,
                 "Main renderer must edit in place and keep the practice canvas hidden.");
+            ActivateMappingTestWindow(live);
+            var position = new Point(canvas.ActualWidth * .4, canvas.ActualHeight * .6);
+            canvas.PointerDown(position, 100);
+            canvas.PointerUp(position, 210);
+            ActivateMappingTestWindow(main);
+            AdvanceDispatcher(TimeSpan.FromMilliseconds(90));
+            MappingAssert(panel.GuideButton.IsVisible, "Returning to the sidebar lost the chosen point.");
+            panel.GuideButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            MappingAssert(canvas.Markers.Count == 1 && !canvas.Markers[0].Linked && !panel.Pending.IsVisible &&
+                !((KeyboardMappingCapture)KeyboardField(main, "_mappingCapture")).Waiting, "A guide retained key capture.");
+            canvas.Undo();
+            MappingAssert(canvas.Markers.Count == 0, "Undo did not release a visual guide.");
             var priorWidth = canvas.CurrentBounds!.Value.Width;
             host.Width = 380;
             AdvanceDispatcher(TimeSpan.FromMilliseconds(180));

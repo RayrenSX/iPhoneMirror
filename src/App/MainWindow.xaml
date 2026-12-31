@@ -1557,11 +1557,11 @@
                                 </StackPanel>
                             </Button>
                             <Button x:Name="QuickMarkersButton" Command="{Binding OpenMarkersCommand}"
-                                    Style="{StaticResource PreviewToolButton}" ToolTip="{DynamicResource MarkerOpen}"
-                                    AutomationProperties.Name="{DynamicResource MarkerTitle}" AutomationProperties.AutomationId="QuickMarkersButton">
+                                    Style="{StaticResource PreviewToolButton}" ToolTip="{DynamicResource MappingManage}"
+                                    AutomationProperties.Name="{DynamicResource MappingTitle}" AutomationProperties.AutomationId="QuickMarkersButton">
                                 <StackPanel Orientation="Horizontal">
                                     <controls:ThemedSymbolIcon Style="{StaticResource ButtonSymbolIcon}" Symbol="Edit20" FontSize="15"/>
-                                    <TextBlock Text="{DynamicResource MarkerTitle}" Margin="6,0,0,0"/>
+                                    <TextBlock Text="{DynamicResource MappingTitle}" Margin="6,0,0,0"/>
                                 </StackPanel>
                             </Button>
                             <Button x:Name="QuickFullScreenButton" Click="OnFullScreenClick"

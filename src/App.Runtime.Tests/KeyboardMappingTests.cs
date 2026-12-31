@@ -491,7 +491,7 @@ internal static partial class Program
             MappingAssert(manager.MappingRoot.IsVisible, "Settings command did not open mapping management.");
             MappingAssert(manager.ProfilePage.IsVisible, "Expected the profile library first.");
             manager.AddProfileButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            ((Markers.MarkerPanel)manager.MarkerHost.Content).AddMappingButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            SelectKeyAction(((Markers.MarkerPanel)manager.MarkerHost.Content).GestureMenuButton, "MappingMore");
             AdvanceDispatcher(TimeSpan.FromMilliseconds(100));
             {
                 var editor = app.Windows.OfType<KeyboardMappingEditorWindow>().Single();

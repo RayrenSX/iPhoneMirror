@@ -312,14 +312,60 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
         var index = next.Mappings.FindIndex(m => m.Id == entry.Id);
         if (index >= 0) next.Mappings[index] = entry;
         else next.Mappings.Add(entry);
-        var previous = marker?.BindingId;
-        if (marker != null) marker.BindingId = entry.Id;
-        var issue = Save(next, index >= 0 ? "mapping_edited" : "mapping_created");
-        if (issue != null && marker != null) marker.BindingId = previous;
-        return issue;
+        return SavePoint(next, entry, marker, index >= 0 ? "mapping_edited" : "mapping_created");
+    }
+
+    private string? SavePoint(KeyboardMappingSettings next, KeyboardMappingEntry entry, Marker? marker, string eventName)
+    {
+        // Persist a single identity for the on-screen point and its binding, even
+        // when this is the first key added to a new profile.
+        var profile = _library.Current;
+        if (marker != null && !profile.Markers.Contains(marker)) return LocalizationService.Get("MarkerConflict");
+        marker ??= profile.Markers.FirstOrDefault(m => m.BindingId == entry.Id);
+        bool added = marker == null;
+        marker ??= Marker.AtPoint(entry.X, entry.Y);
+        var previous = marker.BindingId;
+        if (added) profile.Markers.Add(marker);
+        var oldStyles = profile.UseMarkerStyles;
+        var oldLabel = marker.Label;
+        var previousX = marker.XRatio;
+        var previousY = marker.YRatio;
+        var (x, y) = entry.DeviceCoordinates && CurrentSurface() is { } surface
+            ? surface.ToPreview(entry.X, entry.Y) : (entry.X, entry.Y);
+        marker.XRatio = (float)x;
+        marker.YRatio = (float)y;
+        marker.BindingId = entry.Id;
+        marker.Label = KeyboardMappingKeys.Display(entry.Key);
+        profile.UseMarkerStyles = true;
+        var error = Save(next, eventName);
+        if (error == null) return null;
+        profile.UseMarkerStyles = oldStyles;
+        if (added) profile.Markers.Remove(marker);
+        marker.BindingId = previous;
+        marker.Label = oldLabel;
+        marker.XRatio = previousX;
+        marker.YRatio = previousY;
+        return error;
     }
 
     internal void OnAddClick(object sender, RoutedEventArgs e) => Edit(null);
+    internal string? KeepGuide(Marker marker)
+    {
+        if (marker.BindingId is not { } id || !_library.Current.Markers.Contains(marker)) return null;
+        var next = _settings.Clone();
+        if (next.Mappings.RemoveAll(m => m.Id == id) == 0) return null;
+        var styled = _library.Current.UseMarkerStyles;
+        _library.Current.UseMarkerStyles = true;
+        marker.BindingId = null;
+        var error = Save(next, "mapping_unbound");
+        if (error != null)
+        {
+            marker.BindingId = id;
+            _library.Current.UseMarkerStyles = styled;
+        }
+        return error;
+    }
+
     internal void DeleteBinding(KeyboardMappingRow row)
     {
         if (!AppPromptWindow.ConfirmDestructive(LocalizationService.Get("MappingDelete"),
@@ -342,13 +388,9 @@ public partial class KeyboardMappingWindow : IPhoneMirror.UI.Controls.RoundedWin
                 int index = next.Mappings.FindIndex(m => m.Id == edited.Id);
                 if (index >= 0) next.Mappings[index] = edited;
                 else next.Mappings.Add(edited);
-                if (marker == null || edited.Id != entry?.Id)
-                    return Save(next, index >= 0 ? "mapping_edited" : "mapping_created");
-                var previous = marker.BindingId;
-                marker.BindingId = edited.Id;
-                var error = Save(next, "mapping_marker_bound");
-                if (error != null) marker.BindingId = previous;
-                return error;
+                var point = edited.Id == entry?.Id ? marker : null;
+                return SavePoint(next, edited, point, point != null ? "mapping_marker_bound" :
+                    index >= 0 ? "mapping_edited" : "mapping_created");
             }, BeginPick, CancelPick, IsDocked ? CurrentSurface : _previewSurface) { Owner = DialogOwner };
         if (marker != null) editor.Wizard.SetPosition(entry!);
         _editor = editor;

@@ -39,7 +39,8 @@ internal static class MappingMarkers
             var marker = markers.FirstOrDefault(m => m.BindingId == entry.Id);
             if (marker == null)
             {
-                marker = new Marker { BindingId = entry.Id, WRatio = .085f, HRatio = .085f, ColorHex = "#69B1F8" };
+                marker = Marker.AtPoint(entry.X, entry.Y);
+                marker.BindingId = entry.Id;
                 markers.Add(marker);
             }
             marker.Label = KeyboardMappingKeys.Display(entry.Key);

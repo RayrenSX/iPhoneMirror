@@ -565,7 +565,7 @@ internal sealed class NativePreviewWindow : IDisposable
         {
             var item = new MenuItem();
             item.SetResourceReference(FrameworkElement.StyleProperty, "DeviceMenuItemStyle");
-            item.SetResourceReference(HeaderedItemsControl.HeaderProperty, "MarkerTitle");
+            item.SetResourceReference(HeaderedItemsControl.HeaderProperty, "MappingTitle");
             System.Windows.Automation.AutomationProperties.SetAutomationId(item, "PreviewMarkers");
             item.Click += (_, _) => markers();
             _contextMenu.Items.Insert(3, item);
