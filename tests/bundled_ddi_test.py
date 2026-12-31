@@ -25,6 +25,8 @@ class BundledDdiTests(unittest.TestCase):
         bundles = {bundle['directory']: bundle for bundle in manifest['bundles']}
         legacy = bundles['Xcode_iOS_DDI_Personalized']
         self.assertEqual(legacy['build'], bridge.PERSONALIZED_DDI_PINNED_BUILD_ID)
+        self.assertEqual(legacy['build'], bridge.LATEST_DDI_BUILD_ID)
+        self.assertTrue(all(asset.revision == manifest['revision'] for asset in bridge.PERSONALIZED_DDI_ASSETS))
         self.assertEqual({entry['name']: (entry['upstream_name'], entry['size'], entry['sha256'])
                           for entry in legacy['files']},
                          {asset.local_name: (asset.upstream_name, asset.size, asset.sha256)
