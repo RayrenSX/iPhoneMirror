@@ -224,7 +224,7 @@ UI smoke、`Test-WiredRecoveryDevice.ps1`、`Test-WiredControlUia.ps1` 和
 GitHub 发布流程先构建实验性 CoreDevice 解码器，再用 `-RequireCoreDeviceDecoder` 校验 Setup 和 ZIP 中的解码器及其许可证。本地准备相同载荷时，先运行 `./scripts/build_coredevice_decoder.ps1 -MsysRoot <MSYS2目录>`。
 打包单独构建的本地版本时，用 `package_release.ps1 -BuildOutputRoot` 指定构建时 `build.ps1 -OutputRoot` 使用的目录。
 安装包默认以 100,000,000 字节为优化目标，超出时只提醒，组件完整可用优先。
-安装包保留蓝牙音频采集使用的 ETW 组件，省略仅用于读取 PDB 调试符号的 `amd64/msdia140.dll` 和 `Microsoft.DiaSymReader.Native.amd64.dll`。GitHub 发布流程要求包含解码器和运行时的完整安装包小于 200 MiB（209,715,200 字节）。本地复现此检查时，给打包命令加上 `-MaximumInstallerBytes 209715200 -EnforceInstallerSizeLimit`。
+安装包保留蓝牙音频采集使用的 ETW 组件，省略仅用于读取 PDB 调试符号的 `amd64/msdia140.dll` 和 `Microsoft.DiaSymReader.Native.amd64.dll`。发布流程记录安装包的实际字节数，并校验运行时、解码器和附件完整性。安装包大小不设上限。
 打包默认读取当前项目版本。`-SkipBuild` 仅适用于已有匹配载荷，仍执行版本和完整性检查。构建与打包应使用一致的运行时省略选项。
 
 ### ZIP 与安装包验收
@@ -257,7 +257,7 @@ DDI 是另一项载荷，当前标准包按 `config/ddi-bundles.json` 内置并�
 
 ## GitHub Actions 构建与发布
 
-PR 和 `main` 共用 `build-test` 检查。只改 README 或普通文档时只检查文档链接，安装包内的 `docs/DRIVER_DEPENDENCIES.md` 仍触发完整构建。无法确定差异时会完整构建。手动运行 Windows 工作流可以关闭安装包生成。普通 CI 使用快速压缩，文件名附带来源和提交短码，安装包内部仍使用项目版本。发布构建保留原压缩参数与 200 MiB 上限。
+PR 和 `main` 共用 `build-test` 检查。只改 README 或普通文档时只检查文档链接，安装包内的 `docs/DRIVER_DEPENDENCIES.md` 仍触发完整构建。无法确定差异时会完整构建。手动运行 Windows 工作流可以关闭安装包生成。普通 CI 使用快速压缩，文件名附带来源和提交短码，安装包内部仍使用项目版本。发布构建保留原压缩参数。
 
 1. 将版本提交合入 `main`，完成各语言文档和发布说明，再推送版本标签。仅推送标签会启动 [草稿构建](../.github/workflows/release.yml)。带后缀的版本自动标为预发布。草稿生成后，从运行摘要记下运行 ID，下载并验收附件。
 2. 在 `main` 手动运行 [Publish reviewed Windows release](../.github/workflows/publish.yml)，填写 `tag` 和 `draft_run_id`。工作流从原构建的记录中核对提交、草稿、渠道、说明和六个附件。在记录有效期内完成发布，最长为 90 天。附件或说明变化会中止发布。不要从网页直接公开草稿，否则会跳过更新清单和镜像同步。

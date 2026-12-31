@@ -31,6 +31,20 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.run = dict(path=".github/workflows/release.yml", event="push", head_branch=TAG,
                         head_sha=SOURCE, conclusion="success", run_attempt=1)
 
+    def test_large_installer_can_be_published(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        package = (ROOT / "scripts/package_release.ps1").read_text(encoding="utf-8")
+        self.assertNotIn("MaximumInstallerBytes", workflow + package)
+        self.assertNotIn("EnforceInstallerSizeLimit", workflow + package)
+        self.assertIn("-RequireCoreDeviceDecoder", workflow)
+        setup = next(a for a in self.entry["assets"] if a["name"].endswith(".exe"))
+        setup["size"] = 250 * 1024 * 1024
+        ci_scope.validate_manifest([], [self.entry], TAG)
+        with self.assertRaisesRegex(ValueError, "Unexpected or modified attachment"):
+            release.check_draft(self.draft, self.receipt)
+        next(a for a in self.draft["assets"] if a["name"] == setup["name"])["size"] = setup["size"]
+        self.assertEqual(release.check_draft(self.draft, self.receipt), [])
+
     def test_docs_require_complete_diff(self):
         self.assertTrue(ci_scope.docs_only(["README.zh-CN.md", "docs/en/DEVELOPMENT.md"]))
         for paths in ([], ["docs/DRIVER_DEPENDENCIES.md"], ["README.md", "src/main.cpp"],

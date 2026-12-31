@@ -9,8 +9,6 @@ param(
     [switch]$GenerateSbom,
     [switch]$UpdateReleaseManifest,
     [switch]$RequireCoreDeviceDecoder,
-    [ValidateRange(1,2147483647)][long]$MaximumInstallerBytes = 100000000,
-    [switch]$EnforceInstallerSizeLimit,
     [switch]$IncludeMediaOutputRuntime,
     [switch]$OmitMediaOutputRuntime,
     [string]$FfmpegRuntimeManifestPath,
@@ -724,11 +722,7 @@ try {
         -not (Test-Path -LiteralPath $StagedInstaller -PathType Leaf)) {
         throw "Windows installer build failed: $LASTEXITCODE"
     }
-    if ((Get-Item -LiteralPath $StagedInstaller).Length -ge $MaximumInstallerBytes) {
-        $sizeMessage = "Installer is $((Get-Item -LiteralPath $StagedInstaller).Length) bytes; size target is below $MaximumInstallerBytes bytes."
-        if ($EnforceInstallerSizeLimit) { throw "$sizeMessage Assets have not been published." }
-        Write-Warning "$sizeMessage Keeping the complete, verified runtime takes priority."
-    }
+    Write-Host "Installer size: $((Get-Item -LiteralPath $StagedInstaller).Length) bytes"
 
     Copy-Item -LiteralPath $PublishRoot -Destination $PackageRoot -Recurse
 
