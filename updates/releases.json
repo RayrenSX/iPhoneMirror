@@ -1,5 +1,59 @@
 [
   {
+    "tag_name": "v1.8.6-pre4",
+    "name": "Mirract v1.8.6-pre4",
+    "body": "### Notes\n\n**Mirract 1.8.6-pre4** is a Windows x64 preview. The stable channel stays on 1.8.5.\n\n### Added\n\n- Start and stop control with one button. In Settings → Control, choose the default connection and backup order. If a link drops, Mirract tries to restore it before trying the remaining bound methods. Bluetooth does not support touch mappings.\n- Create a keyboard profile in the sidebar. Click the preview to place a guide, assign a key to enable a gesture, or clear the key to keep the guide. Mouse look now supports separate left and right button taps.\n- Use the PC input method with compatible USB and Wi-Fi connections. Search the workflow app picker, including Files. Preview volume and mute are saved per device.\n- Expanded the local automation API, Python SDK and MCP tools. Updated experimental DLSS display matching and added optional third-party proxy import, off by default.\n\n### Fixed\n\n- Automatic control waits for usable video and available resources. A manual stop lasts for the current mirror. Turning off automatic connection cancels pending starts and keeps established connections.\n- Updated the developer image to 27C47 for iOS 17.6 USB touch. Improved USB recovery, audio-only AirPlay playback, independent windows, location entry and localized text.",
+    "published_at": "2026-12-31T06:02:29Z",
+    "draft": false,
+    "prerelease": true,
+    "assets": [
+      {
+        "name": "Mirract-Setup-v1.8.6-pre4-x64.exe",
+        "size": 209181667,
+        "digest": "sha256:c1e2c4a3a5f072e49c1148137f7dd1a5da63126a80af664b15e8be659d7c453d",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-Setup-v1.8.6-pre4-x64.exe"
+      },
+      {
+        "name": "Mirract-v1.8.6-pre4-win-x64.zip",
+        "size": 327252883,
+        "digest": "sha256:ce468b8108dc3aace247cc2046310508e3d070d0a1c6107eaf0473956af28275",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-v1.8.6-pre4-win-x64.zip"
+      },
+      {
+        "name": "Mirract-UxPlay-v1.8.6-pre4-win-x64.zip",
+        "size": 74118337,
+        "digest": "sha256:9c46236fd50a66703f8f43e3e91a0620ac769e3bb3529b308e7889d5ca73dcdd",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-UxPlay-v1.8.6-pre4-win-x64.zip"
+      },
+      {
+        "name": "Mirract-v1.8.6-pre4-win-x64-sbom.spdx.json",
+        "size": 802884,
+        "digest": "sha256:c1581298816f3839b0842a5f452dabd2d698bd4d13c3c47bac513237c50b1829",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-v1.8.6-pre4-win-x64-sbom.spdx.json"
+      },
+      {
+        "name": "Mirract-FrameGeneration-v1.0.0-x64.zip",
+        "size": 88409277,
+        "digest": "sha256:b9eed24415dc166f09866de162b8dd2e14e22add363f85c25a3945eccbac70e4",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/Mirract-FrameGeneration-v1.0.0-x64.zip"
+      },
+      {
+        "name": "SHA256SUMS.txt",
+        "size": 517,
+        "digest": "sha256:4b91f591a762bb3ab1affb515fcf191ab9ad9189c5d1986e10485cb44f92f693",
+        "browser_download_url": "https://github.com/RayrenSX/iPhoneMirror/releases/download/v1.8.6-pre4/SHA256SUMS.txt"
+      }
+    ],
+    "localized_notes": {
+      "zh-CN": "### 版本说明\n\n**Mirract 1.8.6-pre4** 是 Windows x64 预览版，稳定通道仍为 1.8.5。\n\n### 新增\n\n- 一个开关即可启停反控。在「设置 → 反控」选择默认方式与备用顺序。断线后先重连，再依次尝试同一设备剩余的已绑定方式。蓝牙不支持触控键位映射。\n- 在右侧栏新建键盘映射方案。点选画面即可添加提示，设置按键后触发手势，清空按键可保留提示。锁定视角后可分别配置鼠标左右键点击位置。\n- 支持在兼容的有线、无线反控下使用电脑输入法。工作流可搜索应用并选择「文件」。预览音量与静音按设备保存。\n- 扩展本地自动化 API、Python SDK 与 MCP 工具。改进 DLSS 刷新率匹配，新增默认关闭的第三方代理导入实验选项。\n\n### 修复\n\n- 自动反控等待画面和资源可用，同一部手机不会重复连接。手动停止后本次投屏不再自动重启。关闭自动连接会取消进行中的自动连接，保留已经建立的连接。\n- 更新开发者镜像至 27C47，修复 iOS 17.6 有线触控问题。改进 USB 恢复、AirPlay 纯音频播放、独立窗口、模拟定位输入及多语言文案。",
+      "zh-HK": "### 版本說明\n\n**Mirract 1.8.6-pre4** 為 Windows x64 預覽版，穩定版維持 1.8.5。\n\n### 新增\n\n- 使用單一按鈕開關反控。在設定中選擇預設連線及備用順序。斷線時先重連，再嘗試同一部裝置剩餘的已綁定方式。藍牙不支援觸控按鍵對應。\n- 在右側欄新增鍵盤配置，點選畫面加入提示。指定按鍵即可觸發手勢，清除按鍵仍保留提示。可分別設定滑鼠左右鍵的點按位置。\n- 支援電腦輸入法、工作流的 App 搜尋及「檔案」，並依裝置儲存音量與靜音設定。擴充自動化 API、Python SDK 與 MCP 工具，改進 DLSS 刷新率配對。第三方代理匯入預設關閉。\n\n### 修正\n\n- 自動連線會等待可用的畫面及資源。手動停止後不再自動重啟。關閉自動連線會保留已建立的連線。\n- 更新開發者映像至 27C47，修正 iOS 17.6 有線觸控，改善 USB 復原、AirPlay 音訊播放、獨立視窗、模擬定位及多語言文字。",
+      "zh-TW": "### 版本說明\n\n**Mirract 1.8.6-pre4** 為 Windows x64 預覽版，穩定版維持 1.8.5。\n\n### 新增\n\n- 使用單一按鈕開關反向控制。在設定中選擇預設連線及備用順序。斷線時先重連，再嘗試同一部裝置剩餘的已綁定方式。藍牙不支援觸控按鍵對應。\n- 在右側欄新增鍵盤配置，點選畫面加入提示。指定按鍵即可觸發手勢，清除按鍵仍保留提示。可分別設定滑鼠左右鍵的點按位置。\n- 支援電腦輸入法、工作流程的 App 搜尋及「檔案」，並依裝置儲存音量與靜音設定。擴充自動化 API、Python SDK 與 MCP 工具，改進 DLSS 更新率比對。第三方代理匯入預設關閉。\n\n### 修正\n\n- 自動連線會等待可用的影像及資源。手動停止後不再自動重啟。關閉自動連線會保留已建立的連線。\n- 更新開發者映像檔至 27C47，修正 iOS 17.6 有線觸控，改善 USB 復原、AirPlay 音訊播放、獨立視窗、模擬定位及多語言文字。",
+      "ja-JP": "### リリース情報\n\n**Mirract 1.8.6-pre4** は Windows x64 向けのプレビュー版です。安定版は 1.8.5 のままです。\n\n### 追加\n\n- ボタンひとつで遠隔操作を開始、停止できます。設定で優先する接続方法と予備の順序を選べます。切断時はまず再接続し、失敗した場合は同じ端末に登録済みの別の方法を試します。Bluetooth はタッチのキー割り当てに対応していません。\n- 右側のパネルでキー配置を作成できます。画面をクリックして目印を置き、キーを割り当てるとジェスチャーが有効になります。キーを消しても目印は残ります。マウスの左右ボタンに別々のタップ位置を指定できます。\n- PC の入力方式、ワークフローでのアプリ検索と「ファイル」、端末別の音量保存に対応しました。自動化 API、Python SDK、MCP ツールを拡張し、DLSS のリフレッシュレート調整を改善しました。サードパーティ製プロキシの取り込みは初期設定で無効です。\n\n### 修正\n\n- 自動接続は映像と接続先の準備を待ちます。手動停止後は同じセッションで再開しません。自動接続をオフにしても接続済みの端末は維持されます。\n- 開発者イメージを 27C47 に更新し、iOS 17.6 の USB タッチ操作を修正しました。USB 復旧、AirPlay の音声再生、独立ウィンドウ、位置情報の入力と翻訳を改善しました。"
+    },
+    "source_sha": "e549e3c56e0d9f659ffcb764344c685d55782904",
+    "github_release_id": 504976738
+  },
+  {
     "tag_name": "v1.8.6-pre3",
     "name": "Mirract v1.8.6-pre3",
     "body": "### Notes\n\n**Mirract 1.8.6-pre3** is a Windows x64 preview. The stable channel stays on 1.8.5.\n\n### Fixed\n\n- Preserve full-resolution detail from the real endpoint when RIFE interpolation renders scaled preview frames. Static text and other still areas no longer alternate between sharp and soft frames.",
